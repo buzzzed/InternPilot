@@ -51,6 +51,7 @@ class WorkAuth(BaseModel):
     willing_to_relocate: bool | None = None
     over_18: bool | None = None
     willing_to_obtain_clearance: bool | None = None
+    willing_onsite: bool | None = None       # in-person / on-site work at any US office
 
 
 class EEO(BaseModel):
@@ -147,6 +148,10 @@ class Answer:
 YES = ["Yes", "Y", "True"]
 NO = ["No", "N", "False"]
 DECLINE = ["Decline to self-identify", "I don't wish to answer", "Prefer not to say", "Decline", "Prefer not to answer"]
+
+
+ALL_US_LOCATIONS = "__ALL_US_LOCATIONS__"
+NON_US_LOCATION = re.compile(r"international|remote|canada|london|uk\b|europe|india|toronto|other|outside", re.I)
 
 
 def _yn(b: bool | None) -> Answer | None:
@@ -280,7 +285,25 @@ class ProfileAgent:
         return best if best_s >= threshold else None
 
     # ------------------------------------------------------------ field answers
-    def answer(self, label: str, field_type: str = "text", company: str = "") -> Answer | None:
+    MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+              "November", "December"]
+
+    def _dated_part(self, lab: str, start: str, end: str) -> "Answer | None":
+        """'Start date month' / 'End date year' style fields from 'May 2023'-style dates."""
+        m = re.search(r"\b(start|from|begin|end|to|finish|graduation)\b.*\b(month|year)\b", lab)
+        if not m:
+            return None
+        which = start if m.group(1) in {"start", "from", "begin"} else end
+        mm = re.match(r"\s*([A-Za-z]+)\.?\s+(\d{4})", which or "")
+        if not mm:
+            return None
+        if m.group(2) == "year":
+            return Answer(mm.group(2), "profile")
+        full = next((x for x in self.MONTHS if x.lower().startswith(mm.group(1).lower()[:3])), mm.group(1))
+        return Answer(full, "profile", [full, full[:3], str(self.MONTHS.index(full) + 1) if full in self.MONTHS else full])
+
+    def answer(self, label: str, field_type: str = "text", company: str = "", section: str = "",
+               source: str = "") -> Answer | None:
         """Deterministic answer for a form field label, or None if unknown."""
         lab = " ".join((label or "").lower().replace("*", " ").split())
         p, wa, eeo = self.p, self.p.work_authorization, self.p.eeo
@@ -296,9 +319,28 @@ class ProfileAgent:
         if kb is not None:
             return Answer(kb, "kb")
 
+        # --- structured history blocks (Greenhouse "Employment" / "Education" sections)
+        if section == "employment" and p.experience:
+            x = next((x for x in p.experience if re.search(r"intern|engineer|developer|research", x.title, re.I)),
+                     p.experience[0])
+            got = self._dated_part(lab, x.start, x.end)
+            if got is not None:
+                return got
+            if has(r"company", r"employer", r"organi[sz]ation"):
+                return Answer(x.company, "profile")
+            if has(r"title", r"position", r"role"):
+                return Answer(x.title, "profile")
+            if has(r"current(ly)? (work|role|position|employ)"):
+                return _yn(False)
+        if section == "education":
+            got = self._dated_part(lab, e.start, e.end)
+            if got is not None:
+                return got
+
         # Open-ended prompts ("Technical accomplishments - school/internships", "describe a challenge") are
         # written answers, never a single profile fact: let the response agent or the user handle them.
-        if has(r"accomplishment", r"\bdescribe\b", r"tell us", r"\bexplain\b", r"elaborate", r"\bwhy\b",
+        # Choice fields are never open-ended, even when phrased "Please tell us how you heard…".
+        if field_type in {"text", "textarea", "input", "email", "url"} and has(r"accomplishment", r"\bdescribe\b", r"tell us", r"\bexplain\b", r"elaborate", r"\bwhy\b",
                r"challenge", r"\bproud\b", r"\bexample\b", r"what (kind|type) of (company|work|team)"):
             return None
 
@@ -362,6 +404,11 @@ class ProfileAgent:
             return Answer("Yes, I have a disability", "profile", ["Yes, I have a disability", "Yes"])
 
         # --- work authorization
+        if has(r"work authori[sz]ation status", r"citizenship status", r"immigration status", r"residency status"):
+            if wa.us_citizen:
+                return Answer("U.S. Citizen", "profile", ["US Citizen or Permanent Resident", "U.S. Citizen",
+                                                          "US Citizen", "United States Citizen", "Citizen"])
+            return None
         if has(r"sponsor", r"\bvisa\b", r"h-?1b", r"immigration"):
             return _yn(wa.needs_sponsorship)
         if has(r"authori[sz]ed to work", r"legally (authorized|eligible|able) to work", r"eligible to work",
@@ -383,6 +430,15 @@ class ProfileAgent:
                 return Answer("Yes", "profile", ["A United States Citizen", "U.S. Citizen", "US Citizen",
                                                  "United States Citizen", "U.S. Person", "Yes"])
             return None
+        # Office pick-lists ("Preferred Work Location", "Which of our offices would you work from?")
+        if field_type in {"checkbox_group", "radio", "select", "combobox"} and wa.willing_onsite and wa.willing_to_relocate \
+                and has(r"(preferred )?work location", r"office\(s\)", r"which (of our )?offices?",
+                        r"locations? (would|are) you (willing|open|interested)", r"(relocate|work from) .*select all"):
+            return Answer(ALL_US_LOCATIONS, "profile")
+        if has(r"in[- ]person", r"on[- ]?site", r"in the office", r"office locations?", r"(days|times) (a|per) week",
+               r"commute", r"hybrid"):
+            if wa.willing_onsite is not None:
+                return _yn(wa.willing_onsite)
         if has(r"relocat"):
             return _yn(wa.willing_to_relocate)
         if has(r"18 years", r"at least 18", r"over 18", r"legal age"):
@@ -412,9 +468,21 @@ class ProfileAgent:
             return Answer(e.degree, "profile", [e.degree, self.p.preferences.degree_level, "Bachelor's Degree",
                                                 "Bachelor's", "Bachelors", "BS", "B.S."])
         if has(r"major", r"discipline", r"field of study", r"area of study", r"concentration"):
-            return Answer(e.major, "profile")
+            # Fallbacks are only broader categories that remain true (Computer Engineering ⊂ Engineering).
+            broader = {"computer engineering": ["Computer Engineering", "Electrical and Computer Engineering",
+                                                "Engineering"],
+                       "computer science": ["Computer Science", "Computer and Information Science"],
+                       "electrical engineering": ["Electrical Engineering", "Engineering"]}
+            return Answer(e.major, "profile", [e.major, *broader.get(e.major.lower(), [])])
         if has(r"currently (enrolled|a student|pursuing)", r"are you a (current )?student", r"enrolled in"):
             return Answer("Yes", "profile", YES)
+        if has(r"program type", r"current program", r"degree (type|level)", r"type of (degree|program)"):
+            return Answer(p.preferences.degree_level, "profile", [p.preferences.degree_level, "Bachelor's Degree",
+                                                                  "Bachelor's", "Undergraduate", "BS"])
+        if has(r"which terms?\b", r"terms?\(s\)", r"which (season|semester|session)", r"internship (term|season)"):
+            terms = [t.split()[0] for t in p.preferences.target_terms] or ["Summer"]
+            return Answer(terms if field_type == "checkbox_group" else terms[0], "profile",
+                          [*p.preferences.target_terms, *terms])
         if has(r"class standing", r"year in school", r"current year", r"academic standing", r"class year"):
             st = self.class_standing().capitalize()
             return Answer(st, "profile", [st, f"{st} year", st[:2]])
@@ -423,6 +491,11 @@ class ProfileAgent:
         if has(r"start date", r"available to start", r"earliest start", r"when can you start", r"availability"):
             return Answer(p.preferences.start_date, "profile") if p.preferences.start_date else None
         if has(r"how (did )?you (hear|heard|find|found|learn)", r"where did you (hear|find|learn)", r"source", r"referr(ed|al) (by|source)"):
+            if source in {"greenhouse", "lever", "ashby", "smartrecruiters", "workday"} and company:
+                # Found on the employer's own careers board.
+                return Answer(f"{company} Website", "profile",
+                              [f"{company} Website", f"{company.title()} Website", "Company Website",
+                               "Company Careers Page", "Careers Page", "Career Site", "Website"])
             return Answer(p.preferences.hear_about, "profile",
                           [p.preferences.hear_about, "Job Board", "Online Job Board", "Other", "Internet"])
         if has(r"(previously|ever) (been )?(employed|worked)", r"former employee", r"worked (for|at) .* before"):

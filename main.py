@@ -5,6 +5,7 @@
   python main.py --dashboard             dashboard only
   python main.py --demo                  synthetic end-to-end demo against simulated portals
   python main.py --apply JOB_ID [--live] apply to one job (dry run unless --live)
+  python main.py --assist [JOB_ID]       fill in a visible browser; you finish the CAPTCHA/emailed code
   python main.py --login URL             open a browser, sign in yourself, save the session
   python main.py --set-credential DOMAIN store a portal login in the OS keychain
   python main.py --import-json FILE      import postings from a JSON list
@@ -103,6 +104,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--config", default=None)
     ap.add_argument("--dry-run", action="store_true", help="force dry run (never submit)")
     ap.add_argument("--live", action="store_true", help="with --apply: actually submit")
+    g.add_argument("--assist", nargs="?", const="ALL", metavar="JOB_ID",
+                   help="fill in a visible browser, then you finish the verification step and click Submit "
+                        "(no JOB_ID: every job waiting on a CAPTCHA or emailed code)")
     ap.add_argument("--no-dashboard", action="store_true")
     ap.add_argument("--no-llm", action="store_true")
     args = ap.parse_args(argv)
@@ -171,6 +175,25 @@ def main(argv: list[str] | None = None) -> int:
         n = sum(1 for j in JSONImportSource(args.import_json).fetch() if c.discovery.ingest(j) == "new")
         print(f"Imported {n} new postings")
         c.matching.score_pending()
+        return 0
+
+    if args.assist:
+        from internpilot.models import JobStatus
+
+        ids = [args.assist] if args.assist != "ALL" else \
+            [j.id for j in c.db.list_jobs(status=JobStatus.NEEDS_HUMAN.value, limit=100)]
+        if not ids:
+            print("Nothing is waiting on a verification step.")
+        for jid in ids:
+            job = c.db.get_job(jid)
+            if not job:
+                print(f"No job {jid}")
+                continue
+            print(f"\n▶ {job.company}: {job.title}\n  A browser window will open and fill the form. Then YOU: click Submit,"
+                  f" enter the emailed code or solve the CAPTCHA, and submit. Waiting up to "
+                  f"{s.application.human_wait_minutes} min…")
+            c.human_session(jid)
+            print("  →", c.db.get_job(jid).status.value)
         return 0
 
     if args.apply:

@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from ..agents.profile import Answer, ProfileAgent, choose_option
+from ..agents.profile import ALL_US_LOCATIONS, NON_US_LOCATION, Answer, ProfileAgent, choose_option
 from ..agents.responses import ResponseAgent
 from ..models import Job
 
@@ -118,7 +118,9 @@ SCAN_JS = r"""
       }
       label = [g, el.id || el.name].filter(Boolean).join(' ') || label;
     }
-    const f = {id: tag(el), kind: type, label, required: isReq(el, label), options: [], option_ids: [],
+    const secOf = el => el.closest('[class*="employment"], [id*="employment"], [class*="work-history"], [class*="experience--"]')
+                          ? 'employment' : (el.closest('[class*="education"], [id*="education"]') ? 'education' : '');
+    const f = {id: tag(el), kind: type, label, section: secOf(el), required: isReq(el, label), options: [], option_ids: [],
                value: type === 'checkbox' ? el.checked : (el.value || '')};
     if (el.tagName === 'SELECT') { f.kind = 'select'; f.options = [...el.options].map(o => clean(o.text)); }
     if (el.getAttribute('role') === 'combobox' && el.tagName === 'INPUT') {
@@ -251,7 +253,7 @@ class FormFiller:
                 if kb and self.attest == "use_kb":
                     return Answer("true" if kb.lower().startswith(("y", "i agree", "agree", "true")) else "false", "kb"), None
                 return None, (Pending(label, kind, ["Yes", "No"], "attestation") if req else None)
-            ans = self.pa.answer(label, kind, job.company)
+            ans = self.pa.answer(label, kind, job.company, section=f.get("section", ""), source=job.source)
             if ans:
                 return Answer("true" if str(ans.value).lower().startswith("y") else "false", ans.source), None
             return None, (Pending(label, kind, ["Yes", "No"], "unknown") if req else None)
@@ -259,7 +261,7 @@ class FormFiller:
         # Long open-ended prompts must not be hijacked by a keyword rule
         # (e.g. "...and what is your availability?" is not a start-date field).
         if not (kind == "textarea" and cls == "open"):
-            ans = self.pa.answer(label, kind, job.company)
+            ans = self.pa.answer(label, kind, job.company, section=f.get("section", ""), source=job.source)
             if ans is not None and ans.value not in ("", None):
                 return ans, None
         if cls == "sensitive":
@@ -329,6 +331,12 @@ class FormFiller:
 
     def _enter(self, page, f: dict, ans: Answer) -> str | None:
         kind = f["kind"]
+        if ans.value == ALL_US_LOCATIONS:
+            us = [o for o in f.get("options", []) if o and not NON_US_LOCATION.search(o)
+                  and not re.match(r"(?i)^(select|choose|--|please)", o)]
+            if not us:
+                return None
+            ans = Answer(us if kind == "checkbox_group" else us[0], ans.source)
         loc = page.locator(sel(f["id"]))
         if kind == "file":
             loc.set_input_files(str(ans.value))

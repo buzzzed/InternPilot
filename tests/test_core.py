@@ -245,3 +245,34 @@ def test_json_import(tmp_path):
                               "apply_url": "https://jobs.ashbyhq.com/acme/1"}, {"title": None}]))
     jobs = JSONImportSource(str(p)).fetch()
     assert len(jobs) == 1 and jobs[0].ats == "ashby"
+
+
+def test_history_sections_and_status_rules(profile_agent):
+    pa = profile_agent
+    exp = pa.p.experience[0]
+    assert pa.answer("Company name *", "text", section="employment").value == exp.company
+    assert pa.answer("Title *", "text", section="employment").value == exp.title
+    edu = pa.current_edu
+    assert pa.answer("End date year *", "number", section="education").value == str(edu.grad_year)
+    from internpilot.agents.profile import choose_option
+    st = pa.answer("What is your work authorization status?", "radio")
+    assert choose_option(["US Citizen or Permanent Resident", "H1B", "F1 / Stem OPT"], st) == "US Citizen or Permanent Resident"
+    term = pa.answer("Which term(s) would you like to be considered for?", "checkbox_group")
+    assert choose_option(["Winter (January - May)", "Summer (May - August)"], term) == "Summer (May - August)"
+    heard = pa.answer("Please tell us how you heard about this internship opportunity.", "select", "palantir",
+                      source="lever")
+    assert choose_option(["LinkedIn", "Palantir Website", "Job Board (Indeed, Monster, etc.)"], heard) == "Palantir Website"
+    # A broader-but-true category is acceptable; a different major is not.
+    disc = pa.answer("Discipline *", "combobox", section="education")
+    assert choose_option(["Biology", "Computer Science", "Engineering"], disc) == "Engineering"
+
+
+def test_emailed_code_is_a_human_step_and_ai_policy_guard():
+    from internpilot.agents.responses import NO_AI_POLICY
+    from internpilot.agents.verification import CAPTCHA_TEXT_RX
+    assert CAPTCHA_TEXT_RX.search("A verification code was sent to a@b.edu. To submit your application, enter the "
+                                  "8-character code to confirm you're a human.")
+    assert not CAPTCHA_TEXT_RX.search("Thank you for applying! We have received your application.")
+    assert NO_AI_POLICY.search("AI tools may be used for basic preparation, grammar, and research, but should not be "
+                               "used to generate or assist with submitted content.")
+    assert not NO_AI_POLICY.search("You will build AI tools that help engineers generate test plans.")

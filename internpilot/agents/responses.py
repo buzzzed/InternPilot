@@ -37,6 +37,12 @@ NON_ANSWER_RX = re.compile(
     r"\[(your|insert|placeholder)", re.I)
 
 
+NO_AI_POLICY = re.compile(
+    r"(ai tools?|artificial intelligence|generative ai|chatgpt|llms?)[^.]{0,120}\b(should not|must not|may not|"
+    r"shouldn't|cannot|can't|not (be )?(permitted|allowed))\b[^.]{0,60}\b(generate|write|assist|create|draft)|"
+    r"rely on their own (knowledge|skills|words)", re.I)
+
+
 def is_non_answer(text: str | None) -> bool:
     """Model refusals, meta-commentary and placeholders must never be typed into a form."""
     return not text or not text.strip() or bool(NON_ANSWER_RX.search(text.strip()[:300]))
@@ -76,6 +82,10 @@ class ResponseAgent:
         kb = self.pa.kb_lookup(question)
         if kb:
             return kb
+        if NO_AI_POLICY.search(job.description or ""):
+            self.db.log(f"{job.company} asks applicants not to use AI-generated content; leaving this for you",
+                        "responses", "info", job.id)
+            return None
         q_clean, q_flags = sanitize_untrusted(question, 600)
         if q_flags:
             self.db.log(f"Suspicious question text ignored: {question[:80]}", "responses", "warn", job.id)

@@ -16,7 +16,8 @@ EXPIRED_RX = re.compile(
     r"(no longer (accepting|available|open)|position (has been )?(filled|closed)|job (is )?(closed|not found)|"
     r"posting (has )?(expired|closed)|page (you|you're) looking for (doesn'?t|does not) exist|404)", re.I)
 CAPTCHA_TEXT_RX = re.compile(r"(verify (that )?you are (a )?human|are you a robot|complete the (captcha|security check)|"
-                             r"press (&|and) hold|checking your browser)", re.I)
+                             r"press (&|and) hold|checking your browser|verification code (was|has been) sent|"
+                             r"enter the [\w -]{0,20}code to confirm you'?re (a )?human|confirm you'?re (a )?human)", re.I)
 CONF_RX = re.compile(r"(?:confirmation|reference|application|submission)\s*(?:number|no\.?|#|id|code)\s*[:#]?\s*"
                      r"([A-Z0-9][A-Z0-9-]{3,})", re.I)
 
