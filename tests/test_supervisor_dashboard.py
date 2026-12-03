@@ -1,0 +1,92 @@
+"""Full autonomous cycle against the simulated portals, policy limits, and the dashboard API."""
+import pytest
+from fastapi.testclient import TestClient
+
+from internpilot.dashboard.app import create_app
+from internpilot.models import JobStatus
+
+pytestmark = pytest.mark.timeout(240)
+
+
+def _live(c):
+    c.settings.application.auto_submit = True
+    c.settings.application.dry_run = False
+    # Exercise every portal variant in one cycle: every eligible synthetic role auto-applies.
+    c.settings.matching.auto_apply_threshold = 65
+
+
+def test_full_cycle(container, submissions):
+    c = container
+    _live(c)
+    out = c.supervisor.run_cycle()
+    assert out["discovery"]["fetched"] == 12 and out["discovery"]["duplicates"] == 1
+    st = {j.company: j.status for j in c.db.list_jobs(limit=100)}
+    assert st["DeepThink Labs"] == JobStatus.REJECTED          # PhD
+    assert st["Maple Tech"] == JobStatus.REJECTED              # Canada
+    assert st["Brandly"] == JobStatus.REJECTED                 # marketing
+    assert st["Acme Robotics"] == JobStatus.SUBMITTED
+    assert st["Guarded Systems"] == JobStatus.NEEDS_HUMAN
+    assert st["Megacorp"] == JobStatus.NEEDS_LOGIN
+    assert st["Siliconix"] == JobStatus.NEEDS_INPUT
+    assert st["Gone Inc"] == JobStatus.EXPIRED
+    inj = next(j for j in c.db.list_jobs(limit=100) if j.company == "Sketchy Startup")
+    assert any(f.startswith("injection") for f in inj.flags)
+    for s in submissions():  # injected instructions never leak into what we send
+        assert "attacker@example.com" not in str(s) and "social security" not in str(s).lower()
+    # Answering the open question re-queues and completes the paused application next cycle.
+    for q in c.db.list_questions("open"):
+        c.db.answer_question(q.id, "Yes")
+    c.supervisor.run_cycle(discover=False)
+    assert c.db.get_job(next(j.id for j in c.db.list_jobs(limit=100) if j.company == "Siliconix")).status \
+        == JobStatus.SUBMITTED
+
+
+def test_daily_cap(container, submissions):
+    c = container
+    _live(c)
+    c.settings.application.max_per_day = 1
+    c.supervisor.run_cycle()
+    assert len(submissions()) == 1
+    assert any("Daily cap" in e["message"] for e in c.db.events())
+
+
+def test_dry_run_mode_submits_nothing(container, submissions):
+    c = container
+    c.settings.application.auto_submit = True
+    c.settings.application.dry_run = True
+    c.supervisor.run_cycle()
+    assert submissions() == []
+    assert c.db.job_counts().get("dry_run_ok", 0) >= 2
+
+
+def test_pause_and_emergency_stop(container, submissions):
+    c = container
+    _live(c)
+    c.supervisor.set_mode("paused")
+    assert c.supervisor.run_cycle() == {"mode": "paused"}
+    c.supervisor.set_mode("running")
+    c.settings.stop_file.write_text("stop")
+    assert c.supervisor.mode == "stopped" and c.supervisor.run_cycle() == {"mode": "stopped"}
+    c.supervisor.run_forever()  # returns immediately on stop
+    assert submissions() == []
+
+
+def test_dashboard_api(container):
+    c = container
+    c.supervisor.run_cycle(apply=False)
+    api = TestClient(create_app(c))
+    assert "InternPilot" in api.get("/").text
+    s = api.get("/api/stats").json()
+    assert s["total_jobs"] == 12 and s["mode"] == "running"
+    jobs = api.get("/api/jobs", params={"min_score": 0, "status": "queued_auto,queued_review"}).json()
+    assert jobs and all(j["score"] is not None for j in jobs)
+    jid = jobs[0]["id"]
+    assert api.get(f"/api/jobs/{jid}").json()["job"]["explanation"]
+    assert api.post(f"/api/jobs/{jid}/action", json={"action": "skip"}).json()["ok"]
+    assert c.db.get_job(jid).status == JobStatus.SKIPPED
+    assert api.get("/api/jobs", params={"q": "acme"}).json()
+    assert api.post("/api/control", json={"action": "pause"}).json()["mode"] == "paused"
+    assert api.post("/api/control", json={"action": "resume"}).json()["mode"] == "running"
+    assert "today_usd" in api.get("/api/usage").json()
+    assert isinstance(api.get("/api/events").json(), list)
+    assert api.get("/receipts/../../etc/passwd").status_code == 404

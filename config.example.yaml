@@ -1,0 +1,46 @@
+# Copy to config.yaml (git-ignored) and edit.
+data_dir: data
+profile_path: data/profile.yaml
+db_path: data/internpilot.db
+dashboard_port: 8765
+
+discovery:
+  interval_minutes: 60
+  # Official public job-board APIs. Board tokens are the slug in the careers URL,
+  # e.g. job-boards.greenhouse.io/<token>, jobs.lever.co/<company>, jobs.ashbyhq.com/<org>.
+  greenhouse_boards: [scaleai, moloco, samsungsemiconductor, addepar1, gusto, andurilindustries, lightmatter]
+  lever_companies: [palantir, zoox]
+  ashby_orgs: [notion, benchling, nooks, Etched]
+  import_files: []          # JSON lists of {title, company, location, apply_url, description}
+  runway:
+    enabled: false          # reads your own logged-in Runway session; check Runway's Terms first
+    min_match_pct: 85
+
+targets:
+  terms: [summer]
+  target_year: 2027
+  countries_allowed: [US]
+  preferred_locations: [Atlanta, San Francisco, San Jose, Santa Clara, Sunnyvale, Mountain View, Palo Alto,
+                        Seattle, Redmond, New York, Boston, Austin]
+  preferred_companies: []
+  excluded_companies: []
+  interests: [swe, ai_ml, embedded, firmware, computer_engineering, hardware, robotics, semiconductor, systems, backend]
+
+matching:
+  auto_apply_threshold: 80
+  review_threshold: 65
+  use_llm: true
+
+application:
+  auto_submit: false        # master switch for real submissions
+  dry_run: true             # fill + screenshot only
+  max_per_day: 25
+  min_seconds_between: 60
+  headless: true
+  resume_path: data/resume.pdf
+  attestations: use_kb      # 'pause' to always ask before certifying anything
+
+llm:
+  provider: anthropic       # or 'none' for fully deterministic operation
+  model: claude-opus-5-5
+  daily_budget_usd: 3.0

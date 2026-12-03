@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>InternPilot</title>
+<style>
+:root{--bg:#f7f7f5;--panel:#fff;--ink:#1d1d1f;--muted:#6b6b70;--line:#e6e6e3;--accent:#2f5bea;--good:#1f8a4c;
+--warn:#b26b00;--bad:#c23b3b;--chip:#f0f0ed;--shadow:0 1px 2px rgba(0,0,0,.05)}
+@media (prefers-color-scheme:dark){:root{--bg:#141416;--panel:#1c1c1f;--ink:#ececee;--muted:#9a9aa2;--line:#2c2c31;
+--accent:#7c9bff;--good:#46c27d;--warn:#e0a03a;--bad:#ef6b6b;--chip:#26262b;--shadow:none}}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,sans-serif;
+background:var(--bg);color:var(--ink)}
+header{display:flex;align-items:center;gap:16px;padding:14px 24px;border-bottom:1px solid var(--line);
+background:var(--panel);position:sticky;top:0;z-index:5}
+h1{font-size:17px;margin:0;letter-spacing:-.01em}h1 span{color:var(--muted);font-weight:400}
+.mode{font-size:12px;padding:3px 9px;border-radius:99px;background:var(--chip)}
+.mode.running{color:var(--good)}.mode.paused{color:var(--warn)}.mode.stopped{color:var(--bad)}
+.spacer{flex:1}button{font:inherit;border:1px solid var(--line);background:var(--panel);color:var(--ink);
+border-radius:8px;padding:6px 12px;cursor:pointer}button:hover{border-color:var(--accent)}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}button.danger{color:var(--bad)}
+nav{display:flex;gap:4px;padding:10px 24px 0}nav a{padding:8px 12px;border-radius:8px 8px 0 0;color:var(--muted);
+cursor:pointer;text-decoration:none}nav a.on{color:var(--ink);background:var(--panel);border:1px solid var(--line);
+border-bottom-color:var(--panel)}main{padding:0 24px 40px}.page{display:none}.page.on{display:block}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:16px 0}
+.tile{padding:14px 16px}.tile .v{font-size:26px;font-weight:600;letter-spacing:-.02em}.tile .k{color:var(--muted);font-size:12px}
+.grid2{display:grid;grid-template-columns:1.3fr 1fr;gap:16px}@media(max-width:900px){.grid2{grid-template-columns:1fr}}
+.panel h2{font-size:13px;margin:0;padding:12px 16px;border-bottom:1px solid var(--line);color:var(--muted);
+font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+.feed{max-height:460px;overflow:auto;padding:4px 0}.ev{padding:6px 16px;display:flex;gap:10px;font-size:13px}
+.ev time{color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}.ev .ag{color:var(--muted);width:78px;flex:none}
+.ev.warn .m{color:var(--warn)}.ev.error .m{color:var(--bad)}
+.filters{display:flex;flex-wrap:wrap;gap:8px;padding:12px 16px;border-bottom:1px solid var(--line)}
+input,select{font:inherit;padding:6px 9px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink)}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);
+vertical-align:top}th{font-size:12px;color:var(--muted);font-weight:500}tr.click{cursor:pointer}tr.click:hover{background:var(--chip)}
+.chip{display:inline-block;padding:2px 8px;border-radius:99px;background:var(--chip);font-size:12px;white-space:nowrap}
+.s-submitted,.s-dry_run_ok{color:var(--good)}.s-needs_input,.s-needs_human,.s-needs_login,.s-queued_review{color:var(--warn)}
+.s-failed,.s-rejected{color:var(--bad)}.s-queued_auto{color:var(--accent)}
+.score{font-variant-numeric:tabular-nums;font-weight:600}.muted{color:var(--muted)}.small{font-size:12px}
+.drawer{position:fixed;top:0;right:0;width:min(560px,100%);height:100%;background:var(--panel);border-left:1px solid var(--line);
+transform:translateX(100%);transition:transform .2s;z-index:10;overflow:auto;padding:20px}.drawer.on{transform:none}
+.bar{height:8px;background:var(--chip);border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;background:var(--accent)}
+.brow{display:grid;grid-template-columns:110px 1fr 54px;gap:10px;align-items:center;margin:6px 0;font-size:13px}
+.q{padding:14px 16px;border-bottom:1px solid var(--line)}.q textarea{width:100%;min-height:60px;font:inherit;padding:8px;
+border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);margin:8px 0}
+.empty{padding:28px;text-align:center;color:var(--muted)}a{color:var(--accent)}
+.banner{margin:16px 0 0;padding:10px 14px;border-radius:10px;background:var(--chip);font-size:13px}
+</style>
+</head>
+<body>
+<header>
+  <h1>InternPilot <span>autonomous internship agent</span></h1>
+  <span id="mode" class="mode">…</span><span id="activity" class="muted small"></span>
+  <div class="spacer"></div>
+  <button onclick="ctl('run_now')">Run now</button>
+  <button onclick="ctl('resume')" class="primary">Start / Resume</button>
+  <button onclick="ctl('pause')">Pause</button>
+  <button onclick="if(confirm('Emergency stop the agent?'))ctl('stop')" class="danger">Stop</button>
+</header>
+<nav id="nav"></nav>
+<main>
+  <section class="page" id="p-overview">
+    <div id="banner"></div>
+    <div class="tiles" id="tiles"></div>
+    <div class="grid2">
+      <div class="panel"><h2>Live activity</h2><div class="feed" id="feed"></div></div>
+      <div class="panel"><h2>Top matches waiting</h2><div id="topq"></div></div>
+    </div>
+  </section>
+  <section class="page" id="p-jobs"><div class="panel" style="margin-top:16px">
+    <div class="filters">
+      <input id="f-q" placeholder="Search role, company, location" style="flex:1;min-width:200px">
+      <select id="f-status"><option value="">All statuses</option></select>
+      <input id="f-min" type="number" placeholder="Min score" style="width:100px">
+      <select id="f-days"><option value="">Any time</option><option value="1">24h</option><option value="7">7 days</option><option value="30">30 days</option></select>
+      <select id="f-order"><option value="score DESC">Best match</option><option value="discovered_at DESC">Newest</option><option value="company ASC">Company</option></select>
+    </div>
+    <table><thead><tr><th>Score</th><th>Role</th><th>Company</th><th>Location</th><th>Status</th><th>ATS</th></tr></thead>
+    <tbody id="jobs"></tbody></table></div></section>
+  <section class="page" id="p-apps"><div class="panel" style="margin-top:16px">
+    <table><thead><tr><th>When</th><th>Role</th><th>Status</th><th>Confirmation</th><th>Receipt</th><th>Detail</th></tr></thead>
+    <tbody id="apps"></tbody></table></div></section>
+  <section class="page" id="p-needs"><div class="grid2" style="margin-top:16px">
+    <div class="panel"><h2>Questions only you can answer</h2><div id="qs"></div></div>
+    <div class="panel"><h2>Verification / sign-in needed</h2><div id="human"></div></div></div></section>
+  <section class="page" id="p-usage"><div class="tiles" id="usage"></div>
+    <div class="panel"><h2>Knowledge base (verified answers)</h2><table><tbody id="kb"></tbody></table></div></section>
+</main>
+<aside class="drawer" id="drawer"></aside>
+<script>
+const $=s=>document.querySelector(s);const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const api=(p,o)=>fetch(p,o).then(r=>r.json());const post=(p,b)=>api(p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
+const PAGES=[['overview','Overview'],['jobs','Internships'],['apps','Applications'],['needs','Needs you'],['usage','Usage & KB']];
+const STATUSES=['queued_auto','queued_review','submitted','dry_run_ok','needs_input','needs_human','needs_login','failed','rejected','skipped','expired','duplicate','new'];
+let page='overview',lastEv=0;
+$('#nav').innerHTML=PAGES.map(([k,l])=>`<a data-p="${k}">${l}</a>`).join('');
+document.querySelectorAll('nav a').forEach(a=>a.onclick=()=>show(a.dataset.p));
+$('#f-status').innerHTML+=STATUSES.map(s=>`<option>${s}</option>`).join('');
+['#f-q','#f-status','#f-min','#f-days','#f-order'].forEach(s=>$(s).oninput=loadJobs);
+function show(p){page=p;document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('on',a.dataset.p===p));
+ document.querySelectorAll('.page').forEach(s=>s.classList.toggle('on',s.id==='p-'+p));refresh()}
+const chip=s=>`<span class="chip s-${s}">${s.replace(/_/g,' ')}</span>`;
+const t=iso=>iso?new Date(iso).toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}):'';
+async function ctl(a){await post('/api/control',{action:a});refresh()}
+async function stats(){const s=await api('/api/stats');$('#mode').textContent=s.mode;$('#mode').className='mode '+s.mode;
+ $('#activity').textContent=s.activity&&s.activity!=='idle'?'· '+s.activity+'…':'';
+ const j=s.jobs;const tiles=[['Discovered',s.total_jobs],['Queued to apply',j.queued_auto||0],['For review',j.queued_review||0],
+ ['Submitted',s.submitted],['Dry-run fills',s.dry_runs],['Needs you',(s.open_questions)+(j.needs_human||0)+(j.needs_login||0)],
+ ['Failed',s.failed],['Rejected (ineligible)',j.rejected||0]];
+ $('#tiles').innerHTML=tiles.map(([k,v])=>`<div class="panel tile"><div class="v">${v}</div><div class="k">${k}</div></div>`).join('');
+ const st=s.settings;$('#banner').innerHTML=`<div class="banner">${st.auto_submit&&!st.dry_run?'<b>Live mode</b>: applications at or above '+st.auto_threshold+' are submitted automatically (max '+st.max_per_day+'/day).':'<b>Dry-run mode</b>: forms are filled and screenshotted but never submitted. Set <code>application.auto_submit: true</code> and <code>dry_run: false</code> to go live.'} LLM: ${esc(st.llm)} ${esc(st.model)} · budget $${st.daily_budget_usd}/day</div>`}
+async function feed(){const ev=await api('/api/events?limit=120');$('#feed').innerHTML=ev.map(e=>`<div class="ev ${e.level}"><time>${t(e.ts)}</time><span class="ag">${esc(e.agent)}</span><span class="m">${esc(e.message)}</span></div>`).join('')||'<div class="empty">No activity yet</div>';
+ const q=await api('/api/jobs?status=queued_auto,queued_review&limit=8');
+ $('#topq').innerHTML=q.length?'<table>'+q.map(j=>`<tr class="click" onclick="openJob('${j.id}')"><td class="score">${Math.round(j.score)}</td><td>${esc(j.title)}<div class="muted small">${esc(j.company)}</div></td><td>${chip(j.status)}</td></tr>`).join('')+'</table>':'<div class="empty">Queue is empty</div>'}
+async function loadJobs(){const p=new URLSearchParams();const v=s=>$(s).value;if(v('#f-q'))p.set('q',v('#f-q'));if(v('#f-status'))p.set('status',v('#f-status'));
+ if(v('#f-min'))p.set('min_score',v('#f-min'));if(v('#f-days'))p.set('days',v('#f-days'));p.set('order',v('#f-order'));
+ const js=await api('/api/jobs?'+p);$('#jobs').innerHTML=js.map(j=>`<tr class="click" onclick="openJob('${j.id}')"><td class="score">${j.score==null?'–':Math.round(j.score)}</td><td>${esc(j.title)}</td><td>${esc(j.company)}</td><td class="muted">${esc(j.location)}</td><td>${chip(j.status)}</td><td class="muted small">${esc(j.ats)}</td></tr>`).join('')||'<tr><td colspan=6 class="empty">No internships match these filters</td></tr>'}
+async function loadApps(){const a=await api('/api/applications');$('#apps').innerHTML=a.map(x=>{const shot=(x.screenshots||[]).slice(-1)[0];
+ return `<tr class="click" onclick="openJob('${x.job_id}')"><td class="muted">${t(x.started_at)}</td><td>${esc(x.title)}<div class="muted small">${esc(x.company)}</div></td><td>${chip(x.status)}${x.dry_run?' <span class="muted small">dry run</span>':''}</td><td>${esc(x.confirmation||'')}</td><td>${shot?`<a target="_blank" href="/receipts/${shot.split('/').pop()}" onclick="event.stopPropagation()">screenshot</a>`:''}</td><td class="muted small">${esc(x.error||'')}</td></tr>`}).join('')||'<tr><td colspan=6 class="empty">No applications yet</td></tr>'}
+async function loadNeeds(){const qs=await api('/api/questions');$('#qs').innerHTML=qs.map(q=>`<div class="q"><div><b>${esc(q.question)}</b></div><div class="muted small">${esc(q.company)} · ${esc(q.reason)}${q.options.length?' · options: '+esc(q.options.join(' | ')):''}</div>
+ <textarea id="a${q.id}" placeholder="Your answer is saved to the knowledge base and reused on every future application"></textarea><button class="primary" onclick="answer(${q.id})">Save answer</button></div>`).join('')||'<div class="empty">Nothing needs an answer</div>';
+ const h=await api('/api/jobs?status=needs_human,needs_login');$('#human').innerHTML=h.map(j=>`<div class="q"><b>${esc(j.title)}</b><div class="muted small">${esc(j.company)} · ${chip(j.status)}</div><button onclick="act('${j.id}','human')">Open browser for me</button> <button onclick="act('${j.id}','retry')">Retry</button> <button onclick="act('${j.id}','skip')">Skip</button></div>`).join('')||'<div class="empty">No challenges waiting</div>'}
+async function loadUsage(){const u=await api('/api/usage');$('#usage').innerHTML=[['Spent today','$'+u.today_usd.toFixed(3)],['Daily budget','$'+u.budget_usd],['LLM calls today',u.today_calls],['Input tokens today',u.today_input_tokens.toLocaleString()],['Output tokens today',u.today_output_tokens.toLocaleString()],['All-time spend','$'+u.total_usd.toFixed(3)]].map(([k,v])=>`<div class="panel tile"><div class="v">${v}</div><div class="k">${k}</div></div>`).join('');
+ const kb=await api('/api/kb');$('#kb').innerHTML=kb.map(k=>`<tr><td>${esc(k.question)}</td><td>${esc(k.answer)}</td><td class="muted small">${esc(k.source)}</td></tr>`).join('')||'<tr><td class="empty">Answers you give are stored here and reused</td></tr>'}
+async function answer(id){const v=$('#a'+id).value;if(!v.trim())return;await post('/api/questions/'+id,{answer:v});loadNeeds()}
+async function act(id,a){await post(`/api/jobs/${id}/action`,{action:a});refresh();if($('#drawer').classList.contains('on'))openJob(id)}
+async function openJob(id){const {job:j,applications:a}=await api('/api/jobs/'+id);const W={skills:30,experience:25,education:20,interests:15,location:5,recency:5};
+ const bars=Object.entries(j.score_breakdown||{}).map(([k,v])=>`<div class="brow"><span>${k}</span><div class="bar"><i style="width:${100*v/W[k]}%"></i></div><span class="muted">${v}/${W[k]}</span></div>`).join('');
+ $('#drawer').innerHTML=`<button onclick="$('#drawer').classList.remove('on')" style="float:right">Close</button><h2 style="margin:0 0 4px">${esc(j.title)}</h2>
+ <div class="muted">${esc(j.company)} · ${esc(j.location)} · ${chip(j.status)}</div><p><a target="_blank" href="${esc(j.apply_url||j.url)}">Open posting ↗</a> <span class="muted small">via ${esc(j.source)} · ${esc(j.ats)}</span></p>
+ <h3>Match ${j.score==null?'–':Math.round(j.score)}/100</h3>${bars}<p class="small">${esc(j.explanation)}</p>${j.flags.length?`<p class="small" style="color:var(--warn)">Flags: ${esc(j.flags.join(', '))}</p>`:''}
+ ${['submitted','applying','expired','duplicate'].includes(j.status) ? '' :
+   `<p><button class="primary" onclick="act('${j.id}','approve')">Approve & apply</button> <button onclick="act('${j.id}','skip')">Skip</button></p>`}
+ <h3>Applications</h3>${a.map(x=>`<div class="small" style="margin-bottom:10px">${t(x.started_at)} ${chip(x.status)} ${esc(x.error||'')} ${(x.screenshots||[]).map(s=>`<a target=_blank href="/receipts/${s.split('/').pop()}">screenshot</a>`).join(' ')}
+ <details><summary>${Object.keys(x.answers||{}).length} fields entered</summary>${Object.entries(x.answers||{}).map(([k,v])=>`<div><span class="muted">${esc(k)}:</span> ${esc(v)}</div>`).join('')}</details></div>`).join('')||'<p class="muted">None yet</p>'}
+ <h3>Description</h3><div class="small" style="white-space:pre-wrap">${esc(j.description.slice(0,6000))}</div>`;$('#drawer').classList.add('on')}
+function refresh(){stats();({overview:feed,jobs:loadJobs,apps:loadApps,needs:loadNeeds,usage:loadUsage})[page]()}
+show('overview');setInterval(refresh,4000);
+</script>
+</body>
+</html>

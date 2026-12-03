@@ -1,0 +1,12 @@
+data/
+config.yaml
+.env
+*.pdf
+*.docx
+*.db
+storage_state*.json
+browser_profile/
+.venv/
+.git/
+__pycache__/
+.pytest_cache/

@@ -1,0 +1,133 @@
+"""Typed configuration loaded from YAML, with environment-variable overrides.
+
+Every threshold and limit the agent uses lives here so behaviour is auditable and
+changeable without touching code.
+"""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import Literal
+
+import yaml
+from pydantic import BaseModel, Field
+
+
+class RunwayConfig(BaseModel):
+    """Runway (app.joinrunway.io) has no public API. This source reads the explore
+    page from *your own* logged-in browser session. Off by default: review
+    Runway's Terms before enabling it."""
+
+    enabled: bool = False
+    start_url: str = "https://app.joinrunway.io/explore"
+    max_rows: int = 300
+    min_match_pct: int = 85
+
+
+class DiscoveryConfig(BaseModel):
+    interval_minutes: int = 60
+    greenhouse_boards: list[str] = Field(default_factory=list)
+    lever_companies: list[str] = Field(default_factory=list)
+    ashby_orgs: list[str] = Field(default_factory=list)
+    import_files: list[str] = Field(default_factory=list)
+    fixture_url: str | None = None  # simulated portal job feed (demo/tests)
+    runway: RunwayConfig = Field(default_factory=RunwayConfig)
+    title_must_match: str = r"\b(intern|interns|internship|co-?op)\b"
+    max_age_days: int = 60
+    request_timeout_s: float = 20.0
+
+
+class TargetsConfig(BaseModel):
+    terms: list[str] = Field(default_factory=lambda: ["summer"])
+    target_year: int = 2027
+    countries_allowed: list[str] = Field(default_factory=lambda: ["US"])
+    preferred_locations: list[str] = Field(default_factory=list)
+    preferred_companies: list[str] = Field(default_factory=list)
+    excluded_companies: list[str] = Field(default_factory=list)
+    # Ordered interest categories; earlier = stronger preference.
+    interests: list[str] = Field(default_factory=lambda: ["swe", "ai_ml", "embedded", "hardware"])
+
+
+class MatchingConfig(BaseModel):
+    auto_apply_threshold: int = 80
+    review_threshold: int = 65
+    use_llm: bool = True
+    llm_band_low: int = 55   # LLM review only for scores in [low, high]
+    llm_band_high: int = 92
+    max_llm_adjust: int = 10
+
+
+class ApplicationConfig(BaseModel):
+    auto_submit: bool = False      # master switch for real submissions
+    dry_run: bool = True           # fill forms, screenshot, never click submit
+    max_per_day: int = 25
+    min_seconds_between: int = 60
+    headless: bool = True
+    resume_path: str = "data/resume.pdf"
+    page_timeout_ms: int = 30_000
+    max_form_steps: int = 12
+    attestations: Literal["pause", "use_kb"] = "use_kb"
+    human_wait_minutes: int = 15
+
+
+class LLMConfig(BaseModel):
+    provider: Literal["anthropic", "none"] = "anthropic"
+    model: str = "claude-opus-5-5"
+    scoring_effort: str = "low"
+    writing_effort: str = "medium"
+    daily_budget_usd: float = 3.0
+    input_per_mtok: float = 4.0
+    output_per_mtok: float = 20.0
+
+
+class Settings(BaseModel):
+    data_dir: str = "data"
+    profile_path: str = "data/profile.yaml"
+    db_path: str = "data/internpilot.db"
+    dashboard_host: str = "127.0.0.1"
+    dashboard_port: int = 8765
+    discovery: DiscoveryConfig = Field(default_factory=DiscoveryConfig)
+    targets: TargetsConfig = Field(default_factory=TargetsConfig)
+    matching: MatchingConfig = Field(default_factory=MatchingConfig)
+    application: ApplicationConfig = Field(default_factory=ApplicationConfig)
+    llm: LLMConfig = Field(default_factory=LLMConfig)
+
+    # ---- derived paths -------------------------------------------------
+    @property
+    def data_path(self) -> Path:
+        p = Path(self.data_dir)
+        p.mkdir(parents=True, exist_ok=True)
+        return p
+
+    @property
+    def receipts_dir(self) -> Path:
+        p = self.data_path / "receipts"
+        p.mkdir(parents=True, exist_ok=True)
+        return p
+
+    @property
+    def storage_state_path(self) -> Path:
+        return self.data_path / "storage_state.json"
+
+    @property
+    def stop_file(self) -> Path:
+        return self.data_path / "STOP"
+
+
+def load_settings(path: str | os.PathLike | None = None) -> Settings:
+    """Load settings from YAML (default: $INTERNPILOT_CONFIG or ./config.yaml)."""
+    path = path or os.environ.get("INTERNPILOT_CONFIG") or "config.yaml"
+    data: dict = {}
+    if Path(path).exists():
+        data = yaml.safe_load(Path(path).read_text()) or {}
+    s = Settings.model_validate(data)
+    # Environment overrides for the switches people flip most.
+    if os.environ.get("INTERNPILOT_DRY_RUN") in {"0", "false", "False"}:
+        s.application.dry_run = False
+    if os.environ.get("INTERNPILOT_DRY_RUN") in {"1", "true", "True"}:
+        s.application.dry_run = True
+    if os.environ.get("INTERNPILOT_LLM", "").lower() in {"none", "off", "0", "false"}:
+        s.llm.provider = "none"
+    if os.environ.get("INTERNPILOT_DASHBOARD_HOST"):
+        s.dashboard_host = os.environ["INTERNPILOT_DASHBOARD_HOST"]
+    return s

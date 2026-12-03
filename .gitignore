@@ -1,0 +1,31 @@
+# ---- Personal data: NEVER commit ----
+data/
+!data/.gitkeep
+config.yaml
+.env
+*.pdf
+*.docx
+storage_state*.json
+browser_profile/
+receipts/
+*.db
+*.db-journal
+*.sqlite
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+
+# Playwright
+test-results/
+playwright-report/

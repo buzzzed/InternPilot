@@ -1,0 +1,72 @@
+# SYNTHETIC candidate used for the demo and tests. Not a real person.
+# Copy to data/profile.yaml and replace with your own verified facts.
+personal:
+  first_name: Alex
+  last_name: Rivera
+  email: alex.rivera@example.edu
+  phone: "555-010-0199"
+  current_location: Atlanta, GA
+  address: {street: "100 Example Ave", city: Atlanta, state: Georgia, state_abbr: GA, zip: "30332", country: United States}
+  links:
+    linkedin: https://www.linkedin.com/in/alex-rivera-example
+    github: https://github.com/alex-rivera-example
+
+work_authorization:
+  authorized_us: true
+  us_citizen: true
+  needs_sponsorship: false
+  has_clearance: false
+  willing_to_relocate: true
+  over_18: true
+
+eeo:                      # optional; omit any field to answer "decline"
+  gender: Female
+  race: null
+  hispanic_latino: null
+  veteran: false
+  disability: null
+
+education:
+  - school: Example Institute of Technology
+    degree: Bachelor of Science
+    major: Computer Engineering
+    start: Aug 2025
+    end: May 2029
+    grad_month: May
+    grad_year: 2029
+    current: true
+    coursework: [Digital Design, Data Structures, Embedded Systems]
+
+experience:
+  - title: Software Engineering Intern
+    company: Example Firmware Co
+    start: May 2024
+    end: Aug 2024
+    bullets:
+      - Wrote Python tools that parsed and summarized 200,000 test log records for firmware engineers.
+
+projects:
+  - name: SensorBot
+    tech: [Python, Raspberry Pi, I2C]
+    bullets:
+      - Built a Raspberry Pi robot that reads an I2C light sensor and streams readings to a FastAPI dashboard.
+  - name: DocChat
+    tech: [Python, FastAPI, Claude API, SQLite]
+    bullets:
+      - Built a retrieval-augmented question answering app over course notes with cited answers.
+
+skills:
+  languages: [Python, C, C++, Java, Verilog]
+  frameworks: [FastAPI, Git, Linux, SQLite]
+  ai_ml: [LLM agents, RAG pipelines, Claude API]
+  hardware: [Raspberry Pi, FPGA, I2C, GPIO]
+
+summary: Computer engineering student who builds AI agents and embedded hardware projects.
+
+preferences:
+  start_date: May 2027
+  hear_about: Online job board
+
+answers:   # verified answers reused across applications
+  - q: Are you at least 18 years of age?
+    a: "Yes"

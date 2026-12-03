@@ -1,0 +1,417 @@
+"""Generic form understanding and filling (works across ATS vendors).
+
+`scan_fields` tags every visible form control with a `data-ip-id` attribute and
+returns a normalized description (label, type, required, options). `FormFiller`
+decides a value for each field from verified sources and enters it.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable
+
+from ..agents.profile import Answer, ProfileAgent, choose_option
+from ..agents.responses import ResponseAgent
+from ..models import Job
+
+SCAN_JS = r"""
+() => {
+  const vis = el => {
+    if (!el) return false;
+    const st = getComputedStyle(el);
+    if (st.display === 'none' || st.visibility === 'hidden') return false;
+    const r = el.getBoundingClientRect();
+    // file inputs are often visually hidden behind a styled button
+    return (r.width > 0 && r.height > 0) || el.type === 'file';
+  };
+  const clean = s => (s || '').replace(/\s+/g, ' ').replace(/\s*\*\s*$/, ' *').trim();
+  const textOf = el => el ? clean(el.innerText || el.textContent) : '';
+  const labelFor = el => {
+    if (el.getAttribute('aria-labelledby')) {
+      const t = el.getAttribute('aria-labelledby').split(/\s+/).map(i => textOf(document.getElementById(i))).join(' ');
+      if (t.trim()) return t;
+    }
+    if (el.id) {
+      const l = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
+      if (l && textOf(l)) return textOf(l);
+    }
+    const wrap = el.closest('label');
+    if (wrap && textOf(wrap)) return textOf(wrap);
+    if (el.getAttribute('aria-label')) return clean(el.getAttribute('aria-label'));
+    let c = el.parentElement;
+    for (let i = 0; i < 5 && c; i++, c = c.parentElement) {
+      const l = c.querySelector('label, legend, .label, [class*="label"], [class*="question"]');
+      if (l && !l.contains(el) && textOf(l)) return textOf(l);
+    }
+    return clean(el.getAttribute('placeholder') || el.name || '');
+  };
+  const groupLabel = el => {
+    const fs = el.closest('fieldset');
+    if (fs) { const lg = fs.querySelector('legend'); if (lg && textOf(lg)) return textOf(lg); }
+    const rg = el.closest('[role=radiogroup], [role=group]');
+    if (rg) {
+      const lb = rg.getAttribute('aria-labelledby');
+      if (lb && document.getElementById(lb)) return textOf(document.getElementById(lb));
+      if (rg.getAttribute('aria-label')) return clean(rg.getAttribute('aria-label'));
+    }
+    // An option's own text (e.g. the "Yes" span inside <label><input> Yes</label>) is never the question.
+    const isOptionText = l => { const lb = l.closest('label'); return !!(lb && lb.querySelector('input')) ||
+                                                                  !!l.querySelector('input'); };
+    let c = el.parentElement;
+    for (let i = 0; i < 7 && c; i++, c = c.parentElement) {
+      const inputs = c.querySelectorAll(`input[name="${CSS.escape(el.name)}"]`);
+      if (inputs.length > 1 || i > 2) {
+        for (const q of ['legend, [class*="label"]:not(label), [class*="question"], [class*="prompt"]',
+                         'label, p, span, div']) {
+          const l = [...c.querySelectorAll(q)].find(x => !x.contains(el) && !isOptionText(x) && textOf(x)
+                                                        && textOf(x).length < 400);
+          if (l) return textOf(l);
+        }
+      }
+    }
+    return clean(el.name);
+  };
+  const entryOf = el => el.closest('fieldset, [class*="field-entry"], [class*="fieldEntry"], [class*="application-question"], .field');
+  const reqByClass = el => { const e = entryOf(el); if (!e) return false;
+                             const t = e.querySelector('label, legend, [class*="title"], [class*="label"]');
+                             return !!(t && /(^|[\s_-])_?required/i.test(t.className || '')); };
+  const isReq = (el, label) => !!(el.required || el.getAttribute('aria-required') === 'true' || /[*✱]\s*$/.test(label)
+                                 || /\(required\)/i.test(label) || reqByClass(el));
+  const entryLabel = e => { const t = e && e.querySelector('legend, label, [class*="title"], [class*="question-label"]');
+                            return t ? textOf(t) : ''; };
+  let n = parseInt(document.body.dataset.ipNext || '0');
+  const tag = el => { if (!el.dataset.ipId) { el.dataset.ipId = String(++n); } return el.dataset.ipId; };
+  const fields = [], groups = {};
+  const els = document.querySelectorAll('input, select, textarea');
+  for (const el of els) {
+    const type = (el.getAttribute('type') || el.tagName).toLowerCase();
+    if (['hidden', 'submit', 'button', 'reset', 'image', 'search'].includes(type)) continue;
+    if (!vis(el) || el.disabled || el.readOnly && el.getAttribute('role') !== 'combobox') continue;
+    // shadow inputs that custom dropdowns use only for native validation (e.g. Greenhouse .requiredInput)
+    if (type !== 'file' && (el.getAttribute('aria-hidden') === 'true' || /requiredInput/.test(el.className))) continue;
+    const entry = entryOf(el);
+    const boxesInEntry = type === 'checkbox' && entry ? entry.querySelectorAll('input[type=checkbox]').length : 0;
+    if (type === 'radio' || (type === 'checkbox' && el.name && document.querySelectorAll(`input[type=checkbox][name="${CSS.escape(el.name)}"]`).length > 1)
+        || boxesInEntry > 1) {
+      if (entry && !entry.dataset.ipEntry) entry.dataset.ipEntry = String(++n);
+      const key = boxesInEntry > 1 ? 'cbentry:' + entry.dataset.ipEntry : type + ':' + (el.name || tag(el));
+      const optLabel = labelFor(el);
+      if (!groups[key]) {
+        const gl = (boxesInEntry > 1 && entryLabel(entry)) || groupLabel(el);
+        groups[key] = {id: tag(el), kind: type === 'radio' ? 'radio' : 'checkbox_group', label: gl,
+                       required: isReq(el, gl), options: [], option_ids: [], value: null};
+        fields.push(groups[key]);
+      }
+      groups[key].options.push(optLabel); groups[key].option_ids.push(tag(el));
+      if (el.checked) groups[key].value = optLabel;
+      if (el.required) groups[key].required = true;
+      continue;
+    }
+    let label = labelFor(el);
+    if (type === 'file' && /^(attach|upload|browse|choose( a)? file|select file|drop files?)/i.test(label)) {
+      // the nearest label is the button text: use the group's heading plus the input's id/name
+      let c = el.parentElement, g = '';
+      for (let i = 0; i < 6 && c && !g; i++, c = c.parentElement) {
+        const l = c.querySelector('label, legend, .label, [class*="label"], [id$="-label"]');
+        if (l && !/^(attach|upload|browse)/i.test(textOf(l)) && textOf(l)) g = textOf(l);
+      }
+      label = [g, el.id || el.name].filter(Boolean).join(' ') || label;
+    }
+    const f = {id: tag(el), kind: type, label, required: isReq(el, label), options: [], option_ids: [],
+               value: type === 'checkbox' ? el.checked : (el.value || '')};
+    if (el.tagName === 'SELECT') { f.kind = 'select'; f.options = [...el.options].map(o => clean(o.text)); }
+    if (el.getAttribute('role') === 'combobox' && el.tagName === 'INPUT') {
+      f.kind = 'combobox';
+      const sv = el.closest('[class*="select"], [class*="container"]');
+      const shown = sv ? sv.querySelector('[class*="singleValue"], [class*="single-value"]') : null;
+      if (shown) f.value = textOf(shown);
+    }
+    if (el.tagName === 'TEXTAREA') f.kind = 'textarea';
+    fields.push(f);
+  }
+  // Questions answered by clicking one of a few buttons (e.g. Ashby's Yes / No toggles).
+  const seenParents = new Set();
+  for (const b of document.querySelectorAll('button')) {
+    const par = b.parentElement;
+    if (!par || seenParents.has(par)) continue;
+    seenParents.add(par);
+    const btns = [...par.children].filter(x => x.tagName === 'BUTTON');
+    if (btns.length < 2 || btns.length > 5 || par.querySelector('input:not([tabindex="-1"]):not([type=hidden]), select, textarea')) continue;
+    const texts = btns.map(x => textOf(x));
+    if (!texts.every(t => t && t.length <= 25) || !vis(par)) continue;
+    if (!texts.some(t => /^(yes|no)$/i.test(t))) continue;
+    const e = entryOf(par) || par.parentElement;
+    const label = entryLabel(e) || textOf(par.previousElementSibling);
+    if (!label) continue;
+    const sel = btns.find(x => x.getAttribute('aria-pressed') === 'true' || /(active|selected|checked)/i.test(x.className));
+    const t0 = e && e.querySelector('label, legend, [class*="title"]');
+    fields.push({id: tag(par), kind: 'buttons', label, options: texts, option_ids: btns.map(tag),
+                 required: /[*✱]\s*$/.test(label) || !!(t0 && /(^|[\s_-])_?required/i.test(t0.className || '')),
+                 value: sel ? textOf(sel) : ''});
+  }
+  document.body.dataset.ipNext = String(n);
+  return fields;
+}
+"""
+
+BUTTONS_JS = r"""
+() => {
+  const vis = el => { const r = el.getBoundingClientRect(); const st = getComputedStyle(el);
+                      return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none'; };
+  let n = parseInt(document.body.dataset.ipNext || '0');
+  const out = [];
+  for (const el of document.querySelectorAll('button, input[type=submit], input[type=button], a[role=button], a')) {
+    if (!vis(el) || el.disabled) continue;
+    const text = (el.innerText || el.value || el.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim();
+    if (!text || text.length > 60) continue;
+    if (!el.dataset.ipId) el.dataset.ipId = 'b' + (++n);
+    out.push({id: el.dataset.ipId, text, type: (el.getAttribute('type') || '').toLowerCase(), tag: el.tagName.toLowerCase(),
+              href: el.getAttribute('href') || ''});
+  }
+  document.body.dataset.ipNext = String(n);
+  return out;
+}
+"""
+
+SUBMIT_RX = re.compile(r"^(submit|submit application|submit my application|send application|apply|apply now|"
+                       r"complete application|finish|submit & apply)$", re.I)
+NEXT_RX = re.compile(r"^(next|continue|save and continue|save & continue|next step|proceed|review|"
+                     r"review application|next page)\b", re.I)
+APPLY_ENTRY_RX = re.compile(r"^(apply|apply now|apply for this job|apply for this position|apply to job|"
+                            r"i'?m interested|start application|apply manually|easy apply)$", re.I)
+
+
+@dataclass
+class Pending:
+    question: str
+    field_type: str
+    options: list[str]
+    reason: str
+
+
+@dataclass
+class FillReport:
+    filled: dict[str, str] = field(default_factory=dict)
+    pending: list[Pending] = field(default_factory=list)
+    skipped: list[str] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)
+
+    @property
+    def blocked(self) -> bool:
+        return bool(self.pending)
+
+
+def sel(fid: str) -> str:
+    return f'[data-ip-id="{fid}"]'
+
+
+class FormFiller:
+    def __init__(self, profile: ProfileAgent, responses: ResponseAgent, resume_path: str,
+                 attestation_policy: str = "use_kb", cover_letter_factory: Callable[[], Path | None] | None = None):
+        self.pa = profile
+        self.ra = responses
+        self.resume = resume_path
+        self.attest = attestation_policy
+        self.cover_factory = cover_letter_factory
+        self._cover: Path | None = None
+
+    # ------------------------------------------------------------ decisions
+    def decide(self, f: dict, job: Job) -> tuple[Answer | None, Pending | None]:
+        label = f.get("label") or ""
+        kind = f["kind"]
+        req = bool(f.get("required"))
+        lab = label.lower()
+
+        # Optional follow-ups ("If yes, what type of sponsorship?", "If you selected Other…") only apply to
+        # answers we did not give; leaving them blank is the truthful choice.
+        if not req and re.match(r"\W*(\(optional\)\s*)?(if (yes|so|other|applicable|not)|if you (selected|answered|chose)"
+                                r"|if \"[^\"]+\" or)", lab):
+            return None, None
+
+        if kind == "file":
+            if re.search(r"resume|cv\b|curriculum", lab) or (req and not re.search(r"cover|transcript|portfolio", lab)):
+                return Answer(self.resume, "profile"), None
+            if re.search(r"cover", lab):
+                if req and self.cover_factory:
+                    self._cover = self._cover or self.cover_factory()
+                    if self._cover:
+                        return Answer(str(self._cover), "llm"), None
+                return None, (Pending(label, kind, [], "upload") if req else None)
+            if re.search(r"transcript", lab):
+                kb = self.pa.kb_lookup("transcript file path")
+                if kb and Path(kb).exists():
+                    return Answer(kb, "kb"), None
+            return None, (Pending(label, kind, [], "upload") if req else None)
+
+        cls = self.ra.classify(label)
+        if kind == "checkbox":  # single checkbox
+            if cls == "attestation":
+                kb = self.pa.kb_lookup(label)
+                if kb and self.attest == "use_kb":
+                    return Answer("true" if kb.lower().startswith(("y", "i agree", "agree", "true")) else "false", "kb"), None
+                return None, (Pending(label, kind, ["Yes", "No"], "attestation") if req else None)
+            ans = self.pa.answer(label, kind, job.company)
+            if ans:
+                return Answer("true" if str(ans.value).lower().startswith("y") else "false", ans.source), None
+            return None, (Pending(label, kind, ["Yes", "No"], "unknown") if req else None)
+
+        # Long open-ended prompts must not be hijacked by a keyword rule
+        # (e.g. "...and what is your availability?" is not a start-date field).
+        if not (kind == "textarea" and cls == "open"):
+            ans = self.pa.answer(label, kind, job.company)
+            if ans is not None and ans.value not in ("", None):
+                return ans, None
+        if cls == "sensitive":
+            return None, (Pending(label, kind, f.get("options", []), "sensitive") if req else None)
+        if cls == "attestation":
+            kb = self.pa.kb_lookup(label)
+            if kb:
+                return Answer(kb, "kb"), None
+            return None, (Pending(label, kind, f.get("options", []), "attestation") if req else None)
+        if cls == "experience_yn":
+            yn = self.ra.experience_yes_no(label)
+            if yn:
+                return Answer(yn, "rule", [yn]), None
+        if cls == "open" and kind in {"textarea", "text"}:
+            if not req and kind == "text":
+                return None, None
+            if re.search(r"cover letter", lab) and not req:
+                return None, None
+            txt = self.ra.answer_open(label, job)
+            if txt:
+                return Answer(txt, "llm"), None
+        if not req:
+            return None, None
+        return None, Pending(label, kind, f.get("options", []), "unknown")
+
+    # ------------------------------------------------------------ entering values
+    def fill(self, page, job: Job, fields: list[dict]) -> FillReport:
+        rep = FillReport()
+        for f in fields:
+            label = f.get("label") or f"field {f['id']}"
+            if self._already_filled(f):
+                continue
+            try:
+                ans, pend = self.decide(f, job)
+            except Exception as e:  # noqa: BLE001
+                rep.errors.append(f"{label}: {e}")
+                continue
+            if pend:
+                rep.pending.append(pend)
+                continue
+            if ans is None:
+                rep.skipped.append(label)
+                continue
+            try:
+                entered = self._enter(page, f, ans)
+                if entered is None:
+                    if f.get("required"):
+                        rep.pending.append(Pending(label, f["kind"], f.get("options", []), "no_matching_option"))
+                    else:
+                        rep.skipped.append(label)
+                else:
+                    rep.filled[label] = entered
+            except Exception as e:  # noqa: BLE001
+                rep.errors.append(f"{label}: {type(e).__name__}: {str(e)[:150]}")
+                if f.get("required"):
+                    rep.pending.append(Pending(label, f["kind"], f.get("options", []), "fill_error"))
+        return rep
+
+    @staticmethod
+    def _already_filled(f: dict) -> bool:
+        v = f.get("value")
+        if f["kind"] in {"file", "checkbox"}:
+            return bool(v) and f["kind"] == "checkbox"
+        if f["kind"] == "select":
+            return bool(v) and not re.match(r"(?i)^(select|choose|--|please)", str(v)) and v not in ("", "0")
+        return bool(v)
+
+    def _enter(self, page, f: dict, ans: Answer) -> str | None:
+        kind = f["kind"]
+        loc = page.locator(sel(f["id"]))
+        if kind == "file":
+            loc.set_input_files(str(ans.value))
+            return Path(str(ans.value)).name
+        if kind == "checkbox":
+            want = str(ans.value) == "true"
+            if want:
+                loc.check(force=True)
+            return "checked" if want else "unchecked"
+        if kind == "select":
+            opt = choose_option(f["options"], ans)
+            if not opt:
+                return None
+            loc.select_option(label=opt)
+            return opt
+        if kind == "buttons":
+            opt = choose_option(f["options"], ans)
+            if not opt:
+                return None
+            page.locator(sel(f["option_ids"][f["options"].index(opt)])).click()
+            return opt
+        if kind == "radio":
+            opt = choose_option(f["options"], ans)
+            if not opt:
+                return None
+            idx = f["options"].index(opt)
+            page.locator(sel(f["option_ids"][idx])).check(force=True)
+            return opt
+        if kind == "checkbox_group":
+            wanted = ans.value if isinstance(ans.value, list) else [ans.value]
+            chosen = []
+            for w in wanted:
+                opt = choose_option(f["options"], Answer(w, ans.source, ans.candidates))
+                if opt:
+                    page.locator(sel(f["option_ids"][f["options"].index(opt)])).check(force=True)
+                    chosen.append(opt)
+            return ", ".join(chosen) or None
+        if kind == "combobox":
+            return self._combobox(page, loc, ans)
+        value = str(ans.value)
+        loc.fill(value)
+        return value if len(value) < 120 else value[:117] + "..."
+
+    def _combobox(self, page, loc, ans: Answer) -> str | None:
+        """React-select style dropdowns: open, read *this* dropdown's options, pick the best match."""
+        loc.click()
+        opts, texts = None, []
+        for _ in range(8):  # menus often render (or load) a moment after opening
+            page.wait_for_timeout(200)
+            opts = self._options_for(page, loc)
+            texts = [t.strip() for t in opts.all_inner_texts()] if opts.count() else []
+            if texts:
+                break
+        opt = choose_option(texts, ans) if texts and len(texts) <= 60 else None
+        if not opt:
+            # Long or async lists: type each candidate to filter, then match.
+            wanted = ([ans.value] if isinstance(ans.value, str) else list(ans.value)) + (ans.candidates or [])
+            for w in dict.fromkeys(str(x) for x in wanted):
+                loc.fill(w[:40])
+                page.wait_for_timeout(900)
+                opts = self._options_for(page, loc)
+                texts = [t.strip() for t in opts.all_inner_texts()]
+                opt = choose_option(texts, ans) if texts else None
+                if opt:
+                    break
+            else:
+                loc.fill("")
+        if not opt:
+            page.keyboard.press("Escape")
+            return None
+        opts.nth(texts.index(opt)).click()
+        page.wait_for_timeout(150)
+        return opt
+
+    @staticmethod
+    def _options_for(page, loc):
+        """Options belonging to the dropdown `loc` controls, never other listboxes on the page."""
+        lb = loc.get_attribute("aria-controls") or loc.get_attribute("aria-owns")
+        if lb:
+            return page.locator(f'[id="{lb}"] [role=option]')
+        iid = loc.get_attribute("id")
+        if iid:
+            scoped = page.locator(f'[id^="react-select-{iid}-option"]')
+            if scoped.count():
+                return scoped
+        return page.locator("[role=option]:visible")

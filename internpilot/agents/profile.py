@@ -1,0 +1,492 @@
+"""Candidate Profile Agent.
+
+Holds the single source of truth about the applicant. Everything the agent says
+about the candidate must trace back to this verified profile or to an answer the
+user gave and the knowledge base stored. Provides:
+
+* RAG retrieval over experience/project bullets
+* deterministic answers for common application fields
+* option matching for dropdowns/radios
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
+
+import yaml
+from pydantic import BaseModel, Field
+
+from ..db import Database, qkey
+from ..embeddings import SYNONYMS, cosine, embed, similarity
+
+
+class Address(BaseModel):
+    street: str = ""
+    city: str = ""
+    state: str = ""
+    state_abbr: str = ""
+    zip: str = ""
+    country: str = "United States"
+
+
+class Personal(BaseModel):
+    first_name: str
+    last_name: str
+    preferred_name: str = ""
+    email: str
+    phone: str = ""
+    address: Address = Field(default_factory=Address)
+    current_location: str = ""
+    pronouns: str = ""
+    links: dict[str, str] = Field(default_factory=dict)
+
+
+class WorkAuth(BaseModel):
+    authorized_us: bool = True
+    us_citizen: bool | None = None
+    needs_sponsorship: bool = False
+    has_clearance: bool = False
+    willing_to_relocate: bool | None = None
+    over_18: bool | None = None
+    willing_to_obtain_clearance: bool | None = None
+
+
+class EEO(BaseModel):
+    gender: str | None = None
+    race: str | None = None
+    hispanic_latino: bool | None = None
+    veteran: bool | None = None
+    disability: bool | None = None
+
+
+class Education(BaseModel):
+    school: str
+    degree: str
+    major: str
+    start: str = ""
+    end: str = ""
+    grad_month: str = ""
+    grad_year: int | None = None
+    gpa: str | None = None
+    current: bool = False
+    notes: list[str] = Field(default_factory=list)
+    coursework: list[str] = Field(default_factory=list)
+
+
+class Experience(BaseModel):
+    title: str
+    company: str
+    location: str = ""
+    start: str = ""
+    end: str = ""
+    bullets: list[str] = Field(default_factory=list)
+
+
+class Project(BaseModel):
+    name: str
+    tech: list[str] = Field(default_factory=list)
+    dates: str = ""
+    url: str = ""
+    bullets: list[str] = Field(default_factory=list)
+
+
+class Preferences(BaseModel):
+    start_date: str = ""
+    hear_about: str = "Online job board"
+    degree_level: str = "Bachelor's"
+    target_terms: list[str] = Field(default_factory=lambda: ["Summer 2027"])
+
+
+class HighSchool(BaseModel):
+    name: str | None = None
+    city: str | None = None
+    grad_year: int | None = None
+
+
+class KBEntry(BaseModel):
+    q: str
+    a: str
+
+
+class CandidateProfile(BaseModel):
+    personal: Personal
+    work_authorization: WorkAuth = Field(default_factory=WorkAuth)
+    eeo: EEO = Field(default_factory=EEO)
+    education: list[Education]
+    experience: list[Experience] = Field(default_factory=list)
+    projects: list[Project] = Field(default_factory=list)
+    skills: dict[str, list[str]] = Field(default_factory=dict)
+    interests: list[str] = Field(default_factory=list)
+    summary: str = ""
+    preferences: Preferences = Field(default_factory=Preferences)
+    high_school: HighSchool = Field(default_factory=HighSchool)
+    answers: list[KBEntry] = Field(default_factory=list)
+
+    @classmethod
+    def load(cls, path: str | Path) -> "CandidateProfile":
+        return cls.model_validate(yaml.safe_load(Path(path).read_text()))
+
+
+@dataclass
+class Chunk:
+    kind: str
+    title: str
+    text: str
+    vec: list[float]
+
+
+@dataclass
+class Answer:
+    value: str | list[str]
+    source: str           # profile | kb | rule
+    candidates: list[str] | None = None  # alternative option phrasings for matching
+
+
+YES = ["Yes", "Y", "True"]
+NO = ["No", "N", "False"]
+DECLINE = ["Decline to self-identify", "I don't wish to answer", "Prefer not to say", "Decline", "Prefer not to answer"]
+
+
+def _yn(b: bool | None) -> Answer | None:
+    if b is None:
+        return None
+    return Answer("Yes" if b else "No", "profile", YES if b else NO)
+
+
+class ProfileAgent:
+    def __init__(self, profile: CandidateProfile, db: Database | None = None):
+        self.p = profile
+        self.db = db
+        self.chunks = self._build_chunks()
+        self._kb_cache: list[tuple[str, str, list[float]]] | None = None
+
+    # ------------------------------------------------------------ facts
+    @property
+    def current_edu(self) -> Education:
+        for e in self.p.education:
+            if e.current:
+                return e
+        return self.p.education[0]
+
+    @property
+    def grad_year(self) -> int | None:
+        return self.current_edu.grad_year
+
+    def class_standing(self, today: date | None = None) -> str:
+        today = today or date.today()
+        gy = self.grad_year or today.year + 2
+        # Academic year ends in May; years remaining after the current one.
+        ay_end = today.year + (1 if today.month >= 8 else 0)
+        remaining = gy - ay_end
+        return {0: "senior", 1: "junior", 2: "sophomore", 3: "freshman"}.get(remaining, "student")
+
+    def skills_flat(self) -> set[str]:
+        out: set[str] = set()
+        for vals in self.p.skills.values():
+            for s in vals:
+                s2 = s.lower().strip()
+                out.add(s2)
+                if s2 in SYNONYMS:
+                    out.add(SYNONYMS[s2])
+        for pr in self.p.projects:
+            for t in pr.tech:
+                out.add(t.lower())
+                if t.lower() in SYNONYMS:
+                    out.add(SYNONYMS[t.lower()])
+        return out
+
+    def contact_allowlists(self) -> tuple[list[str], list[str], list[str]]:
+        urls = [u for u in self.p.personal.links.values() if u]
+        urls += [p.url for p in self.p.projects if p.url]
+        urls = urls + [u if u.startswith("http") else "https://" + u for u in urls]
+        return urls, [self.p.personal.email], [self.p.personal.phone] if self.p.personal.phone else []
+
+    def _build_chunks(self) -> list[Chunk]:
+        chunks: list[Chunk] = []
+        for x in self.p.experience:
+            for b in x.bullets:
+                t = f"{x.title} at {x.company}: {b}"
+                chunks.append(Chunk("experience", f"{x.title} @ {x.company}", t, embed(t)))
+        for pr in self.p.projects:
+            for b in pr.bullets:
+                t = f"Project {pr.name} ({', '.join(pr.tech)}): {b}"
+                chunks.append(Chunk("project", pr.name, t, embed(t)))
+        for e in self.p.education:
+            t = f"{e.degree} in {e.major} at {e.school}. " + " ".join(e.notes) + " Coursework: " + ", ".join(e.coursework)
+            chunks.append(Chunk("education", e.school, t, embed(t)))
+        return chunks
+
+    def retrieve(self, query: str, k: int = 5, kinds: set[str] | None = None) -> list[tuple[float, Chunk]]:
+        qv = embed(query)
+        scored = [(cosine(qv, c.vec), c) for c in self.chunks if not kinds or c.kind in kinds]
+        scored.sort(key=lambda x: x[0], reverse=True)
+        return scored[:k]
+
+    def candidate_block(self, query: str | None = None, k: int = 8) -> str:
+        """Verified-facts block for LLM prompts (RAG-selected when a query is given)."""
+        p = self.p
+        e = self.current_edu
+        lines = [
+            f"Name: {p.personal.first_name} {p.personal.last_name}",
+            f"Education: {e.degree} in {e.major}, {e.school}, expected graduation {e.grad_month} {e.grad_year}"
+            f" (currently a {self.class_standing()})",
+        ]
+        for other in p.education:
+            if other is not e:
+                gpa = f", GPA {other.gpa}" if other.gpa else ""
+                lines.append(f"Previously: {other.degree} in {other.major}, {other.school}{gpa}")
+        lines.append("Skills: " + "; ".join(f"{k}: {', '.join(v)}" for k, v in p.skills.items()))
+        if p.summary:
+            lines.append("Summary: " + p.summary)
+        if query:
+            lines.append("Most relevant verified experience:")
+            for _, c in self.retrieve(query, k=k, kinds={"experience", "project"}):
+                lines.append("- " + c.text)
+        else:
+            for x in p.experience:
+                lines.append(f"Experience: {x.title} at {x.company} ({x.start}-{x.end}): " + " ".join(x.bullets))
+            for pr in p.projects:
+                lines.append(f"Project {pr.name}: " + " ".join(pr.bullets))
+        return "<candidate>\n" + "\n".join(lines) + "\n</candidate>"
+
+    # ------------------------------------------------------------ knowledge base
+    def _kb(self) -> list[tuple[str, str, list[float]]]:
+        if self._kb_cache is None:
+            entries = [(e.q, e.a) for e in self.p.answers]
+            if self.db:
+                entries += [(r["question"], r["answer"]) for r in self.db.kb_all()]
+            self._kb_cache = [(q, a, embed(q)) for q, a in entries]
+        return self._kb_cache
+
+    def invalidate_kb(self) -> None:
+        self._kb_cache = None
+
+    def kb_lookup(self, question: str, threshold: float = 0.80) -> str | None:
+        if self.db:
+            exact = self.db.kb_get(question)
+            if exact is not None:
+                return exact
+        key = qkey(question)
+        best, best_s = None, 0.0
+        qv = embed(question)
+        for q, a, v in self._kb():
+            if qkey(q) == key:
+                return a
+            s = cosine(qv, v)
+            if s > best_s:
+                best, best_s = a, s
+        return best if best_s >= threshold else None
+
+    # ------------------------------------------------------------ field answers
+    def answer(self, label: str, field_type: str = "text", company: str = "") -> Answer | None:
+        """Deterministic answer for a form field label, or None if unknown."""
+        lab = " ".join((label or "").lower().replace("*", " ").split())
+        p, wa, eeo = self.p, self.p.work_authorization, self.p.eeo
+        e = self.current_edu
+        addr = p.personal.address
+        links = {k.lower(): v for k, v in p.personal.links.items()}
+
+        def has(*pats: str) -> bool:
+            return any(re.search(pt, lab) for pt in pats)
+
+        # --- knowledge base first: user-verified answers override rules
+        kb = self.kb_lookup(label)
+        if kb is not None:
+            return Answer(kb, "kb")
+
+        # Open-ended prompts ("Technical accomplishments - school/internships", "describe a challenge") are
+        # written answers, never a single profile fact: let the response agent or the user handle them.
+        if has(r"accomplishment", r"\bdescribe\b", r"tell us", r"\bexplain\b", r"elaborate", r"\bwhy\b",
+               r"challenge", r"\bproud\b", r"\bexample\b", r"what (kind|type) of (company|work|team)"):
+            return None
+
+        # --- identity & contact
+        if has(r"preferred (first )?name", r"nickname"):
+            return Answer(p.personal.preferred_name or p.personal.first_name, "profile")
+        if has(r"\bfirst name\b", r"given name", r"^first$"):
+            return Answer(p.personal.first_name, "profile")
+        if has(r"\blast name\b", r"surname", r"family name", r"^last$"):
+            return Answer(p.personal.last_name, "profile")
+        if has(r"^(full |legal )?name$", r"full name", r"legal name", r"^your name"):
+            return Answer(f"{p.personal.first_name} {p.personal.last_name}", "profile")
+        if has(r"e-?mail"):
+            return Answer(p.personal.email, "profile")
+        if has(r"phone", r"mobile", r"cell"):
+            return Answer(p.personal.phone, "profile") if p.personal.phone else None
+        if has(r"linkedin"):
+            return Answer(links.get("linkedin", ""), "profile") if links.get("linkedin") else None
+        if has(r"github"):
+            return Answer(links.get("github", ""), "profile") if links.get("github") else None
+        if has(r"portfolio", r"personal (web)?site", r"^website", r"other website", r"\burl\b"):
+            v = links.get("website") or links.get("portfolio") or links.get("github")
+            return Answer(v, "profile") if v else None
+        if has(r"pronoun"):
+            return Answer(p.personal.pronouns, "profile") if p.personal.pronouns else None
+
+        # --- EEO / demographics (only what the user explicitly provided)
+        if has(r"hispanic", r"latin[oxa]"):
+            if eeo.hispanic_latino is None:
+                return Answer(DECLINE[0], "profile", DECLINE)
+            return Answer("No" if not eeo.hispanic_latino else "Yes", "profile",
+                          (["No", "Not Hispanic or Latino"] if not eeo.hispanic_latino else ["Yes", "Hispanic or Latino"]))
+        if has(r"\brace\b", r"ethnicity", r"racial"):
+            if not eeo.race:
+                return Answer(DECLINE[0], "profile", DECLINE)
+            cands = [eeo.race]
+            if re.search(r"two or more|multi", eeo.race, re.I):
+                cands += ["Two or More Races", "Two or more races (Not Hispanic or Latino)", "Multiracial", "Two or More"]
+            return Answer(eeo.race, "profile", cands)
+        if has(r"\bgender\b", r"\bsex\b"):
+            if not eeo.gender:
+                return Answer(DECLINE[0], "profile", DECLINE)
+            alt = {"male": ["Man", "Male"], "female": ["Woman", "Female"]}.get(eeo.gender.lower(), [])
+            return Answer(eeo.gender, "profile", [eeo.gender, eeo.gender.split()[0], *alt])
+        if has(r"veteran"):
+            if eeo.veteran is None:
+                return Answer(DECLINE[0], "profile", DECLINE)
+            if not eeo.veteran:
+                return Answer("I am not a protected veteran", "profile",
+                              ["I am not a protected veteran", "I am not a veteran", "Not a protected veteran",
+                               "I am not a Veteran", "No"])
+            return Answer("I identify as one or more of the classifications of protected veteran", "profile",
+                          ["protected veteran", "Yes"])
+        if has(r"disabilit"):
+            if eeo.disability is None:
+                return Answer(DECLINE[0], "profile", DECLINE)
+            if not eeo.disability:
+                return Answer("No, I do not have a disability", "profile",
+                              ["No, I do not have a disability and have not had one in the past",
+                               "No, I don't have a disability", "No, I do not have a disability", "No"])
+            return Answer("Yes, I have a disability", "profile", ["Yes, I have a disability", "Yes"])
+
+        # --- work authorization
+        if has(r"sponsor", r"\bvisa\b", r"h-?1b", r"immigration"):
+            return _yn(wa.needs_sponsorship)
+        if has(r"authori[sz]ed to work", r"legally (authorized|eligible|able) to work", r"eligible to work",
+               r"right to work", r"work authori[sz]ation"):
+            return _yn(wa.authorized_us)
+        if has(r"u\.?s\.? citizen", r"citizenship", r"us person", r"u\.s\. person"):
+            return _yn(wa.us_citizen)
+        if has(r"(active|current).*clearance", r"hold.*clearance", r"possess.*clearance"):
+            return _yn(wa.has_clearance)
+        if has(r"(obtain|eligible for).*clearance", r"clearance"):
+            return _yn(wa.willing_to_obtain_clearance)
+        if has(r"(are|have) you (a |an )?(currently )?(transitioning )?(service member|active[- ]duty|served in the)",
+               r"transitioning service member", r"member of the (u\.?s\.? )?armed forces"):
+            if eeo.veteran is False:
+                return Answer("No", "profile", NO)
+            return None
+        if has(r"export control", r"\bitar\b", r"\bear\b", r"u\.?s\.? person"):
+            if wa.us_citizen:
+                return Answer("Yes", "profile", ["A United States Citizen", "U.S. Citizen", "US Citizen",
+                                                 "United States Citizen", "U.S. Person", "Yes"])
+            return None
+        if has(r"relocat"):
+            return _yn(wa.willing_to_relocate)
+        if has(r"18 years", r"at least 18", r"over 18", r"legal age"):
+            return _yn(wa.over_18)
+
+        # --- education
+        if has(r"high ?school", r"secondary school"):
+            hs = p.high_school
+            if has(r"year", r"graduat") and not has(r"name"):
+                return Answer(str(hs.grad_year), "profile") if hs.grad_year else None
+            if has(r"city", r"location"):
+                return Answer(hs.city, "profile") if hs.city else None
+            return Answer(hs.name, "profile") if hs.name else None
+        if has(r"graduation (date|year|month)", r"expected graduation", r"when (do|will) you graduate",
+               r"grad(uation)? date", r"anticipated graduation"):
+            if field_type in {"number"} or has(r"year"):
+                return Answer(str(e.grad_year), "profile")
+            if has(r"month"):
+                return Answer(e.grad_month, "profile")
+            return Answer(f"{e.grad_month} {e.grad_year}", "profile",
+                          [f"{e.grad_month} {e.grad_year}", str(e.grad_year)])
+        if has(r"school", r"university", r"college", r"institution"):
+            return Answer(e.school, "profile", [e.school, e.school.replace("Institute of Technology", "Tech")])
+        if has(r"\bdegree\b", r"level of education", r"highest education"):
+            if has(r"discipline", r"field", r"major"):
+                return Answer(e.major, "profile")
+            return Answer(e.degree, "profile", [e.degree, self.p.preferences.degree_level, "Bachelor's Degree",
+                                                "Bachelor's", "Bachelors", "BS", "B.S."])
+        if has(r"major", r"discipline", r"field of study", r"area of study", r"concentration"):
+            return Answer(e.major, "profile")
+        if has(r"currently (enrolled|a student|pursuing)", r"are you a (current )?student", r"enrolled in"):
+            return Answer("Yes", "profile", YES)
+        if has(r"class standing", r"year in school", r"current year", r"academic standing", r"class year"):
+            st = self.class_standing().capitalize()
+            return Answer(st, "profile", [st, f"{st} year", st[:2]])
+
+        # --- logistics
+        if has(r"start date", r"available to start", r"earliest start", r"when can you start", r"availability"):
+            return Answer(p.preferences.start_date, "profile") if p.preferences.start_date else None
+        if has(r"how (did )?you (hear|heard|find|found|learn)", r"where did you (hear|find|learn)", r"source", r"referr(ed|al) (by|source)"):
+            return Answer(p.preferences.hear_about, "profile",
+                          [p.preferences.hear_about, "Job Board", "Online Job Board", "Other", "Internet"])
+        if has(r"(previously|ever) (been )?(employed|worked)", r"former employee", r"worked (for|at) .* before"):
+            prev = any(company and x.company.lower() in company.lower() for x in p.experience)
+            return Answer("Yes" if prev else "No", "rule", YES if prev else NO)
+        if has(r"current(ly)? (location|city)", r"where are you (currently )?(located|based)", r"^location$"):
+            return Answer(p.personal.current_location or f"{addr.city}, {addr.state_abbr}", "profile")
+
+        # --- address
+        if has(r"address line 2", r"apt", r"suite"):
+            return None
+        if has(r"street", r"address( line)? ?1?$", r"^address"):
+            return Answer(addr.street, "profile") if addr.street else None
+        if has(r"\bcity\b"):
+            return Answer(addr.city, "profile") if addr.city else None
+        if has(r"\bstate\b", r"province", r"region"):
+            return Answer(addr.state, "profile", [addr.state, addr.state_abbr]) if addr.state else None
+        if has(r"zip", r"postal"):
+            return Answer(addr.zip, "profile") if addr.zip else None
+        if has(r"country"):
+            return Answer(addr.country, "profile", [addr.country, "United States of America", "USA", "US"])
+        return None
+
+
+def choose_option(options: list[str], answer: Answer | str) -> str | None:
+    """Pick the dropdown/radio option that best expresses `answer`."""
+    if isinstance(answer, str):
+        answer = Answer(answer, "rule")
+    opts = [o for o in options if o and o.strip() and not re.match(r"(?i)^(select|choose|--|please select)", o.strip())]
+    if not opts:
+        return None
+    wanted = [answer.value] if isinstance(answer.value, str) else list(answer.value)
+    wanted += answer.candidates or []
+
+    def n(s: str) -> str:
+        return " ".join(re.sub(r"[^a-z0-9 ]", " ", s.lower()).split())
+
+    for w in wanted:  # exact
+        for o in opts:
+            if n(o) == n(w):
+                return o
+    for w in wanted:  # yes/no prefix
+        nw = n(w)
+        if nw in {"yes", "no"}:
+            for o in opts:
+                if n(o).split()[:1] == [nw]:
+                    return o
+    for w in wanted:  # containment
+        nw = n(w)
+        if len(nw) < 3:
+            continue
+        for o in opts:
+            no = n(o)
+            if nw in no or (len(no) >= 4 and no in nw):
+                return o
+    yn = {"yes", "no", "true", "false", "y", "n"}
+    if all(n(w) in yn or n(w).split()[:1] in (["yes"], ["no"]) for w in wanted) and \
+            not any(n(o).split()[:1] in (["yes"], ["no"]) or n(o) in yn for o in opts):
+        return None  # a yes/no answer cannot be mapped onto a list of places, programs, etc.
+    if sum(bool(re.fullmatch(r"[\d\s.,/+-]+", o.strip())) for o in opts) >= len(opts) / 2:
+        return None  # years, counts, ranges: only an exact/containment match is acceptable
+    best, best_s = None, 0.0
+    for o in opts:
+        s = max(similarity(o, w) for w in wanted)
+        if s > best_s:
+            best, best_s = o, s
+    return best if best_s >= 0.45 else None

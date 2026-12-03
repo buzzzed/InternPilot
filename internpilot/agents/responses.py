@@ -1,0 +1,135 @@
+"""Response Generation Agent: answers open-ended application questions.
+
+Order of preference: (1) user-verified knowledge base, (2) deterministic
+derivation from the profile (e.g. "Do you have experience with Python?"),
+(3) LLM draft grounded in RAG-retrieved verified facts, validated by
+`security.validate_generated_answer`. Anything it cannot answer truthfully is
+returned as None so the application pauses and asks the user.
+"""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+from ..db import Database
+from ..llm import LLMUnavailable
+from ..models import Job
+from ..security import sanitize_untrusted, validate_generated_answer, wrap_untrusted
+from .matching import _skills_in
+from .profile import ProfileAgent
+
+OPEN_ENDED = re.compile(
+    r"(why|what (interests|excites|draws)|tell us|describe|explain|share|cover letter|additional information|"
+    r"anything else|motivat|about yourself|a project|proud|challenge|how would you|what makes you)", re.I)
+SENSITIVE = re.compile(
+    r"(salary|compensation|pay expectation|desired pay|social security|\bssn\b|date of birth|birth ?date|"
+    r"driver'?s licen[cs]e|passport|criminal|convicted|felony|background check|drug test|bank|routing)", re.I)
+ATTESTATION = re.compile(
+    r"(i (hereby )?(certify|attest|acknowledge|affirm|agree|understand|consent)|electronic signature|"
+    r"signature|terms (and|&) conditions|privacy (policy|notice)|accurate (and|&) complete)", re.I)
+EXPERIENCE_YN = re.compile(r"(do you have|have you|are you (familiar|proficient|comfortable)).{0,40}"
+                           r"(experience|worked|familiar|proficien|knowledge|used)", re.I)
+
+
+NON_ANSWER_RX = re.compile(
+    r"^\s*(no_answer|n/?a\b|i (can(no|')t|cannot|am unable|'m unable|don't have)|unable to|"
+    r"the (candidate|profile)\b.*\b(does not|doesn't|lacks))|<candidate>|candidate block|from the profile|"
+    r"\[(your|insert|placeholder)", re.I)
+
+
+def is_non_answer(text: str | None) -> bool:
+    """Model refusals, meta-commentary and placeholders must never be typed into a form."""
+    return not text or not text.strip() or bool(NON_ANSWER_RX.search(text.strip()[:300]))
+
+
+class ResponseAgent:
+    def __init__(self, profile: ProfileAgent, db: Database, llm=None):
+        self.pa = profile
+        self.db = db
+        self.llm = llm
+
+    def classify(self, question: str) -> str:
+        if SENSITIVE.search(question):
+            return "sensitive"
+        if ATTESTATION.search(question):
+            return "attestation"
+        if EXPERIENCE_YN.search(question):
+            return "experience_yn"
+        if OPEN_ENDED.search(question):
+            return "open"
+        return "unknown"
+
+    def experience_yes_no(self, question: str) -> str | None:
+        """Truthful yes/no derived from the resume's skill list."""
+        skills = _skills_in(question)
+        if not skills:
+            return None
+        have = {s for s in skills if s in self.pa.skills_flat() or any(s in c.text.lower() for c in self.pa.chunks)}
+        if not have:
+            return "No"
+        any_of = re.search(r"\bor\b|/|any of|either", question, re.I)
+        if any_of or have == skills:
+            return "Yes"
+        return None  # partial match on an "and" question: ask the user
+
+    def answer_open(self, question: str, job: Job, max_words: int = 150) -> str | None:
+        kb = self.pa.kb_lookup(question)
+        if kb:
+            return kb
+        q_clean, q_flags = sanitize_untrusted(question, 600)
+        if q_flags:
+            self.db.log(f"Suspicious question text ignored: {question[:80]}", "responses", "warn", job.id)
+            return None
+        if self.llm is None:
+            return self._template(question, job)
+        prompt = (
+            f"{self.pa.candidate_block(question + ' ' + job.title + ' ' + job.description[:1500])}\n\n"
+            f"Company: {job.company}\nRole: {job.title}\n"
+            f"{wrap_untrusted(job.description[:5000])}\n"
+            f"{wrap_untrusted(q_clean, 'form_question')}\n\n"
+            f"Write the candidate's answer to the form question in at most {max_words} words. Use only facts "
+            "from the <candidate> block; mention one or two specific projects or experiences that genuinely "
+            "relate to this role; refer to the company's work only as described in the posting. No greeting, "
+            "no sign-off, no placeholders, no bullet lists. Output only the answer text. If the <candidate> block "
+            "does not contain the facts this question needs (or the question only applies to a different earlier "
+            "answer), output exactly NO_ANSWER."
+        )
+        try:
+            ans = self.llm.text("response", prompt, max_tokens=4000)
+        except LLMUnavailable as e:
+            self.db.log(f"LLM unavailable for question; using template ({e})", "responses", "warn", job.id)
+            return self._template(question, job)
+        if is_non_answer(ans):
+            self.db.log(f"No grounded answer for: {question[:80]}", "responses", "info", job.id)
+            return None
+        urls, emails, phones = self.pa.contact_allowlists()
+        ok, why = validate_generated_answer(ans, urls, emails, phones)
+        if not ok:
+            self.db.log(f"Rejected generated answer ({why})", "responses", "warn", job.id)
+            return None
+        return ans
+
+    def _template(self, question: str, job: Job) -> str | None:
+        """Deterministic fallback for the most common 'why this role' prompt."""
+        if not re.search(r"(why|interest|excite|motivat)", question, re.I):
+            return None
+        hits = self.pa.retrieve(job.title + " " + job.description[:2000], k=2, kinds={"project", "experience"})
+        if not hits:
+            return None
+        e = self.pa.current_edu
+        names = " and ".join(dict.fromkeys(c.title for _, c in hits))
+        return (f"I'm a {e.major} student at {e.school} and the {job.title} role lines up with the work I've "
+                f"enjoyed most, especially {names}. I'd like to apply what I've built so far to real problems at "
+                f"{job.company} and learn from engineers working on them.")
+
+    def cover_letter(self, job: Job, out_dir: Path) -> Path | None:
+        body = self.answer_open(f"Write a short cover letter for the {job.title} role", job, max_words=260)
+        if not body:
+            return None
+        p = self.pa.p.personal
+        text = f"{p.first_name} {p.last_name}\n{p.email}\n\nDear {job.company} hiring team,\n\n{body}\n\n" \
+               f"Sincerely,\n{p.first_name} {p.last_name}\n"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        path = out_dir / f"cover_letter_{job.id}.txt"
+        path.write_text(text)
+        return path
