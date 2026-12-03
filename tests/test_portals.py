@@ -125,3 +125,12 @@ def test_modern_portal_real_world_quirks(container, submissions):
     assert not any(k.startswith("o_") for k in d)        # a yes/no fact never becomes a city choice
     assert not d.get("high_school")                      # no high school on file: never the university
     assert "Example Institute" not in d.get("accomplishments", "")
+
+
+def test_assist_mode_clicks_submit_itself(container, submissions):
+    c = container
+    base = c.settings.discovery.fixture_url.rsplit("/api", 1)[0]
+    before = len(submissions())
+    app = c.application.apply(mkjob(c, base, "/gh/7", company="Assist Co"), submit=True, human=True)
+    assert app.status == AppStatus.SUBMITTED, app.error
+    assert len(submissions()) == before + 1

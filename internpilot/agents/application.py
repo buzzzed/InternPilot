@@ -94,6 +94,9 @@ class ApplicationAgent:
                     pass
             return self._finish(job, app, o.status, o.detail)
         except Exception as e:  # noqa: BLE001 - never crash the supervisor
+            if human and "has been closed" in str(e):
+                # The person closed the assist window: nothing was submitted, keep it in their queue.
+                return self._finish(job, app, AppStatus.NEEDS_HUMAN, "assist window closed before submitting")
             if page is not None:
                 try:
                     png, _ = self.verifier.save_receipt(page, app.id, "error")
@@ -184,7 +187,11 @@ class ApplicationAgent:
             app.screenshots.append(png)
             raise Outcome(AppStatus.DRY_RUN_OK, f"filled {len(app.answers)} fields; not submitted (dry run)")
         if human:
-            self.db.log("Waiting for you to finish verification and submit in the open window", "application",
+            # The agent clicks Submit itself; the person only completes the verification step that follows
+            # (emailed code / CAPTCHA) and, if the portal asks, submits once more.
+            page.locator(sel(btn["id"])).click()
+            page.wait_for_timeout(2500)
+            self.db.log("Clicked Submit; waiting for you to finish verification in the open window", "application",
                         job_id=job.id)
             deadline = time.time() + self.s.application.human_wait_minutes * 60
             while time.time() < deadline:
