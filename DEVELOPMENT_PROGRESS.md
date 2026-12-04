@@ -346,6 +346,10 @@ application. `get_job` / `list_jobs` statement caching is left for Phase 6.
   current lifecycle state is backfilled.
 
 ## Known issues
+- **CI was red from Phase 1 until the Phase 3 follow-up commit, and I did not notice at the time.** Assist
+  mode (`human=True`) launches a headed browser on purpose, and the GitHub runner has no display. One test
+  (`test_assist_mode_clicks_submit_itself`) failed on both jobs; everything else passed (142 + 1 skipped). The
+  suites now run under `xvfb-run`. Local runs were never affected.
 - The Dockerfile has never been built: Docker isn't installed on the development machine.
 - 8 real jobs are needs_input, waiting on the user's answers (SAT/ACT, essays, GPA range…).
 

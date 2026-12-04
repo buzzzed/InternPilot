@@ -19,7 +19,7 @@ jobs:
         env:
           INTERNPILOT_LLM: none
           INTERNPILOT_SKIP_MODEL_TESTS: "1"
-        run: python -m pytest -q
+        run: xvfb-run -a python -m pytest -q  # virtual display: assist mode opens a headed browser
 
   postgres:
     # The same suite against PostgreSQL: every test gets its own freshly migrated database.
@@ -46,4 +46,4 @@ jobs:
           INTERNPILOT_LLM: none
           INTERNPILOT_SKIP_MODEL_TESTS: "1"
           INTERNPILOT_TEST_PG: postgresql+psycopg://postgres:postgres@localhost:5432/postgres
-        run: python -m pytest -q
+        run: xvfb-run -a python -m pytest -q  # virtual display: assist mode opens a headed browser
