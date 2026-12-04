@@ -35,7 +35,7 @@ flowchart LR
       GH[Greenhouse API]; LV[Lever API]; AB[Ashby API]; RW[Runway, opt-in]; JS[JSON import]
     end
     Sources --> D[Discovery Agent<br/>sanitize · dedupe · expire]
-    D --> DB[(SQLite)]
+    D --> DB[(SQLite WAL / PostgreSQL)]
     P[Profile Agent<br/>verified facts · KB · retrieval] --> M
     DB --> M[Matching Agent<br/>rubric + Claude review]
     M --> S{Supervisor<br/>policy · caps · stop}
@@ -99,6 +99,20 @@ python main.py --demo            # dashboard at http://127.0.0.1:8765
 
 `config.yaml`, `.env` and everything under `data/` (profile, resume, database, receipts, browser sessions)
 are git-ignored.
+
+### Database
+
+SQLite (`data/internpilot.db`) by default. For PostgreSQL, set `db_path` in `config.yaml` to a URL, or
+`INTERNPILOT_DATABASE_URL=postgresql+psycopg://user@host/internpilot`. The schema is migrated automatically on
+start (Alembic, `internpilot/migrations/`); a database from an older version is upgraded in place. To move existing
+data to PostgreSQL:
+
+```bash
+python scripts/copy_database.py data/internpilot.db postgresql+psycopg://user@host/internpilot
+```
+
+Every job carries a lifecycle state (DISCOVERED → … → VERIFIED, see `internpilot/core/lifecycle.py`). Each
+status change is validated and recorded in `state_transitions`, and the job detail API returns that history.
 
 ## Run
 

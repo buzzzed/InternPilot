@@ -27,6 +27,7 @@ from urllib.parse import urlparse
 from ..ats.forms import APPLY_ENTRY_RX, BUTTONS_JS, NEXT_RX, SCAN_JS, SUBMIT_RX, FillReport, FormFiller, sel
 from ..browser import AsyncBrowserManager, get_credential
 from ..config import Settings
+from ..core.lifecycle import PROTECTED, Lifecycle, retry_delay
 from ..db import Database
 from ..llm import CURRENT_JOB
 from ..models import AppStatus, Application, Job, JobStatus, PendingQuestion, utcnow
@@ -92,13 +93,18 @@ class ApplicationAgent:
         app = Application(job_id=job.id, ats=detect_ats(job.apply_url or job.url), dry_run=not do_submit,
                           attempt=len(prior) + 1)
         self.db.save_application(app)
+        stored = self.db.get_job(job.id)
+        if stored is not None:
+            # The caller's copy may predate a claim, an earlier submit or a scheduled retry.
+            job.status, job.retry_count = stored.status, stored.retry_count
+        if self.db.already_submitted(job):
+            # A submitted / in-doubt job keeps its status; anything else is a duplicate of a submitted role.
+            keep = job.status if job.status in PROTECTED else JobStatus.DUPLICATE
+            return self._finish(job, app, AppStatus.FAILED, "duplicate: already applied to this role", keep)
         job.status = JobStatus.APPLYING
         self.db.save_job(job)
         self.db.log(f"Applying ({'live' if do_submit else 'dry run'}): {job.title} @ {job.company}",
                     "application", job_id=job.id)
-
-        if self.db.already_submitted(job):
-            return self._finish(job, app, AppStatus.FAILED, "duplicate: already applied to this role", JobStatus.DUPLICATE)
         if not Path(cfg.resume_path).exists():
             return self._finish(job, app, AppStatus.FAILED, f"resume not found at {cfg.resume_path}")
 
@@ -176,6 +182,7 @@ class ApplicationAgent:
                     await page.wait_for_timeout(1500)
                     continue
                 raise Outcome(AppStatus.FAILED, "no application form found")
+            self.db.checkpoint(job.id, app.id, Lifecycle.FORM_ANALYSIS, f"step {steps}: {len(fields)} fields")
             if await self.verifier.has_captcha(page) and not human:
                 raise Outcome(AppStatus.NEEDS_HUMAN, "CAPTCHA before submit")
             rep = await filler.fill(page, job, fields)
@@ -194,6 +201,8 @@ class ApplicationAgent:
             total.errors += rep.errors
             app.answers = total.filled
             self.db.save_application(app)
+            self.db.checkpoint(job.id, app.id, Lifecycle.FORM_COMPLETION,
+                               f"step {steps}: {len(total.filled)} filled, {len(rep.pending)} open")
             if rep.pending:
                 uniq: dict[str, object] = {}
                 for pq in rep.pending:  # a re-rendered form can report the same question twice
@@ -213,6 +222,7 @@ class ApplicationAgent:
                 continue
             if not submit_btn:
                 raise Outcome(AppStatus.FAILED, "could not find a submit button")
+            self.db.checkpoint(job.id, app.id, Lifecycle.READY_TO_SUBMIT, f"{len(total.filled)} fields filled")
             await self._submit(page, job, app, submit_btn, do_submit, human, gate)
             return
         raise Outcome(AppStatus.FAILED, "too many form steps")
@@ -371,6 +381,17 @@ class ApplicationAgent:
 
     def _finish(self, job: Job, app: Application, status: AppStatus, detail: str,
                 job_status: JobStatus | None = None) -> Application:
+        if status == AppStatus.FAILED and job_status is None and detail.startswith("transient"):
+            # Bounded retry with exponential backoff; past max_retries the job lands in FAILED (dead letter).
+            cfg = self.s.application
+            if job.retry_count < cfg.max_retries:
+                job.retry_count += 1
+                job.next_attempt_at = utcnow() + retry_delay(job.retry_count, cfg.retry_base_minutes,
+                                                             cfg.retry_max_minutes)
+                job_status = JobStatus.RETRY_SCHEDULED
+                detail += f" (retry {job.retry_count}/{cfg.max_retries} at {job.next_attempt_at:%H:%M} UTC)"
+            else:
+                detail += f" (dead letter: {cfg.max_retries} retries used)"
         app.status = status
         app.finished_at = utcnow()
         app.error = None if status in (AppStatus.SUBMITTED, AppStatus.DRY_RUN_OK) else detail
@@ -382,7 +403,7 @@ class ApplicationAgent:
             AppStatus.FAILED: JobStatus.FAILED, AppStatus.RUNNING: JobStatus.APPLYING,
             AppStatus.UNCERTAIN: JobStatus.SUBMIT_UNCERTAIN,
         }[status]
-        self.db.save_job(job)
+        self.db.save_job(job, reason=detail)
         level = "info" if status in (AppStatus.SUBMITTED, AppStatus.DRY_RUN_OK) else "warn"
         self.db.log(f"{status.value.upper()}: {job.title} @ {job.company} — {detail}", "application", level, job.id,
                     {"application_id": app.id, "confirmation": app.confirmation})

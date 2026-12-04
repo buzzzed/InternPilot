@@ -80,6 +80,7 @@ class Supervisor:
     def apply_queue(self) -> dict:
         """Apply to every queued job through the async worker pool (one shared Chromium)."""
         self.recover()
+        self.promote_due_retries()
         queue = self.db.list_jobs(status=APPLY_READY, order="score DESC", limit=500)
         if not queue:
             return {}
@@ -100,6 +101,14 @@ class Supervisor:
                 notify("InternPilot needs you", f"{out['uncertain']} submission(s) were interrupted after Submit; "
                                                 "confirm whether they went through")
         return out
+
+    def promote_due_retries(self) -> int:
+        """RETRY_SCHEDULED jobs whose backoff has elapsed go back in the queue."""
+        due = self.db.due_retries()
+        for job in due:
+            self.db.set_job_status(job.id, JobStatus.QUEUED_AUTO, reason=f"retry {job.retry_count} due")
+            self.db.log(f"Retrying {job.company} (attempt {job.retry_count + 1})", "supervisor", job_id=job.id)
+        return len(due)
 
     def _requeue_answered(self) -> None:
         """Jobs paused on questions go back in the queue once every question is answered."""

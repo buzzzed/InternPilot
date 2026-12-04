@@ -1,8 +1,10 @@
+import os
 import shutil
 import socket
 import sys
 import threading
 import time
+import uuid
 from pathlib import Path
 
 import httpx
@@ -47,12 +49,33 @@ def reset_portal(portal):
     return portal
 
 
+# Set INTERNPILOT_TEST_PG to a PostgreSQL admin URL (postgresql+psycopg://user@host:port/postgres) to run the
+# whole suite on PostgreSQL: every test then gets its own freshly created database, dropped afterwards.
+TEST_PG = os.environ.get("INTERNPILOT_TEST_PG")
+
+
 @pytest.fixture
-def settings(tmp_path):
+def db_url(tmp_path):
+    if not TEST_PG:
+        yield str(tmp_path / "t.db")
+        return
+    from sqlalchemy import create_engine, text
+
+    name = f"ip_test_{uuid.uuid4().hex[:12]}"
+    admin = create_engine(TEST_PG, isolation_level="AUTOCOMMIT")
+    with admin.connect() as c:
+        c.execute(text(f'CREATE DATABASE "{name}"'))
+    yield TEST_PG.rsplit("/", 1)[0] + f"/{name}"
+    with admin.connect() as c:
+        c.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+    admin.dispose()
+
+
+@pytest.fixture
+def settings(tmp_path, db_url):
     shutil.copy(EXAMPLE_PROFILE, tmp_path / "profile.yaml")
     write_minimal_pdf(tmp_path / "resume.pdf", "Synthetic resume")
-    s = Settings(data_dir=str(tmp_path), profile_path=str(tmp_path / "profile.yaml"),
-                 db_path=str(tmp_path / "t.db"))
+    s = Settings(data_dir=str(tmp_path), profile_path=str(tmp_path / "profile.yaml"), db_path=db_url)
     s.application.resume_path = str(tmp_path / "resume.pdf")
     s.application.min_seconds_between = 0
     s.application.page_timeout_ms = 15_000

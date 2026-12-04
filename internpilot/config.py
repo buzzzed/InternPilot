@@ -75,6 +75,11 @@ class ApplicationConfig(BaseModel):
     human_wait_minutes: int = 15
     workers: int = 3                  # concurrent browser contexts sharing one Chromium
     per_domain_concurrency: int = 2   # politeness: at most N live tabs on one portal host
+    # Transient failures (timeouts, 5xx, browser crashes) are retried with exponential backoff; after
+    # max_retries the job moves to FAILED, the dead-letter state, and waits for a person.
+    max_retries: int = 3
+    retry_base_minutes: float = 15
+    retry_max_minutes: float = 360
 
 
 class LLMConfig(BaseModel):
@@ -99,7 +104,7 @@ class LLMConfig(BaseModel):
 class Settings(BaseModel):
     data_dir: str = "data"
     profile_path: str = "data/profile.yaml"
-    db_path: str = "data/internpilot.db"
+    db_path: str = "data/internpilot.db"   # a file path (SQLite) or a SQLAlchemy URL (PostgreSQL)
     dashboard_host: str = "127.0.0.1"
     dashboard_port: int = 8765
     discovery: DiscoveryConfig = Field(default_factory=DiscoveryConfig)
@@ -144,6 +149,8 @@ def load_settings(path: str | os.PathLike | None = None) -> Settings:
         s.application.dry_run = True
     if os.environ.get("INTERNPILOT_LLM", "").lower() in {"none", "off", "0", "false"}:
         s.llm.provider = "none"
+    if os.environ.get("INTERNPILOT_DATABASE_URL"):  # e.g. postgresql+psycopg://user@host/internpilot
+        s.db_path = os.environ["INTERNPILOT_DATABASE_URL"]
     if os.environ.get("INTERNPILOT_DASHBOARD_HOST"):
         s.dashboard_host = os.environ["INTERNPILOT_DASHBOARD_HOST"]
     return s

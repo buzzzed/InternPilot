@@ -1,13 +1,43 @@
-"""SQLite persistence. One file, thread-safe, JSON columns for flexible fields."""
+"""Persistence on SQLAlchemy Core: SQLite (WAL) by default, PostgreSQL by URL.
+
+`Database(path_or_url)` opens the database and brings its schema to the latest Alembic revision; an existing
+pre-Alembic SQLite file is adopted in place (see migrations/versions/0001_baseline.py). Method signatures are
+unchanged from the sqlite3 version, so callers above this layer did not change.
+
+Every job status change goes through the lifecycle state machine (core/lifecycle.py) and is persisted to
+`state_transitions` in the same transaction as the change itself.
+"""
 from __future__ import annotations
 
 import json
-import sqlite3
+import re
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
+from sqlalchemy import (
+    Connection,
+    Engine,
+    and_,
+    bindparam,
+    create_engine,
+    event,
+    func,
+    or_,
+    select,
+    text,
+    update,
+)
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.pool import StaticPool
+
+from .core import lifecycle as lc
 from .models import (
     AppStatus,
     Application,
@@ -17,75 +47,25 @@ from .models import (
     make_dedupe_key,
     utcnow,
 )
-
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS jobs (
-  id TEXT PRIMARY KEY,
-  source TEXT, external_id TEXT, company TEXT, title TEXT, location TEXT,
-  remote INTEGER, description TEXT, url TEXT, apply_url TEXT,
-  posted_at TEXT, deadline TEXT, discovered_at TEXT, last_seen_at TEXT,
-  ats TEXT, status TEXT, score REAL, score_breakdown TEXT, explanation TEXT,
-  flags TEXT, dedupe_key TEXT, duplicate_of TEXT
-);
-CREATE INDEX IF NOT EXISTS ix_jobs_status ON jobs(status);
-CREATE INDEX IF NOT EXISTS ix_jobs_dedupe ON jobs(dedupe_key);
-CREATE INDEX IF NOT EXISTS ix_jobs_apply ON jobs(apply_url);
-
-CREATE TABLE IF NOT EXISTS applications (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  job_id TEXT, status TEXT, started_at TEXT, finished_at TEXT, attempt INTEGER,
-  ats TEXT, confirmation TEXT, receipt_path TEXT, screenshots TEXT,
-  answers TEXT, error TEXT, dry_run INTEGER
-);
-CREATE INDEX IF NOT EXISTS ix_apps_job ON applications(job_id);
-
-CREATE TABLE IF NOT EXISTS pending_questions (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  job_id TEXT, application_id INTEGER, question TEXT, field_type TEXT,
-  options TEXT, reason TEXT, answer TEXT, status TEXT, created_at TEXT
-);
-
-CREATE TABLE IF NOT EXISTS kb_answers (
-  qkey TEXT PRIMARY KEY, question TEXT, answer TEXT, source TEXT, updated_at TEXT
-);
-
-CREATE TABLE IF NOT EXISTS events (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  ts TEXT, level TEXT, agent TEXT, job_id TEXT, message TEXT, data TEXT
-);
-
-CREATE TABLE IF NOT EXISTS llm_usage (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  ts TEXT, purpose TEXT, model TEXT, input_tokens INTEGER, output_tokens INTEGER, cost_usd REAL
-);
-
-CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT);
-
-CREATE TABLE IF NOT EXISTS embeddings (
-  key TEXT PRIMARY KEY, model TEXT, dim INTEGER, vec BLOB, created_at TEXT
-);
-
-CREATE TABLE IF NOT EXISTS answer_cache (
-  id INTEGER PRIMARY KEY AUTOINCREMENT, scope TEXT, question TEXT, answer TEXT, model TEXT, created_at TEXT,
-  uses INTEGER DEFAULT 0
-);
-CREATE INDEX IF NOT EXISTS ix_answer_scope ON answer_cache(scope);
-
-CREATE TABLE IF NOT EXISTS llm_cache (
-  key TEXT PRIMARY KEY, purpose TEXT, model TEXT, output TEXT, created_at TEXT, hits INTEGER DEFAULT 0
-);
-
--- Write-ahead record of every live Submit click. A 'pending' row that outlives its process means the
--- outcome is unknown: the job becomes submit_uncertain and is never resubmitted automatically.
-CREATE TABLE IF NOT EXISTS submit_intents (
-  application_id INTEGER PRIMARY KEY, job_id TEXT NOT NULL, dedupe_key TEXT, apply_url TEXT,
-  state TEXT NOT NULL, created_at TEXT, resolved_at TEXT
-);
-CREATE UNIQUE INDEX IF NOT EXISTS ux_intent_open ON submit_intents(job_id) WHERE state IN ('pending','uncertain');
-CREATE INDEX IF NOT EXISTS ix_intent_key ON submit_intents(dedupe_key);
-"""
+from .schema import (
+    answer_cache,
+    applications,
+    embeddings,
+    events,
+    jobs,
+    kb_answers,
+    llm_cache,
+    llm_usage,
+    pending_questions,
+    state,
+    state_transitions,
+    submit_intents,
+)
 
 BLOCKING_INTENT = ("pending", "uncertain", "confirmed")
+# Columns save_job overwrites on conflict; id, source, external_id and discovered_at are set once, on insert.
+JOB_UPDATE_COLS = tuple(c.name for c in jobs.c if c.name not in {"id", "source", "external_id", "discovered_at"})
+MIGRATIONS = Path(__file__).parent / "migrations"
 
 
 def _iso(d: datetime | None) -> str | None:
@@ -97,46 +77,174 @@ def _dt(s: str | None) -> datetime | None:
 
 
 def qkey(question: str) -> str:
-    import re
-
     q = re.sub(r"[^a-z0-9 ]", " ", question.lower())
     q = re.sub(r"\b(please|your|you|the|a|an|do|are|is|of|for|in|to)\b", " ", q)
     return " ".join(q.split())[:200]
 
 
+def database_url(path_or_url: str | Path) -> str:
+    """A filesystem path means SQLite; anything with a scheme is used as a SQLAlchemy URL
+    (e.g. postgresql+psycopg://user@host/internpilot)."""
+    s = str(path_or_url)
+    if "://" in s:
+        return s
+    if s == ":memory:":
+        return "sqlite://"
+    return f"sqlite:///{s}"
+
+
+@lru_cache(maxsize=1)
+def _alembic_head() -> str:
+    from alembic.script import ScriptDirectory
+
+    return ScriptDirectory.from_config(_alembic_config()).get_current_head() or ""
+
+
+def _alembic_config():
+    from alembic.config import Config
+
+    cfg = Config()
+    cfg.set_main_option("script_location", str(MIGRATIONS))
+    return cfg
+
+
+def migrate(engine: Engine) -> str | None:
+    """Upgrade the schema to head. Returns the revision it started from (None for a new/pre-Alembic DB)."""
+    from alembic import command
+    from alembic.runtime.migration import MigrationContext
+
+    with engine.connect() as conn:
+        current = MigrationContext.configure(conn).get_current_revision()
+    if current == _alembic_head():
+        return current
+    cfg = _alembic_config()
+    with engine.begin() as conn:
+        cfg.attributes["connection"] = conn
+        command.upgrade(cfg, "head")
+    return current
+
+
 class Database:
     def __init__(self, path: str | Path):
         self.path = str(path)
-        if self.path != ":memory:":
-            Path(self.path).parent.mkdir(parents=True, exist_ok=True)
-        self._lock = threading.RLock()
-        self._conn = sqlite3.connect(self.path, check_same_thread=False)
-        self._conn.row_factory = sqlite3.Row
-        self._conn.execute("PRAGMA journal_mode=WAL")
-        self._conn.executescript(SCHEMA)
-        self._add_columns("llm_usage", {"job_id": "TEXT", "session_id": "TEXT", "cached": "INTEGER DEFAULT 0"})
-        self._conn.commit()
+        self.url = database_url(path)
+        self.dialect = self.url.split(":", 1)[0].split("+", 1)[0]
+        if self.dialect == "sqlite":
+            if self.url != "sqlite://":
+                Path(self.url.removeprefix("sqlite:///")).parent.mkdir(parents=True, exist_ok=True)
+            # One shared connection serialized by a lock: the same concurrency model as the sqlite3 version.
+            self.engine = create_engine(self.url, poolclass=StaticPool,
+                                        connect_args={"check_same_thread": False, "timeout": 30})
 
-    def _add_columns(self, table: str, cols: dict[str, str]) -> None:
-        have = {r[1] for r in self._conn.execute(f"PRAGMA table_info({table})")}
-        for name, decl in cols.items():
-            if name not in have:
-                self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
+            @event.listens_for(self.engine, "connect")
+            def _pragmas(dbapi_conn, _rec):  # noqa: ANN001
+                cur = dbapi_conn.cursor()
+                cur.execute("PRAGMA journal_mode=WAL")
+                cur.execute("PRAGMA synchronous=NORMAL")
+                cur.close()
+        else:
+            self.engine = create_engine(self.url, pool_pre_ping=True, pool_size=5, max_overflow=5)
+        self._lock = threading.RLock()
+        self._stmts: dict = {}
+        self.migrated_from = migrate(self.engine)
+
+    def close(self) -> None:
+        self.engine.dispose()
 
     # ------------------------------------------------------------ helpers
-    def _exec(self, sql: str, params: Iterable[Any] = ()) -> sqlite3.Cursor:
-        with self._lock:
-            cur = self._conn.execute(sql, tuple(params))
-            self._conn.commit()
-            return cur
+    @contextmanager
+    def _tx(self) -> Iterator[Connection]:
+        with self._lock, self.engine.begin() as conn:
+            yield conn
 
-    def _all(self, sql: str, params: Iterable[Any] = ()) -> list[sqlite3.Row]:
-        with self._lock:
-            return list(self._conn.execute(sql, tuple(params)).fetchall())
+    def _exec(self, stmt: Any, params: dict | list | None = None):
+        """Run one statement in its own transaction. `stmt` is a Core statement or a SQL string."""
+        if isinstance(stmt, str):
+            stmt = text(stmt)
+        with self._tx() as conn:
+            return conn.execute(stmt, params or {})
+
+    def _all(self, stmt: Any, params: dict | None = None) -> list[dict]:
+        if isinstance(stmt, str):
+            stmt = text(stmt)
+        with self._tx() as conn:
+            return [dict(r._mapping) for r in conn.execute(stmt, params or {})]
+
+    def _one(self, stmt: Any) -> dict:
+        return self._all(stmt)[0]
+
+    def _upsert(self, table, keys: tuple[str, ...], update_cols: tuple[str, ...]):
+        """INSERT ... ON CONFLICT DO UPDATE, built once per shape and executed with bound parameters
+        (building statements from literal values made SQLAlchemy re-hash every value on every call)."""
+        k = (table.name, keys, update_cols)
+        stmt = self._stmts.get(k)
+        if stmt is None:
+            ins = (pg_insert if self.dialect == "postgresql" else sqlite_insert)(table)
+            stmt = (ins.on_conflict_do_update(index_elements=list(keys),
+                                              set_={c: ins.excluded[c] for c in update_cols})
+                    if update_cols else ins.on_conflict_do_nothing(index_elements=list(keys)))
+            self._stmts[k] = stmt
+        return stmt
+
+    # ------------------------------------------------------------ lifecycle
+    def _transition(self, conn: Connection, job_id: str, old: JobStatus | None, new: JobStatus, actor: str,
+                    reason: str = "", app_id: int | None = None, from_state: str | None = None) -> str:
+        """Validate a status change and persist its lifecycle edges. Returns the new lifecycle state."""
+        lc.check(old, new, actor)
+        edges = lc.path(old, new)
+        now = _iso(utcnow())
+        for i, (frm, to) in enumerate(edges):
+            if i == 0 and from_state:
+                frm = lc.Lifecycle(from_state) if from_state in lc.Lifecycle.__members__ else frm
+            conn.execute(state_transitions.insert(), dict(
+                ts=now, job_id=job_id, application_id=app_id, kind="status",
+                from_status=old.value if old else None, to_status=new.value,
+                from_state=frm.value if frm else None, to_state=to.value, actor=actor, reason=reason[:300]))
+        return edges[-1][1].value
+
+    def _status_of(self, conn: Connection, job_id: str) -> tuple[JobStatus | None, str | None]:
+        r = conn.execute(select(jobs.c.status, jobs.c.lifecycle).where(jobs.c.id == job_id)).first()
+        return (JobStatus(r.status), r.lifecycle) if r else (None, None)
+
+    def _move(self, conn: Connection, job_id: str, new: JobStatus, actor: str, reason: str,
+              where_status: tuple[str, ...] | None = None) -> bool:
+        """Status-only change (no other columns), validated and recorded. False if the row did not match."""
+        old, old_lc = self._status_of(conn, job_id)
+        if old is None or (where_status is not None and old.value not in where_status):
+            return False
+        if old == new:
+            return True
+        new_lc = self._transition(conn, job_id, old, new, actor, reason, from_state=old_lc)
+        q = update(jobs).where(jobs.c.id == job_id, jobs.c.status == old.value)
+        return conn.execute(q.values(status=new.value, lifecycle=new_lc)).rowcount == 1
+
+    def checkpoint(self, job_id: str, app_id: int | None, state_name: lc.Lifecycle | str, detail: str = "") -> None:
+        """Record progress inside an application attempt (FORM_ANALYSIS, FORM_COMPLETION, READY_TO_SUBMIT)."""
+        to = lc.Lifecycle(state_name)
+        assert to in lc.CHECKPOINTS, to
+        with self._tx() as conn:
+            old, old_lc = self._status_of(conn, job_id)
+            if old != JobStatus.APPLYING or old_lc == to.value:
+                return
+            conn.execute(state_transitions.insert(), dict(
+                ts=_iso(utcnow()), job_id=job_id, application_id=app_id, kind="checkpoint",
+                from_status=old.value, to_status=old.value, from_state=old_lc, to_state=to.value, actor="system",
+                reason=detail[:300]))
+            conn.execute(update(jobs).where(jobs.c.id == job_id).values(lifecycle=to.value))
+            if app_id is not None:
+                conn.execute(update(applications).where(applications.c.id == app_id).values(checkpoint=to.value))
+
+    def transitions(self, job_id: str) -> list[dict]:
+        return self._all(select(state_transitions).where(state_transitions.c.job_id == job_id)
+                         .order_by(state_transitions.c.id))
+
+    def lifecycle_counts(self) -> dict[str, int]:
+        rows = self._all(select(jobs.c.lifecycle, func.count().label("n")).group_by(jobs.c.lifecycle))
+        return {r["lifecycle"] or "": r["n"] for r in rows}
 
     # ------------------------------------------------------------ jobs
     @staticmethod
-    def _row_to_job(r: sqlite3.Row) -> Job:
+    def _row_to_job(r: dict) -> Job:
         return Job(
             id=r["id"], source=r["source"], external_id=r["external_id"] or "",
             company=r["company"], title=r["title"], location=r["location"] or "",
@@ -146,40 +254,52 @@ class Database:
             ats=r["ats"] or "unknown", status=JobStatus(r["status"]), score=r["score"],
             score_breakdown=json.loads(r["score_breakdown"] or "{}"), explanation=r["explanation"] or "",
             flags=json.loads(r["flags"] or "[]"), dedupe_key=r["dedupe_key"], duplicate_of=r["duplicate_of"],
+            lifecycle=r["lifecycle"] or "", retry_count=r["retry_count"] or 0,
+            next_attempt_at=_dt(r["next_attempt_at"]),
         )
 
-    def save_job(self, j: Job) -> None:
-        self._exec(
-            """INSERT INTO jobs VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-            ON CONFLICT(id) DO UPDATE SET
-              company=excluded.company, title=excluded.title, location=excluded.location,
-              remote=excluded.remote, description=excluded.description, url=excluded.url,
-              apply_url=excluded.apply_url, posted_at=excluded.posted_at, deadline=excluded.deadline,
-              last_seen_at=excluded.last_seen_at, ats=excluded.ats, status=excluded.status,
-              score=excluded.score, score_breakdown=excluded.score_breakdown,
-              explanation=excluded.explanation, flags=excluded.flags,
-              dedupe_key=excluded.dedupe_key, duplicate_of=excluded.duplicate_of""",
-            (
-                j.id, j.source, j.external_id, j.company, j.title, j.location, int(j.remote),
-                j.description, j.url, j.apply_url, _iso(j.posted_at), _iso(j.deadline),
-                _iso(j.discovered_at), _iso(j.last_seen_at), j.ats, j.status.value, j.score,
-                json.dumps(j.score_breakdown), j.explanation, json.dumps(j.flags), j.dedupe_key,
-                j.duplicate_of,
-            ),
+    def save_job(self, j: Job, actor: str = "system", reason: str = "") -> None:
+        vals = dict(
+            id=j.id, source=j.source, external_id=j.external_id, company=j.company, title=j.title,
+            location=j.location, remote=int(j.remote), description=j.description, url=j.url, apply_url=j.apply_url,
+            posted_at=_iso(j.posted_at), deadline=_iso(j.deadline), discovered_at=_iso(j.discovered_at),
+            last_seen_at=_iso(j.last_seen_at), ats=j.ats, status=j.status.value, score=j.score,
+            score_breakdown=json.dumps(j.score_breakdown), explanation=j.explanation, flags=json.dumps(j.flags),
+            dedupe_key=j.dedupe_key, duplicate_of=j.duplicate_of, retry_count=j.retry_count,
+            next_attempt_at=_iso(j.next_attempt_at),
         )
+        with self._tx() as conn:
+            old, old_lc = self._status_of(conn, j.id)
+            if old != j.status:
+                vals["lifecycle"] = self._transition(conn, j.id, old, j.status, actor, reason, from_state=old_lc)
+            else:
+                vals["lifecycle"] = old_lc or lc.STATUS_LIFECYCLE[j.status].value
+            # discovered_at and source are set once, on insert
+            conn.execute(self._upsert(jobs, ("id",), JOB_UPDATE_COLS), vals)
+        j.lifecycle = vals["lifecycle"]
 
     def get_job(self, job_id: str) -> Job | None:
-        rows = self._all("SELECT * FROM jobs WHERE id=?", (job_id,))
+        rows = self._all(select(jobs).where(jobs.c.id == job_id))
         return self._row_to_job(rows[0]) if rows else None
 
     def find_duplicate(self, job: Job) -> Job | None:
         """Same role from another source/URL: matching dedupe key or apply URL."""
         key = job.dedupe_key or make_dedupe_key(job.company, job.title, job.location)
-        rows = self._all(
-            "SELECT * FROM jobs WHERE id != ? AND duplicate_of IS NULL AND (dedupe_key=? OR (apply_url != '' AND apply_url=?))",
-            (job.id, key, job.apply_url),
-        )
+        q = select(jobs).where(
+            jobs.c.id != job.id, jobs.c.duplicate_of.is_(None),
+            or_(jobs.c.dedupe_key == key, and_(jobs.c.apply_url != "", jobs.c.apply_url == job.apply_url)),
+        ).limit(1)
+        rows = self._all(q)
         return self._row_to_job(rows[0]) if rows else None
+
+    ORDERS = {
+        # NULLs placed as SQLite always placed them, so ordering is identical on PostgreSQL.
+        "score DESC": lambda: jobs.c.score.desc().nulls_last(),
+        "discovered_at DESC": lambda: jobs.c.discovered_at.desc().nulls_last(),
+        "posted_at DESC": lambda: jobs.c.posted_at.desc().nulls_last(),
+        # Case-insensitive A-Z in byte order on both backends (PostgreSQL's locale collation would differ).
+        "company ASC": lambda: func.lower(jobs.c.company).asc().nulls_first(),
+    }
 
     def list_jobs(
         self,
@@ -192,145 +312,140 @@ class Database:
         limit: int = 500,
         source: str | None = None,
     ) -> list[Job]:
-        where, params = [], []
+        stmt = select(jobs)
         if status:
-            sts = [status] if isinstance(status, str) else status
-            where.append(f"status IN ({','.join('?' * len(sts))})")
-            params += sts
+            stmt = stmt.where(jobs.c.status.in_([status] if isinstance(status, str) else list(status)))
         if company:
-            where.append("lower(company) LIKE ?")
-            params.append(f"%{company.lower()}%")
+            stmt = stmt.where(func.lower(jobs.c.company).like(f"%{company.lower()}%"))
         if q:
-            where.append("(lower(title) LIKE ? OR lower(company) LIKE ? OR lower(location) LIKE ?)")
-            params += [f"%{q.lower()}%"] * 3
+            pat = f"%{q.lower()}%"
+            stmt = stmt.where(or_(func.lower(jobs.c.title).like(pat), func.lower(jobs.c.company).like(pat),
+                                  func.lower(jobs.c.location).like(pat)))
         if min_score is not None:
-            where.append("score >= ?")
-            params.append(min_score)
+            stmt = stmt.where(jobs.c.score >= min_score)
         if since:
-            where.append("discovered_at >= ?")
-            params.append(since.isoformat())
+            stmt = stmt.where(jobs.c.discovered_at >= since.isoformat())
         if source:
-            where.append("source = ?")
-            params.append(source)
-        sql = "SELECT * FROM jobs"
-        if where:
-            sql += " WHERE " + " AND ".join(where)
-        allowed = {"score DESC", "discovered_at DESC", "posted_at DESC", "company ASC"}
-        sql += f" ORDER BY {order if order in allowed else 'score DESC'} LIMIT ?"
-        params.append(limit)
-        return [self._row_to_job(r) for r in self._all(sql, params)]
+            stmt = stmt.where(jobs.c.source == source)
+        key = self.ORDERS.get(order, self.ORDERS["score DESC"])()
+        if order == "company ASC" and self.dialect == "postgresql":
+            key = func.lower(jobs.c.company).collate("C").asc().nulls_first()
+        stmt = stmt.order_by(key, jobs.c.id).limit(limit)
+        return [self._row_to_job(r) for r in self._all(stmt)]
 
-    def set_job_status(self, job_id: str, status: JobStatus) -> None:
-        self._exec("UPDATE jobs SET status=? WHERE id=?", (status.value, job_id))
+    def set_job_status(self, job_id: str, status: JobStatus, actor: str = "system", reason: str = "") -> None:
+        with self._tx() as conn:
+            self._move(conn, job_id, status, actor, reason)
 
     def job_count(self) -> int:
-        return self._all("SELECT COUNT(*) n FROM jobs")[0]["n"]
+        return self._one(select(func.count().label("n")).select_from(jobs))["n"]
 
     def job_counts(self) -> dict[str, int]:
-        return {r["status"]: r["n"] for r in self._all("SELECT status, COUNT(*) n FROM jobs GROUP BY status")}
+        rows = self._all(select(jobs.c.status, func.count().label("n")).group_by(jobs.c.status))
+        return {r["status"]: r["n"] for r in rows}
 
     def seen_ids_for_source(self, source: str) -> set[str]:
-        return {r["id"] for r in self._all("SELECT id FROM jobs WHERE source=?", (source,))}
+        return {r["id"] for r in self._all(select(jobs.c.id).where(jobs.c.source == source))}
+
+    def due_retries(self, now: datetime | None = None) -> list[Job]:
+        now = now or utcnow()
+        q = select(jobs).where(jobs.c.status == JobStatus.RETRY_SCHEDULED.value,
+                               or_(jobs.c.next_attempt_at.is_(None), jobs.c.next_attempt_at <= now.isoformat()))
+        return [self._row_to_job(r) for r in self._all(q)]
 
     # ------------------------------------------------------------ applications
     @staticmethod
-    def _row_to_app(r: sqlite3.Row) -> Application:
+    def _row_to_app(r: dict) -> Application:
         return Application(
             id=r["id"], job_id=r["job_id"], status=AppStatus(r["status"]), started_at=_dt(r["started_at"]),
             finished_at=_dt(r["finished_at"]), attempt=r["attempt"], ats=r["ats"], confirmation=r["confirmation"],
             receipt_path=r["receipt_path"], screenshots=json.loads(r["screenshots"] or "[]"),
             answers=json.loads(r["answers"] or "{}"), error=r["error"], dry_run=bool(r["dry_run"]),
+            checkpoint=r["checkpoint"],
         )
 
     def save_application(self, a: Application) -> Application:
-        vals = (
-            a.job_id, a.status.value, _iso(a.started_at), _iso(a.finished_at), a.attempt, a.ats,
-            a.confirmation, a.receipt_path, json.dumps(a.screenshots), json.dumps(a.answers), a.error,
-            int(a.dry_run),
+        vals = dict(
+            job_id=a.job_id, status=a.status.value, started_at=_iso(a.started_at), finished_at=_iso(a.finished_at),
+            attempt=a.attempt, ats=a.ats, confirmation=a.confirmation, receipt_path=a.receipt_path,
+            screenshots=json.dumps(a.screenshots), answers=json.dumps(a.answers), error=a.error,
+            dry_run=int(a.dry_run),
         )
-        if a.id is None:
-            cur = self._exec(
-                "INSERT INTO applications (job_id,status,started_at,finished_at,attempt,ats,confirmation,"
-                "receipt_path,screenshots,answers,error,dry_run) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-                vals,
-            )
-            a.id = cur.lastrowid
-        else:
-            self._exec(
-                "UPDATE applications SET job_id=?,status=?,started_at=?,finished_at=?,attempt=?,ats=?,"
-                "confirmation=?,receipt_path=?,screenshots=?,answers=?,error=?,dry_run=? WHERE id=?",
-                (*vals, a.id),
-            )
+        with self._tx() as conn:
+            if a.id is None:
+                a.id = conn.execute(applications.insert(), vals).inserted_primary_key[0]
+            else:
+                conn.execute(update(applications).where(applications.c.id == bindparam("_id")), {**vals, "_id": a.id})
         return a
 
     def list_applications(self, job_id: str | None = None, limit: int = 500) -> list[Application]:
-        if job_id:
-            rows = self._all("SELECT * FROM applications WHERE job_id=? ORDER BY id DESC", (job_id,))
-        else:
-            rows = self._all("SELECT * FROM applications ORDER BY id DESC LIMIT ?", (limit,))
-        return [self._row_to_app(r) for r in rows]
+        q = select(applications).order_by(applications.c.id.desc())
+        q = q.where(applications.c.job_id == job_id) if job_id else q.limit(limit)
+        return [self._row_to_app(r) for r in self._all(q)]
 
     def submitted_today(self) -> int:
         start = utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
-        rows = self._all(
-            "SELECT COUNT(*) n FROM applications WHERE status='submitted' AND finished_at >= ?",
-            (start.isoformat(),),
-        )
-        return rows[0]["n"]
+        q = select(func.count().label("n")).select_from(applications).where(
+            applications.c.status == "submitted", applications.c.finished_at >= start.isoformat())
+        return self._one(q)["n"]
 
-    def already_submitted(self, job: Job) -> bool:
+    @staticmethod
+    def _same_role(t, job: Job):
+        return or_(t.c.job_id == job.id if t is submit_intents else t.c.id == job.id,
+                   t.c.dedupe_key == job.dedupe_key,
+                   and_(t.c.apply_url != "", t.c.apply_url == job.apply_url))
+
+    def already_submitted(self, job: Job, conn: Connection | None = None) -> bool:
         """True if this role (or a duplicate of it) has a submitted application or an open/uncertain submit."""
-        rows = self._all(
-            """SELECT 1 FROM applications a JOIN jobs j ON a.job_id=j.id
-               WHERE a.status='submitted' AND (j.id=? OR j.dedupe_key=? OR (j.apply_url!='' AND j.apply_url=?))
-               LIMIT 1""",
-            (job.id, job.dedupe_key, job.apply_url),
-        )
-        return bool(rows) or self._intent_blocks(job)
+        q = (select(applications.c.id).join(jobs, applications.c.job_id == jobs.c.id)
+             .where(applications.c.status == "submitted", self._same_role(jobs, job)).limit(1))
+        if conn is not None:
+            return conn.execute(q).first() is not None or self._intent_blocks(job, conn=conn)
+        with self._tx() as c:
+            return c.execute(q).first() is not None or self._intent_blocks(job, conn=c)
 
-    def _intent_blocks(self, job: Job, exclude_app: int | None = None) -> bool:
-        rows = self._all(
-            f"""SELECT 1 FROM submit_intents WHERE state IN ({",".join("?" * len(BLOCKING_INTENT))})
-                AND application_id != ? AND (job_id=? OR dedupe_key=? OR (apply_url!='' AND apply_url=?)) LIMIT 1""",
-            (*BLOCKING_INTENT, exclude_app or -1, job.id, job.dedupe_key, job.apply_url),
-        )
-        return bool(rows)
+    def _intent_blocks(self, job: Job, exclude_app: int | None = None, conn: Connection | None = None) -> bool:
+        q = select(submit_intents.c.application_id).where(
+            submit_intents.c.state.in_(BLOCKING_INTENT), submit_intents.c.application_id != (exclude_app or -1),
+            self._same_role(submit_intents, job)).limit(1)
+        if conn is not None:
+            return conn.execute(q).first() is not None
+        return bool(self._all(q))
 
     # ------------------------------------------------------------ idempotent submission
     def begin_submit(self, app: Application, job: Job) -> bool:
         """Atomically record the intent to click Submit. False if this role is already submitted or in doubt."""
-        with self._lock:
-            if self.already_submitted(job):
-                return False
-            try:
-                self._conn.execute(
-                    "INSERT INTO submit_intents VALUES (?,?,?,?,?,?,NULL)",
-                    (app.id, job.id, job.dedupe_key, job.apply_url, "pending", utcnow().isoformat()))
-                self._conn.commit()
-            except sqlite3.IntegrityError:
-                self._conn.rollback()
-                return False
-            return True
+        try:
+            with self._tx() as conn:
+                if self.already_submitted(job, conn=conn):
+                    return False
+                conn.execute(submit_intents.insert(), dict(
+                    application_id=app.id, job_id=job.id, dedupe_key=job.dedupe_key, apply_url=job.apply_url,
+                    state="pending", created_at=_iso(utcnow())))
+        except IntegrityError:
+            return False  # another process holds an open intent for this job (unique partial index)
+        return True
 
-    def resolve_submit(self, app_id: int, state: str) -> None:
-        assert state in {"confirmed", "not_submitted", "uncertain"}
-        self._exec("UPDATE submit_intents SET state=?, resolved_at=? WHERE application_id=?",
-                   (state, utcnow().isoformat(), app_id))
+    def resolve_submit(self, app_id: int, state_: str) -> None:
+        assert state_ in {"confirmed", "not_submitted", "uncertain"}
+        self._exec(update(submit_intents).where(submit_intents.c.application_id == app_id)
+                   .values(state=state_, resolved_at=_iso(utcnow())))
 
     def intent_state(self, app_id: int) -> str | None:
-        rows = self._all("SELECT state FROM submit_intents WHERE application_id=?", (app_id,))
+        rows = self._all(select(submit_intents.c.state).where(submit_intents.c.application_id == app_id))
         return rows[0]["state"] if rows else None
 
     def clear_uncertain(self, job_id: str, submitted: bool) -> None:
         """The user resolved an uncertain submit: it went through, or it did not and may be retried."""
-        self._exec("UPDATE submit_intents SET state=?, resolved_at=? WHERE job_id=? AND state IN ('pending','uncertain')",
-                   ("confirmed" if submitted else "not_submitted", utcnow().isoformat(), job_id))
+        self._exec(update(submit_intents)
+                   .where(submit_intents.c.job_id == job_id, submit_intents.c.state.in_(("pending", "uncertain")))
+                   .values(state="confirmed" if submitted else "not_submitted", resolved_at=_iso(utcnow())))
 
     def claim_job(self, job_id: str, from_statuses: tuple[str, ...] = ("queued_auto",)) -> bool:
         """Atomic queue claim: only one worker can move a job to APPLYING."""
-        cur = self._exec(f"UPDATE jobs SET status='applying' WHERE id=? AND status IN ({','.join('?' * len(from_statuses))})",
-                         (job_id, *from_statuses))
-        return cur.rowcount == 1
+        with self._tx() as conn:
+            return self._move(conn, job_id, JobStatus.APPLYING, "system", "claimed by worker",
+                              where_status=from_statuses)
 
     def recover_interrupted(self, inflight: set[str] | None = None) -> dict:
         """Restart recovery for work a previous process left half-done.
@@ -341,119 +456,126 @@ class Database:
         """
         inflight = inflight or set()
         out = {"uncertain": 0, "requeued": 0, "apps_closed": 0}
-        with self._lock:
-            for r in self._conn.execute("SELECT application_id, job_id FROM submit_intents WHERE state='pending'").fetchall():
-                if r["job_id"] in inflight:
+        now = _iso(utcnow())
+        with self._tx() as conn:
+            pend = conn.execute(select(submit_intents.c.application_id, submit_intents.c.job_id)
+                                .where(submit_intents.c.state == "pending")).all()
+            for r in pend:
+                if r.job_id in inflight:
                     continue
-                self._conn.execute("UPDATE submit_intents SET state='uncertain' WHERE application_id=?", (r["application_id"],))
-                self._conn.execute("UPDATE applications SET status='uncertain', error=?, finished_at=? WHERE id=?",
-                                   ("interrupted after Submit was clicked; outcome unknown", utcnow().isoformat(),
-                                    r["application_id"]))
-                self._conn.execute("UPDATE jobs SET status='submit_uncertain' WHERE id=?", (r["job_id"],))
+                conn.execute(update(submit_intents).where(submit_intents.c.application_id == r.application_id)
+                             .values(state="uncertain"))
+                conn.execute(update(applications).where(applications.c.id == r.application_id).values(
+                    status="uncertain", error="interrupted after Submit was clicked; outcome unknown", finished_at=now))
+                old, _ = self._status_of(conn, r.job_id)
+                if old == JobStatus.APPLYING:
+                    self._move(conn, r.job_id, JobStatus.SUBMIT_UNCERTAIN, "recovery",
+                               "process stopped after Submit was clicked")
+                elif old is not None and old not in lc.PROTECTED:
+                    # Status already moved on but the intent never resolved: still in doubt. Force it, recorded.
+                    conn.execute(update(jobs).where(jobs.c.id == r.job_id).values(
+                        status=JobStatus.SUBMIT_UNCERTAIN.value, lifecycle=lc.Lifecycle.SUBMITTED.value))
+                    conn.execute(state_transitions.insert(), dict(
+                        ts=now, job_id=r.job_id, application_id=r.application_id, kind="status",
+                        from_status=old.value, to_status=JobStatus.SUBMIT_UNCERTAIN.value, from_state=None,
+                        to_state=lc.Lifecycle.SUBMITTED.value, actor="recovery", reason="unresolved submit intent"))
                 out["uncertain"] += 1
-            for r in self._conn.execute("SELECT id FROM jobs WHERE status='applying'").fetchall():
-                if r["id"] in inflight:
+            for r in conn.execute(select(jobs.c.id).where(jobs.c.status == JobStatus.APPLYING.value)).all():
+                if r.id in inflight:
                     continue
-                self._conn.execute("UPDATE jobs SET status='queued_auto' WHERE id=?", (r["id"],))
+                self._move(conn, r.id, JobStatus.QUEUED_AUTO, "recovery", "interrupted before Submit")
                 out["requeued"] += 1
-            rows = self._conn.execute("SELECT id, job_id FROM applications WHERE status='running'").fetchall()
-            for r in rows:
-                if r["job_id"] in inflight:
+            for r in conn.execute(select(applications.c.id, applications.c.job_id)
+                                  .where(applications.c.status == "running")).all():
+                if r.job_id in inflight:
                     continue
-                self._conn.execute("UPDATE applications SET status='failed', error='interrupted (process stopped)', "
-                                   "finished_at=? WHERE id=?", (utcnow().isoformat(), r["id"]))
+                conn.execute(update(applications).where(applications.c.id == r.id).values(
+                    status="failed", error="interrupted (process stopped)", finished_at=now))
                 out["apps_closed"] += 1
-            self._conn.commit()
         return out
 
     # ------------------------------------------------------------ pending questions
     def add_question(self, pq: PendingQuestion) -> PendingQuestion:
-        existing = self._all(
-            "SELECT id FROM pending_questions WHERE job_id=? AND question=? AND status='open'",
-            (pq.job_id, pq.question),
-        )
-        if existing:
-            pq.id = existing[0]["id"]
-            return pq
-        cur = self._exec(
-            "INSERT INTO pending_questions (job_id,application_id,question,field_type,options,reason,answer,status,created_at)"
-            " VALUES (?,?,?,?,?,?,?,?,?)",
-            (pq.job_id, pq.application_id, pq.question, pq.field_type, json.dumps(pq.options), pq.reason,
-             pq.answer, pq.status, _iso(pq.created_at)),
-        )
-        pq.id = cur.lastrowid
+        with self._tx() as conn:
+            existing = conn.execute(select(pending_questions.c.id).where(
+                pending_questions.c.job_id == pq.job_id, pending_questions.c.question == pq.question,
+                pending_questions.c.status == "open")).first()
+            if existing:
+                pq.id = existing.id
+                return pq
+            pq.id = conn.execute(pending_questions.insert(), dict(
+                job_id=pq.job_id, application_id=pq.application_id, question=pq.question, field_type=pq.field_type,
+                options=json.dumps(pq.options), reason=pq.reason, answer=pq.answer, status=pq.status,
+                created_at=_iso(pq.created_at))).inserted_primary_key[0]
         return pq
 
+    @staticmethod
+    def _row_to_question(r: dict) -> PendingQuestion:
+        return PendingQuestion(
+            id=r["id"], job_id=r["job_id"], application_id=r["application_id"], question=r["question"],
+            field_type=r["field_type"], options=json.loads(r["options"] or "[]"), reason=r["reason"],
+            answer=r["answer"], status=r["status"], created_at=_dt(r["created_at"]),
+        )
+
     def list_questions(self, status: str = "open") -> list[PendingQuestion]:
-        rows = self._all("SELECT * FROM pending_questions WHERE status=? ORDER BY id", (status,))
-        return [
-            PendingQuestion(
-                id=r["id"], job_id=r["job_id"], application_id=r["application_id"], question=r["question"],
-                field_type=r["field_type"], options=json.loads(r["options"] or "[]"), reason=r["reason"],
-                answer=r["answer"], status=r["status"], created_at=_dt(r["created_at"]),
-            )
-            for r in rows
-        ]
+        rows = self._all(select(pending_questions).where(pending_questions.c.status == status)
+                         .order_by(pending_questions.c.id))
+        return [self._row_to_question(r) for r in rows]
 
     def answer_question(self, qid: int, answer: str) -> PendingQuestion | None:
-        rows = self._all("SELECT * FROM pending_questions WHERE id=?", (qid,))
+        rows = self._all(select(pending_questions).where(pending_questions.c.id == qid))
         if not rows:
             return None
-        r = rows[0]
-        self._exec("UPDATE pending_questions SET answer=?, status='answered' WHERE id=?", (answer, qid))
+        question = rows[0]["question"]
+        with self._tx() as conn:
+            conn.execute(update(pending_questions).where(pending_questions.c.id == qid)
+                         .values(answer=answer, status="answered"))
+            # Same question open on other jobs? answer them too.
+            conn.execute(update(pending_questions)
+                         .where(pending_questions.c.status == "open", pending_questions.c.question == question)
+                         .values(answer=answer, status="answered"))
         # Every answer a human gives becomes reusable knowledge.
-        self.kb_put(r["question"], answer, source="user")
-        # Same question open on other jobs? answer them too.
-        self._exec(
-            "UPDATE pending_questions SET answer=?, status='answered' WHERE status='open' AND question=?",
-            (answer, r["question"]),
-        )
-        return next((q for q in self.list_questions("answered") if q.id == qid), None)
+        self.kb_put(question, answer, source="user")
+        rows = self._all(select(pending_questions).where(pending_questions.c.id == qid))
+        return self._row_to_question(rows[0]) if rows else None
 
     def dismiss_questions(self, job_id: str) -> int:
         """Close a job's open questions (e.g. the job turned out to be ineligible)."""
-        return self._exec("UPDATE pending_questions SET status='dismissed' WHERE job_id=? AND status='open'",
-                          (job_id,)).rowcount
+        return self._exec(update(pending_questions)
+                          .where(pending_questions.c.job_id == job_id, pending_questions.c.status == "open")
+                          .values(status="dismissed")).rowcount
 
     def open_question_count(self, job_id: str) -> int:
-        return self._all(
-            "SELECT COUNT(*) n FROM pending_questions WHERE job_id=? AND status='open'", (job_id,)
-        )[0]["n"]
+        q = select(func.count().label("n")).select_from(pending_questions).where(
+            pending_questions.c.job_id == job_id, pending_questions.c.status == "open")
+        return self._one(q)["n"]
 
     # ------------------------------------------------------------ knowledge base
     def kb_put(self, question: str, answer: str, source: str = "user") -> None:
-        self._exec(
-            "INSERT INTO kb_answers VALUES (?,?,?,?,?) ON CONFLICT(qkey) DO UPDATE SET "
-            "answer=excluded.answer, source=excluded.source, updated_at=excluded.updated_at",
-            (qkey(question), question, answer, source, _iso(utcnow())),
-        )
+        self._exec(self._upsert(kb_answers, ("qkey",), ("answer", "source", "updated_at")),
+                   dict(qkey=qkey(question), question=question, answer=answer, source=source, updated_at=_iso(utcnow())))
 
     def kb_all(self) -> list[dict]:
-        return [dict(r) for r in self._all("SELECT * FROM kb_answers")]
+        return self._all(select(kb_answers))
 
     def kb_get(self, question: str) -> str | None:
-        rows = self._all("SELECT answer FROM kb_answers WHERE qkey=?", (qkey(question),))
+        rows = self._all(select(kb_answers.c.answer).where(kb_answers.c.qkey == qkey(question)))
         return rows[0]["answer"] if rows else None
 
     # ------------------------------------------------------------ events / usage / state
     def log(self, message: str, agent: str = "system", level: str = "info", job_id: str | None = None,
             data: dict | None = None) -> None:
-        self._exec(
-            "INSERT INTO events (ts,level,agent,job_id,message,data) VALUES (?,?,?,?,?,?)",
-            (_iso(utcnow()), level, agent, job_id, message, json.dumps(data or {})),
-        )
+        self._exec(events.insert(), dict(ts=_iso(utcnow()), level=level, agent=agent, job_id=job_id,
+                                         message=message, data=json.dumps(data or {})))
 
     def events(self, after_id: int = 0, limit: int = 200) -> list[dict]:
-        rows = self._all("SELECT * FROM events WHERE id > ? ORDER BY id DESC LIMIT ?", (after_id, limit))
-        return [dict(r) for r in rows]
+        return self._all(select(events).where(events.c.id > after_id).order_by(events.c.id.desc()).limit(limit))
 
     def record_usage(self, purpose: str, model: str, input_tokens: int, output_tokens: int, cost: float,
                      job_id: str | None = None, session_id: str | None = None, cached: bool = False) -> None:
-        self._exec(
-            "INSERT INTO llm_usage (ts,purpose,model,input_tokens,output_tokens,cost_usd,job_id,session_id,cached)"
-            " VALUES (?,?,?,?,?,?,?,?,?)",
-            (_iso(utcnow()), purpose, model, input_tokens, output_tokens, cost, job_id, session_id, int(cached)),
-        )
+        self._exec(llm_usage.insert(), dict(
+            ts=_iso(utcnow()), purpose=purpose, model=model, input_tokens=input_tokens, output_tokens=output_tokens,
+            cost_usd=cost, job_id=job_id, session_id=session_id, cached=int(cached)))
 
     # ------------------------------------------------------------ embedding cache
     def emb_get_many(self, keys: list[str]) -> dict:
@@ -462,84 +584,100 @@ class Database:
         out = {}
         for i in range(0, len(keys), 500):
             part = keys[i:i + 500]
-            for r in self._all(f"SELECT key, vec FROM embeddings WHERE key IN ({','.join('?' * len(part))})", part):
-                out[r["key"]] = np.frombuffer(r["vec"], dtype=np.float32)
+            for r in self._all(select(embeddings.c.key, embeddings.c.vec).where(embeddings.c.key.in_(part))):
+                out[r["key"]] = np.frombuffer(bytes(r["vec"]), dtype=np.float32)
         return out
 
     def emb_put_many(self, model: str, vecs: dict) -> None:
+        if not vecs:
+            return
         now = _iso(utcnow())
-        with self._lock:
-            self._conn.executemany("INSERT OR REPLACE INTO embeddings VALUES (?,?,?,?,?)",
-                                   [(k, model, len(v), v.astype("float32").tobytes(), now) for k, v in vecs.items()])
-            self._conn.commit()
+        rows = [dict(key=k, model=model, dim=len(v), vec=v.astype("float32").tobytes(), created_at=now)
+                for k, v in vecs.items()]
+        with self._tx() as conn:
+            conn.execute(self._upsert(embeddings, ("key",), ("model", "dim", "vec", "created_at")), rows)
 
     # ------------------------------------------------------------ generated-answer cache
-    def answers_in_scope(self, scope: str) -> list[sqlite3.Row]:
-        return self._all("SELECT id, question, answer FROM answer_cache WHERE scope=?", (scope,))
+    def answers_in_scope(self, scope: str) -> list[dict]:
+        return self._all(select(answer_cache.c.id, answer_cache.c.question, answer_cache.c.answer)
+                         .where(answer_cache.c.scope == scope))
 
     def answer_cache_put(self, scope: str, question: str, answer: str, model: str = "") -> None:
-        self._exec("INSERT INTO answer_cache (scope,question,answer,model,created_at) VALUES (?,?,?,?,?)",
-                   (scope, question, answer, model, _iso(utcnow())))
+        self._exec(answer_cache.insert(), dict(scope=scope, question=question, answer=answer, model=model,
+                                               created_at=_iso(utcnow()), uses=0))
 
     def answer_cache_used(self, row_id: int) -> None:
-        self._exec("UPDATE answer_cache SET uses=uses+1 WHERE id=?", (row_id,))
+        self._exec(update(answer_cache).where(answer_cache.c.id == row_id).values(uses=answer_cache.c.uses + 1))
 
     # ------------------------------------------------------------ LLM response cache
     def cache_get(self, key: str) -> str | None:
-        rows = self._all("SELECT output FROM llm_cache WHERE key=?", (key,))
-        if not rows:
-            return None
-        self._exec("UPDATE llm_cache SET hits=hits+1 WHERE key=?", (key,))
-        return rows[0]["output"]
+        with self._tx() as conn:
+            r = conn.execute(select(llm_cache.c.output).where(llm_cache.c.key == key)).first()
+            if r is None:
+                return None
+            conn.execute(update(llm_cache).where(llm_cache.c.key == key).values(hits=llm_cache.c.hits + 1))
+            return r.output
 
     def cache_put(self, key: str, purpose: str, model: str, output: str) -> None:
-        self._exec("INSERT OR REPLACE INTO llm_cache (key,purpose,model,output,created_at,hits) VALUES (?,?,?,?,?,0)",
-                   (key, purpose, model, output, _iso(utcnow())))
+        self._exec(self._upsert(llm_cache, ("key",), ("purpose", "model", "output", "created_at", "hits")),
+                   dict(key=key, purpose=purpose, model=model, output=output, created_at=_iso(utcnow()), hits=0))
 
     def usage_summary(self) -> dict:
-        start = utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
-        today = self._all(
-            "SELECT COALESCE(SUM(cost_usd),0) c, COALESCE(SUM(input_tokens),0) i, COALESCE(SUM(output_tokens),0) o,"
-            " COUNT(*) n FROM llm_usage WHERE ts >= ?", (start.isoformat(),))[0]
-        total = self._all(
-            "SELECT COALESCE(SUM(cost_usd),0) c, COUNT(*) n FROM llm_usage")[0]
-        by_purpose = self._all("SELECT purpose, COUNT(*) n, SUM(cost_usd) c, SUM(cached) h FROM llm_usage GROUP BY purpose")
-        by_model = self._all("SELECT model, COUNT(*) n, SUM(input_tokens) i, SUM(output_tokens) o, SUM(cost_usd) c "
-                             "FROM llm_usage WHERE COALESCE(cached,0)=0 GROUP BY model")
-        hits = self._all("SELECT COUNT(*) n, COALESCE(SUM(cached),0) h FROM llm_usage")[0]
-        submitted = self._all("SELECT COUNT(*) n FROM applications WHERE status='submitted'")[0]["n"]
-        app_cost = self._all("SELECT COALESCE(SUM(u.cost_usd),0) c FROM llm_usage u JOIN applications a "
-                             "ON a.job_id=u.job_id WHERE a.status='submitted'")[0]["c"]
+        start = utcnow().replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
+        u = llm_usage.c
+        z = lambda col: func.coalesce(func.sum(col), 0)  # noqa: E731
+        today = self._one(select(z(u.cost_usd).label("c"), z(u.input_tokens).label("i"),
+                                 z(u.output_tokens).label("o"), func.count().label("n")).where(u.ts >= start))
+        total = self._one(select(z(u.cost_usd).label("c"), func.count().label("n")))
+        by_purpose = self._all(select(u.purpose, func.count().label("n"), func.sum(u.cost_usd).label("c"),
+                                      func.sum(u.cached).label("h")).group_by(u.purpose))
+        by_model = self._all(select(u.model, func.count().label("n"), func.sum(u.input_tokens).label("i"),
+                                    func.sum(u.output_tokens).label("o"), func.sum(u.cost_usd).label("c"))
+                             .where(func.coalesce(u.cached, 0) == 0).group_by(u.model))
+        hits = self._one(select(func.count().label("n"), z(u.cached).label("h")))
+        submitted = self._one(select(func.count().label("n")).select_from(applications)
+                              .where(applications.c.status == "submitted"))["n"]
+        app_cost = self._one(select(z(u.cost_usd).label("c")).select_from(
+            llm_usage.join(applications, applications.c.job_id == u.job_id))
+            .where(applications.c.status == "submitted"))["c"]
+        f = float
         return {
-            "today_usd": round(today["c"], 4), "today_calls": today["n"], "today_input_tokens": today["i"],
-            "today_output_tokens": today["o"], "total_usd": round(total["c"], 4), "total_calls": total["n"],
-            "by_purpose": {r["purpose"]: {"calls": r["n"], "usd": round(r["c"] or 0, 6), "cache_hits": r["h"] or 0}
+            "today_usd": round(f(today["c"]), 4), "today_calls": today["n"], "today_input_tokens": int(today["i"]),
+            "today_output_tokens": int(today["o"]), "total_usd": round(f(total["c"]), 4), "total_calls": total["n"],
+            "by_purpose": {r["purpose"]: {"calls": r["n"], "usd": round(f(r["c"] or 0), 6), "cache_hits": int(r["h"] or 0)}
                            for r in by_purpose},
-            "by_model": {r["model"]: {"calls": r["n"], "input_tokens": r["i"], "output_tokens": r["o"],
-                                      "usd": round(r["c"] or 0, 6)} for r in by_model},
-            "cache_hit_rate": round(hits["h"] / hits["n"], 3) if hits["n"] else 0.0,
+            "by_model": {r["model"]: {"calls": r["n"], "input_tokens": int(r["i"] or 0),
+                                      "output_tokens": int(r["o"] or 0), "usd": round(f(r["c"] or 0), 6)}
+                         for r in by_model},
+            "cache_hit_rate": round(int(hits["h"]) / hits["n"], 3) if hits["n"] else 0.0,
             "submitted_applications": submitted,
-            "usd_per_submitted_application": round(total["c"] / submitted, 4) if submitted else None,
-            "llm_usd_on_submitted_jobs": round(app_cost, 4),
+            "usd_per_submitted_application": round(f(total["c"]) / submitted, 4) if submitted else None,
+            "llm_usd_on_submitted_jobs": round(f(app_cost), 4),
         }
 
     def usage_by_session(self, session_id: str) -> dict:
-        r = self._all("SELECT COUNT(*) n, COALESCE(SUM(cost_usd),0) c, COALESCE(SUM(input_tokens),0) i, "
-                      "COALESCE(SUM(output_tokens),0) o FROM llm_usage WHERE session_id=?", (session_id,))[0]
-        return {"calls": r["n"], "usd": round(r["c"], 4), "input_tokens": r["i"], "output_tokens": r["o"]}
+        u = llm_usage.c
+        r = self._one(select(func.count().label("n"), func.coalesce(func.sum(u.cost_usd), 0).label("c"),
+                             func.coalesce(func.sum(u.input_tokens), 0).label("i"),
+                             func.coalesce(func.sum(u.output_tokens), 0).label("o")).where(u.session_id == session_id))
+        return {"calls": r["n"], "usd": round(float(r["c"]), 4), "input_tokens": int(r["i"]), "output_tokens": int(r["o"])}
 
     def cost_today(self) -> float:
-        start = utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
-        return self._all("SELECT COALESCE(SUM(cost_usd),0) c FROM llm_usage WHERE ts >= ?", (start.isoformat(),))[0]["c"]
+        start = utcnow().replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
+        q = select(func.coalesce(func.sum(llm_usage.c.cost_usd), 0).label("c")).where(llm_usage.c.ts >= start)
+        return float(self._one(q)["c"])
 
     def get_state(self, key: str, default: str | None = None) -> str | None:
-        rows = self._all("SELECT value FROM state WHERE key=?", (key,))
+        rows = self._all(select(state.c.value).where(state.c.key == key))
         return rows[0]["value"] if rows else default
 
     def set_state(self, key: str, value: str) -> None:
-        self._exec("INSERT INTO state VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
+        self._exec(self._upsert(state, ("key",), ("value",)), dict(key=key, value=value))
 
     def stale_jobs(self, source: str, seen_ids: set[str], older_than: timedelta = timedelta(hours=1)) -> list[Job]:
         cutoff = (datetime.now(timezone.utc) - older_than).isoformat()
-        rows = self._all("SELECT * FROM jobs WHERE source=? AND last_seen_at < ?", (source, cutoff))
+        rows = self._all(select(jobs).where(jobs.c.source == source, jobs.c.last_seen_at < cutoff))
         return [self._row_to_job(r) for r in rows if r["id"] not in seen_ids]
+
+
+__all__ = ["BLOCKING_INTENT", "Database", "database_url", "migrate", "qkey"]

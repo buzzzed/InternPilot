@@ -29,6 +29,7 @@ class JobStatus(str, Enum):
     EXPIRED = "expired"
     DUPLICATE = "duplicate"
     SUBMIT_UNCERTAIN = "submit_uncertain"  # Submit was clicked but the outcome is unknown: never auto-retried
+    RETRY_SCHEDULED = "retry_scheduled"    # transient failure; requeued at next_attempt_at (bounded backoff)
 
 
 ACTIVE_TERMINAL = {JobStatus.SUBMITTED, JobStatus.DUPLICATE}
@@ -83,6 +84,9 @@ class Job(BaseModel):
     flags: list[str] = Field(default_factory=list)
     dedupe_key: str = ""
     duplicate_of: str | None = None
+    lifecycle: str = ""                    # spec lifecycle state, maintained by the database layer
+    retry_count: int = 0                   # transient failures retried so far
+    next_attempt_at: datetime | None = None
 
     def model_post_init(self, __context) -> None:  # noqa: D401
         if not self.dedupe_key:
@@ -118,6 +122,7 @@ class Application(BaseModel):
     answers: dict = Field(default_factory=dict)   # label -> value actually entered
     error: str | None = None
     dry_run: bool = True
+    checkpoint: str | None = None   # last lifecycle checkpoint reached (FORM_ANALYSIS ... READY_TO_SUBMIT)
 
 
 class PendingQuestion(BaseModel):

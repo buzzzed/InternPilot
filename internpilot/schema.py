@@ -1,0 +1,129 @@
+"""SQLAlchemy Core schema: the single source of truth for the database layout.
+
+Column types mirror the SQLite tables the project has used since the start (timestamps as ISO-8601 text,
+JSON as text), so existing databases are adopted in place by the Alembic baseline without copying data.
+The same definitions create the schema on PostgreSQL. Changes to this file need an Alembic migration in
+internpilot/migrations/versions.
+"""
+from __future__ import annotations
+
+from sqlalchemy import Column, Float, Index, Integer, LargeBinary, MetaData, Table, Text, text
+
+metadata = MetaData()
+
+_AUTO = {"sqlite_autoincrement": True}  # never reuse ids (submit intents are keyed by application id)
+
+jobs = Table(
+    "jobs", metadata,
+    Column("id", Text, primary_key=True),
+    Column("source", Text), Column("external_id", Text), Column("company", Text), Column("title", Text),
+    Column("location", Text), Column("remote", Integer), Column("description", Text), Column("url", Text),
+    Column("apply_url", Text), Column("posted_at", Text), Column("deadline", Text), Column("discovered_at", Text),
+    Column("last_seen_at", Text), Column("ats", Text), Column("status", Text), Column("score", Float),
+    Column("score_breakdown", Text), Column("explanation", Text), Column("flags", Text), Column("dedupe_key", Text),
+    Column("duplicate_of", Text),
+    # 0002_lifecycle
+    Column("lifecycle", Text), Column("retry_count", Integer, server_default=text("0")),
+    Column("next_attempt_at", Text),
+)
+Index("ix_jobs_status", jobs.c.status)
+Index("ix_jobs_dedupe", jobs.c.dedupe_key)
+Index("ix_jobs_apply", jobs.c.apply_url)
+
+applications = Table(
+    "applications", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("job_id", Text), Column("status", Text), Column("started_at", Text), Column("finished_at", Text),
+    Column("attempt", Integer), Column("ats", Text), Column("confirmation", Text), Column("receipt_path", Text),
+    Column("screenshots", Text), Column("answers", Text), Column("error", Text), Column("dry_run", Integer),
+    Column("checkpoint", Text),  # 0002_lifecycle
+    **_AUTO,
+)
+Index("ix_apps_job", applications.c.job_id)
+
+pending_questions = Table(
+    "pending_questions", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("job_id", Text), Column("application_id", Integer), Column("question", Text), Column("field_type", Text),
+    Column("options", Text), Column("reason", Text), Column("answer", Text), Column("status", Text),
+    Column("created_at", Text),
+    **_AUTO,
+)
+
+kb_answers = Table(
+    "kb_answers", metadata,
+    Column("qkey", Text, primary_key=True),
+    Column("question", Text), Column("answer", Text), Column("source", Text), Column("updated_at", Text),
+)
+
+events = Table(
+    "events", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("ts", Text), Column("level", Text), Column("agent", Text), Column("job_id", Text), Column("message", Text),
+    Column("data", Text),
+    **_AUTO,
+)
+
+llm_usage = Table(
+    "llm_usage", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("ts", Text), Column("purpose", Text), Column("model", Text), Column("input_tokens", Integer),
+    Column("output_tokens", Integer), Column("cost_usd", Float),
+    Column("job_id", Text), Column("session_id", Text), Column("cached", Integer, server_default=text("0")),
+    **_AUTO,
+)
+
+state = Table(
+    "state", metadata,
+    Column("key", Text, primary_key=True),
+    Column("value", Text),
+)
+
+embeddings = Table(
+    "embeddings", metadata,
+    Column("key", Text, primary_key=True),
+    Column("model", Text), Column("dim", Integer), Column("vec", LargeBinary), Column("created_at", Text),
+)
+
+answer_cache = Table(
+    "answer_cache", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("scope", Text), Column("question", Text), Column("answer", Text), Column("model", Text),
+    Column("created_at", Text), Column("uses", Integer, server_default=text("0")),
+    **_AUTO,
+)
+Index("ix_answer_scope", answer_cache.c.scope)
+
+llm_cache = Table(
+    "llm_cache", metadata,
+    Column("key", Text, primary_key=True),
+    Column("purpose", Text), Column("model", Text), Column("output", Text), Column("created_at", Text),
+    Column("hits", Integer, server_default=text("0")),
+)
+
+# Write-ahead record of every live Submit click. A 'pending' row that outlives its process means the outcome is
+# unknown: the job becomes submit_uncertain and is never resubmitted automatically.
+submit_intents = Table(
+    "submit_intents", metadata,
+    Column("application_id", Integer, primary_key=True, autoincrement=False),
+    Column("job_id", Text, nullable=False), Column("dedupe_key", Text), Column("apply_url", Text),
+    Column("state", Text, nullable=False), Column("created_at", Text), Column("resolved_at", Text),
+)
+_OPEN = text("state IN ('pending','uncertain')")
+Index("ux_intent_open", submit_intents.c.job_id, unique=True, sqlite_where=_OPEN, postgresql_where=_OPEN)
+Index("ix_intent_key", submit_intents.c.dedupe_key)
+
+# 0002_lifecycle: every status change and checkpoint, in order.
+state_transitions = Table(
+    "state_transitions", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("ts", Text, nullable=False),
+    Column("job_id", Text, nullable=False),
+    Column("application_id", Integer),
+    Column("kind", Text, nullable=False),          # status | checkpoint
+    Column("from_status", Text), Column("to_status", Text),
+    Column("from_state", Text), Column("to_state", Text, nullable=False),
+    Column("actor", Text), Column("reason", Text),
+    **_AUTO,
+)
+Index("ix_transitions_job", state_transitions.c.job_id, state_transitions.c.id)

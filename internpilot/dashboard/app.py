@@ -8,6 +8,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
 
+from ..core import lifecycle
 from ..models import JobStatus
 
 STATIC = Path(__file__).parent / "static"
@@ -41,6 +42,7 @@ def create_app(container) -> FastAPI:
         apps = db.list_applications(limit=2000)
         return {
             "jobs": counts,
+            "lifecycle": db.lifecycle_counts(),
             "total_jobs": sum(counts.values()),
             "submitted": sum(1 for a in apps if a.status.value == "submitted"),
             "submitted_today": db.submitted_today(),
@@ -78,7 +80,8 @@ def create_app(container) -> FastAPI:
         if not j:
             raise HTTPException(404)
         return {"job": j.model_dump(mode="json"),
-                "applications": [a.model_dump(mode="json") for a in db.list_applications(job_id)]}
+                "applications": [a.model_dump(mode="json") for a in db.list_applications(job_id)],
+                "transitions": db.transitions(job_id)}
 
     @app.post("/api/jobs/{job_id}/action")
     def job_action(job_id: str, body: ActionIn):
@@ -86,17 +89,17 @@ def create_app(container) -> FastAPI:
         if not j:
             raise HTTPException(404)
         a = body.action
-        if a in {"approve", "retry", "not_submitted"}:
-            if j.status == JobStatus.SUBMIT_UNCERTAIN and a != "not_submitted":
+        target = {"approve": JobStatus.QUEUED_AUTO, "retry": JobStatus.QUEUED_AUTO,
+                  "not_submitted": JobStatus.QUEUED_AUTO, "mark_submitted": JobStatus.SUBMITTED,
+                  "skip": JobStatus.SKIPPED}.get(a)
+        if target is not None:
+            if j.status == JobStatus.SUBMIT_UNCERTAIN and a in {"approve", "retry"}:
                 raise HTTPException(409, "Submit was clicked for this job; say whether it went through first")
-            if a == "not_submitted":
-                db.clear_uncertain(job_id, submitted=False)
-            db.set_job_status(job_id, JobStatus.QUEUED_AUTO)
-        elif a == "mark_submitted":
-            db.clear_uncertain(job_id, submitted=True)
-            db.set_job_status(job_id, JobStatus.SUBMITTED)
-        elif a == "skip":
-            db.set_job_status(job_id, JobStatus.SKIPPED)
+            if not lifecycle.allowed(j.status, target, "user"):
+                raise HTTPException(409, f"cannot {a} a job that is {j.status.value}")
+            if a in {"not_submitted", "mark_submitted"}:
+                db.clear_uncertain(job_id, submitted=a == "mark_submitted")
+            db.set_job_status(job_id, target, actor="user", reason=f"dashboard: {a}")
         elif a == "human":
             db.set_state("human_request", job_id)
             c.supervisor._wake.set()
@@ -115,7 +118,7 @@ def create_app(container) -> FastAPI:
         for jid in body.ids[:500]:
             j = db.get_job(jid)
             if j and j.status in {JobStatus.QUEUED_REVIEW, JobStatus.QUEUED_AUTO}:
-                db.set_job_status(jid, target)
+                db.set_job_status(jid, target, actor="user", reason=f"dashboard bulk: {body.action}")
                 done += 1
         db.log(f"User bulk '{body.action}' on {done} jobs", "dashboard", data={"ids": body.ids[:500]})
         if done and body.action == "approve":

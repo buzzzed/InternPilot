@@ -21,6 +21,7 @@ from urllib.parse import urlparse
 from ..agents.application import ApplicationAgent, application_url
 from ..browser import AsyncBrowserManager
 from ..config import Settings
+from ..core.lifecycle import PROTECTED
 from ..db import Database
 from ..models import Job, JobStatus
 
@@ -84,7 +85,9 @@ class WorkerPool:
                         self.db.log(f"Daily cap of {cfg.max_per_day} applications reached", "supervisor", "warn")
                         break
                     if self.db.already_submitted(job):
-                        self.db.set_job_status(job.id, JobStatus.DUPLICATE)
+                        cur = self.db.get_job(job.id)
+                        if cur is not None and cur.status not in PROTECTED:  # never relabel a submitted job
+                            self.db.set_job_status(job.id, JobStatus.DUPLICATE, reason="role already submitted")
                         continue
                     if not self.db.claim_job(job.id):
                         continue  # someone else took it, or its status changed since the queue was read

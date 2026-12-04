@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from internpilot.agents.verification import Verdict, VerificationAgent
 from internpilot.core.worker_pool import WorkerPool
 from internpilot.dashboard.app import create_app
+from internpilot.core.lifecycle import InvalidTransition
 from internpilot.models import AppStatus, Application, Job, JobStatus
 
 pytestmark = pytest.mark.timeout(300)
@@ -42,6 +43,7 @@ def test_concurrent_pool_submits_each_job_once(container, submissions, reset_por
     # A second run over the same jobs submits nothing new.
     assert WorkerPool(c.settings, c.db, c.application).run(jobs) == {}
     assert len(submissions()) == len(jobs)
+    assert all(c.db.get_job(j.id).status == JobStatus.SUBMITTED for j in jobs)  # not relabelled DUPLICATE
 
 
 def test_daily_cap_holds_under_concurrency(container, submissions, reset_portal):
@@ -50,6 +52,11 @@ def test_daily_cap_holds_under_concurrency(container, submissions, reset_portal)
     c.settings.application.max_per_day = 2
     WorkerPool(c.settings, c.db, c.application).run(jobs)
     assert len(submissions()) == 2
+
+
+def _force_status(c, job, status: JobStatus) -> None:
+    """Write a status directly, bypassing the state machine (simulates a bug or a manual DB edit)."""
+    c.db._exec("UPDATE jobs SET status=:s WHERE id=:i", {"s": status.value, "i": job.id})
 
 
 def test_error_after_submit_click_is_uncertain_and_never_retried(container, submissions, reset_portal, monkeypatch):
@@ -65,13 +72,16 @@ def test_error_after_submit_click_is_uncertain_and_never_retried(container, subm
     assert c.db.get_job(job.id).status == JobStatus.SUBMIT_UNCERTAIN
     assert c.db.already_submitted(job)
     monkeypatch.undo()
-    # Re-queueing by mistake still cannot resubmit: the uncertain intent blocks the role.
-    c.db.set_job_status(job.id, JobStatus.QUEUED_AUTO)
+    # The state machine refuses to requeue it automatically ...
+    with pytest.raises(InvalidTransition):
+        c.db.set_job_status(job.id, JobStatus.QUEUED_AUTO)
+    # ... and even if the status were forced past it (a bug, a hand edit), the uncertain intent blocks the role.
+    _force_status(c, job, JobStatus.QUEUED_AUTO)
     WorkerPool(c.settings, c.db, c.application).run([c.db.get_job(job.id)])
     assert len(submissions()) == 1  # only the original click reached the portal
     # The user says it did NOT go through: now it may be retried once.
     api = TestClient(create_app(c))
-    c.db.set_job_status(job.id, JobStatus.SUBMIT_UNCERTAIN)
+    _force_status(c, job, JobStatus.SUBMIT_UNCERTAIN)
     assert api.post(f"/api/jobs/{job.id}/action", json={"action": "retry"}).status_code == 409
     assert api.post(f"/api/jobs/{job.id}/action", json={"action": "not_submitted"}).json()["ok"]
     WorkerPool(c.settings, c.db, c.application).run([c.db.get_job(job.id)])

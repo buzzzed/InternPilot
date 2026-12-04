@@ -17,8 +17,8 @@ This file lets any session resume the architectural migration accurately. Update
 | 0. Audit and baselines | done | `phase0` tag |
 | 1. Async browser workers, durable queue, idempotent submit | done | `phase1` tag |
 | 2. Embeddings, caching, model routing | done | `phase2` tag |
-| 3. SQLAlchemy, migrations, lifecycle state machine | next | |
-| 4. React dashboard with live events | pending | |
+| 3. SQLAlchemy, migrations, lifecycle state machine | done | `phase3` tag |
+| 4. React dashboard with live events | next | |
 | 5. Ruff, Mypy, structured logging, Compose, CI | pending | |
 | 6. Profiling and optimization | pending | |
 | 7. Final validation and docs | pending | |
@@ -213,6 +213,107 @@ cheap. The local `config.yaml` was updated the same way. Live submission is stil
 
 Tests: **116 passed** (+11: `tests/test_llm_layer.py`, the semantic-stage test, new eligibility phrasings).
 
+## Phase 3 results (2026-12-04)
+
+### What changed
+- **SQLAlchemy Core** (`internpilot/schema.py`) is now the single definition of the schema. `internpilot/db.py`
+  keeps every public method signature, so nothing above it changed. Every SQLite-only construct is gone:
+  - `INSERT OR REPLACE` became dialect `ON CONFLICT`
+  - `?` strings became Core expressions
+  - `PRAGMA table_info` migrations moved to Alembic
+  - `sqlite3.Row` became plain dicts
+
+  SQLite still runs in WAL mode on one shared connection behind a lock, which is the same concurrency model as
+  before. PostgreSQL uses a connection pool. A path means SQLite; a URL (or `INTERNPILOT_DATABASE_URL`) means
+  PostgreSQL.
+- **Alembic** (`internpilot/migrations/`) runs in-process whenever a database is opened. If the database is
+  already at head, opening it is just one version check.
+  - `0001_baseline` adopts a pre-Alembic database in place. It creates only the tables, columns and indexes
+    that are missing, and copies or rewrites no rows.
+  - `0002_lifecycle` adds three things:
+    - `jobs.lifecycle`, `jobs.retry_count`, `jobs.next_attempt_at`
+    - `applications.checkpoint`
+    - the `state_transitions` table
+
+    It backfills the lifecycle from each existing status.
+- **Lifecycle state machine** (`internpilot/core/lifecycle.py`) covers all 17 spec states, derived from
+  `JobStatus` plus checkpoints inside an attempt:
+  - IN_PROGRESS → FORM_ANALYSIS → FORM_COMPLETION → READY_TO_SUBMIT.
+
+  Every status change is validated inside the transaction that writes it and persisted with its actor and
+  reason. Scoring records NORMALIZED → SCORED → QUEUED / REVIEW_REQUIRED / SKIPPED.
+
+  Rules:
+  - Outcomes (SUBMITTED, SUBMIT_UNCERTAIN, DRY_RUN_OK, NEEDS_*, RETRY_SCHEDULED, FAILED) come only from
+    APPLYING.
+  - The system can never leave SUBMITTED or SUBMIT_UNCERTAIN.
+  - Only the user can resolve an uncertain submit.
+  - The dashboard returns 409 for illegal user actions.
+- **RETRY_SCHEDULED and a dead letter.** A transient failure (timeout, 5xx, browser crash) is retried with
+  exponential backoff: 15, 30, 60 minutes, capped at 6 h. After `max_retries` (3) the job goes to FAILED and
+  waits for a person. A permanent failure goes straight to FAILED. The supervisor requeues due retries at the
+  start of each apply pass.
+- `GET /api/jobs/{id}` returns the transition history; `/api/stats` returns counts per lifecycle state.
+- `scripts/copy_database.py` copies any database to another (e.g. SQLite → PostgreSQL):
+  - brings both ends to head first
+  - refuses a non-empty target
+  - resets PostgreSQL sequences
+  - verifies per-table counts
+
+### Bug found by the state machine
+Re-running the worker pool (or `apply()`) over a job that was already submitted relabelled it from
+`submitted` to `duplicate`. No duplicate submission was possible, since the intent check blocked it, but the
+record of a real submission was overwritten. Both paths now leave submitted and in-doubt jobs untouched, and
+a regression assertion was added.
+
+### Verification
+- Tests: **SQLite 144 passed. PostgreSQL 17: 143 passed, 1 skipped** (the model-download test, skipped by flag
+  as in CI). It is the full suite, not a subset. The PostgreSQL run used a throwaway local cluster
+  (initdb + pg_ctl in the scratch dir, TCP only) with a fresh database per test. CI now has a `postgres` job
+  that does the same with a service container.
+- +28 tests in `tests/test_lifecycle.py`:
+  - the transition rules
+  - persisted paths
+  - checkpoints
+  - backoff and the dead letter
+  - the dashboard 409
+  - adopting a pre-Phase-2 database
+  - migrations matching `schema.py` exactly
+  - copy and sequence continuation on both backends
+- **Real database migrated in place.** A backup was taken first, to the git-ignored
+  `data/backups/internpilot-pre-phase3-20261204-095841.db`. All 11 tables kept identical row counts
+  (358 jobs, 38 applications, 439 events, 791 embeddings …) and `PRAGMA integrity_check` returned ok.
+- **Parity on real data.** A copy of the real database was copied into PostgreSQL. These gave identical
+  results on both backends:
+  - job counts, lifecycle counts
+  - the four list orderings
+  - the review-queue filter
+  - applications, open questions
+  - usage summary, KB, events, embeddings
+
+  The company A–Z sort first differed, because of PostgreSQL's locale collation. It is now case-insensitive
+  in byte order on both. The PostgreSQL copy was dropped afterwards.
+- **Real-portal dry run** on a copy of the migrated database (LLM off, never submitted): a Greenhouse posting
+  from the review queue gave `dry_run_ok` with 17 fields filled and 0 open questions. The recorded path was
+  REVIEW_REQUIRED → IN_PROGRESS → FORM_ANALYSIS → FORM_COMPLETION → READY_TO_SUBMIT.
+
+### Cost of the new data layer (SQLite, 500 jobs with 3 KB descriptions, median of 3 runs, same machine)
+| Operation | Phase 2 (sqlite3) | Phase 3 (SQLAlchemy) |
+|---|---|---|
+| create empty DB (incl. migrations) | 4.3 ms | 20.0 ms |
+| reopen existing DB | 0.55 ms | 1.5 ms |
+| `save_job`, insert | 0.11 ms | 0.27 ms |
+| `save_job`, status change | 0.09 ms | 0.29 ms |
+| `list_jobs` (500 rows) | 11.3 ms | 14.3 ms |
+| `get_job` | 0.023 ms | 0.13 ms |
+| `log` | 0.056 ms | 0.072 ms |
+
+A status change now validates the transition and writes its history row in the same transaction, so it is
+three statements instead of one. The first version cost 0.93 ms per `save_job`, because statements were
+built from literal values and SQLAlchemy re-hashed every value, 3 KB descriptions included. Statements are
+now built once and executed with bound parameters. Every figure is sub-millisecond, against 10–60 s per
+application. `get_job` / `list_jobs` statement caching is left for Phase 6.
+
 ## Decisions (ADR log)
 - **ADR-001 Async migration over threads.** The synchronous Playwright API is bound to one thread, so
   thread-based concurrency needs one Chromium per worker. The async API shares one browser process across
@@ -235,6 +336,14 @@ Tests: **116 passed** (+11: `tests/test_llm_layer.py`, the semantic-stage test, 
   matched Opus on real postings (see the Phase 2 table). Written answers stay on Opus.
 - **ADR-007 Hashing stays for lexical tasks.** KB lookup, option matching and sentence ranking compare short
   strings, where the hashing embedder is instant and its behavior is already tested on live forms.
+- **ADR-008 SQLAlchemy Core, not the ORM.** The domain objects are already Pydantic models. Core gives
+  dialect-neutral SQL and Alembic without a second object model or session/identity-map semantics.
+- **ADR-009 Lifecycle derived from status, not a second source of truth.** `JobStatus` stays the field the
+  code acts on. The spec lifecycle is a deterministic mapping plus in-attempt checkpoints, so the two cannot
+  drift. The full table is enforced on every write.
+- **ADR-010 Baseline migration adopts in place.** The live database is upgraded where it is (create-if-missing
+  plus add-column), not exported and re-imported. History before Phase 3 has no transition rows; each job's
+  current lifecycle state is backfilled.
 
 ## Known issues
 - The Dockerfile has never been built: Docker isn't installed on the development machine.
@@ -242,12 +351,15 @@ Tests: **116 passed** (+11: `tests/test_llm_layer.py`, the semantic-stage test, 
 
 - Benchmark CPU-time accounting undercounts Chromium (Phase 6).
 
-## Next steps (superseded list kept below for history)
-Phase 3:
-- SQLAlchemy models over the existing schema; Alembic migrations, with the first one adopting the live DB
-  without data loss
-- explicit lifecycle state machine with persisted transitions; checkpoints
-- PostgreSQL compatibility check
+## Next steps
+Phase 4: a React + TypeScript + Vite + Tailwind dashboard with live updates (SSE), covering:
+- controls (pause / resume / stop, approve, skip, answer, resolve uncertain)
+- the lifecycle and transition history
+- throughput, cost per application/model/session, worker utilization, CPU/memory
+
+It is served by the existing FastAPI app; the current HTML dashboard stays until the new one covers it.
+
+(Superseded lists kept below for history.)
 
 Old Phase 2 plan:
 - local sentence-transformer embeddings with a content-hash cache, keeping the hashing embedder as a
