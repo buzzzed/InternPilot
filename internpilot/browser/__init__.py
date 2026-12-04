@@ -79,3 +79,8 @@ def set_credential(domain: str, username: str, password: str) -> None:
     import keyring
 
     keyring.set_password(KEYRING_SERVICE, domain, json.dumps({"username": username, "password": password}))
+
+
+from .manager import AsyncBrowserManager  # noqa: E402
+
+__all__ = ["AsyncBrowserManager", "BrowserManager", "get_credential", "set_credential"]

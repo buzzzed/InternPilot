@@ -1,0 +1,30 @@
+{
+  "label": "phase1-async-w1",
+  "jobs": 24,
+  "latency_ms": 300,
+  "python": "3.13.5",
+  "machine": "Darwin arm64",
+  "cpus": 10,
+  "discovery_s": 0.026,
+  "discovered": 24,
+  "score_pending_s": 0.085,
+  "scored": {
+    "queued_auto": 24
+  },
+  "matching_jobs_per_s": 546.8,
+  "apply_wall_s": 206.54,
+  "apply_cpu_s": 11.06,
+  "applied": {
+    "submitted": 18,
+    "needs_input": 6
+  },
+  "apps_per_hour": 418.3,
+  "app_latency_s": {
+    "mean": 8.55,
+    "p50": 6.13,
+    "max": 16.95
+  },
+  "portal_submissions": 18,
+  "peak_rss_mb": 555.7,
+  "mean_rss_mb": 479.4
+}

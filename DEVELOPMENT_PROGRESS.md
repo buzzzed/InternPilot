@@ -15,8 +15,8 @@ This file lets any session resume the architectural migration accurately. Update
 | Phase | State | Commit |
 |---|---|---|
 | 0. Audit and baselines | done | `phase0` tag |
-| 1. Async browser workers, durable queue, idempotent submit | next | |
-| 2. Embeddings, caching, model routing | pending | |
+| 1. Async browser workers, durable queue, idempotent submit | done | `phase1` tag |
+| 2. Embeddings, caching, model routing | next | |
 | 3. SQLAlchemy, migrations, lifecycle state machine | pending | |
 | 4. React dashboard with live events | pending | |
 | 5. Ruff, Mypy, structured logging, Compose, CI | pending | |
@@ -79,6 +79,64 @@ Real LLM usage to date, from the local database (aggregates only):
 
 All calls went to `claude-opus-5-5`. A matching review averaged 3,704 input tokens, and a response 2,730.
 
+## Phase 1 results (2026-12-04)
+
+What changed:
+- `internpilot/browser/manager.py`: `AsyncBrowserManager`. One Chromium per batch, an isolated context
+  per application, atomic owner-only (0600) storage-state writes, and a relaunch if Chromium dies.
+- `internpilot/ats/forms.py`, `agents/application.py`, `agents/verification.py`: converted to the async
+  API with the same logic. LLM calls run in `asyncio.to_thread`, so they never block other workers.
+  `VerificationAgent.judge` is now a pure function with its own unit tests.
+- `internpilot/core/worker_pool.py`:
+  - bounded queue (backpressure)
+  - atomic DB claim (`queued_auto → applying`)
+  - per-domain semaphores
+  - daily-cap slot reservation for in-flight live jobs
+  - a global Submit gate for `min_seconds_between`
+  - per-worker crash isolation and utilization stats
+- Idempotency: the `submit_intents` table holds a write-ahead record of every live Submit click. An intent
+  ends `confirmed`, `not_submitted` or `uncertain`. Uncertain moves the job to `submit_uncertain` and
+  blocks resubmission of that role (also across mirrors, by dedupe key and apply URL) until the user picks
+  "It was submitted" or "Not submitted, retry" in the dashboard.
+- Restart recovery (`Database.recover_interrupted`) runs before every batch:
+  - a pending intent becomes uncertain
+  - a job left in `applying` with no intent is requeued
+  - an orphaned `running` application is closed
+- **Real-portal bug found and fixed during regression testing.** Ashby re-renders the form after parsing
+  the uploaded resume, which wiped the scanner's `data-ip-id` tags, so every later field timed out after
+  30 s. On a live Ashby posting (nooks) it was 277 s and 11 questions wrongly sent to the user. That was
+  identical on the pre-migration code, so the bug predates the migration. Now files go first, and each
+  field is relocated by (kind, label) when its tag is gone. The same posting takes **10.9 s**, and only
+  the SMS-consent checkbox (the user's call) is left. The simulated `modern` portal reproduces the
+  re-render, and the test fails without the fix.
+- Location pickers get alternate spellings consistent with the answer ("Atlanta, Georgia, United States").
+
+### Benchmarks (24 simulated applications, 300 ms portal latency, same machine as the baseline)
+
+| Config | Wall time | Throughput | p50 latency | Peak RSS | Mean RSS |
+|---|---|---|---|---|---|
+| Baseline (sync, phase0) | 207.1 s | 417/h | 6.19 s | 542 MB | 465 MB |
+| Async, 1 worker | 206.5 s | 418/h | 6.13 s | 556 MB | 479 MB |
+| Async, 4 workers | 57.9 s (**3.6×**) | 1,491/h | 6.17 s | 913 MB | 735 MB |
+| Async, 8 workers | 35.3 s (**5.9×**) | 2,451/h | 6.23 s | 1,420 MB | 997 MB |
+
+Per-application latency is unchanged, so the speedup is pure concurrency. Memory grows by roughly
+90–110 MB per worker (one renderer per context). The live default stays at **3 workers and 2 per domain**:
+real portals deserve politeness, and the daily cap (25) is the actual limit on live throughput.
+The CPU-time figures in the JSON undercount, because Chromium renderers exit before they're sampled; to be
+fixed in Phase 6.
+
+### Real-portal dry runs (copy of the real DB, LLM off, never submitted)
+
+| ATS | Posting | Result |
+|---|---|---|
+| Greenhouse | Muon Space | dry_run_ok, 17 fields, 13.6 s |
+| Ashby | nooks | 14 fields, 10.9 s; asks only the SMS-consent question |
+| Lever | Palantir | 20 fields; asks the same Palantir-specific questions as before (languages, offer deadlines…) |
+
+Tests: **105 passed**. That's 12 new in `tests/test_workers.py`, plus the re-render quirk in the modern
+portal.
+
 ## Decisions (ADR log)
 - **ADR-001 Async migration over threads.** The synchronous Playwright API is bound to one thread, so
   thread-based concurrency needs one Chromium per worker. The async API shares one browser process across
@@ -88,10 +146,25 @@ All calls went to `claude-opus-5-5`. A matching review averaged 3,704 input toke
 - **ADR-002 Durable queue before workers.** Concurrency without a durable claim and a submit-intent record
   risks duplicate submissions, so a minimal claim and intent table lands in Phase 1, ahead of Phase 3.
 
+- **ADR-003 Uncertain is a first-class state.** A crash after Submit, or a confirmation the agent can't
+  read, does not count as failed (that would invite a retry and a duplicate) and does not count as
+  submitted (no evidence). It becomes `submit_uncertain`, and only the user can resolve it.
+- **ADR-004 Sync facade kept.** `ApplicationAgent.apply()` wraps `asyncio.run` around a short-lived browser,
+  so the CLI, assist mode and the existing tests keep their simple call site.
+
 ## Known issues
 - The Dockerfile has never been built: Docker isn't installed on the development machine.
 - 8 real jobs are needs_input, waiting on the user's answers (SAT/ACT, essays, GPA range…).
 
+- Benchmark CPU-time accounting undercounts Chromium (Phase 6).
+
 ## Next steps
-Phase 1: async browser manager (one browser, a context per job), async form engine, worker pool with
-per-domain semaphores, durable claim and submit intent, and a sequential-vs-async benchmark.
+Phase 2:
+- local sentence-transformer embeddings with a content-hash cache, keeping the hashing embedder as a
+  fallback
+- matching accuracy check against labeled real postings
+- exact and semantic answer caches
+- model routing (a cheaper model for classification, extraction and matching review; Opus only for
+  personalized writing)
+- per-operation, per-application, per-session token accounting
+- the new spec thresholds: 85+ priority, 75–84 auto, 60–74 review, <60 skip

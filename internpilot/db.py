@@ -60,7 +60,18 @@ CREATE TABLE IF NOT EXISTS llm_usage (
 );
 
 CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT);
+
+-- Write-ahead record of every live Submit click. A 'pending' row that outlives its process means the
+-- outcome is unknown: the job becomes submit_uncertain and is never resubmitted automatically.
+CREATE TABLE IF NOT EXISTS submit_intents (
+  application_id INTEGER PRIMARY KEY, job_id TEXT NOT NULL, dedupe_key TEXT, apply_url TEXT,
+  state TEXT NOT NULL, created_at TEXT, resolved_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_intent_open ON submit_intents(job_id) WHERE state IN ('pending','uncertain');
+CREATE INDEX IF NOT EXISTS ix_intent_key ON submit_intents(dedupe_key);
 """
+
+BLOCKING_INTENT = ("pending", "uncertain", "confirmed")
 
 
 def _iso(d: datetime | None) -> str | None:
@@ -244,14 +255,92 @@ class Database:
         return rows[0]["n"]
 
     def already_submitted(self, job: Job) -> bool:
-        """True if this role (or a duplicate of it) has a submitted application."""
+        """True if this role (or a duplicate of it) has a submitted application or an open/uncertain submit."""
         rows = self._all(
             """SELECT 1 FROM applications a JOIN jobs j ON a.job_id=j.id
                WHERE a.status='submitted' AND (j.id=? OR j.dedupe_key=? OR (j.apply_url!='' AND j.apply_url=?))
                LIMIT 1""",
             (job.id, job.dedupe_key, job.apply_url),
         )
+        return bool(rows) or self._intent_blocks(job)
+
+    def _intent_blocks(self, job: Job, exclude_app: int | None = None) -> bool:
+        rows = self._all(
+            f"""SELECT 1 FROM submit_intents WHERE state IN ({",".join("?" * len(BLOCKING_INTENT))})
+                AND application_id != ? AND (job_id=? OR dedupe_key=? OR (apply_url!='' AND apply_url=?)) LIMIT 1""",
+            (*BLOCKING_INTENT, exclude_app or -1, job.id, job.dedupe_key, job.apply_url),
+        )
         return bool(rows)
+
+    # ------------------------------------------------------------ idempotent submission
+    def begin_submit(self, app: Application, job: Job) -> bool:
+        """Atomically record the intent to click Submit. False if this role is already submitted or in doubt."""
+        with self._lock:
+            if self.already_submitted(job):
+                return False
+            try:
+                self._conn.execute(
+                    "INSERT INTO submit_intents VALUES (?,?,?,?,?,?,NULL)",
+                    (app.id, job.id, job.dedupe_key, job.apply_url, "pending", utcnow().isoformat()))
+                self._conn.commit()
+            except sqlite3.IntegrityError:
+                self._conn.rollback()
+                return False
+            return True
+
+    def resolve_submit(self, app_id: int, state: str) -> None:
+        assert state in {"confirmed", "not_submitted", "uncertain"}
+        self._exec("UPDATE submit_intents SET state=?, resolved_at=? WHERE application_id=?",
+                   (state, utcnow().isoformat(), app_id))
+
+    def intent_state(self, app_id: int) -> str | None:
+        rows = self._all("SELECT state FROM submit_intents WHERE application_id=?", (app_id,))
+        return rows[0]["state"] if rows else None
+
+    def clear_uncertain(self, job_id: str, submitted: bool) -> None:
+        """The user resolved an uncertain submit: it went through, or it did not and may be retried."""
+        self._exec("UPDATE submit_intents SET state=?, resolved_at=? WHERE job_id=? AND state IN ('pending','uncertain')",
+                   ("confirmed" if submitted else "not_submitted", utcnow().isoformat(), job_id))
+
+    def claim_job(self, job_id: str, from_statuses: tuple[str, ...] = ("queued_auto",)) -> bool:
+        """Atomic queue claim: only one worker can move a job to APPLYING."""
+        cur = self._exec(f"UPDATE jobs SET status='applying' WHERE id=? AND status IN ({','.join('?' * len(from_statuses))})",
+                         (job_id, *from_statuses))
+        return cur.rowcount == 1
+
+    def recover_interrupted(self, inflight: set[str] | None = None) -> dict:
+        """Restart recovery for work a previous process left half-done.
+
+        * a pending submit intent -> uncertain; its job -> submit_uncertain (never auto-resubmitted)
+        * any other job stuck in APPLYING -> back to the queue (Submit was never clicked, so retrying is safe)
+        * applications stuck RUNNING -> FAILED (interrupted)
+        """
+        inflight = inflight or set()
+        out = {"uncertain": 0, "requeued": 0, "apps_closed": 0}
+        with self._lock:
+            for r in self._conn.execute("SELECT application_id, job_id FROM submit_intents WHERE state='pending'").fetchall():
+                if r["job_id"] in inflight:
+                    continue
+                self._conn.execute("UPDATE submit_intents SET state='uncertain' WHERE application_id=?", (r["application_id"],))
+                self._conn.execute("UPDATE applications SET status='uncertain', error=?, finished_at=? WHERE id=?",
+                                   ("interrupted after Submit was clicked; outcome unknown", utcnow().isoformat(),
+                                    r["application_id"]))
+                self._conn.execute("UPDATE jobs SET status='submit_uncertain' WHERE id=?", (r["job_id"],))
+                out["uncertain"] += 1
+            for r in self._conn.execute("SELECT id FROM jobs WHERE status='applying'").fetchall():
+                if r["id"] in inflight:
+                    continue
+                self._conn.execute("UPDATE jobs SET status='queued_auto' WHERE id=?", (r["id"],))
+                out["requeued"] += 1
+            rows = self._conn.execute("SELECT id, job_id FROM applications WHERE status='running'").fetchall()
+            for r in rows:
+                if r["job_id"] in inflight:
+                    continue
+                self._conn.execute("UPDATE applications SET status='failed', error='interrupted (process stopped)', "
+                                   "finished_at=? WHERE id=?", (utcnow().isoformat(), r["id"]))
+                out["apps_closed"] += 1
+            self._conn.commit()
+        return out
 
     # ------------------------------------------------------------ pending questions
     def add_question(self, pq: PendingQuestion) -> PendingQuestion:

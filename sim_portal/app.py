@@ -291,6 +291,11 @@ document.querySelectorAll('button[data-for]').forEach(b => b.onclick = () => {
   b.setAttribute('aria-pressed', 'true'); document.getElementById(b.dataset.for).value = b.textContent; });
 document.getElementById('hisp').onchange = e => {
   document.getElementById('race_wrap').style.display = e.target.value ? 'block' : 'none'; };
+// Like Ashby: parsing the uploaded resume re-renders the form, which drops any attributes a script added.
+document.getElementById('resume').addEventListener('change', () => setTimeout(() => {
+  document.querySelectorAll('#app [data-ip-id], #app [data-ip-entry]').forEach(el => {
+    if (el.id !== 'resume') { el.removeAttribute('data-ip-id'); el.removeAttribute('data-ip-entry'); } });
+  window.rerendered = true; }, 300));
 """
 
 

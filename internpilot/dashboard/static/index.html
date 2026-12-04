@@ -36,7 +36,7 @@ input,select{font:inherit;padding:6px 9px;border:1px solid var(--line);border-ra
 table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);
 vertical-align:top}th{font-size:12px;color:var(--muted);font-weight:500}tr.click{cursor:pointer}tr.click:hover{background:var(--chip)}
 .chip{display:inline-block;padding:2px 8px;border-radius:99px;background:var(--chip);font-size:12px;white-space:nowrap}
-.s-submitted,.s-dry_run_ok{color:var(--good)}.s-needs_input,.s-needs_human,.s-needs_login,.s-queued_review{color:var(--warn)}
+.s-submitted,.s-dry_run_ok{color:var(--good)}.s-needs_input,.s-needs_human,.s-submit_uncertain,.s-needs_login,.s-queued_review{color:var(--warn)}
 .s-failed,.s-rejected{color:var(--bad)}.s-queued_auto{color:var(--accent)}
 .score{font-variant-numeric:tabular-nums;font-weight:600}.muted{color:var(--muted)}.small{font-size:12px}
 .drawer{position:fixed;top:0;right:0;width:min(560px,100%);height:100%;background:var(--panel);border-left:1px solid var(--line);
@@ -96,7 +96,7 @@ border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var
 const $=s=>document.querySelector(s);const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const api=(p,o)=>fetch(p,o).then(r=>r.json());const post=(p,b)=>api(p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
 const PAGES=[['overview','Overview'],['jobs','Internships'],['apps','Applications'],['needs','Needs you'],['usage','Usage & KB']];
-const STATUSES=['queued_auto','queued_review','submitted','dry_run_ok','needs_input','needs_human','needs_login','failed','rejected','skipped','expired','duplicate','new'];
+const STATUSES=['queued_auto','queued_review','submitted','submit_uncertain','dry_run_ok','needs_input','needs_human','needs_login','failed','rejected','skipped','expired','duplicate','new'];
 let page='overview',lastEv=0;
 $('#nav').innerHTML=PAGES.map(([k,l])=>`<a data-p="${k}">${l}</a>`).join('');
 document.querySelectorAll('nav a').forEach(a=>a.onclick=()=>show(a.dataset.p));
@@ -140,7 +140,7 @@ async function openJob(id){const {job:j,applications:a}=await api('/api/jobs/'+i
  <div class="muted">${esc(j.company)} · ${esc(j.location)} · ${chip(j.status)}</div><p><a target="_blank" href="${esc(j.apply_url||j.url)}">Open posting ↗</a> <span class="muted small">via ${esc(j.source)} · ${esc(j.ats)}</span></p>
  <h3>Match ${j.score==null?'–':Math.round(j.score)}/100</h3>${bars}<p class="small">${esc(j.explanation)}</p>${j.flags.length?`<p class="small" style="color:var(--warn)">Flags: ${esc(j.flags.join(', '))}</p>`:''}
  ${['submitted','applying','expired','duplicate'].includes(j.status) ? '' :
-   `<p><button class="primary" onclick="act('${j.id}','approve')">Approve & apply</button> <button onclick="act('${j.id}','skip')">Skip</button></p>`}
+   (j.status==='submit_uncertain'?`<p class="warn">Submit was clicked but the outcome is unknown. Check your email or the portal.</p><p><button class="primary" onclick="act('${j.id}','mark_submitted')">It was submitted</button> <button onclick="act('${j.id}','not_submitted')">Not submitted, retry</button></p>`:`<p><button class="primary" onclick="act('${j.id}','approve')">Approve & apply</button> <button onclick="act('${j.id}','skip')">Skip</button></p>`)}
  <h3>Applications</h3>${a.map(x=>`<div class="small" style="margin-bottom:10px">${t(x.started_at)} ${chip(x.status)} ${esc(x.error||'')} ${(x.screenshots||[]).map(s=>`<a target=_blank href="/receipts/${s.split('/').pop()}">screenshot</a>`).join(' ')}
  <details><summary>${Object.keys(x.answers||{}).length} fields entered</summary>${Object.entries(x.answers||{}).map(([k,v])=>`<div><span class="muted">${esc(k)}:</span> ${esc(v)}</div>`).join('')}</details></div>`).join('')||'<p class="muted">None yet</p>'}
  <h3>Description</h3><div class="small" style="white-space:pre-wrap">${esc(j.description.slice(0,6000))}</div>`;$('#drawer').classList.add('on')}

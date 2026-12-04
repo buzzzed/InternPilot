@@ -1,0 +1,136 @@
+"""Async producer/consumer pool of browser workers.
+
+* One Chromium process for the whole batch; each application gets an isolated context.
+* A bounded queue gives backpressure: the producer never materializes more than `2 x workers` jobs.
+* Each job is claimed atomically in the database (`queued_auto -> applying`), so concurrent workers, or a
+  restarted process, can never pick the same job twice.
+* Per-domain semaphores bound how many tabs hit one portal host at once.
+* Live submissions reserve a daily-cap slot before they start, and pass through one global gate that
+  spaces Submit clicks by `min_seconds_between`.
+* A failure in one application never affects the others; the pool reports per-worker health.
+"""
+from __future__ import annotations
+
+import asyncio
+import time
+from collections import defaultdict
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from urllib.parse import urlparse
+
+from ..agents.application import ApplicationAgent, application_url
+from ..browser import AsyncBrowserManager
+from ..config import Settings
+from ..db import Database
+from ..models import Job, JobStatus
+
+_DONE = object()
+
+
+@dataclass
+class PoolStats:
+    workers: int = 0
+    busy: int = 0
+    completed: int = 0
+    crashed: int = 0
+    started_at: float = field(default_factory=time.time)
+    busy_seconds: float = 0.0
+    outcomes: dict[str, int] = field(default_factory=dict)
+
+    def utilization(self) -> float:
+        span = max(1e-6, (time.time() - self.started_at) * max(1, self.workers))
+        return round(self.busy_seconds / span, 3)
+
+
+class WorkerPool:
+    def __init__(self, settings: Settings, db: Database, application: ApplicationAgent,
+                 halted: Callable[[], bool] = lambda: False,
+                 on_result: Callable[[Job, object], None] | None = None):
+        self.s = settings
+        self.db = db
+        self.app = application
+        self.halted = halted
+        self.on_result = on_result
+        self.stats = PoolStats()
+
+    def run(self, jobs: list[Job]) -> dict[str, int]:
+        return asyncio.run(self.run_async(jobs))
+
+    async def run_async(self, jobs: list[Job]) -> dict[str, int]:
+        cfg = self.s.application
+        live = cfg.auto_submit and not cfg.dry_run
+        n = max(1, cfg.workers)
+        self.stats = PoolStats(workers=n)
+        browser = AsyncBrowserManager(self.s.storage_state_path, headless=cfg.headless, timeout_ms=cfg.page_timeout_ms)
+        queue: asyncio.Queue = asyncio.Queue(maxsize=2 * n)
+        domains: dict[str, asyncio.Semaphore] = defaultdict(lambda: asyncio.Semaphore(max(1, cfg.per_domain_concurrency)))
+        reserved = {"live": 0}
+        submit_lock = asyncio.Lock()
+        last_submit = {"t": 0.0}
+
+        async def gate() -> None:
+            async with submit_lock:
+                wait = last_submit["t"] + cfg.min_seconds_between - time.monotonic()
+                if wait > 0 and last_submit["t"]:
+                    await asyncio.sleep(wait)
+                last_submit["t"] = time.monotonic()
+
+        async def producer() -> None:
+            try:
+                for job in jobs:
+                    if self.halted():
+                        break
+                    if live and self.db.submitted_today() + reserved["live"] >= cfg.max_per_day:
+                        self.db.log(f"Daily cap of {cfg.max_per_day} applications reached", "supervisor", "warn")
+                        break
+                    if self.db.already_submitted(job):
+                        self.db.set_job_status(job.id, JobStatus.DUPLICATE)
+                        continue
+                    if not self.db.claim_job(job.id):
+                        continue  # someone else took it, or its status changed since the queue was read
+                    if live:
+                        reserved["live"] += 1
+                    await queue.put(job)  # blocks when workers are saturated (backpressure)
+            finally:
+                for _ in range(n):
+                    await queue.put(_DONE)
+
+        async def worker(idx: int) -> None:
+            while True:
+                job = await queue.get()
+                if job is _DONE:
+                    return
+                host = urlparse(application_url(job)).hostname or "?"
+                t0 = time.monotonic()
+                self.stats.busy += 1
+                try:
+                    async with domains[host]:
+                        res = await self.app.apply_async(job, browser, gate=gate)
+                    key = res.status.value
+                    self.stats.outcomes[key] = self.stats.outcomes.get(key, 0) + 1
+                    self.stats.completed += 1
+                    if self.on_result:
+                        self.on_result(job, res)
+                except Exception as e:  # noqa: BLE001 - a worker must survive any single job
+                    self.stats.crashed += 1
+                    self.db.log(f"worker {idx} crashed on {job.company}: {type(e).__name__}: {e}", "workers", "error",
+                                job.id)
+                    if self.db.get_job(job.id) and self.db.get_job(job.id).status == JobStatus.APPLYING:
+                        self.db.set_job_status(job.id, JobStatus.FAILED)
+                finally:
+                    self.stats.busy -= 1
+                    self.stats.busy_seconds += time.monotonic() - t0
+                    if live:
+                        reserved["live"] -= 1
+
+        try:
+            async with asyncio.TaskGroup() as tg:
+                tg.create_task(producer())
+                for i in range(n):
+                    tg.create_task(worker(i))
+        finally:
+            await browser.stop()
+            self.db.set_state("workers", f'{{"workers": {n}, "utilization": {self.stats.utilization()}, '
+                                         f'"completed": {self.stats.completed}, "crashed": {self.stats.crashed}, '
+                                         f'"contexts": {browser.contexts_opened}}}')
+        return dict(self.stats.outcomes)

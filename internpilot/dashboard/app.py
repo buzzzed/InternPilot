@@ -86,8 +86,15 @@ def create_app(container) -> FastAPI:
         if not j:
             raise HTTPException(404)
         a = body.action
-        if a in {"approve", "retry"}:
+        if a in {"approve", "retry", "not_submitted"}:
+            if j.status == JobStatus.SUBMIT_UNCERTAIN and a != "not_submitted":
+                raise HTTPException(409, "Submit was clicked for this job; say whether it went through first")
+            if a == "not_submitted":
+                db.clear_uncertain(job_id, submitted=False)
             db.set_job_status(job_id, JobStatus.QUEUED_AUTO)
+        elif a == "mark_submitted":
+            db.clear_uncertain(job_id, submitted=True)
+            db.set_job_status(job_id, JobStatus.SUBMITTED)
         elif a == "skip":
             db.set_job_status(job_id, JobStatus.SKIPPED)
         elif a == "human":

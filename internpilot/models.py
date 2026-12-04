@@ -28,6 +28,7 @@ class JobStatus(str, Enum):
     FAILED = "failed"
     EXPIRED = "expired"
     DUPLICATE = "duplicate"
+    SUBMIT_UNCERTAIN = "submit_uncertain"  # Submit was clicked but the outcome is unknown: never auto-retried
 
 
 ACTIVE_TERMINAL = {JobStatus.SUBMITTED, JobStatus.DUPLICATE}
@@ -100,6 +101,7 @@ class AppStatus(str, Enum):
     NEEDS_LOGIN = "needs_login"
     FAILED = "failed"
     EXPIRED = "expired"
+    UNCERTAIN = "uncertain"
 
 
 class Application(BaseModel):

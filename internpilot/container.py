@@ -35,13 +35,8 @@ class Container:
         if not job:
             return
         s = self.settings
-        hb = BrowserManager(s.storage_state_path, headless=False, timeout_ms=s.application.page_timeout_ms)
-        agent = ApplicationAgent(s, self.db, self.profile, self.responses, hb)
-        try:
-            live = s.application.auto_submit and not s.application.dry_run
-            agent.apply(job, submit=live, human=True)
-        finally:
-            hb.stop()
+        live = s.application.auto_submit and not s.application.dry_run
+        self.application.apply(job, submit=live, human=True)
 
 
 def build(settings: Settings, llm=None, sources=None) -> Container:
@@ -57,7 +52,7 @@ def build(settings: Settings, llm=None, sources=None) -> Container:
     discovery = DiscoveryAgent(settings, db, srcs)
     matching = MatchingAgent(settings, db, profile, llm)
     responses = ResponseAgent(profile, db, llm)
-    application = ApplicationAgent(settings, db, profile, responses, browser)
+    application = ApplicationAgent(settings, db, profile, responses)
     c = Container(settings, db, profile, llm, browser, discovery, matching, responses, application, None)  # type: ignore[arg-type]
     c.supervisor = Supervisor(settings, db, discovery, matching, application, human_runner=c.human_session)
     return c

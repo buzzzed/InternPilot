@@ -146,7 +146,7 @@ application:
 pytest -q
 ```
 
-76 tests cover matching and eligibility, form filling, duplicates, verification, recovery, persistence,
+105 tests cover matching and eligibility, form filling, duplicates, verification, recovery, persistence,
 policy limits and the dashboard API. They also run end-to-end Playwright tests against simulated portals:
 
 - Greenhouse-style, Lever-style, and a three-step wizard

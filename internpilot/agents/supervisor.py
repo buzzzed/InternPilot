@@ -16,6 +16,7 @@ from ..config import Settings
 from ..db import Database
 from ..models import JobStatus
 from ..notify import notify
+from ..core.worker_pool import WorkerPool
 from .application import ApplicationAgent
 from .discovery import DiscoveryAgent
 from .matching import MatchingAgent
@@ -77,26 +78,28 @@ class Supervisor:
         return out
 
     def apply_queue(self) -> dict:
-        cfg = self.s.application
-        live = cfg.auto_submit and not cfg.dry_run
-        counts: dict[str, int] = {}
+        """Apply to every queued job through the async worker pool (one shared Chromium)."""
+        self.recover()
         queue = self.db.list_jobs(status=APPLY_READY, order="score DESC", limit=500)
-        for job in queue:
-            if self._halted():
-                break
-            if live and self.db.submitted_today() >= cfg.max_per_day:
-                self.db.log(f"Daily cap of {cfg.max_per_day} applications reached", "supervisor", "warn")
-                break
-            if self.db.already_submitted(job):
-                self.db.set_job_status(job.id, JobStatus.DUPLICATE)
-                continue
-            app = self.application.apply(job)
-            counts[app.status.value] = counts.get(app.status.value, 0) + 1
-            if app.status.value in {"needs_human", "needs_login", "needs_input"}:
+        if not queue:
+            return {}
+
+        def on_result(job, app) -> None:
+            if app.status.value in {"needs_human", "needs_login", "needs_input", "uncertain"}:
                 notify("InternPilot needs you", f"{job.company}: {app.error or app.status.value}"[:180])
-            if app.status.value == "submitted":
-                self._interruptible_sleep(cfg.min_seconds_between)
-        return counts
+
+        pool = WorkerPool(self.s, self.db, self.application, halted=self._halted, on_result=on_result)
+        return pool.run(queue)
+
+    def recover(self) -> dict:
+        """Restart recovery: requeue jobs a dead process left mid-flight; flag interrupted submits."""
+        out = self.db.recover_interrupted(inflight=self.application.inflight)
+        if any(out.values()):
+            self.db.log(f"Recovered interrupted work: {out}", "supervisor", "warn", data=out)
+            if out["uncertain"]:
+                notify("InternPilot needs you", f"{out['uncertain']} submission(s) were interrupted after Submit; "
+                                                "confirm whether they went through")
+        return out
 
     def _requeue_answered(self) -> None:
         """Jobs paused on questions go back in the queue once every question is answered."""

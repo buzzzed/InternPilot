@@ -1,4 +1,4 @@
-"""Generic form understanding and filling (works across ATS vendors).
+"""Generic form understanding and filling (works across ATS vendors). Async Playwright API.
 
 `scan_fields` tags every visible form control with a `data-ip-id` attribute and
 returns a normalized description (label, type, required, options). `FormFiller`
@@ -6,6 +6,7 @@ decides a value for each field from verified sources and enters it.
 """
 from __future__ import annotations
 
+import asyncio
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -219,7 +220,7 @@ class FormFiller:
         self._cover: Path | None = None
 
     # ------------------------------------------------------------ decisions
-    def decide(self, f: dict, job: Job) -> tuple[Answer | None, Pending | None]:
+    async def decide(self, f: dict, job: Job) -> tuple[Answer | None, Pending | None]:
         label = f.get("label") or ""
         kind = f["kind"]
         req = bool(f.get("required"))
@@ -236,7 +237,8 @@ class FormFiller:
                 return Answer(self.resume, "profile"), None
             if re.search(r"cover", lab):
                 if req and self.cover_factory:
-                    self._cover = self._cover or self.cover_factory()
+                    # LLM-backed: run off the event loop so other browser workers keep moving.
+                    self._cover = self._cover or await asyncio.to_thread(self.cover_factory)
                     if self._cover:
                         return Answer(str(self._cover), "llm"), None
                 return None, (Pending(label, kind, [], "upload") if req else None)
@@ -280,7 +282,7 @@ class FormFiller:
                 return None, None
             if re.search(r"cover letter", lab) and not req:
                 return None, None
-            txt = self.ra.answer_open(label, job)
+            txt = await asyncio.to_thread(self.ra.answer_open, label, job)
             if txt:
                 return Answer(txt, "llm"), None
         if not req:
@@ -288,14 +290,23 @@ class FormFiller:
         return None, Pending(label, kind, f.get("options", []), "unknown")
 
     # ------------------------------------------------------------ entering values
-    def fill(self, page, job: Job, fields: list[dict]) -> FillReport:
+    async def fill(self, page, job: Job, fields: list[dict]) -> FillReport:
         rep = FillReport()
+        # Files first: some portals (Ashby) parse the resume and re-render the whole form afterwards.
+        fields = sorted(fields, key=lambda f: f["kind"] != "file")
         for f in fields:
             label = f.get("label") or f"field {f['id']}"
             if self._already_filled(f):
                 continue
+            live = await self._relocate(page, f)
+            if live is None:
+                rep.skipped.append(label)  # gone after a re-render; the rescan pass picks up its replacement
+                continue
+            f = live
+            if self._already_filled(f):
+                continue
             try:
-                ans, pend = self.decide(f, job)
+                ans, pend = await self.decide(f, job)
             except Exception as e:  # noqa: BLE001
                 rep.errors.append(f"{label}: {e}")
                 continue
@@ -306,7 +317,7 @@ class FormFiller:
                 rep.skipped.append(label)
                 continue
             try:
-                entered = self._enter(page, f, ans)
+                entered = await self._enter(page, f, ans)
                 if entered is None:
                     if f.get("required"):
                         rep.pending.append(Pending(label, f["kind"], f.get("options", []), "no_matching_option"))
@@ -321,6 +332,17 @@ class FormFiller:
         return rep
 
     @staticmethod
+    async def _relocate(page, f: dict) -> dict | None:
+        """Return the field as it exists now. A framework re-render drops our data-ip-id tags; the field is
+        then found again by (kind, label), which survive re-rendering."""
+        if await page.locator(sel(f["id"])).count():
+            return f
+        for g in await page.evaluate(SCAN_JS):
+            if g["kind"] == f["kind"] and g["label"] == f["label"]:
+                return g
+        return None
+
+    @staticmethod
     def _already_filled(f: dict) -> bool:
         v = f.get("value")
         if f["kind"] in {"file", "checkbox"}:
@@ -329,7 +351,7 @@ class FormFiller:
             return bool(v) and not re.match(r"(?i)^(select|choose|--|please)", str(v)) and v not in ("", "0")
         return bool(v)
 
-    def _enter(self, page, f: dict, ans: Answer) -> str | None:
+    async def _enter(self, page, f: dict, ans: Answer) -> str | None:
         kind = f["kind"]
         if ans.value == ALL_US_LOCATIONS:
             us = [o for o in f.get("options", []) if o and not NON_US_LOCATION.search(o)
@@ -339,31 +361,32 @@ class FormFiller:
             ans = Answer(us if kind == "checkbox_group" else us[0], ans.source)
         loc = page.locator(sel(f["id"]))
         if kind == "file":
-            loc.set_input_files(str(ans.value))
+            await loc.set_input_files(str(ans.value))
+            await page.wait_for_timeout(1500)  # let resume-parsing portals finish re-rendering
             return Path(str(ans.value)).name
         if kind == "checkbox":
             want = str(ans.value) == "true"
             if want:
-                loc.check(force=True)
+                await loc.check(force=True)
             return "checked" if want else "unchecked"
         if kind == "select":
             opt = choose_option(f["options"], ans)
             if not opt:
                 return None
-            loc.select_option(label=opt)
+            await loc.select_option(label=opt)
             return opt
         if kind == "buttons":
             opt = choose_option(f["options"], ans)
             if not opt:
                 return None
-            page.locator(sel(f["option_ids"][f["options"].index(opt)])).click()
+            await page.locator(sel(f["option_ids"][f["options"].index(opt)])).click()
             return opt
         if kind == "radio":
             opt = choose_option(f["options"], ans)
             if not opt:
                 return None
             idx = f["options"].index(opt)
-            page.locator(sel(f["option_ids"][idx])).check(force=True)
+            await page.locator(sel(f["option_ids"][idx])).check(force=True)
             return opt
         if kind == "checkbox_group":
             wanted = ans.value if isinstance(ans.value, list) else [ans.value]
@@ -371,23 +394,23 @@ class FormFiller:
             for w in wanted:
                 opt = choose_option(f["options"], Answer(w, ans.source, ans.candidates))
                 if opt:
-                    page.locator(sel(f["option_ids"][f["options"].index(opt)])).check(force=True)
+                    await page.locator(sel(f["option_ids"][f["options"].index(opt)])).check(force=True)
                     chosen.append(opt)
             return ", ".join(chosen) or None
         if kind == "combobox":
-            return self._combobox(page, loc, ans)
+            return await self._combobox(page, loc, ans)
         value = str(ans.value)
-        loc.fill(value)
+        await loc.fill(value)
         return value if len(value) < 120 else value[:117] + "..."
 
-    def _combobox(self, page, loc, ans: Answer) -> str | None:
+    async def _combobox(self, page, loc, ans: Answer) -> str | None:
         """React-select style dropdowns: open, read *this* dropdown's options, pick the best match."""
-        loc.click()
+        await loc.click()
         opts, texts = None, []
         for _ in range(8):  # menus often render (or load) a moment after opening
-            page.wait_for_timeout(200)
-            opts = self._options_for(page, loc)
-            texts = [t.strip() for t in opts.all_inner_texts()] if opts.count() else []
+            await page.wait_for_timeout(200)
+            opts = await self._options_for(page, loc)
+            texts = [t.strip() for t in await opts.all_inner_texts()] if await opts.count() else []
             if texts:
                 break
         opt = choose_option(texts, ans) if texts and len(texts) <= 60 else None
@@ -395,31 +418,31 @@ class FormFiller:
             # Long or async lists: type each candidate to filter, then match.
             wanted = ([ans.value] if isinstance(ans.value, str) else list(ans.value)) + (ans.candidates or [])
             for w in dict.fromkeys(str(x) for x in wanted):
-                loc.fill(w[:40])
-                page.wait_for_timeout(900)
-                opts = self._options_for(page, loc)
-                texts = [t.strip() for t in opts.all_inner_texts()]
+                await loc.fill(w[:40])
+                await page.wait_for_timeout(900)
+                opts = await self._options_for(page, loc)
+                texts = [t.strip() for t in await opts.all_inner_texts()]
                 opt = choose_option(texts, ans) if texts else None
                 if opt:
                     break
             else:
-                loc.fill("")
+                await loc.fill("")
         if not opt:
-            page.keyboard.press("Escape")
+            await page.keyboard.press("Escape")
             return None
-        opts.nth(texts.index(opt)).click()
-        page.wait_for_timeout(150)
+        await opts.nth(texts.index(opt)).click()
+        await page.wait_for_timeout(150)
         return opt
 
     @staticmethod
-    def _options_for(page, loc):
+    async def _options_for(page, loc):
         """Options belonging to the dropdown `loc` controls, never other listboxes on the page."""
-        lb = loc.get_attribute("aria-controls") or loc.get_attribute("aria-owns")
+        lb = await loc.get_attribute("aria-controls") or await loc.get_attribute("aria-owns")
         if lb:
             return page.locator(f'[id="{lb}"] [role=option]')
-        iid = loc.get_attribute("id")
+        iid = await loc.get_attribute("id")
         if iid:
             scoped = page.locator(f'[id^="react-select-{iid}-option"]')
-            if scoped.count():
+            if await scoped.count():
                 return scoped
         return page.locator("[role=option]:visible")

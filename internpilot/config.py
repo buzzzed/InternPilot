@@ -68,6 +68,8 @@ class ApplicationConfig(BaseModel):
     max_form_steps: int = 12
     attestations: Literal["pause", "use_kb"] = "use_kb"
     human_wait_minutes: int = 15
+    workers: int = 3                  # concurrent browser contexts sharing one Chromium
+    per_domain_concurrency: int = 2   # politeness: at most N live tabs on one portal host
 
 
 class LLMConfig(BaseModel):

@@ -502,7 +502,18 @@ class ProfileAgent:
             prev = any(company and x.company.lower() in company.lower() for x in p.experience)
             return Answer("Yes" if prev else "No", "rule", YES if prev else NO)
         if has(r"current(ly)? (location|city)", r"where are you (currently )?(located|based)", r"^location$"):
-            return Answer(p.personal.current_location or f"{addr.city}, {addr.state_abbr}", "profile")
+            # Location pickers spell places differently ("Atlanta, GA" / "Atlanta, Georgia, United States").
+            # Candidates always describe the same place as the answer itself.
+            cur = p.personal.current_location
+            if cur:
+                city = cur.split(",")[0].strip()
+                cands = [cur] + ([f"{city}, {addr.state}", f"{city}, {addr.state}, {addr.country}", city]
+                                 if addr.state and re.search(rf"\b({re.escape(addr.state_abbr)}|{re.escape(addr.state)})\b", cur)
+                                 else [city])
+            else:
+                cands = [c for c in (f"{addr.city}, {addr.state}", f"{addr.city}, {addr.state}, {addr.country}",
+                                     f"{addr.city}, {addr.state_abbr}", addr.city) if addr.city]
+            return Answer(cur or f"{addr.city}, {addr.state_abbr}", "profile", cands)
 
         # --- address
         if has(r"address line 2", r"apt", r"suite"):

@@ -87,6 +87,7 @@ def main() -> int:
     s.matching.auto_apply_threshold = 60
     if a.workers is not None and hasattr(s.application, "workers"):
         s.application.workers = a.workers
+        s.application.per_domain_concurrency = a.workers  # simulated portals share one host
     c = build(s, llm=FakeLLM())
 
     res: dict = {"label": a.label, "jobs": a.jobs, "latency_ms": a.latency_ms, "python": platform.python_version(),

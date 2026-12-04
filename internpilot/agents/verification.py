@@ -49,25 +49,30 @@ class VerificationAgent:
         self.dir = receipts_dir
 
     @staticmethod
-    def has_captcha(page) -> bool:
+    async def has_captcha(page) -> bool:
         try:
-            if page.evaluate(CAPTCHA_JS):
+            if await page.evaluate(CAPTCHA_JS):
                 return True
-            return bool(CAPTCHA_TEXT_RX.search(page.inner_text("body")[:5000]))
+            return bool(CAPTCHA_TEXT_RX.search((await page.inner_text("body"))[:5000]))
         except Exception:  # noqa: BLE001
             return False
 
-    def check(self, page, form_still_present: bool) -> Verdict:
+    async def check(self, page, form_still_present: bool) -> Verdict:
         try:
-            text = page.inner_text("body")
+            text = await page.inner_text("body")
         except Exception:  # noqa: BLE001
             text = ""
-        url = page.url.lower()
+        return self.judge(text, page.url, form_still_present, await self.has_captcha(page))
+
+    @staticmethod
+    def judge(text: str, url: str, form_still_present: bool, captcha: bool) -> Verdict:
+        """Pure decision on page evidence (unit-testable without a browser)."""
+        url = url.lower()
         if SUCCESS_RX.search(text) or re.search(r"(confirmation|thank[-_]?you|/success|submitted)", url):
             m = CONF_RX.search(text)
-            return Verdict("success", m.group(1) if m else None, SUCCESS_RX.search(text).group(0) if
-                           SUCCESS_RX.search(text) else url)
-        if self.has_captcha(page):
+            s = SUCCESS_RX.search(text)
+            return Verdict("success", m.group(1) if m else None, s.group(0) if s else url)
+        if captcha:
             return Verdict("captcha", detail="verification challenge after submit")
         if EXPIRED_RX.search(text[:3000]):
             return Verdict("expired", detail=EXPIRED_RX.search(text[:3000]).group(0))
@@ -75,15 +80,15 @@ class VerificationAgent:
             return Verdict("validation_error", detail=ERROR_RX.search(text).group(0))
         return Verdict("unknown", detail=text[:200])
 
-    def save_receipt(self, page, app_id: int, label: str = "receipt") -> tuple[str, str]:
+    async def save_receipt(self, page, app_id: int, label: str = "receipt") -> tuple[str, str]:
         png = self.dir / f"app{app_id}_{label}.png"
         txt = self.dir / f"app{app_id}_{label}.txt"
         try:
-            page.screenshot(path=str(png), full_page=True)
+            await page.screenshot(path=str(png), full_page=True)
         except Exception:  # noqa: BLE001
-            page.screenshot(path=str(png))
+            await page.screenshot(path=str(png))
         try:
-            txt.write_text(f"URL: {page.url}\n\n" + page.inner_text("body"))
+            txt.write_text(f"URL: {page.url}\n\n" + await page.inner_text("body"))
         except Exception:  # noqa: BLE001
             txt.write_text(f"URL: {page.url}\n")
         return str(png), str(txt)
