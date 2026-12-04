@@ -90,3 +90,16 @@ def test_dashboard_api(container):
     assert "today_usd" in api.get("/api/usage").json()
     assert isinstance(api.get("/api/events").json(), list)
     assert api.get("/receipts/../../etc/passwd").status_code == 404
+
+
+def test_dashboard_bulk_actions(container):
+    c = container
+    c.supervisor.run_cycle(apply=False)
+    api = TestClient(create_app(c))
+    queued = [j["id"] for j in api.get("/api/jobs", params={"status": "queued_auto,queued_review"}).json()]
+    rejected = [j["id"] for j in api.get("/api/jobs", params={"status": "rejected"}).json()][:1]
+    r = api.post("/api/jobs/bulk", json={"ids": queued + rejected, "action": "skip"}).json()
+    assert r["changed"] == len(queued)
+    assert all(c.db.get_job(i).status == JobStatus.SKIPPED for i in queued)
+    assert c.db.get_job(rejected[0]).status == JobStatus.REJECTED  # non-queued jobs are never touched
+    assert api.post("/api/jobs/bulk", json={"ids": queued, "action": "delete"}).status_code == 400

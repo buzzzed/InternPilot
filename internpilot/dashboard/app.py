@@ -17,6 +17,11 @@ class AnswerIn(BaseModel):
     answer: str
 
 
+class BulkIn(BaseModel):
+    ids: list[str]
+    action: str
+
+
 class ActionIn(BaseModel):
     action: str
 
@@ -92,6 +97,23 @@ def create_app(container) -> FastAPI:
             raise HTTPException(400, "unknown action")
         db.log(f"User action '{a}' on {j.company}", "dashboard", job_id=job_id)
         return {"ok": True}
+
+    @app.post("/api/jobs/bulk")
+    def bulk_action(body: BulkIn):
+        """Approve or skip several review-queue jobs at once. Only queued jobs are touched."""
+        target = {"approve": JobStatus.QUEUED_AUTO, "skip": JobStatus.SKIPPED}.get(body.action)
+        if target is None:
+            raise HTTPException(400, "bulk action must be approve or skip")
+        done = 0
+        for jid in body.ids[:500]:
+            j = db.get_job(jid)
+            if j and j.status in {JobStatus.QUEUED_REVIEW, JobStatus.QUEUED_AUTO}:
+                db.set_job_status(jid, target)
+                done += 1
+        db.log(f"User bulk '{body.action}' on {done} jobs", "dashboard", data={"ids": body.ids[:500]})
+        if done and body.action == "approve":
+            c.supervisor._wake.set()
+        return {"ok": True, "changed": done}
 
     @app.get("/api/applications")
     def applications(limit: int = 300):

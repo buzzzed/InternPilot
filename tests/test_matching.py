@@ -153,3 +153,36 @@ def test_real_world_eligibility_phrasings(m, snippet):
 def test_graduate_degree_preferred_is_not_rejected(m):
     r = m.score(job("Software Engineer Intern (Summer 2027)", GOOD + "\nPursuing a BS/MS in CS. Master's students preferred."))
     assert not r.rejected, r.rejections
+
+
+@pytest.mark.parametrize("loc,ok", [
+    ("Edinburgh, UK", False), ("Ghent, Belgium", False), ("London - Remote", False), ("Toronto, ON", False),
+    ("Austin, TX", True), ("Dallas, TX, US", True), ("USA - New York NY", True), ("Washington, D.C.", True),
+])
+def test_location_state_codes_are_real(m, loc, ok):
+    r = m.score(job("Software Engineer Intern (Summer 2027)", GOOD, loc=loc))
+    assert (not any("outside the US" in x for x in r.rejections)) == ok, r.rejections
+
+
+@pytest.mark.parametrize("title", ["June 2027 Co-op - Mission Systems Engineering", "Electrical Engineering - 2027 January Co-Op",
+                                   "Year at Palantir - Software Engineer, Internship"])
+def test_off_season_programs_rejected(m, title):
+    assert m.score(job(title, GOOD)).rejected
+
+
+def test_same_role_in_several_cities_applies_once(m, db):
+    jobs = [Job(source="t", company="Palantir", title="Software Engineer, Internship", location=l, description=GOOD,
+                apply_url=f"https://x/{i}") for i, l in enumerate(("New York, NY", "Atlanta, GA", "Omaha, NE"))]
+    for j in jobs:
+        m.apply_result(j, m.score(j))
+    assert m.collapse_location_siblings() == 2
+    st = [db.get_job(j.id).status for j in jobs]
+    assert st.count(JobStatus.DUPLICATE) == 2 and len({s for s in st} - {JobStatus.DUPLICATE}) == 1
+
+
+def test_recheck_rejects_queued_jobs_under_new_rules(m, db):
+    j = job("Software Engineer Intern (Summer 2027)", GOOD, loc="Edinburgh, UK")
+    j.status, j.score = JobStatus.QUEUED_REVIEW, 70.0
+    db.save_job(j)
+    out = m.recheck_queued()
+    assert out["rejected"] == 1 and db.get_job(j.id).status == JobStatus.REJECTED

@@ -22,7 +22,7 @@ from ..config import Settings
 from ..db import Database
 from ..embeddings import SYNONYMS, similarity
 from ..llm import LLMUnavailable
-from ..models import Job, JobStatus
+from ..models import Job, JobStatus, norm_company, norm_title
 from ..security import wrap_untrusted
 from .profile import ProfileAgent
 
@@ -90,14 +90,21 @@ NON_US = re.compile(
     r"waterloo|calgary|ottawa|mississauga|united kingdom|\buk\b|london, england|germany|berlin|munich|france|paris|"
     r"india|bangalore|bengaluru|hyderabad|pune|china|beijing|shanghai|singapore|japan|tokyo|korea|seoul|"
     r"israel|tel aviv|ireland|dublin|netherlands|amsterdam|poland|warsaw|mexico|brazil|australia|sydney|"
-    r"spain|madrid|switzerland|zurich|taiwan|taipei|vietnam|philippines)\b", re.I)
+    r"spain|madrid|switzerland|zurich|taiwan|taipei|vietnam|philippines|belgium|ghent|brussels|antwerp|"
+    r"england|scotland|edinburgh|glasgow|wales|manchester, uk|london|cambridge, uk|oxford, uk|europe|emea|"
+    r"sweden|stockholm|denmark|copenhagen|norway|oslo|finland|helsinki|austria|vienna|italy|milan|rome|portugal|"
+    r"lisbon|czech|prague|romania|hungary|greece|turkey|istanbul|uae|dubai|south africa|new zealand|argentina|"
+    r"chile|colombia|costa rica|indonesia|malaysia|thailand|hong kong)\b", re.I)
 US_STATES = ("alabama|alaska|arizona|arkansas|california|colorado|connecticut|delaware|florida|georgia|hawaii|idaho|"
              "illinois|indiana|iowa|kansas|kentucky|louisiana|maine|maryland|massachusetts|michigan|minnesota|"
              "mississippi|missouri|montana|nebraska|nevada|new hampshire|new jersey|new mexico|new york|"
              "north carolina|north dakota|ohio|oklahoma|oregon|pennsylvania|rhode island|south carolina|"
              "south dakota|tennessee|texas|utah|vermont|virginia|washington|west virginia|wisconsin|wyoming|"
              "district of columbia|united states|usa|u\\.s\\.")
-US_RX = re.compile(rf"\b({US_STATES})\b|,\s*[A-Z]{{2}}\b", re.I)
+US_CODES = ("AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|"
+            "ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|DC")
+# Only real state codes count: ", UK" or ", ON" must not pass as a US address.
+US_RX = re.compile(rf"\b({US_STATES})\b|,\s*(?-i:{US_CODES})\b|\b(?-i:USA|US)\b", re.I)
 
 HUBS = ["atlanta", "san francisco", "san jose", "santa clara", "sunnyvale", "mountain view", "palo alto",
         "menlo park", "cupertino", "redwood city", "san mateo", "milpitas", "fremont", "oakland", "berkeley",
@@ -109,8 +116,9 @@ TERM_RX = {
     "fall": re.compile(r"\b(fall|autumn)\b", re.I),
     "spring": re.compile(r"\bspring\b", re.I),
     "winter": re.compile(r"\bwinter\b", re.I),
-    "jan_jun": re.compile(r"\b(jan(uary)?\s*[-–]\s*june?|january through june)\b", re.I),
-    "year_long": re.compile(r"\b(full[- ]year|year[- ]long|12[- ]month|6[- ]month co-?op)\b", re.I),
+    "year_long": re.compile(r"\b(full[- ]year|year[- ]long|12[- ]month|6[- ]month co-?op|year at)\b", re.I),
+    "jan_jun": re.compile(r"\b(jan(uary)?\s*[-–]\s*june?|january through june|january co-?op|jan(uary)? 20\d\d co-?op|"
+                          r"co-?op\b.{0,25}\bjan(uary)?)\b", re.I),
 }
 
 
@@ -171,7 +179,62 @@ class MatchingAgent:
             counts[job.status.value] = counts.get(job.status.value, 0) + 1
         if counts:
             self.db.log(f"Scored {sum(counts.values())} postings: {counts}", "matching", data=counts)
+        merged = self.collapse_location_siblings()
+        if merged:
+            counts["same_role_other_city"] = merged
         return counts
+
+    def recheck_queued(self) -> dict:
+        """Re-run the eligibility rules on queued postings after the rules change.
+
+        Scores (including any earlier LLM adjustment) are kept; a posting that now fails a mandatory
+        requirement moves to REJECTED. Then same-role postings in other cities are merged.
+        """
+        out = {"rechecked": 0, "rejected": 0}
+        for job in self.db.list_jobs(status=[s.value for s in self.QUEUED], limit=5000):
+            out["rechecked"] += 1
+            res = self.score(job, use_llm=False)
+            if res.rejected:
+                job.status = JobStatus.REJECTED
+                job.explanation = "REJECTED: " + "; ".join(res.rejections) + " | " + (job.explanation or "")
+                self.db.save_job(job)
+                out["rejected"] += 1
+        out["same_role_other_city"] = self.collapse_location_siblings()
+        self.db.log(f"Rechecked queue: {out}", "matching", data=out)
+        return out
+
+    LIVE = {JobStatus.SUBMITTED, JobStatus.APPLYING, JobStatus.NEEDS_HUMAN, JobStatus.NEEDS_INPUT}
+    QUEUED = {JobStatus.QUEUED_AUTO, JobStatus.QUEUED_REVIEW}
+
+    def collapse_location_siblings(self) -> int:
+        """One application per role: the same company + title posted for several cities is applied to once.
+
+        The kept posting is one already in flight, otherwise the best score (ties go to a preferred city).
+        The others become duplicates of it, so the candidate never sends the same company the same role twice.
+        """
+        statuses = [s.value for s in self.LIVE | self.QUEUED]
+        groups: dict[str, list[Job]] = {}
+        for j in self.db.list_jobs(status=statuses, limit=5000):
+            groups.setdefault(f"{norm_company(j.company)}|{norm_title(j.title)}", []).append(j)
+        prefs = [p.lower() for p in self.s.targets.preferred_locations] or HUBS
+        merged = 0
+        for jobs in groups.values():
+            if len(jobs) < 2:
+                continue
+            jobs.sort(key=lambda j: (j.status in self.LIVE, j.score or 0,
+                                     any(p in (j.location or "").lower() for p in prefs)), reverse=True)
+            keep = jobs[0]
+            for j in jobs[1:]:
+                if j.status not in self.QUEUED:
+                    continue
+                j.status = JobStatus.DUPLICATE
+                j.duplicate_of = keep.id
+                j.explanation = f"Same role as {keep.location or 'another posting'} (applying once). " + (j.explanation or "")
+                self.db.save_job(j)
+                merged += 1
+        if merged:
+            self.db.log(f"Merged {merged} postings of the same role in other cities", "matching")
+        return merged
 
     def apply_result(self, job: Job, res: ScoreResult) -> None:
         m = self.s.matching
@@ -404,6 +467,9 @@ class MatchingAgent:
         wanted = {x.lower() for x in t.terms}
         if terms_in_title and not (terms_in_title & wanted):
             rejections.append(f"term {', '.join(sorted(terms_in_title))} (want {', '.join(sorted(wanted))})")
+        elif re.search(r"\bco-?op\b", title, re.I) and not terms_in_title and wanted == {"summer"}:
+            # Co-ops run 4-8 months (often June-December), which overlaps the fall semester.
+            rejections.append("co-op term (runs past summer)")
         years = [int(y) for y in re.findall(r"\b(20\d\d)\b", title)]
         if years and t.target_year not in years and all(y < t.target_year for y in years):
             rejections.append(f"past cycle ({max(years)})")

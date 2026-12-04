@@ -77,7 +77,10 @@ border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var
       <select id="f-days"><option value="">Any time</option><option value="1">24h</option><option value="7">7 days</option><option value="30">30 days</option></select>
       <select id="f-order"><option value="score DESC">Best match</option><option value="discovered_at DESC">Newest</option><option value="company ASC">Company</option></select>
     </div>
-    <table><thead><tr><th>Score</th><th>Role</th><th>Company</th><th>Location</th><th>Status</th><th>ATS</th></tr></thead>
+    <div class="filters" id="bulkbar" style="display:none"><span id="bulkn" class="muted"></span>
+      <button class="primary" onclick="bulk('approve')">Approve selected &amp; apply</button>
+      <button onclick="bulk('skip')">Skip selected</button></div>
+    <table><thead><tr><th><input type="checkbox" id="selall" title="Select all reviewable" onclick="selAll(this.checked)"></th><th>Score</th><th>Role</th><th>Company</th><th>Location</th><th>Status</th><th>ATS</th></tr></thead>
     <tbody id="jobs"></tbody></table></div></section>
   <section class="page" id="p-apps"><div class="panel" style="margin-top:16px">
     <table><thead><tr><th>When</th><th>Role</th><th>Status</th><th>Confirmation</th><th>Receipt</th><th>Detail</th></tr></thead>
@@ -116,7 +119,12 @@ async function feed(){const ev=await api('/api/events?limit=120');$('#feed').inn
  $('#topq').innerHTML=q.length?'<table>'+q.map(j=>`<tr class="click" onclick="openJob('${j.id}')"><td class="score">${Math.round(j.score)}</td><td>${esc(j.title)}<div class="muted small">${esc(j.company)}</div></td><td>${chip(j.status)}</td></tr>`).join('')+'</table>':'<div class="empty">Queue is empty</div>'}
 async function loadJobs(){const p=new URLSearchParams();const v=s=>$(s).value;if(v('#f-q'))p.set('q',v('#f-q'));if(v('#f-status'))p.set('status',v('#f-status'));
  if(v('#f-min'))p.set('min_score',v('#f-min'));if(v('#f-days'))p.set('days',v('#f-days'));p.set('order',v('#f-order'));
- const js=await api('/api/jobs?'+p);$('#jobs').innerHTML=js.map(j=>`<tr class="click" onclick="openJob('${j.id}')"><td class="score">${j.score==null?'–':Math.round(j.score)}</td><td>${esc(j.title)}</td><td>${esc(j.company)}</td><td class="muted">${esc(j.location)}</td><td>${chip(j.status)}</td><td class="muted small">${esc(j.ats)}</td></tr>`).join('')||'<tr><td colspan=6 class="empty">No internships match these filters</td></tr>'}
+ const js=await api('/api/jobs?'+p);$('#jobs').innerHTML=js.map(j=>`<tr class="click" onclick="openJob('${j.id}')"><td onclick="event.stopPropagation()">${['queued_review','queued_auto'].includes(j.status)?`<input type="checkbox" class="sel" value="${j.id}" onchange="selCount()">`:''}</td><td class="score">${j.score==null?'–':Math.round(j.score)}</td><td>${esc(j.title)}</td><td>${esc(j.company)}</td><td class="muted">${esc(j.location)}</td><td>${chip(j.status)}</td><td class="muted small">${esc(j.ats)}</td></tr>`).join('')||'<tr><td colspan=7 class="empty">No internships match these filters</td></tr>';$('#selall').checked=false;selCount()}
+function selCount(){const n=document.querySelectorAll('.sel:checked').length;$('#bulkbar').style.display=n?'flex':'none';$('#bulkn').textContent=n+' selected'}
+function selAll(on){document.querySelectorAll('.sel').forEach(b=>b.checked=on);selCount()}
+async function bulk(a){const ids=[...document.querySelectorAll('.sel:checked')].map(b=>b.value);if(!ids.length)return;
+ if(a==='approve'&&!confirm(`Approve ${ids.length} application(s)? In live mode the agent will submit them.`))return;
+ const r=await post('/api/jobs/bulk',{ids,action:a});loadJobs();stats()}
 async function loadApps(){const a=await api('/api/applications');$('#apps').innerHTML=a.map(x=>{const shot=(x.screenshots||[]).slice(-1)[0];
  return `<tr class="click" onclick="openJob('${x.job_id}')"><td class="muted">${t(x.started_at)}</td><td>${esc(x.title)}<div class="muted small">${esc(x.company)}</div></td><td>${chip(x.status)}${x.dry_run?' <span class="muted small">dry run</span>':''}</td><td>${esc(x.confirmation||'')}</td><td>${shot?`<a target="_blank" href="/receipts/${shot.split('/').pop()}" onclick="event.stopPropagation()">screenshot</a>`:''}</td><td class="muted small">${esc(x.error||'')}</td></tr>`}).join('')||'<tr><td colspan=6 class="empty">No applications yet</td></tr>'}
 async function loadNeeds(){const qs=await api('/api/questions');$('#qs').innerHTML=qs.map(q=>`<div class="q"><div><b>${esc(q.question)}</b></div><div class="muted small">${esc(q.company)} · ${esc(q.reason)}${q.options.length?' · options: '+esc(q.options.join(' | ')):''}</div>

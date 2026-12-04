@@ -101,6 +101,8 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--set-credential", metavar="DOMAIN")
     g.add_argument("--import-json", metavar="FILE")
     g.add_argument("--stop", action="store_true")
+    g.add_argument("--recheck", action="store_true",
+                   help="re-apply eligibility rules to queued jobs and merge same-role postings (no applying)")
     ap.add_argument("--config", default=None)
     ap.add_argument("--dry-run", action="store_true", help="force dry run (never submit)")
     ap.add_argument("--live", action="store_true", help="with --apply: actually submit")
@@ -139,6 +141,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.stop:
         s.stop_file.write_text("stop requested\n")
         print(f"Stop file written: {s.stop_file}")
+        return 0
+
+    if args.recheck:
+        from internpilot.container import build
+
+        c = build(s, llm=None)
+        print(c.matching.recheck_queued())
         return 0
 
     if args.set_credential:
