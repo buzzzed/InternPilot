@@ -20,7 +20,7 @@ already on file.
 |---|---|
 | **Discover** | Official public job-board APIs (Greenhouse, Lever, Ashby), JSON imports, and an opt-in reader for your own Runway session. Postings are de-duplicated across sources (normalized company, title and city) and marked expired when they disappear or return 404. |
 | **Match** | A 0–100 score using your rubric: skills 30, projects/experience 25, education 20, interests 15, location 5, recency 5. Retrieval runs over profile chunks with local embeddings. Claude reviews borderline scores (adjustment bounded to ±10) and checks eligibility. Postings that fail a mandatory requirement are rejected outright: PhD/Master's only, new grad, graduation window, minimum GPA, active clearance, outside the US, wrong term, other-university only. |
-| **Decide** | ≥ 80 auto-apply · 65–79 review queue · < 65 skip. All thresholds are configurable. |
+| **Decide** | ≥ 85 priority (applied first) · 75–84 auto-apply · 60–74 review queue · < 60 skip. All thresholds are configurable. |
 | **Apply** | Playwright drives the real form. It fills the form from your profile and a growing knowledge base of answers you've verified, attaches your resume, and writes open-ended answers with Claude from verified facts only. It then confirms the submission and saves a screenshot and an HTML receipt. |
 | **Recover** | Bounded retries with exponential backoff and jitter, a per-source circuit breaker, and saved browser sessions. On a CAPTCHA, login wall, unknown question or attestation it pauses that application, notifies you, and moves on to the next. |
 | **Supervise** | Daily cap, minimum score, preferred and excluded companies, locations, search interval, LLM budget, auto-submit switch, dry run, pause/resume, and an emergency stop. |
@@ -170,8 +170,15 @@ status change is validated and recorded in `state_transitions`, and the job deta
 ./run.sh assist [JOB_ID]       # you finish a CAPTCHA/emailed code in a visible browser
 ```
 
-Only one agent runs per data directory (an OS file lock, released even if the process is killed). Ctrl+C,
-`docker stop` and SIGTERM shut down cleanly. The old `python main.py --autonomous` style still works.
+Only one agent runs per data directory (an OS file lock, released even if the process is killed).
+The first Ctrl+C or SIGTERM (`docker stop`) winds down cleanly: nothing new starts, and applications in flight stop
+before their next step and go back to the queue. A second one exits at once; anything left half-done is
+recovered on the next start, and a submission cut off after Submit is never retried without you.
+On a laptop, `./run.sh start --keep-awake` stops the Mac from idle-sleeping while the agent runs.
+The old `python main.py --autonomous` style still works.
+
+**Resources.** On an M4 MacBook Air each browser worker costs about 120 MB and very little CPU (8 workers use
+under 40% of one core). The agent never starts more workers than fit in free memory, keeping 1.5 GB in reserve.
 
 **Logs.** The console shows readable lines (`--log-json` or `INTERNPILOT_LOG_FORMAT=json` for JSON);
 `data/logs/internpilot.jsonl` always gets JSON lines, rotated at 5 MB × 3. Both pass through the same redactor as
@@ -215,9 +222,13 @@ pytest -q                                     # backend, simulated portals, live
 INTERNPILOT_TEST_PG=postgresql+psycopg://user@host/postgres pytest -q   # the same suite on PostgreSQL
 ```
 
-The backend suite (187 tests) plus 22 dashboard unit tests covers matching and eligibility, form filling, duplicates, verification, recovery,
+The backend suite (197 tests) plus 22 dashboard unit tests covers matching and eligibility, form filling, duplicates, verification, recovery,
 persistence and migrations, the lifecycle state machine, policy limits, concurrency, and the dashboard: API
 security, live stream, emergency stop during a run, and a browser test that drives a dry run end to end.
+Resilience tests kill or stop a real agent process mid-run and restart it, take the portal down or make it hang
+mid-application, expire a portal session, and drop PostgreSQL connections under a running agent; they check that
+nothing is submitted twice and nothing is left stuck. `scripts/soak.py` runs the whole system for an extended
+period with simulated dashboard tabs and reports memory, handle and thread growth.
 End-to-end Playwright tests run against simulated portals:
 
 - Greenhouse-style, Lever-style, and a three-step wizard

@@ -134,3 +134,12 @@ def test_recovery_skips_inflight_jobs(db):
 ])
 def test_verification_judge(text, url, form, captcha, outcome):
     assert VerificationAgent.judge(text, url, form, captcha).outcome == outcome
+
+
+def test_worker_count_is_capped_by_free_memory():
+    from internpilot.core.worker_pool import effective_workers
+
+    assert effective_workers(8, available_mb=16_000) == 8      # plenty free: as requested
+    assert effective_workers(8, available_mb=3_000) == 5       # (3000 - 1536 - 600) // 150
+    assert effective_workers(4, available_mb=1_000) == 1       # never below one
+    assert effective_workers(0, available_mb=16_000) == 1

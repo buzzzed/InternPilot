@@ -1,0 +1,37 @@
+{
+  "label": "phase6-w6",
+  "jobs": 24,
+  "latency_ms": 300,
+  "python": "3.13.5",
+  "machine": "Darwin arm64",
+  "cpus": 10,
+  "discovery_s": 0.038,
+  "discovered": 24,
+  "score_pending_s": 0.043,
+  "scored": {
+    "queued_auto": 24
+  },
+  "embedder": "hashing",
+  "matching_jobs_per_s_cold": 991.4,
+  "matching_jobs_per_s_warm": 1006.5,
+  "matching_jobs_per_s": 1006.5,
+  "apply_wall_s": 45.42,
+  "apply_cpu_s": 13.57,
+  "apply_cpu_python_s": 2.7,
+  "apply_cpu_util_pct_of_one_core": 29.9,
+  "peak_processes": 11,
+  "applied": {
+    "submitted": 18,
+    "needs_input": 6
+  },
+  "apps_per_hour": 1902.3,
+  "apply_tail_s": 0.03,
+  "app_latency_s": {
+    "mean": 9.69,
+    "p50": 8.53,
+    "max": 17.31
+  },
+  "portal_submissions": 18,
+  "peak_rss_mb": 1239.0,
+  "mean_rss_mb": 946.4
+}

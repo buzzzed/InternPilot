@@ -27,6 +27,26 @@ from ..core.lifecycle import PROTECTED
 from ..db import Database
 from ..models import Job, JobStatus
 
+# Measured on an M4 MacBook Air (Phase 6): each worker adds ~120 MB (one renderer per context); the shared
+# Chromium plus the agent start at ~600 MB. The cap leaves the rest of the machine room to breathe.
+WORKER_MB = 150
+BASE_MB = 600
+RESERVE_MB = 1536
+
+
+def effective_workers(requested: int, available_mb: float | None = None) -> int:
+    """Requested workers, capped so the browsers fit in memory that is actually free right now."""
+    requested = max(1, requested)
+    if available_mb is None:
+        try:
+            import psutil
+
+            available_mb = psutil.virtual_memory().available / 2**20
+        except Exception:  # noqa: BLE001
+            return requested
+    fit = int((available_mb - RESERVE_MB - BASE_MB) // WORKER_MB)
+    return max(1, min(requested, fit))
+
 _DONE = object()
 
 
@@ -81,7 +101,10 @@ class WorkerPool:
     async def run_async(self, jobs: list[Job]) -> dict[str, int]:
         cfg = self.s.application
         live = cfg.auto_submit and not cfg.dry_run
-        n = max(1, cfg.workers)
+        n = effective_workers(cfg.workers)
+        if n < cfg.workers:
+            self.db.log(f"Running {n} of {cfg.workers} browser workers: not enough free memory for more",
+                        "workers", "warn")
         self.stats = PoolStats(workers=n)
         browser = AsyncBrowserManager(self.s.storage_state_path, headless=cfg.headless, timeout_ms=cfg.page_timeout_ms)
         queue: asyncio.Queue = asyncio.Queue(maxsize=2 * n)

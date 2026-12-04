@@ -37,12 +37,15 @@ class Supervisor:
         self.human_runner = human_runner
         self.sleep = sleep
         self._wake = threading.Event()
+        # Process shutdown (SIGTERM, Ctrl+C): like an emergency stop for this process only. Nothing is persisted,
+        # so the next start runs normally; in-flight applications go back to the queue.
+        self.shutdown = threading.Event()
         self.reloader: Callable[[], object] | None = None  # re-reads config/profile edited from the dashboard
         self._last_beat = 0.0
         if self.db.get_state("mode") is None:
             self.db.set_state("mode", "running")
         # Emergency stop reaches applications already in flight (checked before each form step and Submit).
-        application.halted = lambda: self.db.get_state("halt_inflight") == "1"
+        application.halted = lambda: self.shutdown.is_set() or self.db.get_state("halt_inflight") == "1"
 
     # ------------------------------------------------------------ controls
     @property
@@ -62,7 +65,14 @@ class Supervisor:
         self._wake.set()
 
     def _halted(self) -> bool:
-        return self.mode in {"paused", "stopped"}
+        return self.shutdown.is_set() or self.mode in {"paused", "stopped"}
+
+    def request_shutdown(self, reason: str = "shutdown requested") -> None:
+        """Wind down: start nothing new; in-flight applications stop before their next step or Submit click."""
+        if not self.shutdown.is_set():
+            self.shutdown.set()
+            self.db.log(f"Shutting down: {reason}", "supervisor", "warn")
+        self._wake.set()
 
     def emergency_stop(self, reason: str = "emergency stop") -> None:
         """Stop now: no new applications; in-flight ones abort before their next form step or Submit click
@@ -164,6 +174,8 @@ class Supervisor:
 
     def _loop(self) -> None:
         while True:
+            if self.shutdown.is_set():
+                return
             if self.s.stop_file.exists():  # `main.py --stop`: the process exits
                 self.db.log("Emergency stop: exiting", "supervisor", "warn")
                 return
@@ -189,7 +201,7 @@ class Supervisor:
 
     def _interruptible_sleep(self, seconds: float) -> None:
         end = time.time() + seconds
-        while time.time() < end:
+        while time.time() < end and not self.shutdown.is_set():
             self.heartbeat()
             if self.mode == "running" and self.db.get_state("apply_now") == "1":
                 # A person just unblocked a job (answered its questions, signed in, chose retry): resume that

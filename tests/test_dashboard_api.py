@@ -282,3 +282,31 @@ def test_summary_endpoints_use_real_data(scored):
     m = api.get("/api/monitor").json()
     assert {"workers", "resources", "recent_errors", "retries", "stream", "queue_depth"} <= set(m)
     assert m["resources"]["dashboard_rss_mb"] > 0
+
+
+def test_action_center_is_one_query_per_section_not_per_job(db):
+    """Regression (Phase 6): the action center looked up each blocked job's last application separately (N+1)."""
+    from sqlalchemy import event, update
+
+    from internpilot.dashboard import queries
+    from internpilot.models import Application, AppStatus, Job
+    from internpilot.schema import jobs
+
+    ids = []
+    for i in range(30):
+        j = Job(source="t", external_id=f"n{i}", company=f"Co {i}", title="SWE Intern", apply_url=f"https://x/{i}")
+        db.save_job(j)
+        first = Application(job_id=j.id, status=AppStatus.FAILED, error="first try")
+        db.save_application(first)
+        db.save_application(Application(job_id=j.id, status=AppStatus.NEEDS_LOGIN, error=f"latest {i}"))
+        with db._tx() as conn:  # fixture data: put the job straight into its blocked state
+            conn.execute(update(jobs).where(jobs.c.id == j.id).values(
+                status=(JobStatus.NEEDS_LOGIN if i % 2 else JobStatus.FAILED).value))
+        ids.append(j.id)
+    n = [0]
+    event.listen(db.engine, "before_cursor_execute", lambda *a, **k: n.__setitem__(0, n[0] + 1))
+    out = queries.attention(db)
+    assert n[0] <= 15, n[0]  # was 30 + a handful
+    rows = out["authentication"] + out["failed"]
+    assert len(rows) == 30
+    assert all(r["last_application"]["error"] == f"latest {ids.index(r['id'])}" for r in rows)

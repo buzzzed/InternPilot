@@ -17,7 +17,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 app = FastAPI()
 SUBMISSIONS: list[dict] = []
@@ -105,10 +105,13 @@ def set_latency(ms: int = 0):
     return LATENCY
 
 
-def _bench_jobs(base: str, n: int) -> list[dict]:
+_fresh = itertools.count()
+
+
+def _bench_jobs(base: str, n: int, start: int = 0) -> list[dict]:
     """N distinct, strongly matching postings spread across the portal variants (benchmarks only)."""
     out = []
-    for i in range(n):
+    for i in range(start, start + n):
         kind = BENCH_KINDS[i % len(BENCH_KINDS)]
         out.append({"id": f"bench-{i}", "company": f"Bench Co {i}", "title": "Software Engineering Intern (Summer 2027)",
                     "location": "Atlanta, GA", "posted_at": NOW.isoformat(), "apply_url": f"{base}/{kind}/{100 + i}",
@@ -117,8 +120,13 @@ def _bench_jobs(base: str, n: int) -> list[dict]:
 
 
 @app.get("/api/jobs")
-def jobs(request: Request, bench: int = 0):
+def jobs(request: Request, bench: int = 0, fresh: int = 0):
+    """`bench=N`: N benchmark postings. With `fresh=1` every request adds N postings never seen before (a board
+    that keeps producing work, for soak tests)."""
     base = str(request.base_url).rstrip("/")
+    if bench and fresh:  # everything issued so far stays listed (as on a real board), plus N new
+        n = min(bench, 500)
+        return _bench_jobs(base, (next(_fresh) + 1) * n, start=1000)
     return _bench_jobs(base, min(bench, 500)) if bench else _jobs(base)
 
 
@@ -388,6 +396,15 @@ def login(jid: str):
 <label for="u">Email Address</label><input type="email" id="u" name="u">
 <label for="p">Password</label><input type="password" id="p" name="p">
 <button type="button">Sign In</button> <a href="#">Create Account</a></form></body></html>"""
+
+
+@app.get("/session/{jid}")
+def session_portal(jid: str, request: Request):
+    """A portal that needs a signed-in session: a valid `sim_session` cookie shows the form; an expired or
+    missing one is redirected to the sign-in page (what a real portal does when a saved session expires)."""
+    if request.cookies.get("sim_session") != "valid":
+        return RedirectResponse(f"/login/{jid}", status_code=302)
+    return HTMLResponse(_gh_form(jid, f"/gh/{jid}/submit", f"Job {jid}"))
 
 
 @app.get("/flaky/{jid}")

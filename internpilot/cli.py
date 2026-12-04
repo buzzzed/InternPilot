@@ -161,13 +161,26 @@ def agent_lock(data_dir: Path) -> Iterator[None]:
         f.close()
 
 
-def _graceful_sigterm() -> None:
-    """SIGTERM (docker stop, launchd, kill) unwinds like Ctrl+C so in-flight state is cleaned up."""
+def _graceful_sigterm(supervisor: Any = None) -> None:
+    """SIGTERM (docker stop, launchd, kill) and Ctrl+C.
+
+    With a running agent the first signal winds down gracefully: nothing new starts and in-flight applications
+    stop before their next form step or Submit click, back in the queue. A second signal exits at once (anything
+    left half-done is recovered on the next start). Without an agent, either signal exits at once."""
+    count = {"n": 0}
+
     def handler(signum: int, frame: object) -> None:
+        count["n"] += 1
+        if supervisor is not None and count["n"] == 1:
+            print("Shutting down after in-flight steps finish (signal again to exit now)…", flush=True)
+            supervisor.request_shutdown(f"signal {signal.Signals(signum).name}")
+            return
         raise KeyboardInterrupt
 
     if threading.current_thread() is threading.main_thread():
         signal.signal(signal.SIGTERM, handler)
+        if supervisor is not None:
+            signal.signal(signal.SIGINT, handler)
 
 
 def _settings(args: argparse.Namespace) -> Settings:
@@ -209,6 +222,7 @@ def _run_agent(c: Any, s: Settings, dashboard: bool, once: bool) -> int:
         return 0
     if s.stop_file.exists():
         s.stop_file.unlink()
+    _graceful_sigterm(c.supervisor)
     c.supervisor.set_mode("running")
     try:
         c.supervisor.run_forever()
@@ -231,6 +245,10 @@ def cmd_start(args: argparse.Namespace) -> int:
         except subprocess.CalledProcessError as e:
             log.warning("Dashboard build failed (%s); continuing with the API only", e)
     with agent_lock(s.data_path):
+        if getattr(args, "keep_awake", False) and shutil.which("caffeinate"):
+            # -i: no idle sleep; -w: ends with this process, even if it is killed.
+            subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())])
+            log.info("Keeping the Mac awake while the agent runs")
         c = _build(s)
         if args.open and not args.no_dashboard:
             import webbrowser
@@ -480,6 +498,8 @@ def parser() -> argparse.ArgumentParser:
         p.add_argument("--no-dashboard", action="store_true")
         p.add_argument("--skip-build", action="store_true", help="do not build the dashboard even if out of date")
         p.add_argument("--open", action="store_true", help="open the dashboard in a browser")
+        p.add_argument("--keep-awake", action="store_true",
+                       help="macOS: keep the Mac from sleeping while the agent runs (caffeinate)")
     add("discover", cmd_discover, "discover and score only")
     add("dashboard", cmd_dashboard, "dashboard only").add_argument("--skip-build", action="store_true")
     add("status", cmd_status, "show the agent's state")

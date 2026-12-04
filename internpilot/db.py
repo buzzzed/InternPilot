@@ -425,6 +425,18 @@ class Database:
         q = q.where(applications.c.job_id == job_id) if job_id else q.limit(limit)
         return [self._row_to_app(r) for r in self._all(q)]
 
+    def latest_applications(self, job_ids: list[str]) -> dict[str, Application]:
+        """The most recent application of each job, in one query (the action center lists hundreds of jobs)."""
+        out: dict[str, Application] = {}
+        for i in range(0, len(job_ids), 500):
+            part = job_ids[i:i + 500]
+            newest = select(func.max(applications.c.id)).where(applications.c.job_id.in_(part)) \
+                .group_by(applications.c.job_id)
+            for r in self._all(select(applications).where(applications.c.id.in_(newest))):
+                a = self._row_to_app(r)
+                out[a.job_id] = a
+        return out
+
     def submitted_today(self) -> int:
         start = utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
         q = select(func.count().label("n")).select_from(applications).where(

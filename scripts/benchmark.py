@@ -30,26 +30,48 @@ from main import demo_settings, start_sim_portal  # noqa: E402
 
 
 class TreeSampler(threading.Thread):
-    """Samples RSS of this process and all children (Chromium) every 200 ms."""
+    """Samples RSS and CPU time of this process and all children (Chromium) every 500 ms (psutil walks the whole process table, so faster sampling costs the agent CPU).
 
-    def __init__(self):
+    CPU: the last cumulative CPU time seen for every process, including ones that have since exited
+    (renderers come and go per application). Summing live processes only, as Phase 0-1 did, undercounts."""
+
+    def __init__(self, interval: float = 0.5):
         super().__init__(daemon=True)
+        self.interval = interval
         self.peak = 0
         self.samples: list[int] = []
+        self.cpu: dict[tuple[int, float], float] = {}  # (pid, create_time) -> last cumulative CPU seconds
+        self.procs_peak = 0
         self._stop = threading.Event()
+        self._lock = threading.Lock()
+
+    def sample(self) -> None:
+        me = psutil.Process()
+        rss, n = 0, 0
+        for p in [me, *me.children(recursive=True)]:
+            try:
+                with p.oneshot():
+                    rss += p.memory_info().rss
+                    t = p.cpu_times()
+                    key = (p.pid, p.create_time())
+                n += 1
+                with self._lock:
+                    self.cpu[key] = t.user + t.system
+            except psutil.Error:
+                pass
+        self.samples.append(rss)
+        self.peak = max(self.peak, rss)
+        self.procs_peak = max(self.procs_peak, n)
+
+    def cpu_total(self) -> float:
+        self.sample()
+        with self._lock:
+            return sum(self.cpu.values())
 
     def run(self):
-        me = psutil.Process()
         while not self._stop.is_set():
-            rss = 0
-            for p in [me, *me.children(recursive=True)]:
-                try:
-                    rss += p.memory_info().rss
-                except psutil.Error:
-                    pass
-            self.samples.append(rss)
-            self.peak = max(self.peak, rss)
-            self._stop.wait(0.2)
+            self.sample()
+            self._stop.wait(self.interval)
 
     def stop(self):
         self._stop.set()
@@ -77,6 +99,7 @@ def main() -> int:
     ap.add_argument("--score-n", type=int, default=2000, help="postings to score for matching throughput")
     ap.add_argument("--embedder", default="hashing", choices=["hashing", "semantic"])
     ap.add_argument("--skip-apply", action="store_true")
+    ap.add_argument("--profile", action="store_true", help="cProfile the apply stage (top functions to stdout)")
     a = ap.parse_args()
 
     base = start_sim_portal()
@@ -132,17 +155,36 @@ def main() -> int:
         print(json.dumps(res, indent=2))
         return 0
 
-    cpu0 = cpu_seconds()
+    cpu0 = sampler.cpu_total()
+    py0 = time.process_time()
+    prof = None
+    if a.profile:
+        import cProfile
+
+        prof = cProfile.Profile()
+        prof.enable()
     t0 = time.perf_counter()
+    started_epoch = time.time()
     applied = c.supervisor.apply_queue()
     wall = time.perf_counter() - t0
+    if prof is not None:
+        import pstats
+
+        prof.disable()
+        pstats.Stats(prof).sort_stats("cumulative").print_stats(25)
     res["apply_wall_s"] = round(wall, 2)
-    res["apply_cpu_s"] = round(cpu_seconds() - cpu0, 2)
+    res["apply_cpu_s"] = round(sampler.cpu_total() - cpu0, 2)  # Python + driver + every Chromium process
+    res["apply_cpu_python_s"] = round(time.process_time() - py0, 2)
+    res["apply_cpu_util_pct_of_one_core"] = round(100 * res["apply_cpu_s"] / wall, 1) if wall else None
+    res["peak_processes"] = sampler.procs_peak
     res["applied"] = applied
     apps = [x for x in c.db.list_applications() if x.finished_at and x.started_at]
     lat = [(x.finished_at - x.started_at).total_seconds() for x in apps]
     done = sum(applied.values())
     res["apps_per_hour"] = round(done / wall * 3600, 1) if wall else None
+    if apps:
+        last = max(x.finished_at.timestamp() for x in apps)
+        res["apply_tail_s"] = round(started_epoch + wall - last, 2)  # after the last application: browser teardown
     res["app_latency_s"] = {"mean": round(statistics.mean(lat), 2), "p50": round(statistics.median(lat), 2),
                             "max": round(max(lat), 2)} if lat else {}
     res["portal_submissions"] = len(httpx.get(f"{base}/api/submissions").json())

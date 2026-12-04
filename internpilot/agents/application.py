@@ -37,7 +37,7 @@ from ..sources.base import ACCOUNT_REQUIRED, detect_ats
 from .profile import ProfileAgent
 from .recovery import TransientError, classify, with_retries_async
 from .responses import ResponseAgent
-from .verification import EXPIRED_RX, VerificationAgent
+from .verification import CONF_RX, EXPIRED_RX, SUCCESS_RX, VerificationAgent
 
 
 def application_url(job: Job) -> str:
@@ -232,6 +232,21 @@ class ApplicationAgent:
             return
         raise Outcome(AppStatus.FAILED, "too many form steps")
 
+    @staticmethod
+    async def _settle_after_submit(page, max_s: float = 2.0) -> None:
+        """Give the portal up to `max_s` to show its result (this was a fixed 2 s sleep). Returns early only when
+        the page already shows both a success message and a confirmation number, so the verdict and the receipt
+        are what they would have been after the full wait; anything else still gets the full wait."""
+        end = time.monotonic() + max_s
+        while time.monotonic() < end:
+            await page.wait_for_timeout(250)
+            try:
+                text = await page.inner_text("body")
+            except Exception:  # noqa: BLE001 - navigating: try again on the next tick
+                continue
+            if SUCCESS_RX.search(text) and CONF_RX.search(text):
+                return
+
     async def _click_submit(self, page, job: Job, app: Application, btn: dict, gate) -> None:
         """The only place a live Submit is clicked: gate, write-ahead intent, click."""
         if gate is not None:
@@ -267,7 +282,7 @@ class ApplicationAgent:
             await page.wait_for_load_state("networkidle", timeout=15_000)
         except Exception:  # noqa: BLE001
             pass
-        await page.wait_for_timeout(2000)
+        await self._settle_after_submit(page)
         v = await self.verifier.check(page, form_still_present=bool(await self._fields(page)))
         if v.outcome == "success":
             return await self._success(page, app, v)

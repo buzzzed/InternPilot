@@ -87,7 +87,9 @@ def settings(tmp_path, db_url):
 
 @pytest.fixture
 def db(settings):
-    return Database(settings.db_path)
+    d = Database(settings.db_path)
+    yield d
+    d.close()
 
 
 @pytest.fixture
@@ -101,6 +103,7 @@ def container(settings, reset_portal):
     c = build(settings, llm=FakeLLM())
     yield c
     c.browser.stop()
+    c.db.close()
 
 
 def dashboard_client(c, **kw):
@@ -149,3 +152,23 @@ class LiveDashboard:
     def stop(self) -> None:
         self.server.should_exit = True
         self.thread.join(10)
+
+
+@pytest.fixture(autouse=True)
+def _close_databases(monkeypatch):
+    """Close every Database a test opens (SQLite keeps a connection per engine; unclosed ones only warn, but the
+    warnings hide real ones)."""
+    made = []
+    orig = Database.__init__
+
+    def init(self, *a, **k):
+        orig(self, *a, **k)
+        made.append(self)
+
+    monkeypatch.setattr(Database, "__init__", init)
+    yield
+    for d in made:
+        try:
+            d.close()
+        except Exception:  # noqa: BLE001
+            pass

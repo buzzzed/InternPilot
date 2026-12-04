@@ -281,11 +281,6 @@ def applications_page(db, status: list[str] | None = None, offset: int = 0, limi
 
 # ------------------------------------------------------------------ human action center
 
-def _latest_app(db, job_id: str) -> dict | None:  # noqa: ANN001
-    apps = db.list_applications(job_id)
-    return app_view(apps[0]) if apps else None
-
-
 def attention(db) -> dict[str, Any]:  # noqa: ANN001
     J = jobs.c
     cols = [J.id, J.company, J.title, J.status, J.lifecycle, J.apply_url, J.score, J.retry_count, J.next_attempt_at,
@@ -293,8 +288,10 @@ def attention(db) -> dict[str, Any]:  # noqa: ANN001
 
     def by_status(st: str, limit: int = 100) -> list[dict]:
         out = db._all(select(*cols).where(J.status == st).order_by(J.score.desc().nulls_last(), J.id).limit(limit))
+        latest = db.latest_applications([j["id"] for j in out]) if out else {}
         for j in out:
-            j["last_application"] = _latest_app(db, j["id"])
+            a = latest.get(j["id"])
+            j["last_application"] = app_view(a) if a else None
         return out
 
     P = pending_questions.c

@@ -22,8 +22,8 @@ This file lets any session resume the architectural migration accurately. Update
 | 2. Embeddings, caching, model routing | done | `phase2` tag |
 | 3. SQLAlchemy, migrations, lifecycle state machine | done | `phase3` tag |
 | 4. React dashboard with live events | done | `phase4` tag |
-| 5. Ruff, Mypy, structured logging, CLI, Compose, CI | committed; awaiting CI before `phase5` tag | |
-| 6. Profiling, optimization, resilience | next | |
+| 5. Ruff, Mypy, structured logging, CLI, Compose, CI | done | `phase5` tag (CI run 47433742397, all 4 jobs green) |
+| 6. Profiling, optimization, resilience | committed; awaiting CI before `phase6` tag | |
 | 7. Final validation and docs | pending | |
 
 ## Phase 0 audit (2026-12-04)
@@ -527,6 +527,103 @@ on the Phase 6 list.
   rotation, `doctor`, missing profile, `python -m internpilot --help`.
 - `python -m internpilot status` and `doctor` against the real database: correct counts, DRY RUN reported.
 
+## Phase 6 results (2026-12-04)
+
+### Resilience: what was tested and how it behaves
+`tests/test_resilience.py` uses real processes and real sockets (7 tests; all pass on SQLite and PostgreSQL):
+
+| Failure | How the test causes it | Behaviour verified |
+|---|---|---|
+| SIGTERM mid-run | `python -m internpilot start` in a subprocess, signalled while applications are in flight | Exits 0 in about 1.4 s. Nothing left `applying`, nothing `submit_uncertain`, the rest stays queued, no duplicate submissions, browsers gone, lock released |
+| SIGKILL mid-run, then restart | `kill -9` while at least one application is in flight | Orphaned Chromium processes exit by themselves. On restart, recovery requeues interrupted jobs and flags any cut off after Submit; the queue finishes. No job submitted twice; every portal submission is verified or flagged for you |
+| Second agent on the same data | Start a second `start` while one runs | Refused with "already running" (OS file lock) |
+| Portal refuses connections mid-run | TCP proxy in front of the portal starts resetting connections | Run completes; failures recorded as retry/failed/uncertain; when the portal returns, scheduled retries finish the work without duplicates |
+| Portal stops answering mid-run | The proxy accepts connections and never replies | Page timeouts are treated the same way; same outcome |
+| Discovery during an outage | Proxy refusing | Retried with backoff, counted as a source error, no crash; the next run after recovery finds everything |
+| Expired portal session | Saved session cookie the portal rejects (`/session/{jid}` redirects to sign-in) | `needs_login`, nothing submitted; after a fresh session is saved, the retry submits |
+| PostgreSQL connections dropped | `pg_terminate_backend` on every agent connection, repeatedly, during a run | The run survives (pool pre-ping reconnects); interrupted work is recovered; no duplicates, nothing stuck |
+
+**Graceful shutdown (new).** The first SIGTERM or Ctrl+C now winds down like an emergency stop for this process
+only (nothing is persisted, so the next start runs normally): nothing new starts, and in-flight applications
+stop before their next form step or Submit click and return to the queue. A second signal exits at once.
+Before this, SIGTERM interrupted applications wherever they were, and the next start had to recover them.
+
+### Profiling and optimizations (only measured bottlenecks)
+Benchmark: `scripts/benchmark.py --jobs 24 --latency-ms 300`, 24 simulated applications across 4 portal types.
+
+- **Benchmark CPU accounting fixed.** Phases 0–1 summed CPU over the processes alive at the end, which misses
+  every renderer that had already exited. The sampler now keeps the last CPU time seen for each process (and
+  samples every 0.5 s, because sampling every 0.1 s cost the agent ~7 s of CPU via psutil's process-table walk).
+- **cProfile of the apply stage:** Python spends its time waiting on the event loop (kqueue). Python CPU is 3.2 s
+  for 24 applications; the browser does the work. The remaining per-application time is page round trips plus
+  fixed waits that exist for real portals.
+- **Fixed 2 s sleep after Submit → polling** (`ApplicationAgent._settle_after_submit`). It returns early only
+  when the page already shows both a success message and a confirmation number; anything else still gets the
+  full 2 s. Wall time at 4 workers: **69.4 s → 62.0 s (−11%)**, p50 latency 9.42 → 8.75 s, same 18 verified
+  submissions. The other fixed waits (1.2 s after load, 1.5 s after a resume upload) protect client-side
+  rendering and resume-parsing portals found on live sites, so they stay.
+- **Action-center N+1 removed** (`Database.latest_applications`, one query per section). With 400 blocked
+  jobs: SQLite **72.2 → 10.3 ms**, PostgreSQL **160.4 → 15.2 ms**; statements **407 → 11**. Regression test
+  bounds the statement count.
+- **Not changed, on purpose:** Chromium launch flags and media blocking (no measured problem); the dashboard
+  queries (Phase 4: 2–13 ms per endpoint on the real database).
+
+**A note on comparing runs across time.** The Phase 1 code re-run today takes 70.4 s at 4 workers, not the 57.9 s
+it took when Phase 1 was measured; the Phase 3 code takes 69.3 s. So the code didn't regress: the machine was
+in a different state (other apps, power). Old-vs-new comparisons are only valid when run back to back, which
+is how the Phase 7 final comparison is done.
+
+### M4 MacBook Air (10 cores: 4P + 6E, 16 GB) — workers, CPU, memory
+Same benchmark, after the optimization above:
+
+| Workers | Wall time | Throughput | p50 latency | CPU (all processes) | CPU, % of one core | Peak / mean RSS |
+|---|---|---|---|---|---|---|
+| 2 | 118.3 s | 730/h | 8.32 s | 16.6 s | 14% | 745 / 645 MB |
+| 3 (default) | 81.0 s | 1,067/h | 8.42 s | 15.8 s | 20% | 862 / 724 MB |
+| 4 | 62.0 s | 1,393/h | 8.75 s | 15.4 s | 25% | 973 / 799 MB |
+| 6 | 45.4 s | 1,902/h | 8.53 s | 13.6 s | 30% | 1,239 / 946 MB |
+| 8 | 35.8 s | 2,411/h | 8.58 s | 13.1 s | 37% | 1,482 / 1,055 MB |
+
+Scaling is close to linear and per-application latency stays flat, so the M4 is never CPU-bound here (below
+40% of one core at 8 workers). Memory is the limit: about **120 MB per worker** on top of about 600 MB.
+Changes:
+- **Memory-aware worker cap** (`effective_workers`): the pool runs at most as many browsers as fit in memory
+  that is free right now, keeping 1.5 GB in reserve, and logs when it caps. On a busy 16 GB Air this prevents
+  swapping instead of slowing everything down.
+- **`start --keep-awake`** runs `caffeinate -i -w <pid>`, so the Mac doesn't idle-sleep mid-run; it ends with the
+  agent, even if the agent is killed.
+- The live default stays at **3 workers, 2 per domain**: real portals deserve politeness, and the daily cap is the
+  real limit on live throughput. 6–8 workers are fine for dry runs on this machine.
+
+### Soak test: the whole system for 30 minutes
+`scripts/soak.py --minutes 30` (SQLite, 3 workers, 300 ms portal latency). `python -m internpilot start` (agent plus
+in-process dashboard) runs against a simulated board that adds 12 fresh postings every cycle, while the script
+acts like open dashboard tabs: 3 live event streams that reconnect every 2–3 minutes with `Last-Event-ID`,
+plus page polling once a second. Full samples: `docs/benchmarks/phase6-soak-sqlite.json`.
+
+| Measure | Result |
+|---|---|
+| Work done | 216 postings discovered, 212 applications finished (158 submitted to the simulator, 54 waiting on the designed attestation question), 4 queued at the stop |
+| Agent errors | **0** error events |
+| Agent memory (Python process) | 113.6 MB in the first quarter, 109.2 MB in the last quarter (trend −24.6 MB/h: no growth) |
+| Whole tree (agent + Chromium) | peak 873 MB, mean 372 MB; at most 6 browser processes |
+| Open files / threads | 23 → 23 (max 25) / 16 → 16 (max 17): no leaks |
+| Agent CPU | 3.1% of one core on average |
+| Dashboard | 7,473 live events, 37 stream reconnects, **0 gaps**, 1,772 API requests, p50 9.1 ms, p95 20.5 ms, **0 client errors** |
+| Shutdown | SIGTERM with applications in flight: wound down and exited 0 in 11.1 s |
+
+The same run on PostgreSQL for 15 minutes (`phase6-soak-postgres.json`): 108 applications finished (81 submitted,
+27 waiting on the attestation), 0 error events, agent memory 88 → 78 MB, open files 21 → 16, threads 16 → 12,
+3,861 live events with 0 gaps, API p50 10.0 ms / p95 24.9 ms, 0 client errors, clean SIGTERM exit (it was idle).
+
+### Verification
+- Full suite: SQLite **195 passed, 2 skipped** (line coverage 87.0%); PostgreSQL **196 passed, 1 skipped**.
+  New: `tests/test_resilience.py` (7), the action-center query-count regression, the memory cap.
+- Ruff and Mypy clean.
+
+Test hygiene found along the way: fixtures left SQLite connections open (`ResourceWarning: unclosed database`
+in the suite output). An autouse fixture now closes every `Database` a test opens; the warnings are gone.
+
 ## Decisions (ADR log)
 - **ADR-001 Async migration over threads.** The synchronous Playwright API is bound to one thread, so
   thread-based concurrency needs one Chromium per worker. The async API shares one browser process across
@@ -575,6 +672,12 @@ on the Phase 6 list.
   would refuse a restart for ~30 s after one. `flock` is released by the kernel when the process dies.
 - **ADR-017 Lint fixes, not a reformat.** Ruff check is enforced; Ruff format is not, so existing working code
   keeps its layout and diffs stay reviewable.
+- **ADR-018 Graceful first signal, immediate second.** Abandoning applications on SIGTERM left work for restart
+  recovery and could cut a submission off after Submit. Halting before the next step costs at most one step's
+  time; a second signal still exits at once for anyone in a hurry.
+- **ADR-019 Early exit only on complete evidence.** The post-submit wait ends early only when both the success
+  text and a confirmation number are on the page, so verification sees exactly what it would have after the
+  full wait. Pre-submit waits stay fixed: they protect real-portal behaviour the simulator can't reproduce.
 - **ADR-014 Attestations stay out of the editor.** Identity, work authorization and demographic answers can
   be changed only in `data/profile.yaml`, by the person, never by a dashboard form.
 
@@ -587,8 +690,6 @@ on the Phase 6 list.
   job, from Phase 5 on).
 - 8 real jobs are needs_input, waiting on the user's answers (SAT/ACT, essays, GPA range…).
 
-- Benchmark CPU-time accounting undercounts Chromium (Phase 6).
-- Action center endpoint makes one query per blocked job (N+1). It is fine at today's volumes; fix in Phase 6.
 
 ## Next steps
 **Resume point (2026-12-04):** Phase 5 is committed and pushed. Local suites: 187 passed, 1 skipped on SQLite
