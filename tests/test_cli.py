@@ -61,12 +61,13 @@ def test_legacy_flags_map_to_subcommands(old, new):
 
 def test_legacy_demo_runs(monkeypatch, tmp_path):
     """Regression: `main.py --demo` crashed with UnboundLocalError (a function-local import shadowed `build`)."""
-    monkeypatch.setattr(cli.tempfile, "mkdtemp", lambda prefix="": str(tmp_path / "demo"))
+    monkeypatch.setattr(cli.tempfile, "tempdir", str(tmp_path))  # where the demo makes its data dir
     sys.path.insert(0, str(ROOT))
     import main
 
     assert main.main(["--demo", "--no-dashboard"]) == 0
-    db = Database(str(tmp_path / "demo" / "demo.db"))
+    (demo,) = tmp_path.glob("internpilot-demo-*")
+    db = Database(str(demo / "demo.db"))
     assert db.job_counts().get("submitted", 0) >= 1  # simulated portal only
 
 

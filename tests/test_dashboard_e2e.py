@@ -119,7 +119,9 @@ def test_dashboard_drives_a_dry_run_end_to_end(container):
             expect(page.get_by_role("row").filter(has_text="Maple Tech")).to_have_count(0, timeout=10_000)
             acme = page.get_by_role("row").filter(has_text="Acme Robotics")
             expect(acme.first).to_be_visible()  # the posting and its cross-listed duplicate
-            assert all("Acme" in t for t in page.get_by_role("row").all_inner_texts()[1:])
+            # The debounced search re-renders in steps: wait until every data row matches, not just one.
+            wait_for(lambda: all("Acme" in t for t in page.get_by_role("row").all_inner_texts()[1:]),
+                     what="search results limited to Acme")
             acme.first.click()
             expect(page.get_by_role("dialog")).to_be_visible()
             expect(page.get_by_role("dialog").get_by_text("Skills", exact=False).first).to_be_visible()

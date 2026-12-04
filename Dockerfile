@@ -11,7 +11,9 @@ FROM python:3.12-slim
 WORKDIR /app
 COPY requirements.txt .
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
-RUN pip install --no-cache-dir -r requirements.txt \
+# libatomic1: the Playwright driver's bundled Node needs it and the slim image lacks it.
+RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 && rm -rf /var/lib/apt/lists/* \
+ && pip install --no-cache-dir -r requirements.txt \
  && python -m playwright install --with-deps chromium
 
 COPY . .
