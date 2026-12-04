@@ -82,9 +82,44 @@ def _jobs(base: str) -> list[dict]:
     ]
 
 
+BENCH_DESC = ("Build Python services and embedded tooling. You will write Python and C++, work with Linux, REST APIs "
+              "and SQL, and integrate a Raspberry Pi sensor over I2C. Experience with LLM agents and RAG is a plus. "
+              "Open to sophomores pursuing a BS in Computer Engineering or Computer Science.")
+BENCH_KINDS = ("gh", "lever", "modern", "multi")
+LATENCY = {"ms": 0}
+
+
+@app.middleware("http")
+async def _latency(request: Request, call_next):
+    """Optional artificial server latency so benchmarks resemble real portals (set via /api/latency)."""
+    if LATENCY["ms"] and not request.url.path.startswith("/api/"):
+        import asyncio
+
+        await asyncio.sleep(LATENCY["ms"] / 1000)
+    return await call_next(request)
+
+
+@app.post("/api/latency")
+def set_latency(ms: int = 0):
+    LATENCY["ms"] = max(0, min(ms, 10_000))
+    return LATENCY
+
+
+def _bench_jobs(base: str, n: int) -> list[dict]:
+    """N distinct, strongly matching postings spread across the portal variants (benchmarks only)."""
+    out = []
+    for i in range(n):
+        kind = BENCH_KINDS[i % len(BENCH_KINDS)]
+        out.append({"id": f"bench-{i}", "company": f"Bench Co {i}", "title": "Software Engineering Intern (Summer 2027)",
+                    "location": "Atlanta, GA", "posted_at": NOW.isoformat(), "apply_url": f"{base}/{kind}/{100 + i}",
+                    "description": BENCH_DESC})
+    return out
+
+
 @app.get("/api/jobs")
-def jobs(request: Request):
-    return _jobs(str(request.base_url).rstrip("/"))
+def jobs(request: Request, bench: int = 0):
+    base = str(request.base_url).rstrip("/")
+    return _bench_jobs(base, min(bench, 500)) if bench else _jobs(base)
 
 
 @app.get("/api/submissions")
