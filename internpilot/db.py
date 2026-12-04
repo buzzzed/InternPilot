@@ -146,6 +146,8 @@ class Database:
             self.engine = create_engine(self.url, pool_pre_ping=True, pool_size=5, max_overflow=5)
         self._lock = threading.RLock()
         self._stmts: dict = {}
+        self._listeners: list = []   # called after a commit that recorded an event or a state transition
+        self._dirty = False
         self.migrated_from = migrate(self.engine)
 
     def close(self) -> None:
@@ -154,8 +156,40 @@ class Database:
     # ------------------------------------------------------------ helpers
     @contextmanager
     def _tx(self) -> Iterator[Connection]:
-        with self._lock, self.engine.begin() as conn:
-            yield conn
+        with self._lock:
+            self._dirty = False
+            with self.engine.begin() as conn:
+                yield conn
+            if self._dirty:
+                self._dirty = False
+                self._notify()
+
+    # ------------------------------------------------------------ change notification (live dashboard)
+    def add_listener(self, fn) -> None:  # noqa: ANN001
+        self._listeners.append(fn)
+
+    def remove_listener(self, fn) -> None:  # noqa: ANN001
+        if fn in self._listeners:
+            self._listeners.remove(fn)
+
+    def _notify(self) -> None:
+        for fn in list(self._listeners):
+            try:
+                fn()
+            except Exception:  # noqa: BLE001 - a listener must never break a write
+                pass
+
+    def event_cursor(self) -> tuple[int, int]:
+        e = self._one(select(func.coalesce(func.max(events.c.id), 0).label("m")))["m"]
+        t = self._one(select(func.coalesce(func.max(state_transitions.c.id), 0).label("m")))["m"]
+        return int(e), int(t)
+
+    def events_after(self, after_id: int, limit: int = 500) -> list[dict]:
+        return self._all(select(events).where(events.c.id > after_id).order_by(events.c.id).limit(limit))
+
+    def transitions_after(self, after_id: int, limit: int = 500) -> list[dict]:
+        return self._all(select(state_transitions).where(state_transitions.c.id > after_id)
+                         .order_by(state_transitions.c.id).limit(limit))
 
     def _exec(self, stmt: Any, params: dict | list | None = None):
         """Run one statement in its own transaction. `stmt` is a Core statement or a SQL string."""
@@ -191,6 +225,7 @@ class Database:
                     reason: str = "", app_id: int | None = None, from_state: str | None = None) -> str:
         """Validate a status change and persist its lifecycle edges. Returns the new lifecycle state."""
         lc.check(old, new, actor)
+        self._dirty = True
         edges = lc.path(old, new)
         now = _iso(utcnow())
         for i, (frm, to) in enumerate(edges):
@@ -226,6 +261,7 @@ class Database:
             old, old_lc = self._status_of(conn, job_id)
             if old != JobStatus.APPLYING or old_lc == to.value:
                 return
+            self._dirty = True
             conn.execute(state_transitions.insert(), dict(
                 ts=_iso(utcnow()), job_id=job_id, application_id=app_id, kind="checkpoint",
                 from_status=old.value, to_status=old.value, from_state=old_lc, to_state=to.value, actor="system",
@@ -475,6 +511,7 @@ class Database:
                     # Status already moved on but the intent never resolved: still in doubt. Force it, recorded.
                     conn.execute(update(jobs).where(jobs.c.id == r.job_id).values(
                         status=JobStatus.SUBMIT_UNCERTAIN.value, lifecycle=lc.Lifecycle.SUBMITTED.value))
+                    self._dirty = True
                     conn.execute(state_transitions.insert(), dict(
                         ts=now, job_id=r.job_id, application_id=r.application_id, kind="status",
                         from_status=old.value, to_status=JobStatus.SUBMIT_UNCERTAIN.value, from_state=None,
@@ -558,6 +595,9 @@ class Database:
     def kb_all(self) -> list[dict]:
         return self._all(select(kb_answers))
 
+    def kb_delete(self, key: str) -> int:
+        return self._exec(kb_answers.delete().where(kb_answers.c.qkey == key)).rowcount
+
     def kb_get(self, question: str) -> str | None:
         rows = self._all(select(kb_answers.c.answer).where(kb_answers.c.qkey == qkey(question)))
         return rows[0]["answer"] if rows else None
@@ -565,8 +605,10 @@ class Database:
     # ------------------------------------------------------------ events / usage / state
     def log(self, message: str, agent: str = "system", level: str = "info", job_id: str | None = None,
             data: dict | None = None) -> None:
-        self._exec(events.insert(), dict(ts=_iso(utcnow()), level=level, agent=agent, job_id=job_id,
-                                         message=message, data=json.dumps(data or {})))
+        with self._tx() as conn:
+            conn.execute(events.insert(), dict(ts=_iso(utcnow()), level=level, agent=agent, job_id=job_id,
+                                               message=message, data=json.dumps(data or {})))
+            self._dirty = True
 
     def events(self, after_id: int = 0, limit: int = 200) -> list[dict]:
         return self._all(select(events).where(events.c.id > after_id).order_by(events.c.id.desc()).limit(limit))

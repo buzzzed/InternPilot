@@ -1,0 +1,439 @@
+"""Read models for the dashboard: aggregates and pages computed in the database, never whole tables in memory."""
+from __future__ import annotations
+
+import json
+import re
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import and_, func, or_, select
+
+from ..core.lifecycle import CHECKPOINTS, STATUS_LIFECYCLE, Lifecycle
+from ..models import JobStatus
+from ..schema import applications, events, jobs, llm_usage, pending_questions, state_transitions
+
+ROOT = Path(__file__).resolve().parents[2]
+WEIGHTS = {"skills": 30, "experience": 25, "education": 20, "interests": 15, "location": 5, "recency": 5}
+NOT_ELIGIBLE = ("rejected", "duplicate", "expired")
+LIFECYCLE_ORDER = [s.value for s in Lifecycle]
+_ROLE_RX = [
+    ("AI / ML", re.compile(r"\b(machine learning|ml|ai|artificial intelligence|deep learning|data scien|llm|nlp|"
+                           r"computer vision|research)\b", re.I)),
+    ("Embedded / Firmware", re.compile(r"\b(embedded|firmware|fw|rtos|microcontroller)\b", re.I)),
+    ("Hardware", re.compile(r"\b(hardware|asic|fpga|silicon|rtl|verification|electrical|circuit|chip|vlsi|"
+                            r"analog|pcb|soc)\b", re.I)),
+    ("Software", re.compile(r"\b(software|swe|developer|backend|back-end|frontend|front-end|full[- ]?stack|"
+                            r"platform|infrastructure|devops|sre|mobile|web)\b", re.I)),
+]
+
+
+def role_of(title: str) -> str:
+    for name, rx in _ROLE_RX:
+        if rx.search(title or ""):
+            return name
+    return "Other"
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _iso(d: datetime) -> str:
+    return d.isoformat()
+
+
+def _seconds(a: str | None, b: str | None) -> float | None:
+    if not a or not b:
+        return None
+    try:
+        return max(0.0, (datetime.fromisoformat(b) - datetime.fromisoformat(a)).total_seconds())
+    except ValueError:
+        return None
+
+
+# ------------------------------------------------------------------ score explanation
+
+def explain(job: dict) -> dict[str, Any]:
+    """Structure the matcher's explanation: per-component points, which of the candidate's skills matched,
+    which requirements are missing, and any eligibility rejections."""
+    text = job.get("explanation") or ""
+    breakdown = job.get("score_breakdown") or {}
+    if isinstance(breakdown, str):
+        try:
+            breakdown = json.loads(breakdown or "{}")
+        except ValueError:
+            breakdown = {}
+    out: dict[str, Any] = {
+        "components": [{"name": k, "points": round(float(breakdown.get(k, 0) or 0), 1), "max": m}
+                       for k, m in WEIGHTS.items() if k in breakdown],
+        "matched": [], "missing": [], "closest_experience": None, "interest": None, "location": None,
+        "rejections": [], "priority": text.startswith("PRIORITY"), "notes": [],
+    }
+    if text.startswith("REJECTED: "):
+        head, _, text = text[len("REJECTED: "):].partition(" | ")
+        out["rejections"] = [r.strip() for r in head.split(";") if r.strip()]
+    for part in re.split(r"\s*[|;]\s*", text):
+        part = part.strip()
+        if part.startswith("skills match:"):
+            out["matched"] = [x.strip() for x in part.split(":", 1)[1].split(",") if x.strip()]
+        elif part.startswith("not on resume:"):
+            out["missing"] = [x.strip() for x in part.split(":", 1)[1].split(",") if x.strip()]
+        elif part.startswith("closest experience:"):
+            out["closest_experience"] = part.split(":", 1)[1].strip()
+        elif part.startswith("interest:"):
+            out["interest"] = part.split(":", 1)[1].strip()
+        elif part.startswith("preferred location:"):
+            out["location"] = part.split(":", 1)[1].strip()
+        elif part and not re.match(r"^(PRIORITY|skills \d|[a-z]+ \d+(\.\d+)?/\d+)", part):
+            out["notes"].append(part)
+    return out
+
+
+# ------------------------------------------------------------------ overview
+
+def overview(db, settings, started_at: float | None, heartbeat: float | None) -> dict[str, Any]:  # noqa: ANN001
+    J, A, U = jobs.c, applications.c, llm_usage.c
+    counts = db.job_counts()
+    total = sum(counts.values())
+    eligible = total - sum(counts.get(s, 0) for s in NOT_ELIGIBLE)
+    avg_score = db._one(select(func.avg(J.score).label("v")).where(
+        J.score.is_not(None), J.status.not_in(NOT_ELIGIBLE)))["v"]
+    since24 = _iso(_now() - timedelta(hours=24))
+    n24 = db._one(select(func.count().label("n")).select_from(applications).where(
+        A.finished_at >= since24, A.status != "running"))["n"]
+    recent = db._all(select(A.started_at, A.finished_at).where(A.finished_at.is_not(None))
+                     .order_by(A.id.desc()).limit(500))
+    durs = [d for d in (_seconds(r["started_at"], r["finished_at"]) for r in recent) if d is not None]
+    spend = db._one(select(func.coalesce(func.sum(U.cost_usd), 0).label("c"),
+                           func.coalesce(func.sum(U.input_tokens + U.output_tokens), 0).label("t")))
+    verified = counts.get(JobStatus.SUBMITTED.value, 0)
+    day = func.substr(A.started_at, 1, 10)
+    since30 = _iso(_now() - timedelta(days=30))
+    daily_rows = db._all(select(day.label("day"), A.status, func.count().label("n")).where(A.started_at >= since30)
+                         .group_by(day, A.status).order_by(day))
+    daily: dict[str, dict[str, Any]] = {}
+    for r in daily_rows:
+        d = daily.setdefault(r["day"], {"day": r["day"]})
+        d[r["status"]] = d.get(r["status"], 0) + r["n"]
+    alive = heartbeat is not None and time.time() - heartbeat < 45
+    return {
+        "discovered": total,
+        "eligible": eligible,
+        "verified": verified,
+        "in_progress": counts.get(JobStatus.APPLYING.value, 0),
+        "awaiting_verification": counts.get(JobStatus.SUBMIT_UNCERTAIN.value, 0),
+        "failed": counts.get(JobStatus.FAILED.value, 0),
+        "retry_scheduled": counts.get(JobStatus.RETRY_SCHEDULED.value, 0),
+        "review_queue": counts.get(JobStatus.QUEUED_REVIEW.value, 0),
+        "dry_run_ready": counts.get(JobStatus.DRY_RUN_OK.value, 0),
+        "avg_match_score": round(float(avg_score), 1) if avg_score is not None else None,
+        "applications_last_24h": n24,
+        "applications_per_hour": round(n24 / 24, 2),
+        "avg_application_s": round(sum(durs) / len(durs), 1) if durs else None,
+        "application_samples": len(durs),
+        "total_usd": round(float(spend["c"]), 4),
+        "total_tokens": int(spend["t"]),
+        "usd_per_verified": round(float(spend["c"]) / verified, 4) if verified else None,
+        "agent_alive": alive,
+        "uptime_s": round(time.time() - started_at) if (alive and started_at) else None,
+        "daily": list(daily.values()),
+        "live_submissions": settings.application.auto_submit and not settings.application.dry_run,
+    }
+
+
+# ------------------------------------------------------------------ explorer
+
+SORTS = {"company": jobs.c.company, "title": jobs.c.title, "location": jobs.c.location, "score": jobs.c.score,
+         "posted_at": jobs.c.posted_at, "discovered_at": jobs.c.discovered_at, "status": jobs.c.status,
+         "ats": jobs.c.ats, "lifecycle": jobs.c.lifecycle}
+LIST_COLS = [jobs.c.id, jobs.c.company, jobs.c.title, jobs.c.location, jobs.c.remote, jobs.c.score, jobs.c.posted_at,
+             jobs.c.discovered_at, jobs.c.status, jobs.c.lifecycle, jobs.c.ats, jobs.c.apply_url, jobs.c.url,
+             jobs.c.explanation, jobs.c.score_breakdown, jobs.c.retry_count, jobs.c.source]
+
+
+def jobs_page(db, q: str | None = None, status: list[str] | None = None, lifecycle: list[str] | None = None,  # noqa: ANN001
+              ats: list[str] | None = None, min_score: float | None = None, max_score: float | None = None,
+              sort: str = "score", desc: bool = True, offset: int = 0, limit: int = 50) -> dict[str, Any]:
+    J = jobs.c
+    cond = []
+    if q:
+        pat = f"%{q.lower()}%"
+        cond.append(or_(func.lower(J.company).like(pat), func.lower(J.title).like(pat), func.lower(J.location).like(pat)))
+    if status:
+        cond.append(J.status.in_(status))
+    if lifecycle:
+        cond.append(J.lifecycle.in_(lifecycle))
+    if ats:
+        cond.append(J.ats.in_(ats))
+    if min_score is not None:
+        cond.append(J.score >= min_score)
+    if max_score is not None:
+        cond.append(J.score <= max_score)
+    where = and_(*cond) if cond else None
+    count_q = select(func.count().label("n")).select_from(jobs)
+    page_q = select(*LIST_COLS)
+    if where is not None:
+        count_q, page_q = count_q.where(where), page_q.where(where)
+    col = SORTS.get(sort, J.score)
+    if sort == "company":
+        col = func.lower(J.company)
+        if db.dialect == "postgresql":
+            col = col.collate("C")
+    key = col.desc().nulls_last() if desc else col.asc().nulls_first()
+    rows = db._all(page_q.order_by(key, J.id).offset(max(0, offset)).limit(max(1, min(limit, 200))))
+    items = []
+    for r in rows:
+        e = explain(r)
+        items.append({**{k: v for k, v in r.items() if k not in {"explanation", "score_breakdown"}},
+                      "matched": e["matched"], "missing": e["missing"], "rejections": e["rejections"],
+                      "priority": e["priority"]})
+    facets = {
+        "status": {r["status"]: r["n"] for r in db._all(select(J.status, func.count().label("n")).group_by(J.status))},
+        "ats": {r["ats"] or "unknown": r["n"] for r in db._all(select(J.ats, func.count().label("n")).group_by(J.ats))},
+    }
+    return {"total": db._one(count_q)["n"], "offset": offset, "limit": limit, "items": items, "facets": facets}
+
+
+def usage_for_job(db, job_id: str) -> dict[str, Any]:  # noqa: ANN001
+    U = llm_usage.c
+    r = db._one(select(func.count().label("calls"), func.coalesce(func.sum(U.cost_usd), 0).label("usd"),
+                       func.coalesce(func.sum(U.input_tokens), 0).label("input_tokens"),
+                       func.coalesce(func.sum(U.output_tokens), 0).label("output_tokens"),
+                       func.coalesce(func.sum(U.cached), 0).label("cached")).where(U.job_id == job_id))
+    by = db._all(select(U.purpose, func.count().label("calls"), func.coalesce(func.sum(U.cost_usd), 0).label("usd"))
+                 .where(U.job_id == job_id).group_by(U.purpose))
+    return {"calls": r["calls"], "usd": round(float(r["usd"]), 5), "input_tokens": int(r["input_tokens"]),
+            "output_tokens": int(r["output_tokens"]), "cached": int(r["cached"]),
+            "by_purpose": {b["purpose"]: {"calls": b["calls"], "usd": round(float(b["usd"]), 5)} for b in by}}
+
+
+def _receipt_urls(paths: list[str]) -> list[str]:
+    return [f"/receipts/{Path(p).name}" for p in paths if p]
+
+
+def app_view(a) -> dict[str, Any]:  # noqa: ANN001 - Application
+    d = a.model_dump(mode="json")
+    d["duration_s"] = _seconds(d.get("started_at"), d.get("finished_at"))
+    d["fields_completed"] = len(a.answers or {})
+    d["screenshot_urls"] = _receipt_urls(a.screenshots)
+    d["receipt_url"] = _receipt_urls([a.receipt_path])[0] if a.receipt_path else None
+    return d
+
+
+def job_detail(db, job_id: str) -> dict[str, Any] | None:  # noqa: ANN001
+    rows = db._all(select(jobs).where(jobs.c.id == job_id))
+    if not rows:
+        return None
+    r = rows[0]
+    job = db._row_to_job(r).model_dump(mode="json")
+    qs = db._all(select(pending_questions).where(pending_questions.c.job_id == job_id).order_by(pending_questions.c.id))
+    for q in qs:
+        q["options"] = json.loads(q["options"] or "[]")
+    return {
+        "job": job,
+        "explain": explain(r),
+        "applications": [app_view(a) for a in db.list_applications(job_id)],
+        "transitions": db.transitions(job_id),
+        "questions": qs,
+        "usage": usage_for_job(db, job_id),
+    }
+
+
+# ------------------------------------------------------------------ pipeline
+
+def pipeline(db) -> dict[str, Any]:  # noqa: ANN001
+    counts = db.lifecycle_counts()
+    # Applications currently inside an attempt report their checkpoint as their lifecycle state.
+    states = [{"state": s, "count": counts.get(s, 0), "checkpoint": Lifecycle(s) in CHECKPOINTS[1:]}
+              for s in LIFECYCLE_ORDER]
+    edges = db._all(select(state_transitions.c.from_state, state_transitions.c.to_state, func.count().label("n"))
+                    .group_by(state_transitions.c.from_state, state_transitions.c.to_state))
+    return {"states": states, "edges": [e for e in edges if e["from_state"]],
+            "status_map": {k.value: v.value for k, v in STATUS_LIFECYCLE.items()}}
+
+
+def application_detail(db, app_id: int) -> dict[str, Any] | None:  # noqa: ANN001
+    rows = db._all(select(applications).where(applications.c.id == app_id))
+    if not rows:
+        return None
+    a = db._row_to_app(rows[0])
+    detail = job_detail(db, a.job_id) or {}
+    detail["application"] = app_view(a)
+    detail["application_transitions"] = [t for t in detail.get("transitions", []) if t["application_id"] == app_id]
+    return detail
+
+
+def applications_page(db, status: list[str] | None = None, offset: int = 0, limit: int = 50) -> dict[str, Any]:  # noqa: ANN001
+    A, J = applications.c, jobs.c
+    q = select(A.id, A.job_id, A.status, A.started_at, A.finished_at, A.attempt, A.ats, A.error, A.dry_run,
+               A.checkpoint, J.company, J.title, J.lifecycle, J.score).select_from(
+        applications.outerjoin(jobs, J.id == A.job_id))
+    cq = select(func.count().label("n")).select_from(applications)
+    if status:
+        q, cq = q.where(A.status.in_(status)), cq.where(A.status.in_(status))
+    rows = db._all(q.order_by(A.id.desc()).offset(offset).limit(min(limit, 200)))
+    for r in rows:
+        r["duration_s"] = _seconds(r["started_at"], r["finished_at"])
+    return {"total": db._one(cq)["n"], "items": rows}
+
+
+# ------------------------------------------------------------------ human action center
+
+def _latest_app(db, job_id: str) -> dict | None:  # noqa: ANN001
+    apps = db.list_applications(job_id)
+    return app_view(apps[0]) if apps else None
+
+
+def attention(db) -> dict[str, Any]:  # noqa: ANN001
+    J = jobs.c
+    cols = [J.id, J.company, J.title, J.status, J.lifecycle, J.apply_url, J.score, J.retry_count, J.next_attempt_at,
+            J.ats]
+
+    def by_status(st: str, limit: int = 100) -> list[dict]:
+        out = db._all(select(*cols).where(J.status == st).order_by(J.score.desc().nulls_last(), J.id).limit(limit))
+        for j in out:
+            j["last_application"] = _latest_app(db, j["id"])
+        return out
+
+    P = pending_questions.c
+    qrows = db._all(select(P.id, P.job_id, P.question, P.field_type, P.options, P.reason, P.created_at, J.company,
+                           J.title, J.status).select_from(pending_questions.join(jobs, J.id == P.job_id))
+                    .where(P.status == "open").order_by(J.company, P.id).limit(500))
+    groups: dict[str, dict] = {}
+    for q in qrows:
+        g = groups.setdefault(q["job_id"], {"job_id": q["job_id"], "company": q["company"], "title": q["title"],
+                                            "status": q["status"], "questions": []})
+        g["questions"].append({"id": q["id"], "question": q["question"], "field_type": q["field_type"],
+                               "options": json.loads(q["options"] or "[]"), "reason": q["reason"],
+                               "sensitive": q["reason"] in {"sensitive", "attestation"}})
+    out = {
+        "authentication": by_status(JobStatus.NEEDS_LOGIN.value),
+        "verification": by_status(JobStatus.NEEDS_HUMAN.value),
+        "questions": list(groups.values()),
+        "uncertain": by_status(JobStatus.SUBMIT_UNCERTAIN.value),
+        "failed": by_status(JobStatus.FAILED.value),
+        "retries": retries(db),
+    }
+    out["counts"] = {k: (sum(len(g["questions"]) for g in v) if k == "questions" else len(v))
+                     for k, v in out.items()}
+    out["counts"]["sensitive"] = sum(1 for g in groups.values() for q in g["questions"] if q["sensitive"])
+    return out
+
+
+def retries(db, limit: int = 100) -> list[dict]:  # noqa: ANN001
+    J = jobs.c
+    return db._all(select(J.id, J.company, J.title, J.status, J.lifecycle, J.apply_url, J.score, J.retry_count,
+                          J.next_attempt_at, J.ats).where(J.status == JobStatus.RETRY_SCHEDULED.value)
+                   .order_by(J.next_attempt_at).limit(limit))
+
+
+# ------------------------------------------------------------------ monitoring
+
+def recent_errors(db, redactor, limit: int = 30) -> list[dict]:  # noqa: ANN001
+    rows = db._all(select(events).where(events.c.level.in_(("error", "warn"))).order_by(events.c.id.desc()).limit(limit))
+    return [{**r, "message": redactor.text(r["message"]), "data": None} for r in rows]
+
+
+# ------------------------------------------------------------------ analytics
+
+def _hist(values: list[float], edges: list[float], labels: list[str]) -> list[dict]:
+    out = [{"bin": lab, "count": 0} for lab in labels]
+    for v in values:
+        for i in range(len(edges) - 1):
+            if edges[i] <= v < edges[i + 1]:
+                out[i]["count"] += 1
+                break
+    return out
+
+
+def analytics(db, usage_summary: dict) -> dict[str, Any]:  # noqa: ANN001
+    A, J, U = applications.c, jobs.c, llm_usage.c
+    day = func.substr(A.started_at, 1, 10)
+    since = _iso(_now() - timedelta(days=60))
+    per_day = db._all(select(day.label("day"), A.status, func.count().label("n")).where(A.started_at >= since)
+                      .group_by(day, A.status).order_by(day))
+    over_time: dict[str, dict] = {}
+    for r in per_day:
+        over_time.setdefault(r["day"], {"day": r["day"]})[r["status"]] = r["n"]
+
+    applied = db._all(select(J.company, J.title, func.count(A.id).label("n")).select_from(
+        applications.join(jobs, J.id == A.job_id)).group_by(J.company, J.title))
+    roles: dict[str, int] = {}
+    companies: dict[str, int] = {}
+    for r in applied:
+        roles[role_of(r["title"])] = roles.get(role_of(r["title"]), 0) + r["n"]
+        companies[r["company"]] = companies.get(r["company"], 0) + r["n"]
+
+    scored = db._all(select(J.score, J.status).where(J.score.is_not(None), J.status != "duplicate"))
+    edges = list(range(0, 105, 5)) + [1000]
+    labels = [f"{e}" for e in range(0, 105, 5)]
+    elig = _hist([r["score"] for r in scored if r["status"] not in NOT_ELIGIBLE], edges, labels)
+    rej = _hist([r["score"] for r in scored if r["status"] in NOT_ELIGIBLE], edges, labels)
+    score_dist = [{"bin": e["bin"], "eligible": e["count"], "ineligible": r["count"]} for e, r in zip(elig, rej)]
+
+    outcomes = {r["status"]: r["n"] for r in db._all(select(A.status, func.count().label("n")).group_by(A.status))}
+    finished = db._all(select(A.started_at, A.finished_at, A.ats, A.status).where(A.finished_at.is_not(None))
+                       .order_by(A.id.desc()).limit(2000))
+    durs = [(r, _seconds(r["started_at"], r["finished_at"])) for r in finished]
+    dedges = [0, 15, 30, 60, 120, 300, 900, 1e9]
+    dlabels = ["<15s", "15–30s", "30–60s", "1–2m", "2–5m", "5–15m", ">15m"]
+    completion = _hist([d for _, d in durs if d is not None], dedges, dlabels)
+
+    platforms: dict[str, dict] = {}
+    for r, d in durs:
+        p = platforms.setdefault(r["ats"] or "unknown", {"platform": r["ats"] or "unknown", "attempts": 0, "ok": 0,
+                                                          "needs_you": 0, "failed": 0, "_d": []})
+        p["attempts"] += 1
+        if r["status"] in {"submitted", "dry_run_ok"}:
+            p["ok"] += 1
+        elif r["status"] in {"needs_input", "needs_human", "needs_login", "uncertain"}:
+            p["needs_you"] += 1
+        elif r["status"] in {"failed", "expired"}:
+            p["failed"] += 1
+        if d is not None:
+            p["_d"].append(d)
+    for p in platforms.values():
+        ds = p.pop("_d")
+        p["avg_s"] = round(sum(ds) / len(ds), 1) if ds else None
+        p["success_rate"] = round(p["ok"] / p["attempts"], 3) if p["attempts"] else None
+
+    uday = func.substr(U.ts, 1, 10)
+    spend = db._all(select(uday.label("day"), func.coalesce(func.sum(U.cost_usd), 0).label("usd"),
+                           func.count().label("calls"), func.coalesce(func.sum(U.input_tokens), 0).label("input"),
+                           func.coalesce(func.sum(U.output_tokens), 0).label("output"))
+                    .group_by(uday).order_by(uday))
+    for r in spend:
+        r["usd"] = round(float(r["usd"]), 5)
+        r["input"], r["output"] = int(r["input"]), int(r["output"])
+
+    return {
+        "applications_over_time": list(over_time.values()),
+        "by_role": [{"role": k, "count": v} for k, v in sorted(roles.items(), key=lambda x: -x[1])],
+        "by_company": [{"company": k, "count": v} for k, v in sorted(companies.items(), key=lambda x: -x[1])[:15]],
+        "score_distribution": score_dist,
+        "outcomes": [{"status": k, "count": v} for k, v in sorted(outcomes.items(), key=lambda x: -x[1])],
+        "completion_times": completion,
+        "spend_over_time": spend,
+        "tokens_by_model": [{"model": m, **v} for m, v in usage_summary.get("by_model", {}).items()],
+        "cache": {"hit_rate": usage_summary.get("cache_hit_rate", 0.0),
+                  "by_purpose": [{"purpose": p, **v} for p, v in usage_summary.get("by_purpose", {}).items()]},
+        "by_platform": sorted(platforms.values(), key=lambda p: -p["attempts"]),
+        "concurrency_benchmarks": concurrency_benchmarks(),
+    }
+
+
+def concurrency_benchmarks() -> list[dict]:
+    """Measured sequential vs concurrent runs (scripts/benchmark.py output; simulated portals, 300 ms latency)."""
+    out = []
+    for label, name in [("baseline-sequential", "Sequential (Phase 0)"), ("phase1-async-w1", "Async, 1 worker"),
+                        ("phase1-async-w4", "Async, 4 workers"), ("phase1-async-w8", "Async, 8 workers")]:
+        p = ROOT / "docs" / "benchmarks" / f"{label}.json"
+        if not p.exists():
+            continue
+        d = json.loads(p.read_text())
+        out.append({"run": name, "label": label, "jobs": d.get("jobs"), "wall_s": d.get("apply_wall_s"),
+                    "apps_per_hour": d.get("apps_per_hour"), "peak_rss_mb": d.get("peak_rss_mb")})
+    return out
+

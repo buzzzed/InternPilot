@@ -1,6 +1,6 @@
 """Full autonomous cycle against the simulated portals, policy limits, and the dashboard API."""
 import pytest
-from fastapi.testclient import TestClient
+from conftest import dashboard_client
 
 from internpilot.dashboard.app import create_app
 from internpilot.models import JobStatus
@@ -74,7 +74,7 @@ def test_pause_and_emergency_stop(container, submissions):
 def test_dashboard_api(container):
     c = container
     c.supervisor.run_cycle(apply=False)
-    api = TestClient(create_app(c))
+    api = dashboard_client(c)
     assert "InternPilot" in api.get("/").text
     s = api.get("/api/stats").json()
     assert s["total_jobs"] == 12 and s["mode"] == "running"
@@ -89,13 +89,14 @@ def test_dashboard_api(container):
     assert api.post("/api/control", json={"action": "resume"}).json()["mode"] == "running"
     assert "today_usd" in api.get("/api/usage").json()
     assert isinstance(api.get("/api/events").json(), list)
-    assert api.get("/receipts/../../etc/passwd").status_code == 404
+    assert "root:" not in api.get("/receipts/../../etc/passwd").text  # normalized to /etc/passwd: the app shell
+    assert api.get("/receipts/..%2F..%2Fetc%2Fpasswd").status_code == 404  # reaches the route: refused
 
 
 def test_dashboard_bulk_actions(container):
     c = container
     c.supervisor.run_cycle(apply=False)
-    api = TestClient(create_app(c))
+    api = dashboard_client(c)
     queued = [j["id"] for j in api.get("/api/jobs", params={"status": "queued_auto,queued_review"}).json()]
     rejected = [j["id"] for j in api.get("/api/jobs", params={"status": "rejected"}).json()][:1]
     r = api.post("/api/jobs/bulk", json={"ids": queued + rejected, "action": "skip"}).json()

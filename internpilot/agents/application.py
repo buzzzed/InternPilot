@@ -19,6 +19,7 @@ uncertain. Uncertain blocks every automatic resubmission of that role until the 
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 import re
 import time
 from pathlib import Path
@@ -52,9 +53,10 @@ def application_url(job: Job) -> str:
 class Outcome(Exception):
     """Internal control flow: terminate the attempt with a status."""
 
-    def __init__(self, status: AppStatus, detail: str = ""):
+    def __init__(self, status: AppStatus, detail: str = "", job_status: JobStatus | None = None):
         super().__init__(detail)
         self.status = status
+        self.job_status = job_status
         self.detail = detail
 
 
@@ -68,6 +70,7 @@ class ApplicationAgent:
         self.browser = browser
         self.verifier = VerificationAgent(settings.receipts_dir)
         self.inflight: set[str] = set()  # job ids being worked on in this process (restart recovery skips them)
+        self.halted: Callable[[], bool] = lambda: False  # emergency stop: abort before the next step / Submit
 
     # ------------------------------------------------------------ entry points
     def apply(self, job: Job, submit: bool | None = None, human: bool = False) -> Application:
@@ -124,7 +127,7 @@ class ApplicationAgent:
                             app.screenshots.append(png)
                         except Exception:  # noqa: BLE001
                             pass
-                    return self._finish(job, app, o.status, o.detail)
+                    return self._finish(job, app, o.status, o.detail, o.job_status)
                 except Exception as e:  # noqa: BLE001 - never crash the worker pool
                     if self.db.intent_state(app.id) == "pending":
                         # Submit was clicked and then something broke: we cannot know if it went through.
@@ -169,6 +172,7 @@ class ApplicationAgent:
         steps = 0
         while steps < self.s.application.max_form_steps:
             steps += 1
+            self._check_halt()
             await self._login_if_needed(page, job)
             await self._decline_cookies(page)
             fields = await self._fields(page)
@@ -231,6 +235,7 @@ class ApplicationAgent:
         """The only place a live Submit is clicked: gate, write-ahead intent, click."""
         if gate is not None:
             await gate()
+        self._check_halt()  # last point at which stopping is clean: nothing has been sent yet
         if not self.db.begin_submit(app, job):
             raise Outcome(AppStatus.FAILED, "duplicate: role already submitted or awaiting confirmation")
         await page.locator(sel(btn["id"])).click()
@@ -373,6 +378,11 @@ class ApplicationAgent:
         pw2 = page.locator("input[type=password]")
         if await pw2.count() and await pw2.first.is_visible():
             raise Outcome(AppStatus.NEEDS_LOGIN, f"stored credentials rejected on {host}")
+
+    def _check_halt(self) -> None:
+        if self.halted():
+            raise Outcome(AppStatus.FAILED, "stopped by the user before Submit; back in the queue",
+                          JobStatus.QUEUED_AUTO)
 
     def _record_pending(self, job: Job, app: Application, rep: FillReport) -> None:
         for p in rep.pending:

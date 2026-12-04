@@ -9,7 +9,7 @@ already on file.
 python main.py --autonomous
 ```
 
-![Overview](docs/screenshots/overview.png)
+![Overview](docs/screenshots/01-overview.png)
 
 > Screenshots come from the built-in demo (`python main.py --demo`), which uses a synthetic profile and
 > simulated employer portals. No real person or company data is shown.
@@ -25,7 +25,7 @@ python main.py --autonomous
 | **Recover** | Bounded retries with exponential backoff and jitter, a per-source circuit breaker, and saved browser sessions. On a CAPTCHA, login wall, unknown question or attestation it pauses that application, notifies you, and moves on to the next. |
 | **Supervise** | Daily cap, minimum score, preferred and excluded companies, locations, search interval, LLM budget, auto-submit switch, dry run, pause/resume, and an emergency stop. |
 
-![Job detail](docs/screenshots/job_detail.png)
+![Job detail](docs/screenshots/02b-job-detail.png)
 
 ## Architecture
 
@@ -65,18 +65,21 @@ Code map:
 | `internpilot/ats/forms.py` | Generic form engine: scans inputs, react-select menus, button toggles, radio/checkbox groups |
 | `internpilot/sources/` | Job sources |
 | `internpilot/security.py` | Prompt-injection defenses |
-| `internpilot/dashboard/` | Dashboard API and single-page UI |
+| `internpilot/dashboard/` | Dashboard API, session guard, live-event stream |
+| `internpilot/events.py` | Typed live events, redaction, SSE dispatcher |
+| `web/` | React dashboard (TypeScript, Vite, Tailwind, TanStack Query, Recharts) |
 | `sim_portal/` | Simulated employer portals used by the tests and the demo |
 
 ## Install
 
-Requires Python 3.11+.
+Requires Python 3.11+ and, to build the dashboard, Node 20+.
 
 ```bash
 git clone <this repo> && cd InternPilot
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 playwright install chromium
+(cd web && npm ci && npm run build)   # dashboard bundle, served by the Python app
 ```
 
 Try it with no setup at all, using synthetic data and simulated portals:
@@ -84,6 +87,37 @@ Try it with no setup at all, using synthetic data and simulated portals:
 ```bash
 python main.py --demo            # dashboard at http://127.0.0.1:8765
 ```
+
+## Dashboard
+
+`--autonomous`, `--demo` and `--dashboard` serve it at http://127.0.0.1:8765 (localhost only by default).
+
+| Page | What it shows |
+|---|---|
+| Overview | Discovered, eligible, verified, in progress, awaiting verification, failed; average score, applications per hour, average duration, API spend, cost per verified submission, uptime, daily activity |
+| Internships | Every posting, searched, filtered, sorted and paged on the server, with matching and missing qualifications and the full score breakdown |
+| Pipeline | The 17-state lifecycle with counts, the transitions between states, live transitions, and every application attempt: step reached, fields filled, open questions, retries, failure, evidence, generated answers, duration, API use |
+| Action center | Sign-ins, CAPTCHAs, unanswered questions (attestations flagged), uncertain submissions, failures, scheduled retries. Acting here resumes the work without restarting the agent |
+| Live monitor | Workers and their assignments, utilization, queue depth, per-domain concurrency, CPU, memory, browser processes, errors, retries, and the structured log as it happens |
+| Analytics | Applications over time, by role, by company; score distribution; outcomes; completion times; API spend and tokens; cache hits; per platform; measured sequential vs concurrent throughput. Only recorded data, nothing estimated |
+| Profile | Resume, skills, education, experience, projects, preferences, verified answers. Edits clear generated answers and re-score queued jobs. Identity, work authorization and demographic answers are read-only here |
+| Settings | Mode, limits, workers, thresholds, models, schedule, targets; start, pause, resume, stop, emergency stop. Live submissions need the operating rules met and a typed confirmation |
+
+**Live updates.** The agent writes events and state transitions to the database, which stays the source of
+truth. The dashboard tails both tables and pushes them to the browser over Server-Sent Events with resumable
+ids. A reconnecting tab gets what it missed (from memory, or from the database after a restart). If it missed too
+much, it is told to reload its data. Events only tell the page which data to refetch. With no tab open the
+stream does no database work, and closing or refreshing the page never affects the agent.
+
+**Security.** The server accepts only localhost host names. The page sets an HttpOnly, SameSite=Strict
+session cookie. Every API call needs it, and every change also needs a custom header and a same-origin
+`Origin`. Logs and events are redacted before they leave the server: emails, phone numbers, tokens, cookies,
+secret URL parameters, and your own contact details and address. Every action goes through the same
+lifecycle rules as the agent: a verified submission can't be re-queued, and an uncertain one can't be retried
+until you say what happened.
+
+Development: `python main.py --dashboard` in one terminal and `cd web && npm run dev` in another (Vite on :5173
+proxies the API).
 
 ## Configure
 
@@ -157,11 +191,15 @@ application:
 ## Tests
 
 ```bash
-pytest -q
+pytest -q                                     # backend, simulated portals, live stream, browser end-to-end
+(cd web && npm run typecheck && npm test)     # dashboard unit and component tests
+INTERNPILOT_TEST_PG=postgresql+psycopg://user@host/postgres pytest -q   # the same suite on PostgreSQL
 ```
 
-105 tests cover matching and eligibility, form filling, duplicates, verification, recovery, persistence,
-policy limits and the dashboard API. They also run end-to-end Playwright tests against simulated portals:
+The backend suite (167 tests) plus 22 dashboard unit tests covers matching and eligibility, form filling, duplicates, verification, recovery,
+persistence and migrations, the lifecycle state machine, policy limits, concurrency, and the dashboard: API
+security, live stream, emergency stop during a run, and a browser test that drives a dry run end to end.
+End-to-end Playwright tests run against simulated portals:
 
 - Greenhouse-style, Lever-style, and a three-step wizard
 - CAPTCHA, login wall, flaky 503, and expired posting
@@ -169,15 +207,18 @@ policy limits and the dashboard API. They also run end-to-end Playwright tests a
   dropdowns, hidden file inputs, Yes/No button toggles, required-by-CSS labels, conditional fields,
   and cookie banners
 
+CI runs everything on SQLite and on PostgreSQL 17.
+
 ## Docker
 
 ```bash
 docker build -t internpilot .
-docker run --rm -p 8765:8765 -v "$PWD/data:/app/data" -v "$PWD/config.yaml:/app/config.yaml" \
+docker run --rm -p 127.0.0.1:8765:8765 -v "$PWD/data:/app/data" -v "$PWD/config.yaml:/app/config.yaml" \
   -e ANTHROPIC_API_KEY internpilot
 ```
 
-The image runs `--autonomous` with the dashboard bound to `0.0.0.0` inside the container.
+The image builds the dashboard in a Node stage and runs `--autonomous`. Inside the container the dashboard
+listens on all interfaces; publish it to the host's loopback only, as above.
 
 ## License
 

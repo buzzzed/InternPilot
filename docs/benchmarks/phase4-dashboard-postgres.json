@@ -1,0 +1,121 @@
+{
+  "label": "phase4-dashboard-postgres",
+  "database": "postgresql",
+  "jobs": 5000,
+  "seed": 8.9,
+  "phases": [
+    {
+      "phase": "idle, no dashboard tab open",
+      "clients": 0,
+      "seconds": 20.0,
+      "cpu_percent": 0.5,
+      "rss_mb": 92.2,
+      "db_queries_per_s": 0.0
+    },
+    {
+      "phase": "idle, 1 tab",
+      "clients": 1,
+      "seconds": 20.0,
+      "cpu_percent": 1.0,
+      "rss_mb": 92.6,
+      "db_queries_per_s": 5.0,
+      "stream_bytes_per_s_per_client": 195.7
+    },
+    {
+      "phase": "idle, 5 tabs",
+      "clients": 5,
+      "seconds": 20.0,
+      "cpu_percent": 0.9,
+      "rss_mb": 51.9,
+      "db_queries_per_s": 5.0,
+      "stream_bytes_per_s_per_client": 195.7
+    },
+    {
+      "phase": "agent activity 25 events/s, 1 tab",
+      "clients": 1,
+      "seconds": 20.0,
+      "cpu_percent": 1.1,
+      "rss_mb": 52.6,
+      "db_queries_per_s": 5.0,
+      "stream_bytes_per_s_per_client": 5405.1,
+      "delivered_min_per_client": 467,
+      "event_latency_ms_p50": 506.4,
+      "event_latency_ms_p95": 961.6,
+      "events_delivered": 467,
+      "events_written": 467
+    },
+    {
+      "phase": "agent activity 25 events/s, 5 tabs",
+      "clients": 5,
+      "seconds": 20.0,
+      "cpu_percent": 1.3,
+      "rss_mb": 53.3,
+      "db_queries_per_s": 5.0,
+      "stream_bytes_per_s_per_client": 5402.4,
+      "delivered_min_per_client": 465,
+      "event_latency_ms_p50": 508.4,
+      "event_latency_ms_p95": 966.6,
+      "events_delivered": 2325,
+      "events_written": 465
+    }
+  ],
+  "api": {
+    "analytics_cold_ms": 81.4,
+    "overview": {
+      "p50_ms": 16.1,
+      "p95_ms": 19.8,
+      "bytes": 559
+    },
+    "explorer_first_page_100": {
+      "p50_ms": 17.1,
+      "p95_ms": 20.1,
+      "bytes": 45883
+    },
+    "explorer_search": {
+      "p50_ms": 21.2,
+      "p95_ms": 22.6,
+      "bytes": 45642
+    },
+    "explorer_sort_company_deep_page": {
+      "p50_ms": 23.5,
+      "p95_ms": 27.8,
+      "bytes": 45655
+    },
+    "explorer_filter_status_score": {
+      "p50_ms": 15.6,
+      "p95_ms": 20.5,
+      "bytes": 46530
+    },
+    "pipeline": {
+      "p50_ms": 7.1,
+      "p95_ms": 14.9,
+      "bytes": 2273
+    },
+    "attention": {
+      "p50_ms": 57.3,
+      "p95_ms": 260.4,
+      "bytes": 48571
+    },
+    "applications_page": {
+      "p50_ms": 7.0,
+      "p95_ms": 9.2,
+      "bytes": 34282
+    },
+    "monitor": {
+      "p50_ms": 4.5,
+      "p95_ms": 6.1,
+      "bytes": 595
+    },
+    "analytics_warm": {
+      "p50_ms": 1.8,
+      "p95_ms": 2.1,
+      "bytes": 2998
+    }
+  },
+  "machine": {
+    "platform": "macOS-26.7.3-arm64-arm-64bit-Mach-O",
+    "python": "3.13.5",
+    "cpus": 10
+  },
+  "notes": "Dashboard in its own process; load generator and SSE clients in this process. CPU% is of one core."
+}

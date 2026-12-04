@@ -5,7 +5,7 @@ import sqlite3
 from datetime import timedelta
 
 import pytest
-from fastapi.testclient import TestClient
+from conftest import dashboard_client
 
 from internpilot.agents.application import ApplicationAgent
 from internpilot.core import lifecycle as lc
@@ -153,7 +153,7 @@ def test_dashboard_refuses_illegal_user_actions(container):
     c = container
     j = _job(status=S.SUBMITTED)
     c.db.save_job(j)
-    api = TestClient(create_app(c))
+    api = dashboard_client(c)
     assert api.post(f"/api/jobs/{j.id}/action", json={"action": "approve"}).status_code == 409
     assert c.db.get_job(j.id).status == S.SUBMITTED
     detail = api.get(f"/api/jobs/{j.id}").json()

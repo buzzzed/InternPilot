@@ -12,6 +12,8 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import os
 import time
 from collections import defaultdict
 from collections.abc import Callable
@@ -53,6 +55,25 @@ class WorkerPool:
         self.halted = halted
         self.on_result = on_result
         self.stats = PoolStats()
+        self.slots: dict[int, dict] = {}
+        self.domains_in_use: dict[str, int] = defaultdict(int)
+        self.queue_depth = 0
+        self.running = False
+
+    def snapshot(self) -> dict:
+        busy = sum(1 for v in self.slots.values() if v.get("job_id"))
+        return {"pid": os.getpid(), "workers": self.stats.workers, "busy": busy, "queue_depth": self.queue_depth,
+                "completed": self.stats.completed, "crashed": self.stats.crashed,
+                "utilization": self.stats.utilization(), "running": self.running, "updated_at": time.time(),
+                "domains": {k: v for k, v in self.domains_in_use.items() if v},
+                "slots": [{"worker": i, **v} for i, v in sorted(self.slots.items())]}
+
+    def _publish(self) -> None:
+        """Persist the live picture so a dashboard in any process can show it (a few writes per minute)."""
+        try:
+            self.db.set_state("workers_live", json.dumps(self.snapshot()))
+        except Exception:  # noqa: BLE001 - monitoring must never break the pool
+            pass
 
     def run(self, jobs: list[Job]) -> dict[str, int]:
         return asyncio.run(self.run_async(jobs))
@@ -94,21 +115,38 @@ class WorkerPool:
                     if live:
                         reserved["live"] += 1
                     await queue.put(job)  # blocks when workers are saturated (backpressure)
+                    self.queue_depth = queue.qsize()
             finally:
                 for _ in range(n):
                     await queue.put(_DONE)
 
         async def worker(idx: int) -> None:
+            self.slots[idx] = {}
             while True:
                 job = await queue.get()
+                self.queue_depth = queue.qsize()
                 if job is _DONE:
+                    self.slots[idx] = {}
                     return
+                if self.halted():
+                    # Paused / stopped while this job waited in the queue: hand it back untouched.
+                    self.db.set_job_status(job.id, JobStatus.QUEUED_AUTO, reason="agent halted before start")
+                    continue
                 host = urlparse(application_url(job)).hostname or "?"
                 t0 = time.monotonic()
                 self.stats.busy += 1
+                self.slots[idx] = {"job_id": job.id, "company": job.company, "title": job.title, "host": host,
+                                   "started_at": time.time(), "state": "waiting for domain slot"}
+                self._publish()
                 try:
                     async with domains[host]:
-                        res = await self.app.apply_async(job, browser, gate=gate)
+                        self.domains_in_use[host] += 1
+                        self.slots[idx]["state"] = "applying"
+                        self._publish()
+                        try:
+                            res = await self.app.apply_async(job, browser, gate=gate)
+                        finally:
+                            self.domains_in_use[host] -= 1
                     key = res.status.value
                     self.stats.outcomes[key] = self.stats.outcomes.get(key, 0) + 1
                     self.stats.completed += 1
@@ -123,15 +161,23 @@ class WorkerPool:
                 finally:
                     self.stats.busy -= 1
                     self.stats.busy_seconds += time.monotonic() - t0
+                    self.slots[idx] = {}
+                    self._publish()
                     if live:
                         reserved["live"] -= 1
 
+        self.running = True
+        self._publish()
         try:
             async with asyncio.TaskGroup() as tg:
                 tg.create_task(producer())
                 for i in range(n):
                     tg.create_task(worker(i))
         finally:
+            self.running = False
+            self.slots = {}
+            self.queue_depth = 0
+            self._publish()
             await browser.stop()
             self.db.set_state("workers", f'{{"workers": {n}, "utilization": {self.stats.utilization()}, '
                                          f'"completed": {self.stats.completed}, "crashed": {self.stats.crashed}, '

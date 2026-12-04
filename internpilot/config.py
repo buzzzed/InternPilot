@@ -107,11 +107,24 @@ class Settings(BaseModel):
     db_path: str = "data/internpilot.db"   # a file path (SQLite) or a SQLAlchemy URL (PostgreSQL)
     dashboard_host: str = "127.0.0.1"
     dashboard_port: int = 8765
+    # Extra Host names the dashboard answers to besides localhost (e.g. a Docker service name). Keep it local.
+    dashboard_allowed_hosts: list[str] = Field(default_factory=list)
     discovery: DiscoveryConfig = Field(default_factory=DiscoveryConfig)
     targets: TargetsConfig = Field(default_factory=TargetsConfig)
     matching: MatchingConfig = Field(default_factory=MatchingConfig)
     application: ApplicationConfig = Field(default_factory=ApplicationConfig)
     llm: LLMConfig = Field(default_factory=LLMConfig)
+    # Where these settings were loaded from (the dashboard writes changes back there), and switches forced on
+    # the command line or by environment (e.g. --dry-run), which a reload must never undo.
+    config_path: str | None = Field(default=None, exclude=True)
+    forced: dict[str, object] = Field(default_factory=dict, exclude=True)
+
+    def apply_forced(self) -> "Settings":
+        if self.forced.get("dry_run"):
+            self.application.dry_run = True
+        if self.forced.get("llm_off"):
+            self.llm.provider = "none"
+        return self
 
     # ---- derived paths -------------------------------------------------
     @property
@@ -142,13 +155,15 @@ def load_settings(path: str | os.PathLike | None = None) -> Settings:
     if Path(path).exists():
         data = yaml.safe_load(Path(path).read_text()) or {}
     s = Settings.model_validate(data)
+    s.config_path = str(path)
     # Environment overrides for the switches people flip most.
     if os.environ.get("INTERNPILOT_DRY_RUN") in {"0", "false", "False"}:
         s.application.dry_run = False
     if os.environ.get("INTERNPILOT_DRY_RUN") in {"1", "true", "True"}:
-        s.application.dry_run = True
+        s.forced["dry_run"] = True
     if os.environ.get("INTERNPILOT_LLM", "").lower() in {"none", "off", "0", "false"}:
-        s.llm.provider = "none"
+        s.forced["llm_off"] = True
+    s.apply_forced()
     if os.environ.get("INTERNPILOT_DATABASE_URL"):  # e.g. postgresql+psycopg://user@host/internpilot
         s.db_path = os.environ["INTERNPILOT_DATABASE_URL"]
     if os.environ.get("INTERNPILOT_DASHBOARD_HOST"):

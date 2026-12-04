@@ -8,6 +8,7 @@ Policy enforced here (not by any LLM):
 """
 from __future__ import annotations
 
+import os
 import threading
 import time
 from collections.abc import Callable
@@ -36,8 +37,12 @@ class Supervisor:
         self.human_runner = human_runner
         self.sleep = sleep
         self._wake = threading.Event()
+        self.reloader: Callable[[], None] | None = None  # re-reads config/profile edited from the dashboard
+        self._last_beat = 0.0
         if self.db.get_state("mode") is None:
             self.db.set_state("mode", "running")
+        # Emergency stop reaches applications already in flight (checked before each form step and Submit).
+        application.halted = lambda: self.db.get_state("halt_inflight") == "1"
 
     # ------------------------------------------------------------ controls
     @property
@@ -50,6 +55,8 @@ class Supervisor:
         assert mode in {"running", "paused", "stopped"}
         if mode == "running" and self.s.stop_file.exists():
             self.s.stop_file.unlink()
+        if mode == "running":
+            self.db.set_state("halt_inflight", "0")
         self.db.set_state("mode", mode)
         self.db.log(f"Agent {mode}", "supervisor")
         self._wake.set()
@@ -57,11 +64,28 @@ class Supervisor:
     def _halted(self) -> bool:
         return self.mode in {"paused", "stopped"}
 
+    def emergency_stop(self, reason: str = "emergency stop") -> None:
+        """Stop now: no new applications; in-flight ones abort before their next form step or Submit click
+        and go back to the queue. The process (and the dashboard) stays up until someone presses Resume."""
+        self.db.set_state("halt_inflight", "1")
+        self.db.set_state("mode", "stopped")
+        self.db.log(f"EMERGENCY STOP: {reason}", "supervisor", "warn")
+        self._wake.set()
+
+    def heartbeat(self, force: bool = False) -> None:
+        now = time.time()
+        if force or now - self._last_beat >= 10:
+            self._last_beat = now
+            self.db.set_state("agent_heartbeat", f"{now:.0f}")
+
     # ------------------------------------------------------------ cycle
     def run_cycle(self, discover: bool = True, apply: bool = True) -> dict:
         out: dict = {}
         if self._halted():
             return {"mode": self.mode}
+        if self.reloader is not None:
+            self.reloader()
+        self.heartbeat()
         self.db.set_state("activity", "discovering")
         if discover:
             out["discovery"] = self.discovery.run()
@@ -120,8 +144,27 @@ class Supervisor:
 
     def run_forever(self) -> None:
         self.db.log("Autonomous mode started", "supervisor")
+        self.db.set_state("agent_started_at", f"{time.time():.0f}")
+        self.db.set_state("agent_pid", str(os.getpid()))
+        self.heartbeat(force=True)
+        beating = threading.Event()
+
+        def beat() -> None:  # liveness for the dashboard, even during a long application pass
+            while not beating.wait(10):
+                try:
+                    self.heartbeat(force=True)
+                except Exception:  # noqa: BLE001
+                    pass
+
+        threading.Thread(target=beat, name="heartbeat", daemon=True).start()
+        try:
+            self._loop()
+        finally:
+            beating.set()
+
+    def _loop(self) -> None:
         while True:
-            if self.mode == "stopped":
+            if self.s.stop_file.exists():  # `main.py --stop`: the process exits
                 self.db.log("Emergency stop: exiting", "supervisor", "warn")
                 return
             if self.mode == "running":
@@ -129,8 +172,14 @@ class Supervisor:
                     self.run_cycle()
                 except Exception as e:  # noqa: BLE001 - supervisor must survive anything
                     self.db.log(f"Cycle error: {type(e).__name__}: {e}", "supervisor", "error")
-            self._handle_human_requests()
-            self._interruptible_sleep(self.s.discovery.interval_minutes * 60)
+                self._handle_human_requests()
+                self._interruptible_sleep(self.s.discovery.interval_minutes * 60)
+            else:
+                # Paused or stopped from the dashboard: stay alive (the dashboard keeps working) and idle
+                # until resumed. Checked every 2 s, so a dashboard in another process can resume it too.
+                self.heartbeat()
+                self._wake.wait(timeout=2.0)
+                self._wake.clear()
 
     def _handle_human_requests(self) -> None:
         jid = self.db.get_state("human_request")
@@ -141,6 +190,22 @@ class Supervisor:
     def _interruptible_sleep(self, seconds: float) -> None:
         end = time.time() + seconds
         while time.time() < end:
+            self.heartbeat()
+            if self.mode == "running" and self.db.get_state("apply_now") == "1":
+                # A person just unblocked a job (answered its questions, signed in, chose retry): resume that
+                # work now instead of waiting for the next discovery cycle.
+                self.db.set_state("apply_now", "0")
+                try:
+                    if self.reloader is not None:
+                        self.reloader()
+                    self.db.set_state("activity", "applying")
+                    self.apply_queue()
+                finally:
+                    self.db.set_state("activity", "idle")
+                continue
+            if self.mode == "running" and self.db.get_state("run_now") == "1":
+                self.db.set_state("run_now", "0")
+                return
             if self.mode == "stopped" or self.db.get_state("human_request"):
                 if self.db.get_state("human_request"):
                     self._handle_human_requests()

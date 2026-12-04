@@ -134,9 +134,10 @@ def main(argv: list[str] | None = None) -> int:
 
     s = load_settings(args.config)
     if args.dry_run:
-        s.application.dry_run = True
+        s.forced["dry_run"] = True
     if args.no_llm:
-        s.llm.provider = "none"
+        s.forced["llm_off"] = True
+    s.apply_forced()
 
     if args.stop:
         s.stop_file.write_text("stop requested\n")

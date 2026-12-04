@@ -13,8 +13,22 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Dashboard frontend (typecheck, unit tests, production build)
+        working-directory: web
+        run: |
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          npm test
+          npm run build
       - run: pip install -r requirements.txt
       - run: python -m playwright install --with-deps chromium
+      - name: Event types match the backend schemas
+        run: python scripts/gen_ts_types.py --check
       - name: Tests (deterministic; no API key, no real portals)
         env:
           INTERNPILOT_LLM: none
@@ -39,6 +53,14 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Dashboard frontend build (the browser tests run against it)
+        working-directory: web
+        run: npm ci --no-audit --no-fund && npm run build
       - run: pip install -r requirements.txt
       - run: python -m playwright install --with-deps chromium
       - name: Tests on PostgreSQL

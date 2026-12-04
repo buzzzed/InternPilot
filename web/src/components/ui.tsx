@@ -1,0 +1,215 @@
+import { useEffect, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { humanize } from "../lib/format";
+
+export function cx(...c: Array<string | false | null | undefined>): string {
+  return c.filter(Boolean).join(" ");
+}
+
+export function Card({ title, actions, children, className, pad = true }: {
+  title?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string; pad?: boolean;
+}) {
+  return (
+    <section className={cx("rounded-lg border border-line bg-panel", className)}>
+      {(title || actions) && (
+        <header className="flex h-9 items-center justify-between gap-3 border-b border-line px-3">
+          <h2 className="text-[12px] font-medium text-ink-2">{title}</h2>
+          <div className="flex items-center gap-2">{actions}</div>
+        </header>
+      )}
+      <div className={pad ? "p-3" : undefined}>{children}</div>
+    </section>
+  );
+}
+
+export function Stat({ label, value, sub, tone, title }: {
+  label: string; value: ReactNode; sub?: ReactNode; tone?: "good" | "warn" | "bad" | "muted"; title?: string;
+}) {
+  const color = tone === "good" ? "text-good-ink" : tone === "warn" ? "text-warn" : tone === "bad" ? "text-bad-ink" : tone === "muted" ? "text-ink-3" : "text-ink";
+  return (
+    <div role="group" aria-label={label} className="min-w-0 rounded-lg border border-line bg-panel px-3 py-2.5" title={title}>
+      <div className="truncate text-[11px] text-ink-3">{label}</div>
+      <div className={cx("num mt-0.5 truncate text-[20px] font-semibold tracking-tight", color)}>{value}</div>
+      {sub !== undefined && <div className="num mt-0.5 truncate text-[11px] text-ink-3">{sub}</div>}
+    </div>
+  );
+}
+
+type Tone = "neutral" | "good" | "warn" | "bad" | "info" | "accent" | "serious";
+const TONES: Record<Tone, string> = {
+  neutral: "border-line-strong text-ink-2",
+  good: "border-good/40 text-good-ink",
+  warn: "border-warn/40 text-warn",
+  serious: "border-serious/40 text-serious",
+  bad: "border-bad/50 text-bad-ink",
+  info: "border-accent/40 text-accent-ink",
+  accent: "border-accent/60 bg-accent/10 text-accent-ink",
+};
+
+export function Badge({ tone = "neutral", children, title }: { tone?: Tone; children: ReactNode; title?: string }) {
+  return (
+    <span title={title} className={cx("inline-flex h-5 items-center gap-1 whitespace-nowrap rounded border px-1.5 text-[11px] leading-none", TONES[tone])}>
+      {children}
+    </span>
+  );
+}
+
+const STATUS_TONE: Record<string, Tone> = {
+  submitted: "good", VERIFIED: "good", dry_run_ok: "info", READY_TO_SUBMIT: "info",
+  queued_auto: "accent", QUEUED: "accent", applying: "accent", IN_PROGRESS: "accent", FORM_ANALYSIS: "accent", FORM_COMPLETION: "accent",
+  queued_review: "warn", needs_input: "warn", REVIEW_REQUIRED: "warn",
+  needs_human: "serious", needs_login: "serious", AUTHENTICATION_REQUIRED: "serious", HUMAN_VERIFICATION_REQUIRED: "serious",
+  submit_uncertain: "serious", SUBMITTED: "serious", uncertain: "serious", retry_scheduled: "warn", RETRY_SCHEDULED: "warn",
+  failed: "bad", FAILED: "bad",
+};
+// Status is never color alone: every badge carries a glyph and a label.
+const GLYPH: Record<Tone, string> = { good: "✓", info: "◌", accent: "●", warn: "!", serious: "◆", bad: "✕", neutral: "·" };
+
+export function StatusBadge({ status }: { status: string | null | undefined }) {
+  if (!status) return <span className="text-ink-3">—</span>;
+  const tone = STATUS_TONE[status] ?? "neutral";
+  const label = status === status.toUpperCase() ? humanize(status) : humanize(status);
+  return (
+    <Badge tone={tone}>
+      <span aria-hidden className="text-[9px]">{GLYPH[tone]}</span>
+      {label}
+    </Badge>
+  );
+}
+
+export function Button({ variant = "default", size = "md", className, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & {
+  variant?: "default" | "primary" | "danger" | "ghost"; size?: "sm" | "md";
+}) {
+  const v = {
+    default: "border-line-strong bg-raised text-ink hover:bg-hover",
+    primary: "border-accent bg-accent text-white hover:brightness-110",
+    danger: "border-bad/60 bg-bad/15 text-bad-ink hover:bg-bad/25",
+    ghost: "border-transparent text-ink-2 hover:bg-hover hover:text-ink",
+  }[variant];
+  return (
+    <button
+      type="button"
+      {...rest}
+      className={cx(
+        "inline-flex items-center justify-center gap-1.5 rounded-md border font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40",
+        size === "sm" ? "h-6 px-2 text-[11px]" : "h-7 px-2.5 text-[12px]", v, className,
+      )}
+    />
+  );
+}
+
+export function Empty({ children }: { children: ReactNode }) {
+  return <div className="px-3 py-8 text-center text-[12px] text-ink-3">{children}</div>;
+}
+
+export function ErrorState({ error }: { error: unknown }) {
+  const msg = error instanceof Error ? error.message : String(error);
+  return <div role="alert" className="rounded-md border border-bad/40 bg-bad/10 px-3 py-2 text-[12px] text-bad-ink">{msg}</div>;
+}
+
+export function Loading({ rows = 3 }: { rows?: number }) {
+  return (
+    <div className="space-y-2" aria-busy="true" aria-label="Loading">
+      {Array.from({ length: rows }, (_, i) => <div key={i} className="h-4 animate-pulse rounded bg-raised" />)}
+    </div>
+  );
+}
+
+export function KV({ items }: { items: Array<[string, ReactNode]> }) {
+  return (
+    <dl className="grid grid-cols-[140px_1fr] gap-x-3 gap-y-1.5 text-[12px]">
+      {items.map(([k, v]) => (
+        <div key={k} className="contents">
+          <dt className="text-ink-3">{k}</dt>
+          <dd className="min-w-0 break-words text-ink">{v}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+export function Drawer({ open, onClose, title, children, width = 640 }: {
+  open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; width?: number;
+}) {
+  useEffect(() => {
+    if (!open) return;
+    const h = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, [open, onClose]);
+  if (!open) return null;
+  return (
+    <div className="fixed inset-0 z-40 flex justify-end" role="dialog" aria-modal="true" aria-label={typeof title === "string" ? title : "Details"}>
+      <button aria-label="Close" className="absolute inset-0 bg-black/50" onClick={onClose} />
+      <aside style={{ width }} className="relative flex h-full max-w-full flex-col border-l border-line bg-panel shadow-2xl">
+        <header className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-line px-4">
+          <div className="min-w-0 truncate text-[13px] font-medium">{title}</div>
+          <Button variant="ghost" size="sm" onClick={onClose} aria-label="Close panel">Esc</Button>
+        </header>
+        <div className="min-h-0 flex-1 overflow-y-auto p-4">{children}</div>
+      </aside>
+    </div>
+  );
+}
+
+export function Tabs<T extends string>({ value, onChange, items }: {
+  value: T; onChange: (v: T) => void; items: Array<{ value: T; label: string; count?: number }>;
+}) {
+  return (
+    <div role="tablist" className="flex gap-1 border-b border-line">
+      {items.map((it) => (
+        <button
+          key={it.value}
+          role="tab"
+          aria-selected={value === it.value}
+          onClick={() => onChange(it.value)}
+          className={cx(
+            "-mb-px flex h-8 items-center gap-1.5 border-b-2 px-2.5 text-[12px]",
+            value === it.value ? "border-accent text-ink" : "border-transparent text-ink-3 hover:text-ink-2",
+          )}
+        >
+          {it.label}
+          {it.count !== undefined && <span className="num rounded bg-raised px-1 text-[10px] text-ink-2">{it.count}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function PageHeader({ title, sub, actions }: { title: string; sub?: ReactNode; actions?: ReactNode }) {
+  return (
+    <div className="mb-3 flex items-end justify-between gap-4">
+      <div className="min-w-0">
+        <h1 className="text-[15px] font-semibold tracking-tight">{title}</h1>
+        {sub && <p className="mt-0.5 text-[12px] text-ink-3">{sub}</p>}
+      </div>
+      {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
+    </div>
+  );
+}
+
+export function Input(props: React.InputHTMLAttributes<HTMLInputElement>) {
+  return (
+    <input
+      {...props}
+      className={cx(
+        "h-7 rounded-md border border-line-strong bg-canvas px-2 text-[12px] text-ink placeholder:text-ink-3 focus:border-accent focus:outline-none",
+        props.className,
+      )}
+    />
+  );
+}
+
+export function Select({ value, onChange, options, label }: {
+  value: string; onChange: (v: string) => void; options: Array<{ value: string; label: string }>; label: string;
+}) {
+  return (
+    <select
+      aria-label={label}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      className="h-7 rounded-md border border-line-strong bg-canvas px-1.5 text-[12px] text-ink focus:border-accent focus:outline-none"
+    >
+      {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+    </select>
+  );
+}

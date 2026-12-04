@@ -1,25 +1,46 @@
-"""Local dashboard: FastAPI JSON API + a single-page UI (static/index.html)."""
+"""Local dashboard: FastAPI JSON API, a Server-Sent Events stream, and the React app (web/, built into static/dist).
+
+Every route is a thin layer over the database and the existing agents. State changes go through the same
+lifecycle rules as the agent (`Database.set_job_status` validates every transition), so nothing here can move a
+job somewhere the state machine forbids, re-submit a role, or switch live submissions on without the gate in
+manage.py.
+"""
 from __future__ import annotations
 
+import asyncio
+import time
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, HTMLResponse
-from pydantic import BaseModel
+from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
 
 from ..core import lifecycle
+from ..core.lifecycle import InvalidTransition
+from ..events import EventDispatcher, Redactor, profile_secrets, sse
 from ..models import JobStatus
+from . import manage, queries
+from .metrics import MetricsSampler
+from .security import DashboardGuard, load_secret, set_session_cookie
 
 STATIC = Path(__file__).parent / "static"
+DIST = STATIC / "dist"
+FALLBACK = """<!doctype html><meta charset="utf-8"><title>InternPilot</title>
+<body style="font:14px system-ui;background:#0b0b0d;color:#ddd;padding:40px">
+<h1>InternPilot</h1><p>The dashboard has not been built yet. Run:</p>
+<pre>cd web &amp;&amp; npm ci &amp;&amp; npm run build</pre><p>The JSON API is available under <code>/api</code>.</p>"""
 
 
 class AnswerIn(BaseModel):
-    answer: str
+    answer: str = Field(min_length=1, max_length=5000)
 
 
 class BulkIn(BaseModel):
-    ids: list[str]
+    ids: list[str] = Field(max_length=500)
     action: str
 
 
@@ -27,14 +48,100 @@ class ActionIn(BaseModel):
     action: str
 
 
-def create_app(container) -> FastAPI:
+class ConfigIn(BaseModel):
+    patch: dict[str, dict[str, Any]]
+    confirm: str | None = None
+
+
+class KBIn(BaseModel):
+    question: str = Field(min_length=1, max_length=1000)
+    answer: str = Field(min_length=1, max_length=5000)
+
+
+RESUME_ACTIONS = {"approve", "retry", "not_submitted"}
+
+
+def create_app(container, poll_s: float = 1.0) -> FastAPI:  # noqa: ANN001
     c = container
     db = c.db
-    app = FastAPI(title="InternPilot", docs_url="/api/docs")
+    secret = load_secret(c.settings.data_path)
+    sampler = MetricsSampler(c)
+    red = {"profile": None, "redactor": Redactor()}
 
-    @app.get("/", response_class=HTMLResponse)
+    def redactor() -> Redactor:
+        if red["profile"] is not c.profile.p:  # rebuilt after a profile edit
+            red["profile"] = c.profile.p
+            red["redactor"] = Redactor(profile_secrets(c.profile.p))
+        return red["redactor"]  # type: ignore[return-value]
+
+    class _LazyRedactor(Redactor):
+        def text(self, s):  # noqa: ANN001, ANN202
+            return redactor().text(s)
+
+        def value(self, v):  # noqa: ANN001, ANN202
+            return redactor().value(v)
+
+    dispatcher = EventDispatcher(db, _LazyRedactor(), metrics=sampler.snapshot, poll_s=poll_s)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        await dispatcher.start()
+        try:
+            yield
+        finally:
+            await dispatcher.stop()
+
+    app = FastAPI(title="InternPilot", docs_url="/api/docs", openapi_url="/api/openapi.json", lifespan=lifespan)
+    app.state.dispatcher = dispatcher
+    app.add_middleware(DashboardGuard, secret=secret, allowed_hosts=set(c.settings.dashboard_allowed_hosts))
+
+    def heartbeat() -> float | None:
+        hb = db.get_state("agent_heartbeat")
+        return float(hb) if hb else None
+
+    def resume_work() -> None:
+        """A person unblocked something: have the running agent apply now instead of at its next cycle."""
+        db.set_state("apply_now", "1")
+        c.supervisor._wake.set()
+
+    def set_status(job_id: str, target: JobStatus, reason: str) -> None:
+        try:
+            db.set_job_status(job_id, target, actor="user", reason=reason)
+        except InvalidTransition as e:
+            raise HTTPException(409, str(e)) from e
+
+    # ------------------------------------------------------------ pages
+    def spa() -> HTMLResponse:
+        index = DIST / "index.html"
+        html = index.read_text() if index.exists() else FALLBACK
+        return set_session_cookie(HTMLResponse(html, headers={"Cache-Control": "no-store"}), secret)  # type: ignore[return-value]
+
+    @app.get("/", response_class=HTMLResponse, include_in_schema=False)
     def index():
-        return (STATIC / "index.html").read_text()
+        return spa()
+
+    if (DIST / "assets").exists():
+        app.mount("/assets", StaticFiles(directory=DIST / "assets"), name="assets")
+
+    @app.get("/api/health", include_in_schema=False)
+    def health():
+        return {"ok": True}
+
+    @app.get("/api/session")
+    def session():
+        return {"ok": True, "mode": c.supervisor.mode, "dry_run": c.settings.application.dry_run,
+                "live": c.settings.application.auto_submit and not c.settings.application.dry_run}
+
+    # ------------------------------------------------------------ overview & legacy summary
+    @app.get("/api/overview")
+    def overview():
+        started = db.get_state("agent_started_at")
+        out = queries.overview(db, c.settings, float(started) if started else None, heartbeat())
+        out["mode"] = c.supervisor.mode
+        out["activity"] = db.get_state("activity", "idle")
+        out["budget_usd"] = c.settings.llm.daily_budget_usd
+        out["today_usd"] = round(db.cost_today(), 4)
+        return out
 
     @app.get("/api/stats")
     def stats():
@@ -61,9 +168,21 @@ def create_app(container) -> FastAPI:
             },
         }
 
+    # ------------------------------------------------------------ explorer
+    @app.get("/api/explorer")
+    def explorer(q: str | None = Query(None, max_length=200), status: str | None = None,
+                 lifecycle_state: str | None = Query(None, alias="lifecycle"), ats: str | None = None,
+                 min_score: float | None = None, max_score: float | None = None, sort: str = "score",
+                 desc: bool = True, offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=200)):
+        split = lambda v: [x for x in v.split(",") if x] if v else None  # noqa: E731
+        return queries.jobs_page(db, q=q, status=split(status), lifecycle=split(lifecycle_state), ats=split(ats),
+                                 min_score=min_score, max_score=max_score, sort=sort, desc=desc, offset=offset,
+                                 limit=limit)
+
     @app.get("/api/jobs")
     def jobs(status: str | None = None, company: str | None = None, q: str | None = None,
-             min_score: float | None = None, days: int | None = None, order: str = "score DESC", limit: int = 300):
+             min_score: float | None = None, days: int | None = None, order: str = "score DESC",
+             limit: int = Query(300, le=1000)):
         since = datetime.now(timezone.utc) - timedelta(days=days) if days else None
         sts = status.split(",") if status else None
         out = []
@@ -76,12 +195,12 @@ def create_app(container) -> FastAPI:
 
     @app.get("/api/jobs/{job_id}")
     def job(job_id: str):
-        j = db.get_job(job_id)
-        if not j:
+        d = queries.job_detail(db, job_id)
+        if d is None:
             raise HTTPException(404)
-        return {"job": j.model_dump(mode="json"),
-                "applications": [a.model_dump(mode="json") for a in db.list_applications(job_id)],
-                "transitions": db.transitions(job_id)}
+        for t in d["transitions"]:
+            t["reason"] = redactor().text(t.get("reason"))
+        return d
 
     @app.post("/api/jobs/{job_id}/action")
     def job_action(job_id: str, body: ActionIn):
@@ -95,18 +214,25 @@ def create_app(container) -> FastAPI:
         if target is not None:
             if j.status == JobStatus.SUBMIT_UNCERTAIN and a in {"approve", "retry"}:
                 raise HTTPException(409, "Submit was clicked for this job; say whether it went through first")
+            if a in {"not_submitted", "mark_submitted"} and j.status != JobStatus.SUBMIT_UNCERTAIN:
+                raise HTTPException(409, f"{a} only applies to an uncertain submission")
             if not lifecycle.allowed(j.status, target, "user"):
                 raise HTTPException(409, f"cannot {a} a job that is {j.status.value}")
             if a in {"not_submitted", "mark_submitted"}:
                 db.clear_uncertain(job_id, submitted=a == "mark_submitted")
-            db.set_job_status(job_id, target, actor="user", reason=f"dashboard: {a}")
+            set_status(job_id, target, f"dashboard: {a}")
+            if a in RESUME_ACTIONS:
+                resume_work()
         elif a == "human":
+            if j.status not in {JobStatus.NEEDS_HUMAN, JobStatus.NEEDS_LOGIN, JobStatus.FAILED,
+                                JobStatus.QUEUED_AUTO, JobStatus.QUEUED_REVIEW, JobStatus.DRY_RUN_OK}:
+                raise HTTPException(409, f"a guided session is not available for a job that is {j.status.value}")
             db.set_state("human_request", job_id)
             c.supervisor._wake.set()
         else:
             raise HTTPException(400, "unknown action")
         db.log(f"User action '{a}' on {j.company}", "dashboard", job_id=job_id)
-        return {"ok": True}
+        return {"ok": True, "status": db.get_job(job_id).status.value}  # type: ignore[union-attr]
 
     @app.post("/api/jobs/bulk")
     def bulk_action(body: BulkIn):
@@ -118,15 +244,20 @@ def create_app(container) -> FastAPI:
         for jid in body.ids[:500]:
             j = db.get_job(jid)
             if j and j.status in {JobStatus.QUEUED_REVIEW, JobStatus.QUEUED_AUTO}:
-                db.set_job_status(jid, target, actor="user", reason=f"dashboard bulk: {body.action}")
+                set_status(jid, target, f"dashboard bulk: {body.action}")
                 done += 1
-        db.log(f"User bulk '{body.action}' on {done} jobs", "dashboard", data={"ids": body.ids[:500]})
+        db.log(f"User bulk '{body.action}' on {done} jobs", "dashboard", data={"count": done})
         if done and body.action == "approve":
-            c.supervisor._wake.set()
+            resume_work()
         return {"ok": True, "changed": done}
 
+    # ------------------------------------------------------------ pipeline & applications
+    @app.get("/api/pipeline")
+    def pipeline():
+        return queries.pipeline(db)
+
     @app.get("/api/applications")
-    def applications(limit: int = 300):
+    def applications(limit: int = Query(300, le=1000)):
         out = []
         for a in db.list_applications(limit=limit):
             d = a.model_dump(mode="json")
@@ -135,6 +266,26 @@ def create_app(container) -> FastAPI:
             d["score"] = j.score if j else None
             out.append(d)
         return out
+
+    @app.get("/api/applications/page")
+    def applications_page(status: str | None = None, offset: int = Query(0, ge=0),
+                          limit: int = Query(50, ge=1, le=200)):
+        out = queries.applications_page(db, status.split(",") if status else None, offset, limit)
+        for r in out["items"]:
+            r["error"] = redactor().text(r.get("error"))
+        return out
+
+    @app.get("/api/applications/{app_id}")
+    def application(app_id: int):
+        d = queries.application_detail(db, app_id)
+        if d is None:
+            raise HTTPException(404)
+        return d
+
+    # ------------------------------------------------------------ human action center
+    @app.get("/api/attention")
+    def attention():
+        return queries.attention(db)
 
     @app.get("/api/questions")
     def questions():
@@ -148,25 +299,115 @@ def create_app(container) -> FastAPI:
 
     @app.post("/api/questions/{qid}")
     def answer(qid: int, body: AnswerIn):
-        if not body.answer.strip():
+        text = body.answer.strip()
+        if not text:
             raise HTTPException(400, "empty answer")
-        db.answer_question(qid, body.answer.strip())
+        pq = db.answer_question(qid, text)
+        if pq is None:
+            raise HTTPException(404)
         c.profile.invalidate_kb()
-        return {"ok": True}
+        resumed = []
+        # Every job whose last open question this answered goes straight back into the queue.
+        for jid in {pq.job_id} | {q.job_id for q in db.list_questions("answered") if q.question == pq.question}:
+            j = db.get_job(jid)
+            if j and j.status == JobStatus.NEEDS_INPUT and db.open_question_count(jid) == 0:
+                set_status(jid, JobStatus.QUEUED_AUTO, "all questions answered")
+                resumed.append(jid)
+        if resumed:
+            db.log(f"Answers complete; resuming {len(resumed)} application(s)", "dashboard")
+            resume_work()
+        return {"ok": True, "resumed": resumed}
 
     @app.get("/api/kb")
     def kb():
         return db.kb_all()
 
+    @app.put("/api/kb")
+    def kb_put(body: KBIn):
+        db.kb_put(body.question, body.answer, source="user")
+        c.profile.invalidate_kb()
+        manage.invalidate_after_profile_change(c, rescore=False)
+        return {"ok": True}
+
+    @app.delete("/api/kb/{qkey}")
+    def kb_delete(qkey: str):
+        n = db.kb_delete(qkey)
+        c.profile.invalidate_kb()
+        manage.invalidate_after_profile_change(c, rescore=False)
+        return {"ok": True, "deleted": n}
+
+    # ------------------------------------------------------------ monitoring & analytics
     @app.get("/api/events")
-    def events(after_id: int = 0, limit: int = 150):
-        return db.events(after_id, limit)
+    def events(after_id: int = 0, limit: int = Query(150, le=1000)):
+        r = redactor()
+        return [{**e, "message": r.text(e["message"]), "data": e["data"] and r.text(e["data"])}
+                for e in db.events(after_id, limit)]
+
+    @app.get("/api/monitor")
+    def monitor():
+        m = sampler.snapshot(len(dispatcher.subs)).model_dump()
+        m["recent_errors"] = queries.recent_errors(db, redactor())
+        m["retries"] = queries.retries(db)
+        m["config"] = {"workers": c.settings.application.workers,
+                       "per_domain_concurrency": c.settings.application.per_domain_concurrency,
+                       "min_seconds_between": c.settings.application.min_seconds_between}
+        m["stream"] = {**dispatcher.stats, "clients": len(dispatcher.subs), "cursor": "%d.%d" % dispatcher.cursor}
+        return m
+
+    cache: dict[str, Any] = {"key": None, "at": 0.0, "value": None}
+
+    @app.get("/api/analytics")
+    def analytics():
+        key = db.event_cursor()
+        if cache["key"] != key or time.time() - cache["at"] > 60:
+            cache.update(key=key, at=time.time(), value=queries.analytics(db, db.usage_summary()))
+        return cache["value"]
 
     @app.get("/api/usage")
     def usage():
         u = db.usage_summary()
         u["budget_usd"] = c.settings.llm.daily_budget_usd
         return u
+
+    # ------------------------------------------------------------ live stream
+    @app.get("/api/stream")
+    async def stream(request: Request, last_event_id: str | None = Query(None, alias="lastEventId")):
+        sub, replay, hello = await dispatcher.subscribe(request.headers.get("last-event-id") or last_event_id)
+
+        async def gen():
+            try:
+                yield "retry: 3000\n\n"
+                yield sse(hello)
+                for f in replay:
+                    yield f
+                while True:
+                    try:
+                        frame = await asyncio.wait_for(sub.queue.get(), timeout=15)
+                    except asyncio.TimeoutError:
+                        if await request.is_disconnected():
+                            return
+                        yield ": keep-alive\n\n"
+                        continue
+                    if frame is None:  # cut off (too slow) or server stopping: the client reconnects
+                        return
+                    yield frame
+            finally:
+                dispatcher.unsubscribe(sub)
+
+        return StreamingResponse(gen(), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+    # ------------------------------------------------------------ configuration & controls
+    @app.get("/api/config")
+    def get_config():
+        return manage.config_view(c)
+
+    @app.put("/api/config")
+    def put_config(body: ConfigIn):
+        try:
+            return manage.update_config(c, body.patch, body.confirm)
+        except manage.ConfigError as e:
+            return JSONResponse({"detail": e.detail}, status_code=e.status)
 
     @app.post("/api/control")
     def control(body: ActionIn):
@@ -177,6 +418,8 @@ def create_app(container) -> FastAPI:
             c.supervisor.set_mode("paused")
         elif a == "stop":
             c.supervisor.set_mode("stopped")
+        elif a == "emergency_stop":
+            c.supervisor.emergency_stop("pressed in the dashboard")
         elif a == "run_now":
             db.set_state("run_now", "1")
             c.supervisor._wake.set()
@@ -184,11 +427,45 @@ def create_app(container) -> FastAPI:
             raise HTTPException(400, "unknown action")
         return {"mode": c.supervisor.mode}
 
+    # ------------------------------------------------------------ candidate profile
+    @app.get("/api/profile")
+    def profile():
+        return manage.profile_view(c)
+
+    @app.put("/api/profile/{section}")
+    def put_profile(section: str, body: dict[str, Any]):
+        try:
+            return manage.update_profile(c, section, body.get("value"))
+        except manage.ConfigError as e:
+            return JSONResponse({"detail": e.detail}, status_code=e.status)
+
+    @app.get("/api/profile/resume")
+    def resume_file():
+        p = Path(c.settings.application.resume_path)
+        if not p.exists():
+            raise HTTPException(404)
+        return FileResponse(p, media_type="application/pdf", headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/profile/resume")
+    async def upload_resume(file: UploadFile = File(...)):
+        data = await file.read(10 * 1024 * 1024 + 1)
+        try:
+            return await asyncio.to_thread(manage.replace_resume, c, data)
+        except manage.ConfigError as e:
+            return JSONResponse({"detail": e.detail}, status_code=e.status)
+
     @app.get("/receipts/{name}")
     def receipt(name: str):
         p = (c.settings.receipts_dir / name).resolve()
         if c.settings.receipts_dir.resolve() not in p.parents or not p.exists():
             raise HTTPException(404)
         return FileResponse(p)
+
+    # Client-side routes (/explorer, /pipeline, ...) all load the single-page app.
+    @app.get("/{path:path}", include_in_schema=False)
+    def spa_routes(path: str):
+        if path.startswith(("api/", "receipts/", "assets/")):
+            raise HTTPException(404)
+        return spa()
 
     return app

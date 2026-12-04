@@ -1,0 +1,41 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { createContext, useContext, useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
+import { Debouncer, LiveStore, type LiveState } from "./live";
+
+const Ctx = createContext<LiveStore | null>(null);
+
+// Which cached queries an event makes stale. Everything else stays cached until its own staleTime.
+const ON_TRANSITION = ["overview", "explorer", "pipeline", "attention", "applications", "monitor", "analytics"];
+
+export function LiveProvider({ children, url = "/api/stream" }: { children: ReactNode; url?: string }) {
+  const qc = useQueryClient();
+  const ref = useRef<LiveStore | null>(null);
+  if (ref.current === null) {
+    const debounce = new Debouncer<string>((keys) => {
+      for (const k of keys) {
+        const [head, id] = k.split(":");
+        void qc.invalidateQueries({ queryKey: id ? [head, id] : [head] });
+      }
+    });
+    ref.current = new LiveStore(url, {
+      onTransition: (e) => debounce.add(...ON_TRANSITION, `job:${e.job_id}`),
+      onLog: (e) => {
+        if (e.level === "error" || e.level === "warn") debounce.add("monitor");
+        if (e.agent === "dashboard" || e.agent === "supervisor") debounce.add("overview", "config");
+      },
+      onResync: () => void qc.invalidateQueries(), // missed too much (or server restarted): refetch everything
+    });
+  }
+  useEffect(() => {
+    const s = ref.current!;
+    s.start();
+    return () => s.stop();
+  }, []);
+  return <Ctx.Provider value={ref.current}>{children}</Ctx.Provider>;
+}
+
+export function useLive<T>(select: (s: LiveState) => T): T {
+  const store = useContext(Ctx);
+  if (!store) throw new Error("useLive outside LiveProvider");
+  return useSyncExternalStore(store.subscribe, () => select(store.getState()));
+}

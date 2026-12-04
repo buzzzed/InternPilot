@@ -10,3 +10,5 @@ browser_profile/
 .git/
 __pycache__/
 .pytest_cache/
+web/node_modules/
+internpilot/dashboard/static/dist/

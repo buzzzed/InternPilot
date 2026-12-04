@@ -3,7 +3,7 @@ from collections import Counter
 
 import httpx
 import pytest
-from fastapi.testclient import TestClient
+from conftest import dashboard_client
 
 from internpilot.agents.verification import Verdict, VerificationAgent
 from internpilot.core.worker_pool import WorkerPool
@@ -80,7 +80,7 @@ def test_error_after_submit_click_is_uncertain_and_never_retried(container, subm
     WorkerPool(c.settings, c.db, c.application).run([c.db.get_job(job.id)])
     assert len(submissions()) == 1  # only the original click reached the portal
     # The user says it did NOT go through: now it may be retried once.
-    api = TestClient(create_app(c))
+    api = dashboard_client(c)
     _force_status(c, job, JobStatus.SUBMIT_UNCERTAIN)
     assert api.post(f"/api/jobs/{job.id}/action", json={"action": "retry"}).status_code == 409
     assert api.post(f"/api/jobs/{job.id}/action", json={"action": "not_submitted"}).json()["ok"]

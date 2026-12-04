@@ -1,0 +1,99 @@
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, del, post, put } from "./client";
+import type {
+  Analytics, AppRow, Attention, ConfigView, EventRow, JobDetail, JobRow, Overview, Page, PipelineData, Profile,
+} from "./types";
+
+export const useOverview = () => useQuery({ queryKey: ["overview"], queryFn: () => api<Overview>("/api/overview") });
+
+export interface ExplorerParams {
+  q?: string;
+  status?: string[];
+  lifecycle?: string[];
+  ats?: string[];
+  minScore?: number | null;
+  sort: string;
+  desc: boolean;
+  offset: number;
+  limit: number;
+}
+
+export function explorerUrl(p: ExplorerParams): string {
+  const u = new URLSearchParams({ sort: p.sort, desc: String(p.desc), offset: String(p.offset), limit: String(p.limit) });
+  if (p.q) u.set("q", p.q);
+  if (p.status?.length) u.set("status", p.status.join(","));
+  if (p.lifecycle?.length) u.set("lifecycle", p.lifecycle.join(","));
+  if (p.ats?.length) u.set("ats", p.ats.join(","));
+  if (p.minScore !== null && p.minScore !== undefined) u.set("min_score", String(p.minScore));
+  return `/api/explorer?${u}`;
+}
+
+export const useExplorer = (p: ExplorerParams) =>
+  useQuery({ queryKey: ["explorer", p], queryFn: () => api<Page<JobRow>>(explorerUrl(p)), placeholderData: keepPreviousData });
+
+export const useJob = (id: string | null) =>
+  useQuery({ queryKey: ["job", id], queryFn: () => api<JobDetail>(`/api/jobs/${id}`), enabled: !!id });
+
+export const useApplication = (id: number | null) =>
+  useQuery({ queryKey: ["applications", "detail", id], queryFn: () => api<JobDetail>(`/api/applications/${id}`), enabled: id !== null });
+
+export const usePipeline = () => useQuery({ queryKey: ["pipeline"], queryFn: () => api<PipelineData>("/api/pipeline") });
+
+export const useApplications = (status: string[], offset: number, limit = 50) =>
+  useQuery({
+    queryKey: ["applications", status, offset, limit],
+    queryFn: () => api<Page<AppRow>>(`/api/applications/page?offset=${offset}&limit=${limit}${status.length ? `&status=${status.join(",")}` : ""}`),
+    placeholderData: keepPreviousData,
+  });
+
+export const useAttention = () => useQuery({ queryKey: ["attention"], queryFn: () => api<Attention>("/api/attention") });
+
+export const useMonitor = () =>
+  useQuery({ queryKey: ["monitor"], queryFn: () => api<Record<string, unknown>>("/api/monitor") });
+
+export const useEvents = (limit = 200) =>
+  useQuery({ queryKey: ["events", limit], queryFn: () => api<EventRow[]>(`/api/events?limit=${limit}`), staleTime: Infinity });
+
+export const useAnalytics = () =>
+  useQuery({ queryKey: ["analytics"], queryFn: () => api<Analytics>("/api/analytics"), staleTime: 30_000 });
+
+export const useConfig = () => useQuery({ queryKey: ["config"], queryFn: () => api<ConfigView>("/api/config") });
+
+export const useProfile = () => useQuery({ queryKey: ["profile"], queryFn: () => api<Profile>("/api/profile") });
+
+function useInvalidating<TArgs, TOut>(fn: (a: TArgs) => Promise<TOut>, keys: string[][]) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: fn,
+    onSettled: () => keys.forEach((k) => void qc.invalidateQueries({ queryKey: k })),
+  });
+}
+
+export const useJobAction = () =>
+  useInvalidating(({ id, action }: { id: string; action: string }) => post<{ ok: boolean; status: string }>(`/api/jobs/${id}/action`, { action }),
+    [["job"], ["explorer"], ["attention"], ["overview"], ["pipeline"]]);
+
+export const useBulk = () =>
+  useInvalidating(({ ids, action }: { ids: string[]; action: "approve" | "skip" }) => post<{ changed: number }>("/api/jobs/bulk", { ids, action }),
+    [["explorer"], ["attention"], ["overview"], ["pipeline"]]);
+
+export const useAnswer = () =>
+  useInvalidating(({ id, answer }: { id: number; answer: string }) => post<{ ok: boolean; resumed: string[] }>(`/api/questions/${id}`, { answer }),
+    [["attention"], ["overview"], ["profile"], ["job"]]);
+
+export const useControl = () =>
+  useInvalidating((action: string) => post<{ mode: string }>("/api/control", { action }), [["overview"], ["monitor"], ["config"]]);
+
+export const useSaveConfig = () =>
+  useInvalidating(({ patch, confirm }: { patch: Record<string, Record<string, unknown>>; confirm?: string }) =>
+    put<ConfigView>("/api/config", { patch, confirm }), [["config"], ["overview"]]);
+
+export const useSaveProfile = () =>
+  useInvalidating(({ section, value }: { section: string; value: unknown }) => put<Profile>(`/api/profile/${section}`, { value }),
+    [["profile"], ["explorer"], ["overview"]]);
+
+export const useSaveKb = () =>
+  useInvalidating(({ question, answer }: { question: string; answer: string }) => put<{ ok: boolean }>("/api/kb", { question, answer }), [["profile"]]);
+
+export const useDeleteKb = () =>
+  useInvalidating((qkey: string) => del<{ ok: boolean }>(`/api/kb/${encodeURIComponent(qkey)}`), [["profile"]]);

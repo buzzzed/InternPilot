@@ -29,6 +29,9 @@ jobs = Table(
 Index("ix_jobs_status", jobs.c.status)
 Index("ix_jobs_dedupe", jobs.c.dedupe_key)
 Index("ix_jobs_apply", jobs.c.apply_url)
+Index("ix_jobs_lifecycle", jobs.c.lifecycle)          # 0003_dashboard_indexes
+Index("ix_jobs_discovered", jobs.c.discovered_at)
+Index("ix_jobs_score", jobs.c.score)
 
 applications = Table(
     "applications", metadata,
@@ -40,6 +43,8 @@ applications = Table(
     **_AUTO,
 )
 Index("ix_apps_job", applications.c.job_id)
+Index("ix_apps_started", applications.c.started_at)
+Index("ix_apps_status", applications.c.status)
 
 pending_questions = Table(
     "pending_questions", metadata,
@@ -49,6 +54,7 @@ pending_questions = Table(
     Column("created_at", Text),
     **_AUTO,
 )
+Index("ix_questions_status", pending_questions.c.status, pending_questions.c.job_id)
 
 kb_answers = Table(
     "kb_answers", metadata,
@@ -63,6 +69,7 @@ events = Table(
     Column("data", Text),
     **_AUTO,
 )
+Index("ix_events_level", events.c.level, events.c.id)
 
 llm_usage = Table(
     "llm_usage", metadata,
@@ -72,6 +79,8 @@ llm_usage = Table(
     Column("job_id", Text), Column("session_id", Text), Column("cached", Integer, server_default=text("0")),
     **_AUTO,
 )
+Index("ix_usage_job", llm_usage.c.job_id)
+Index("ix_usage_ts", llm_usage.c.ts)
 
 state = Table(
     "state", metadata,

@@ -1,8 +1,9 @@
 """Wires the agents together (one place to swap implementations)."""
 from __future__ import annotations
 
+import os
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .agents.application import ApplicationAgent
 from .agents.discovery import DiscoveryAgent, build_sources
@@ -11,7 +12,7 @@ from .agents.profile import CandidateProfile, ProfileAgent
 from .agents.responses import ResponseAgent
 from .agents.supervisor import Supervisor
 from .browser import BrowserManager
-from .config import Settings
+from .config import Settings, load_settings
 from .db import Database
 from .llm import LLM
 
@@ -28,6 +29,54 @@ class Container:
     responses: ResponseAgent
     application: ApplicationAgent
     supervisor: Supervisor
+    _mtimes: dict[str, float] = field(default_factory=dict)
+
+    @staticmethod
+    def _mtime(path: str | None) -> float:
+        try:
+            return os.path.getmtime(path) if path else 0.0
+        except OSError:
+            return 0.0
+
+    def remember_mtimes(self) -> None:
+        self._mtimes = {"config": self._mtime(self.settings.config_path),
+                        "profile": self._mtime(self.settings.profile_path)}
+
+    def reload_settings(self) -> None:
+        """Re-read config.yaml in place: every agent holds this same Settings object."""
+        if not self.settings.config_path:
+            return
+        new = load_settings(self.settings.config_path)
+        new.forced = self.settings.forced
+        new.apply_forced()
+        for name in ("discovery", "targets", "matching", "application", "llm"):
+            setattr(self.settings, name, getattr(new, name))
+        if self.llm is not None and hasattr(self.llm, "cfg"):
+            self.llm.cfg = self.settings.llm
+        if self.discovery.sources_browser is not None:  # type: ignore[attr-defined]
+            self.discovery.sources = build_sources(self.settings,
+                                                   browser_factory=self.discovery.sources_browser)  # type: ignore[attr-defined]
+
+    def reload_profile(self) -> None:
+        """Re-read profile.yaml: rebuild retrieval chunks and the matcher's view of the candidate."""
+        self.profile.p = CandidateProfile.load(self.settings.profile_path)
+        self.profile.chunks = self.profile._build_chunks()
+        self.profile.invalidate_kb()
+        self.matching.__init__(self.settings, self.db, self.profile, self.llm)
+
+    def refresh_if_changed(self) -> list[str]:
+        """Called by the supervisor before each cycle: pick up edits made from a dashboard in any process."""
+        changed = []
+        if self._mtime(self.settings.config_path) != self._mtimes.get("config"):
+            self.reload_settings()
+            changed.append("config")
+        if self._mtime(self.settings.profile_path) != self._mtimes.get("profile"):
+            self.reload_profile()
+            changed.append("profile")
+        if changed:
+            self.remember_mtimes()
+            self.db.log(f"Reloaded {' and '.join(changed)}", "supervisor")
+        return changed
 
     def human_session(self, job_id: str) -> None:
         """Headed browser for a job blocked on CAPTCHA/login; waits for the user."""
@@ -50,11 +99,15 @@ def build(settings: Settings, llm=None, sources=None) -> Container:
     runway_browser = BrowserManager(settings.storage_state_path, headless=True)
     srcs = sources if sources is not None else build_sources(settings, browser_factory=runway_browser.context)
     discovery = DiscoveryAgent(settings, db, srcs)
+    # None when sources were injected (tests): a settings reload then leaves them alone.
+    discovery.sources_browser = runway_browser.context if sources is None else None  # type: ignore[attr-defined]
     matching = MatchingAgent(settings, db, profile, llm)
     responses = ResponseAgent(profile, db, llm)
     application = ApplicationAgent(settings, db, profile, responses)
     c = Container(settings, db, profile, llm, browser, discovery, matching, responses, application, None)  # type: ignore[arg-type]
     c.supervisor = Supervisor(settings, db, discovery, matching, application, human_runner=c.human_session)
+    c.supervisor.reloader = c.refresh_if_changed
+    c.remember_mtimes()
     return c
 
 

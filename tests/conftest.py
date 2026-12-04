@@ -1,3 +1,4 @@
+import contextlib
 import os
 import shutil
 import socket
@@ -102,6 +103,49 @@ def container(settings, reset_portal):
     c.browser.stop()
 
 
+def dashboard_client(c, **kw):
+    """A TestClient that behaves like the dashboard page in a browser: it loads "/" (which sets the session
+    cookie) and sends the X-InternPilot header on every request."""
+    from fastapi.testclient import TestClient
+
+    from internpilot.dashboard.app import create_app
+
+    client = TestClient(create_app(c, **kw), base_url="http://127.0.0.1:8765", headers={"X-InternPilot": "1"})
+    client.get("/")
+    return client
+
+
 @pytest.fixture
 def submissions(portal):
     return lambda: httpx.get(f"{portal}/api/submissions").json()
+
+
+class LiveDashboard:
+    """The dashboard served by a real uvicorn server on a free port (SSE and browser tests)."""
+
+    def __init__(self, container, poll_s: float = 0.2):
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        self.port = s.getsockname()[1]
+        s.close()
+        from internpilot.dashboard.app import create_app
+
+        self.app = create_app(container, poll_s=poll_s)
+        self.server = uvicorn.Server(uvicorn.Config(self.app, host="127.0.0.1", port=self.port, log_level="warning"))
+        self.thread = threading.Thread(target=self.server.run, daemon=True)
+        self.thread.start()
+        for _ in range(200):
+            if self.server.started:
+                break
+            time.sleep(0.02)
+        self.base = f"http://127.0.0.1:{self.port}"
+
+    @contextlib.contextmanager
+    def client(self):
+        with httpx.Client(base_url=self.base, headers={"X-InternPilot": "1"}, timeout=httpx.Timeout(10, read=8)) as c:
+            c.get("/")  # session cookie, as the page would get it
+            yield c
+
+    def stop(self) -> None:
+        self.server.should_exit = True
+        self.thread.join(10)

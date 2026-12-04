@@ -9,6 +9,9 @@ This file lets any session resume the architectural migration accurately. Update
   architecture passes **and** the user has set the autonomous operating rules. Live mode was paused on
   2026-12-04 for the migration; it had been enabled on 2026-12-02, and two applications were confirmed then.
 - Never commit personal data: `config.yaml`, `.env`, and everything under `data/` stay git-ignored.
+- **Quality gate (from Phase 4 on):** a phase is complete only when GitHub Actions CI is green on both the
+  SQLite and the PostgreSQL job for the phase's commit. A successful push is not enough. `phase3` marks the
+  original Phase 3 commit; `phase3-validated` marks the first commit with green CI (the xvfb fix).
 
 ## Status
 
@@ -18,8 +21,8 @@ This file lets any session resume the architectural migration accurately. Update
 | 1. Async browser workers, durable queue, idempotent submit | done | `phase1` tag |
 | 2. Embeddings, caching, model routing | done | `phase2` tag |
 | 3. SQLAlchemy, migrations, lifecycle state machine | done | `phase3` tag |
-| 4. React dashboard with live events | next | |
-| 5. Ruff, Mypy, structured logging, Compose, CI | pending | |
+| 4. React dashboard with live events | done | `phase4` tag |
+| 5. Ruff, Mypy, structured logging, Compose, CI | next | |
 | 6. Profiling and optimization | pending | |
 | 7. Final validation and docs | pending | |
 
@@ -314,6 +317,165 @@ built from literal values and SQLAlchemy re-hashed every value, 3 KB description
 now built once and executed with bound parameters. Every figure is sub-millisecond, against 10–60 s per
 application. `get_job` / `list_jobs` statement caching is left for Phase 6.
 
+## Phase 4 results (2026-12-04)
+
+### What changed
+- **React dashboard** (`web/`): React 19, TypeScript (strict, `noUncheckedIndexedAccess`), Vite 8, Tailwind 4,
+  TanStack Query 5 and Virtual, Recharts 3. Eight lazily loaded pages: Overview, Internships, Pipeline,
+  Action center, Live monitor, Analytics, Profile, Settings. Built into `internpilot/dashboard/static/dist`
+  (git-ignored; CI and the Docker image build it) and served by the existing FastAPI app. The old single-file
+  HTML page is gone; if the bundle hasn't been built, a fallback page says how to build it.
+- **Live events** (`internpilot/events.py`): typed Pydantic event schemas: log, transition, metrics, hello.
+  `scripts/gen_ts_types.py` generates the TypeScript types, and CI fails if they drift. An `EventDispatcher`
+  tails the `events` and `state_transitions` tables and sends Server-Sent Events. Details:
+  - The cursor is composite (`<event id>.<transition id>`), so a client resumes exactly where it left off.
+  - When the agent writes in-process, a database commit wakes the dispatcher at once. Otherwise it polls
+    every second, and only while a tab is open.
+  - A 50-id overlap window plus a seen-set covers PostgreSQL commits that land out of id order.
+  - Replay comes from a 2,000-frame buffer, or from the database (up to 1,000 events). A client further
+    behind gets `gap` and refetches everything.
+  - Each client has a bounded queue (500). A client that falls behind is cut off and reconnects with its
+    `Last-Event-ID`.
+  - Events only invalidate cached queries (debounced 800 ms). The database stays authoritative.
+- **API** (`internpilot/dashboard/{app,queries,manage,metrics,security}.py`): server-side paged, filtered and
+  sorted explorer (sort keys whitelisted, max 200 rows); score explanation; pipeline counts and transition
+  edges; per-application detail; action center; monitor; cached analytics; guarded config and profile edits;
+  resume upload. Migration `0003_dashboard_indexes` adds nine indexes for these queries.
+- **Controls without restarts.** Dashboard Stop and Emergency stop idle the agent instead of exiting, so the
+  dashboard keeps working. Only `main.py --stop` exits. Emergency stop sets `halt_inflight`: an in-flight
+  application aborts at its next form step or just before Submit and goes back to the queue. It never aborts
+  between the Submit click and verification. Answering a job's last question, or resolving an uncertain
+  submission, sets `apply_now`, and the running agent applies right away. Config and profile edits are
+  reloaded in place at the next cycle (`Container.refresh_if_changed`). A CLI `--dry-run` or `--no-llm`
+  survives these reloads (`Settings.forced`).
+- **Live-submission gate.** Turning live submissions on from the dashboard needs the typed phrase
+  `ENABLE LIVE SUBMISSIONS`, at least one successful dry run in the last 14 days, a daily limit of 1–50, a
+  daily API budget, and an auto-apply threshold of at least 60. A CLI `--dry-run` can't be overridden. It
+  was not switched on: the local `config.yaml` still has `dry_run: true`.
+- **Profile edits** can change skills, interests, summary, education, experience, projects and preferences.
+  Identity, work authorization and EEO answers stay read-only (they are attestations). A save is validated
+  against the same model the agent loads and backed up. It clears generated answers and cached
+  matching/response LLM results, and re-scores queued, review, skipped and rejected jobs.
+
+### Security
+- **Localhost only.** The server binds to 127.0.0.1 by default. A Host allow-list stops DNS rebinding.
+- **Session cookie.** It is HttpOnly and SameSite=Strict, holding a random secret from
+  `data/.dashboard_secret` (mode 0600). Every `/api` and `/receipts` path requires it, except `/api/health`.
+- **Changes.** Every mutating request also needs the `X-InternPilot` header and a same-origin `Origin`.
+- **Headers.** CSP, `frame-ancestors 'none'`, nosniff and no-referrer.
+- **Redaction.** Events, logs and errors are redacted before they leave the server: emails, phone numbers,
+  bearer tokens, `token=`/`cookie=`/`password=` values, secret URL parameters, long tokens, sensitive dict
+  keys, and the candidate's own email, phone, street and zip.
+- **No privileged endpoints.** There is no endpoint that runs code, exposes the browser session file, or
+  returns credentials.
+- **Lifecycle rules apply to the UI.** Every action is validated by the same lifecycle rules as the agent,
+  and the server answers 409 when one is refused. A verified submission can't be re-queued. An uncertain one
+  can't be approved or retried until the user says whether it went through.
+
+### Bugs found by the Phase 4 tests (all fixed)
+- **Stream sort crash.** The dispatcher sorted merged events with the wrong tuple index. Every poll that
+  found new log events raised, and the dispatcher's error handler hid it: no live log event was ever
+  delivered. Found by the first real-server SSE test. Errors are now logged and counted in `stats["errors"]`.
+- **Missed events after a disconnect.** With no tab open, the dispatcher moved its cursor forward but kept
+  its replay buffer. A tab reconnecting after events happened while it was closed was told "resumed" and
+  silently missed them. Now the first subscriber after an idle spell re-syncs and drops the stale buffer, and
+  the idle dispatcher does no database reads at all.
+- **Redaction over-match.** `token=…` swallowed the rest of a URL. And the phone pattern masked Unix
+  timestamps such as `1796400216.53`.
+
+### Verification
+- **Backend tests.** Full suite, final code: **167 passed, 1 skipped** on SQLite (308 s) and **167 passed, 1
+  skipped** on PostgreSQL 17 (338 s). Phase 3 had 142. New modules:
+  - `test_dashboard_api.py` (14): session, CSRF and host protection; explorer paging, sort and filters;
+    score explanation; invalid actions get 409; uncertain-submission handling; answering resumes an
+    application; the live gate; config validation; profile invalidation; resume upload validation;
+    redaction; no fabricated ratios.
+  - `test_stream.py` (9), against a real uvicorn server: live log, transition and metrics events; redaction
+    on the wire; reconnect replaying events written while disconnected; reconnect across a dashboard
+    restart; gap detection; slow-client cut-off.
+  - In the same module: 3 workers × 10 jobs while tabs connect and disconnect (no double submissions, worker
+    snapshot visible, limits respected), and emergency stop during a 2-worker run (at most one application
+    per worker finishes after the stop, every portal submission is verified in the database, none uncertain,
+    none stuck applying, the rest back in the queue).
+- **Frontend tests.** 22 Vitest tests:
+  - LiveStore: connect, resume with Last-Event-ID, backoff 1→15 s, offline vs reconnecting, gap and
+    fresh resync, bounded log buffer, stale detection, clean stop.
+  - Debouncer coalescing.
+  - Formatting: missing values render as "—", never 0.
+  - Components: status badges always pair a glyph with a label; the lifecycle map shows 17 states; the table
+    is virtualized (1,000 rows give fewer than 50 DOM rows); actions send the CSRF header and show a 409.
+- **Browser end-to-end** (`test_dashboard_e2e.py`, Playwright, against the production bundle). A real
+  `run_forever` agent starts paused. The test resumes it from the dashboard and reloads mid-cycle. Results
+  then arrive over the stream without any reload: 12 discovered, dry runs OK, 0 verified submissions. It then:
+  - answers the open attestation question in the action center (that application resumes and finishes as
+    dry_run_ok);
+  - searches and opens the score breakdown;
+  - opens the pipeline (17 states) and an application's detail, then the monitor log, analytics charts and
+    the profile;
+  - checks the live gate refuses a wrong phrase;
+  - presses emergency stop, then closes the browser.
+
+  The agent thread is still alive and stopped. There are no console errors.
+- **Real database compatibility.** A backup-API copy of the real `data/internpilot.db` migrated 0002 → 0003.
+  Every dashboard endpoint returned 200 in 3–13 ms on 358 jobs and 38 attempts. The candidate's own email
+  appears nowhere in `/api/events`. The real database itself was not modified.
+- **Production build.** `tsc` is clean and Vite builds in about 0.2 s. Each page is its own 3.7–9.3 KB chunk
+  (gzipped 1.3–3.1 KB). The shared app chunk is 316 KB (100 KB gzipped). Recharts is 436 KB (123 KB gzipped)
+  and loads with the first page that draws a chart.
+- **Screenshots** in `docs/screenshots/`: synthetic example profile, captured by the e2e test with
+  `INTERNPILOT_SCREENSHOTS=docs/screenshots`.
+
+### Dashboard overhead
+Measured by `scripts/bench_dashboard.py` on 5,000 seeded jobs, with the dashboard in its own process. JSON is
+in `docs/benchmarks/phase4-dashboard-{sqlite,postgres}.json`. Same laptop as the earlier phases (10 cores),
+in desktop use.
+
+| | SQLite | PostgreSQL 17 |
+|---|---|---|
+| Idle, no tab open: CPU / DB queries | 0.4–0.5% / **0 per s** | 0.4–0.5% / **0 per s** |
+| Idle, 1 or 5 tabs: CPU / DB queries / stream | 0.9–1.0% / 5 per s / 196 B/s per tab | 0.9–1.0% / 5 per s / 196 B/s per tab |
+| Agent writing 25 events/s, 5 tabs: CPU / queries | 1.2% / 5 per s | 1.3–1.4% / 5 per s |
+| … stream per tab | 4.9–5.4 KB/s | 5.0–5.4 KB/s |
+| … delivered | 100% to every tab | 100% to every tab |
+| … event latency p50 / p95 (writer in another process) | 0.50 / 0.96 s | 0.51 / 0.97 s |
+| Dashboard RSS | 49–99 MB | 52–105 MB |
+
+Database queries don't grow with the number of tabs: one dispatcher serves all of them. The 0.5 s median
+latency is the 1 s poll that applies when the agent is a separate process. In-process writes wake the
+dispatcher immediately. RSS varies between runs because of macOS memory compression.
+
+API latency on 5,000 jobs, p50 in ms. Ranges span repeated runs; the higher PostgreSQL figures came from a run
+at load average 7.7 while the desktop was busy.
+
+| Endpoint | SQLite | PostgreSQL |
+|---|---|---|
+| overview | 6.5–7.6 | 12–31 |
+| explorer, first 100 | 8–10 | 12–34 |
+| explorer, search | 12–18 | 16–38 |
+| explorer, sort by company, offset 4,000 | 17–18 | 17–34 |
+| pipeline | 7–9 | 5–12 |
+| action center | 21–24 | 44–160 |
+| monitor | 1.9 (17.7 before the fix below) | 4.5–14 (42 before) |
+| analytics: cold / cached | 55–66 / 1.3 | 59–206 / 1.7–6 |
+
+The monitor endpoint used to compute the whole action-center payload to get the retry list. It now has its
+own query. The action center still loads each blocked job's latest application one at a time (N+1); that is
+on the Phase 6 list.
+
+### Limitations
+- **Event delay.** Live events from an agent in another process arrive within about 1 s. An in-process
+  agent is immediate.
+- **History.** The pipeline's transition history starts at Phase 3; earlier changes were never recorded.
+  On the real database there are no transition rows yet.
+- **Monitor accuracy.** When the dashboard runs inside the agent process (`--autonomous`), the monitor
+  says so instead of showing the same CPU and memory twice. CPU covers the agent process; Chromium is
+  shown separately.
+- **Redaction errs on the side of privacy.** A bare 10-digit number is masked as a phone number even when it
+  isn't one.
+- **Docker.** The multi-stage Dockerfile has not been built locally (no Docker on this machine). CI builds
+  the bundle natively.
+- **Mobile.** The dashboard is built for a desktop browser; there is no mobile layout.
+
 ## Decisions (ADR log)
 - **ADR-001 Async migration over threads.** The synchronous Playwright API is bound to one thread, so
   thread-based concurrency needs one Chromium per worker. The async API shares one browser process across
@@ -345,23 +507,40 @@ application. `get_job` / `list_jobs` statement caching is left for Phase 6.
   plus add-column), not exported and re-imported. History before Phase 3 has no transition rows; each job's
   current lifecycle state is backfilled.
 
+- **ADR-011 SSE tails the database; no broker.** The agent already writes every event and transition to the
+  database, so the dashboard tails those tables. This works across processes (CLI agent, separate dashboard),
+  survives restarts (replay from the database), and needs no Redis or broker. WebSockets weren't needed:
+  updates flow one way, and actions are ordinary validated HTTP calls.
+- **ADR-012 Events invalidate; queries fetch.** The browser never builds state from events. An event only
+  marks queries stale, and the page refetches paged, server-computed data. A missed or duplicated event can't
+  corrupt what is shown, and the browser never holds the whole job table.
+- **ADR-013 Cookie + custom header, not tokens in JS.** The dashboard is same-origin on localhost. An
+  HttpOnly SameSite=Strict cookie plus a required custom header (which a cross-site form cannot send) blocks
+  CSRF and keeps the secret away from page scripts.
+- **ADR-014 Attestations stay out of the editor.** Identity, work authorization and demographic answers can
+  be changed only in `data/profile.yaml`, by the person, never by a dashboard form.
+
 ## Known issues
 - **CI was red from Phase 1 until the Phase 3 follow-up commit, and I did not notice at the time.** Assist
   mode (`human=True`) launches a headed browser on purpose, and the GitHub runner has no display. One test
   (`test_assist_mode_clicks_submit_itself`) failed on both jobs; everything else passed (142 + 1 skipped). The
   suites now run under `xvfb-run`. Local runs were never affected.
-- The Dockerfile has never been built: Docker isn't installed on the development machine.
+- The Dockerfile (now multi-stage, with a Node build) has never been built: Docker isn't installed on the
+  development machine. Phase 5 adds Compose and a CI image build.
 - 8 real jobs are needs_input, waiting on the user's answers (SAT/ACT, essays, GPA range…).
 
 - Benchmark CPU-time accounting undercounts Chromium (Phase 6).
+- Action center endpoint makes one query per blocked job (N+1). It is fine at today's volumes; fix in Phase 6.
 
 ## Next steps
-Phase 4: a React + TypeScript + Vite + Tailwind dashboard with live updates (SSE), covering:
-- controls (pause / resume / stop, approve, skip, answer, resolve uncertain)
-- the lifecycle and transition history
-- throughput, cost per application/model/session, worker utilization, CPU/memory
+Phase 5:
+- Ruff (lint and format) and Mypy, strict on the new modules, both in CI.
+- Structured JSON logging with redaction, and Docker Compose (app plus optional PostgreSQL) built in CI.
+- A `python -m internpilot` CLI: run (`--autonomous` / `--dry-run`), discover, status, pause, resume, stop.
+- Security finalization.
 
-It is served by the existing FastAPI app; the current HTML dashboard stays until the new one covers it.
+Phase 6: profiling and optimization (action-center N+1, explorer and analytics queries on PostgreSQL,
+Chromium CPU accounting, statement caching for `get_job`/`list_jobs`). Phase 7: final validation and docs.
 
 (Superseded lists kept below for history.)
 

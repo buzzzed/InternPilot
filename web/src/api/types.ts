@@ -1,0 +1,272 @@
+// REST response shapes (internpilot/dashboard/queries.py, manage.py, app.py).
+
+export type JobStatus =
+  | "new" | "queued_auto" | "queued_review" | "skipped" | "rejected" | "applying" | "submitted" | "dry_run_ok"
+  | "needs_input" | "needs_human" | "needs_login" | "failed" | "expired" | "duplicate" | "submit_uncertain"
+  | "retry_scheduled";
+
+export type LifecycleState =
+  | "DISCOVERED" | "NORMALIZED" | "FILTERED" | "SCORED" | "QUEUED" | "IN_PROGRESS" | "AUTHENTICATION_REQUIRED"
+  | "HUMAN_VERIFICATION_REQUIRED" | "FORM_ANALYSIS" | "FORM_COMPLETION" | "REVIEW_REQUIRED" | "READY_TO_SUBMIT"
+  | "SUBMITTED" | "VERIFIED" | "FAILED" | "RETRY_SCHEDULED" | "SKIPPED";
+
+export interface Overview {
+  discovered: number;
+  eligible: number;
+  verified: number;
+  in_progress: number;
+  awaiting_verification: number;
+  failed: number;
+  retry_scheduled: number;
+  review_queue: number;
+  dry_run_ready: number;
+  avg_match_score: number | null;
+  applications_last_24h: number;
+  applications_per_hour: number;
+  avg_application_s: number | null;
+  application_samples: number;
+  total_usd: number;
+  total_tokens: number;
+  usd_per_verified: number | null;
+  agent_alive: boolean;
+  uptime_s: number | null;
+  daily: Array<{ day: string } & Record<string, number | string>>;
+  live_submissions: boolean;
+  mode: string;
+  activity: string;
+  budget_usd: number;
+  today_usd: number;
+}
+
+export interface JobRow {
+  id: string;
+  company: string;
+  title: string;
+  location: string | null;
+  remote: number | null;
+  score: number | null;
+  posted_at: string | null;
+  discovered_at: string | null;
+  status: JobStatus;
+  lifecycle: LifecycleState | null;
+  ats: string | null;
+  apply_url: string | null;
+  url: string | null;
+  retry_count: number | null;
+  source: string;
+  matched: string[];
+  missing: string[];
+  rejections: string[];
+  priority: boolean;
+}
+
+export interface Page<T> {
+  total: number;
+  offset?: number;
+  limit?: number;
+  items: T[];
+  facets?: { status: Record<string, number>; ats: Record<string, number> };
+}
+
+export interface Explain {
+  components: Array<{ name: string; points: number; max: number }>;
+  matched: string[];
+  missing: string[];
+  closest_experience: string | null;
+  interest: string | null;
+  location: string | null;
+  rejections: string[];
+  priority: boolean;
+  notes: string[];
+}
+
+export interface Transition {
+  id: number;
+  ts: string;
+  job_id: string;
+  application_id: number | null;
+  kind: "status" | "checkpoint";
+  from_status: string | null;
+  to_status: string | null;
+  from_state: string | null;
+  to_state: string;
+  actor: string | null;
+  reason: string | null;
+}
+
+export interface ApplicationView {
+  id: number;
+  job_id: string;
+  status: string;
+  started_at: string;
+  finished_at: string | null;
+  attempt: number;
+  ats: string;
+  confirmation: string | null;
+  error: string | null;
+  dry_run: boolean;
+  checkpoint: string | null;
+  answers: Record<string, unknown>;
+  duration_s: number | null;
+  fields_completed: number;
+  screenshot_urls: string[];
+  receipt_url: string | null;
+}
+
+export interface Question {
+  id: number;
+  job_id: string;
+  question: string;
+  field_type: string;
+  options: string[];
+  reason: string;
+  answer: string | null;
+  status: string;
+}
+
+export interface Usage {
+  calls: number;
+  usd: number;
+  input_tokens: number;
+  output_tokens: number;
+  cached: number;
+  by_purpose: Record<string, { calls: number; usd: number }>;
+}
+
+export interface Job {
+  id: string;
+  company: string;
+  title: string;
+  location: string;
+  description: string;
+  apply_url: string;
+  url: string;
+  posted_at: string | null;
+  discovered_at: string;
+  ats: string;
+  status: JobStatus;
+  score: number | null;
+  explanation: string;
+  lifecycle: LifecycleState | "";
+  retry_count: number;
+  next_attempt_at: string | null;
+  flags: string[];
+}
+
+export interface JobDetail {
+  job: Job;
+  explain: Explain;
+  applications: ApplicationView[];
+  transitions: Transition[];
+  questions: Question[];
+  usage: Usage;
+  application?: ApplicationView;
+  application_transitions?: Transition[];
+}
+
+export interface PipelineData {
+  states: Array<{ state: LifecycleState; count: number; checkpoint: boolean }>;
+  edges: Array<{ from_state: string; to_state: string; n: number }>;
+  status_map: Record<string, LifecycleState>;
+}
+
+export interface AppRow {
+  id: number;
+  job_id: string;
+  status: string;
+  started_at: string;
+  finished_at: string | null;
+  attempt: number;
+  ats: string;
+  error: string | null;
+  dry_run: number | boolean;
+  checkpoint: string | null;
+  company: string | null;
+  title: string | null;
+  lifecycle: string | null;
+  score: number | null;
+  duration_s: number | null;
+}
+
+export interface AttentionJob {
+  id: string;
+  company: string;
+  title: string;
+  status: JobStatus;
+  lifecycle: string | null;
+  apply_url: string | null;
+  score: number | null;
+  retry_count: number | null;
+  next_attempt_at: string | null;
+  ats: string | null;
+  last_application?: ApplicationView | null;
+}
+
+export interface QuestionGroup {
+  job_id: string;
+  company: string;
+  title: string;
+  status: JobStatus;
+  questions: Array<{ id: number; question: string; field_type: string; options: string[]; reason: string; sensitive: boolean }>;
+}
+
+export interface Attention {
+  authentication: AttentionJob[];
+  verification: AttentionJob[];
+  questions: QuestionGroup[];
+  uncertain: AttentionJob[];
+  failed: AttentionJob[];
+  retries: AttentionJob[];
+  counts: Record<string, number>;
+}
+
+export interface EventRow {
+  id: number;
+  ts: string;
+  level: string;
+  agent: string;
+  job_id: string | null;
+  message: string;
+}
+
+export interface Analytics {
+  applications_over_time: Array<{ day: string } & Record<string, number | string>>;
+  by_role: Array<{ role: string; count: number }>;
+  by_company: Array<{ company: string; count: number }>;
+  score_distribution: Array<{ bin: string; eligible: number; ineligible: number }>;
+  outcomes: Array<{ status: string; count: number }>;
+  completion_times: Array<{ bin: string; count: number }>;
+  spend_over_time: Array<{ day: string; usd: number; calls: number; input: number; output: number }>;
+  tokens_by_model: Array<{ model: string; calls: number; input_tokens: number; output_tokens: number; usd: number }>;
+  cache: { hit_rate: number; by_purpose: Array<{ purpose: string; calls: number; usd: number; cache_hits: number }> };
+  by_platform: Array<{ platform: string; attempts: number; ok: number; needs_you: number; failed: number; avg_s: number | null; success_rate: number | null }>;
+  concurrency_benchmarks: Array<{ run: string; label: string; jobs: number; wall_s: number; apps_per_hour: number; peak_rss_mb: number }>;
+}
+
+export interface ConfigView {
+  settings: Record<string, Record<string, unknown>>;
+  readonly: { llm_provider: string; dashboard_host: string; config_path: string | null; forced: Record<string, unknown> };
+  live: boolean;
+  live_gate: string[];
+  live_phrase: string;
+}
+
+export interface Profile {
+  profile: {
+    personal: { first_name: string; last_name: string; email: string; phone: string; current_location: string; links: Record<string, string> };
+    work_authorization: Record<string, boolean | null>;
+    eeo: Record<string, unknown>;
+    education: Array<{ school: string; degree: string; major: string; grad_year: number | null; gpa: string | null; current: boolean; coursework: string[] }>;
+    experience: Array<{ title: string; company: string; start: string; end: string; bullets: string[] }>;
+    projects: Array<{ name: string; tech: string[]; dates: string; url: string; bullets: string[] }>;
+    skills: Record<string, string[]>;
+    interests: string[];
+    summary: string;
+    preferences: Record<string, unknown>;
+    answers: Array<{ q: string; a: string }>;
+  };
+  editable: string[];
+  resume: { exists: boolean; name: string; bytes: number; modified: number | null };
+  kb: Array<{ qkey: string; question: string; answer: string; source: string; updated_at: string }>;
+  invalidated?: Record<string, number>;
+}
