@@ -14,6 +14,7 @@ import os
 import tempfile
 from collections.abc import AsyncIterator
 from pathlib import Path
+from typing import Any
 
 
 class AsyncBrowserManager:
@@ -23,8 +24,8 @@ class AsyncBrowserManager:
         self.headless = headless
         self.timeout_ms = timeout_ms
         self.block_media = block_media
-        self._pw = None
-        self._browser = None
+        self._pw: Any = None  # playwright.async_api.Playwright, started lazily
+        self._browser: Any = None
         self._start_lock = asyncio.Lock()
         self._state_lock = asyncio.Lock()
         self.contexts_opened = 0

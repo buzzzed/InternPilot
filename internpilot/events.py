@@ -160,7 +160,7 @@ class Redactor:
 _SENSITIVE_KEY = re.compile(r"(?i)password|passwd|secret|token|cookie|api[_-]?key|authorization|credential")
 
 
-def profile_secrets(profile) -> list[str]:  # noqa: ANN001 - CandidateProfile, kept loose to avoid an import cycle
+def profile_secrets(profile: Any) -> list[str]:  # CandidateProfile, kept loose to avoid an import cycle
     """The candidate's contact details and street address: never shown in logs or events."""
     if profile is None:
         return []
@@ -210,7 +210,7 @@ class Subscriber:
 class EventDispatcher:
     REPLAY_LIMIT = 1000
 
-    def __init__(self, db, redactor: Redactor, metrics: Callable[[int], MetricsEvent] | None = None,  # noqa: ANN001
+    def __init__(self, db: Any, redactor: Redactor, metrics: Callable[[int], MetricsEvent] | None = None,  # noqa: ANN001
                  poll_s: float = 1.0, metrics_s: float = 2.0, buffer: int = 2000, client_queue: int = 500):
         self.db = db
         self.redactor = redactor
@@ -252,7 +252,7 @@ class EventDispatcher:
     def _reset(self, cursor: tuple[int, int]) -> None:
         """Start tailing from `cursor`; everything at or below it counts as already delivered."""
         self.cursor = cursor
-        for seen, top in zip(self._seen, cursor):
+        for seen, top in zip(self._seen, cursor, strict=True):
             seen.clear()
             seen.extend(range(max(1, top - self.OVERLAP + 1), top + 1))
 
@@ -317,7 +317,7 @@ class EventDispatcher:
         while True:
             try:
                 await asyncio.wait_for(self._wake.wait(), timeout=self.poll_s)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 pass
             self._wake.clear()
             if not self.subs:

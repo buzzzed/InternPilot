@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextlib
 import json
 from pathlib import Path
+from typing import Any
 
 KEYRING_SERVICE = "InternPilot"
 
@@ -18,8 +19,8 @@ class BrowserManager:
         self.storage_state = Path(storage_state)
         self.headless = headless
         self.timeout_ms = timeout_ms
-        self._pw = None
-        self._browser = None
+        self._pw: Any = None  # playwright.sync_api.Playwright, started lazily
+        self._browser: Any = None
 
     def start(self) -> None:
         if self._browser:

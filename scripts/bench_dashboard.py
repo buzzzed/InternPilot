@@ -80,8 +80,7 @@ def serve(data_dir: str, db: str, port: int, counter: str) -> None:
 
 def seed(s, n_jobs: int) -> dict:
     from internpilot.db import Database
-    from internpilot.models import Application, AppStatus, Job, JobStatus
-    from internpilot.models import utcnow
+    from internpilot.models import Application, AppStatus, Job, JobStatus, utcnow
 
     db = Database(s.db_path)
     rnd = random.Random(7)
@@ -168,7 +167,7 @@ def phase(name, proc, counter, base, cookies, clients: int, seconds: float, writ
         time.sleep(2.5)  # let the last poll deliver what was written just before the writer stopped
     out = {"phase": name, "clients": clients, "seconds": seconds, **m}
     if cs:
-        out["stream_bytes_per_s_per_client"] = round(statistics.mean(b - a for a, b in zip(b0, b1)) / seconds, 1)
+        out["stream_bytes_per_s_per_client"] = round(statistics.mean(b - a for a, b in zip(b0, b1, strict=False)) / seconds, 1)
         if writer:
             out["delivered_min_per_client"] = min(len(c.latencies) for c in cs)
         lat = sorted(x for c in cs for x in c.latencies)

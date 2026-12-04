@@ -74,10 +74,10 @@ class VerificationAgent:
             return Verdict("success", m.group(1) if m else None, s.group(0) if s else url)
         if captcha:
             return Verdict("captcha", detail="verification challenge after submit")
-        if EXPIRED_RX.search(text[:3000]):
-            return Verdict("expired", detail=EXPIRED_RX.search(text[:3000]).group(0))
-        if form_still_present and ERROR_RX.search(text):
-            return Verdict("validation_error", detail=ERROR_RX.search(text).group(0))
+        if m := EXPIRED_RX.search(text[:3000]):
+            return Verdict("expired", detail=m.group(0))
+        if form_still_present and (m := ERROR_RX.search(text)):
+            return Verdict("validation_error", detail=m.group(0))
         return Verdict("unknown", detail=text[:200])
 
     async def save_receipt(self, page, app_id: int, label: str = "receipt") -> tuple[str, str]:

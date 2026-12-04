@@ -119,7 +119,7 @@ class Settings(BaseModel):
     config_path: str | None = Field(default=None, exclude=True)
     forced: dict[str, object] = Field(default_factory=dict, exclude=True)
 
-    def apply_forced(self) -> "Settings":
+    def apply_forced(self) -> Settings:
         if self.forced.get("dry_run"):
             self.application.dry_run = True
         if self.forced.get("llm_off"):

@@ -1,0 +1,37 @@
+# docker compose up            -> agent + dashboard on SQLite in ./data
+# docker compose --profile postgres up   -> the same on PostgreSQL (a local container; data in a named volume)
+#
+# Personal files stay on the host in ./data and ./config.yaml (mounted, never copied into the image).
+# The dashboard is published on the host's loopback only.
+services:
+  internpilot:
+    build: .
+    init: true                       # forwards SIGTERM so `docker compose stop` shuts the agent down cleanly
+    stop_grace_period: 60s           # time for in-flight applications to wind down
+    ports: ["127.0.0.1:8765:8765"]
+    volumes:
+      - ./data:/app/data
+      - ./config.yaml:/app/config.yaml:ro
+    environment:
+      INTERNPILOT_LOG_FORMAT: json
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      INTERNPILOT_DATABASE_URL: ${INTERNPILOT_DATABASE_URL:-}
+    shm_size: 1gb                    # Chromium needs more than Docker's 64 MB default /dev/shm
+    mem_limit: 3g
+    restart: unless-stopped
+
+  postgres:
+    profiles: ["postgres"]
+    image: postgres:17
+    environment:
+      POSTGRES_USER: internpilot
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-internpilot}
+      POSTGRES_DB: internpilot
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U internpilot"]
+      interval: 5s
+      retries: 10
+
+volumes:
+  pgdata:

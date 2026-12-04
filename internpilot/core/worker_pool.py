@@ -156,7 +156,7 @@ class WorkerPool:
                     self.stats.crashed += 1
                     self.db.log(f"worker {idx} crashed on {job.company}: {type(e).__name__}: {e}", "workers", "error",
                                 job.id)
-                    if self.db.get_job(job.id) and self.db.get_job(job.id).status == JobStatus.APPLYING:
+                    if (cur := self.db.get_job(job.id)) and cur.status == JobStatus.APPLYING:
                         self.db.set_job_status(job.id, JobStatus.FAILED)
                 finally:
                     self.stats.busy -= 1

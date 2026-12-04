@@ -1,0 +1,539 @@
+"""InternPilot command line: ``python -m internpilot <command>`` (or ``./run.sh``, which also sets things up).
+
+  start                 the whole system: agent (continuous) + dashboard; builds the dashboard if needed  [default]
+  run --once            one discover/score/apply cycle, then exit
+  discover              discover and score only; never applies
+  dashboard             the dashboard only (the agent can run in another process)
+  status                mode, heartbeat, dry-run flag and job counts
+  pause | resume        pause or resume a running agent (takes effect within ~2 s)
+  stop                  emergency stop: in-flight applications abort before their next step; the process stays up
+  shutdown              ask a running agent process to exit
+  doctor                check the environment (Python, browser, dashboard build, database, profile, LLM key)
+  demo                  synthetic end-to-end demo against simulated portals (no personal data, no real sites)
+  apply JOB_ID [--live] fill one application (dry run unless --live)
+  assist [JOB_ID]       fill + submit in a visible browser; you finish the CAPTCHA/emailed code
+  login URL             open a browser, sign in yourself, save the session
+  set-credential DOMAIN store a portal login in the OS keychain
+  import-json FILE      import postings from a JSON list
+  recheck               re-apply eligibility rules to queued jobs (no applying)
+
+The pre-v2 flag style (``python main.py --autonomous``, ``--once``, ``--demo`` ...) still works.
+Real submissions stay off unless config.yaml sets ``application.dry_run: false``; ``--dry-run`` forces them off.
+"""
+from __future__ import annotations
+
+import argparse
+import contextlib
+import getpass
+import logging
+import os
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import uvicorn
+
+from .config import Settings, load_settings
+from .container import build
+from .logjson import set_redactor, setup_logging
+
+log = logging.getLogger("internpilot.cli")
+ROOT = Path(__file__).resolve().parent.parent
+WEB = ROOT / "web"
+DIST = Path(__file__).parent / "dashboard" / "static" / "dist"
+
+
+# ------------------------------------------------------------------ helpers
+def _free_port() -> int:
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = int(s.getsockname()[1])
+    s.close()
+    return port
+
+
+def serve_dashboard(c: Any, background: bool = True) -> uvicorn.Server:
+    from .dashboard.app import create_app
+
+    cfg = uvicorn.Config(create_app(c), host=c.settings.dashboard_host, port=c.settings.dashboard_port,
+                         log_level="warning", log_config=None)
+    server = uvicorn.Server(cfg)
+    if not background:
+        print(f"Dashboard: http://{c.settings.dashboard_host}:{c.settings.dashboard_port}", flush=True)
+        server.run()
+        return server
+    threading.Thread(target=server.run, name="dashboard", daemon=True).start()
+    for _ in range(100):
+        if server.started:
+            break
+        time.sleep(0.05)
+    print(f"Dashboard: http://{c.settings.dashboard_host}:{c.settings.dashboard_port}", flush=True)
+    return server
+
+
+def start_sim_portal() -> str:
+    from sim_portal.app import app as sim_app
+
+    port = _free_port()
+    server = uvicorn.Server(uvicorn.Config(sim_app, host="127.0.0.1", port=port, log_level="warning", log_config=None))
+    threading.Thread(target=server.run, daemon=True).start()
+    for _ in range(100):
+        if server.started:
+            break
+        time.sleep(0.05)
+    return f"http://127.0.0.1:{port}"
+
+
+def demo_settings(base: str, data_dir: Path) -> Settings:
+    from .pdfutil import write_minimal_pdf
+
+    data_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copy(ROOT / "profiles" / "example_profile.yaml", data_dir / "profile.yaml")
+    write_minimal_pdf(data_dir / "resume.pdf", "Alex Rivera - synthetic resume")
+    s = Settings(data_dir=str(data_dir), profile_path=str(data_dir / "profile.yaml"),
+                 db_path=str(data_dir / "demo.db"))
+    s.discovery.fixture_url = f"{base}/api/jobs"
+    s.discovery.interval_minutes = 10
+    s.application.resume_path = str(data_dir / "resume.pdf")
+    s.application.auto_submit = True     # submissions only ever reach the local simulated portal
+    s.application.dry_run = False
+    s.application.min_seconds_between = 0
+    s.llm.provider = "none"
+    return s
+
+
+def dashboard_stale() -> bool:
+    """True when the built dashboard is missing or older than its sources."""
+    index = DIST / "index.html"
+    if not index.exists():
+        return True
+    if not (WEB / "src").exists():
+        return False  # an installed copy without sources: whatever was built is what there is
+    built = index.stat().st_mtime
+    srcs = [WEB / "index.html", WEB / "package-lock.json", WEB / "vite.config.ts", *(WEB / "src").rglob("*")]
+    return any(p.is_file() and p.stat().st_mtime > built for p in srcs)
+
+
+def ensure_dashboard(force: bool = False) -> str:
+    """Build the React dashboard if it is missing or out of date. Returns what happened, for the log."""
+    if not force and not dashboard_stale():
+        return "up to date"
+    npm = shutil.which("npm")
+    if npm is None or not (WEB / "package.json").exists():
+        return "not built (Node.js/npm not found); the API works and the page explains how to build it"
+    if not (WEB / "node_modules").exists():
+        subprocess.run([npm, "ci", "--no-audit", "--no-fund"], cwd=WEB, check=True)
+    subprocess.run([npm, "run", "build"], cwd=WEB, check=True)
+    return "built"
+
+
+@contextlib.contextmanager
+def agent_lock(data_dir: Path) -> Iterator[None]:
+    """One agent process per data directory. The OS drops the lock if the process dies, so a crash never leaves
+    a stale lock behind (unlike a PID file)."""
+    import fcntl
+
+    data_dir.mkdir(parents=True, exist_ok=True)
+    f = open(data_dir / "agent.lock", "a+")  # noqa: SIM115 - held for the life of the process
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.close()
+        raise SystemExit(f"Another InternPilot agent is already running on {data_dir} "
+                         "(stop it first, or use `python -m internpilot status`).") from None
+    f.seek(0)
+    f.truncate()
+    f.write(f"{os.getpid()}\n")
+    f.flush()
+    try:
+        yield
+    finally:
+        with contextlib.suppress(OSError):
+            fcntl.flock(f, fcntl.LOCK_UN)
+        f.close()
+
+
+def _graceful_sigterm() -> None:
+    """SIGTERM (docker stop, launchd, kill) unwinds like Ctrl+C so in-flight state is cleaned up."""
+    def handler(signum: int, frame: object) -> None:
+        raise KeyboardInterrupt
+
+    if threading.current_thread() is threading.main_thread():
+        signal.signal(signal.SIGTERM, handler)
+
+
+def _settings(args: argparse.Namespace) -> Settings:
+    s = load_settings(args.config)
+    if getattr(args, "dry_run", False):
+        s.forced["dry_run"] = True
+    if getattr(args, "no_llm", False):
+        s.forced["llm_off"] = True
+    s.apply_forced()
+    return s
+
+
+def _need_profile(s: Settings) -> bool:
+    if Path(s.profile_path).exists():
+        return True
+    print(f"No profile at {s.profile_path}. Copy profiles/example_profile.yaml there and edit it.")
+    return False
+
+
+def _build(s: Settings, **kw: Any) -> Any:
+    c = build(s, **kw)
+    with contextlib.suppress(Exception):
+        from .events import Redactor, profile_secrets
+
+        set_redactor(Redactor(profile_secrets(c.profile.p)))
+    return c
+
+
+def _run_agent(c: Any, s: Settings, dashboard: bool, once: bool) -> int:
+    mode = "DRY RUN (nothing is submitted)" if c.settings.application.dry_run else "LIVE SUBMISSIONS ENABLED"
+    log.info("InternPilot starting: %s; data in %s", mode, s.data_path)
+    if dashboard:
+        serve_dashboard(c)
+    if once:
+        try:
+            print(c.supervisor.run_cycle())
+        finally:
+            c.browser.stop()
+        return 0
+    if s.stop_file.exists():
+        s.stop_file.unlink()
+    c.supervisor.set_mode("running")
+    try:
+        c.supervisor.run_forever()
+    except KeyboardInterrupt:
+        print("Stopping…", flush=True)
+    finally:
+        c.browser.stop()
+        log.info("InternPilot stopped")
+    return 0
+
+
+# ------------------------------------------------------------------ commands
+def cmd_start(args: argparse.Namespace) -> int:
+    s = _settings(args)
+    if not _need_profile(s):
+        return 2
+    if not args.no_dashboard and not args.skip_build:
+        try:
+            log.info("Dashboard: %s", ensure_dashboard())
+        except subprocess.CalledProcessError as e:
+            log.warning("Dashboard build failed (%s); continuing with the API only", e)
+    with agent_lock(s.data_path):
+        c = _build(s)
+        if args.open and not args.no_dashboard:
+            import webbrowser
+
+            threading.Timer(1.5, webbrowser.open,
+                            args=(f"http://{s.dashboard_host}:{s.dashboard_port}",)).start()
+        return _run_agent(c, s, dashboard=not args.no_dashboard, once=args.once)
+
+
+def cmd_discover(args: argparse.Namespace) -> int:
+    s = _settings(args)
+    if not _need_profile(s):
+        return 2
+    c = _build(s)
+    print(c.supervisor.run_cycle(apply=False))
+    return 0
+
+
+def cmd_dashboard(args: argparse.Namespace) -> int:
+    s = _settings(args)
+    if not _need_profile(s):
+        return 2
+    if not args.skip_build:
+        with contextlib.suppress(subprocess.CalledProcessError):
+            log.info("Dashboard: %s", ensure_dashboard())
+    serve_dashboard(_build(s), background=False)
+    return 0
+
+
+def _db(s: Settings) -> Any:
+    from .db import Database
+
+    return Database(s.db_path)
+
+
+def cmd_status(args: argparse.Namespace) -> int:
+    s = _settings(args)
+    db = _db(s)
+    beat = db.get_state("agent_heartbeat")
+    age = time.time() - float(beat) if beat else None
+    mode = "stopped" if s.stop_file.exists() else (db.get_state("mode") or "running")
+    alive = age is not None and age < 30
+    print(f"Agent:      {'running' if alive else 'not running'}"
+          + (f" (heartbeat {age:.0f}s ago)" if age is not None else ""))
+    print(f"Mode:       {mode}{' (in-flight halt requested)' if db.get_state('halt_inflight') == '1' else ''}")
+    print(f"Activity:   {db.get_state('activity') or '-'}")
+    print(f"Submission: {'DRY RUN' if s.application.dry_run else 'LIVE'}"
+          f"{' / auto-submit on' if s.application.auto_submit else ''}")
+    print(f"Database:   {s.db_path if '://' not in s.db_path else s.db_path.split('@')[-1]}")
+    counts = db.job_counts()
+    print("Jobs:       " + (", ".join(f"{k} {v}" for k, v in sorted(counts.items(), key=lambda kv: -kv[1])) or "none"))
+    return 0
+
+
+def _set_mode(args: argparse.Namespace, mode: str) -> int:
+    s = _settings(args)
+    db = _db(s)
+    if mode == "stopped":
+        db.set_state("halt_inflight", "1")
+        db.log("EMERGENCY STOP: command line", "supervisor", "warn")
+    elif mode == "running":
+        if s.stop_file.exists():
+            s.stop_file.unlink()
+        db.set_state("halt_inflight", "0")
+        db.log("Agent running (command line)", "supervisor")
+    else:
+        db.log(f"Agent {mode} (command line)", "supervisor")
+    db.set_state("mode", mode)
+    print(f"Mode set to {mode}; a running agent picks it up within ~2 s.")
+    return 0
+
+
+def cmd_shutdown(args: argparse.Namespace) -> int:
+    s = _settings(args)
+    s.stop_file.write_text("stop requested\n")
+    print(f"Stop file written: {s.stop_file} (the agent process exits at its next check)")
+    return 0
+
+
+def cmd_doctor(args: argparse.Namespace) -> int:
+    s = _settings(args)
+    ok = True
+
+    def check(name: str, good: bool, detail: str = "", fatal: bool = True) -> None:
+        nonlocal ok
+        ok = ok and (good or not fatal)
+        print(f"  [{'ok' if good else ('!!' if fatal else '--')}] {name}{': ' + detail if detail else ''}")
+
+    print("InternPilot doctor")
+    check("Python", sys.version_info >= (3, 11), sys.version.split()[0])
+    try:
+        from playwright.sync_api import sync_playwright
+
+        with sync_playwright() as p:
+            exe = Path(p.chromium.executable_path)
+        check("Chromium for Playwright", exe.exists(), str(exe) if exe.exists() else "run: playwright install chromium")
+    except Exception as e:  # noqa: BLE001
+        check("Chromium for Playwright", False, f"{type(e).__name__}: {e}")
+    stale = dashboard_stale()
+    check("Dashboard build", not stale, "up to date" if not stale else
+          ("will be built by `start`" if shutil.which("npm") else "Node.js not found: API only"), fatal=False)
+    try:
+        db = _db(s)
+        check("Database", True, f"{db.dialect}, {db.job_count()} jobs")
+    except Exception as e:  # noqa: BLE001
+        check("Database", False, f"{type(e).__name__}: {e}")
+    check("Profile", Path(s.profile_path).exists(), s.profile_path)
+    check("Resume", bool(s.application.resume_path) and Path(s.application.resume_path).exists(),
+          s.application.resume_path or "not set", fatal=False)
+    has_key = bool(os.environ.get("ANTHROPIC_API_KEY"))
+    check("Anthropic API key", has_key or s.llm.provider == "none",
+          "found" if has_key else "not set: deterministic rules only", fatal=False)
+    check("Submission mode", True, "DRY RUN" if s.application.dry_run else "LIVE (real applications are submitted)")
+    return 0 if ok else 1
+
+
+def cmd_demo(args: argparse.Namespace) -> int:
+    base = start_sim_portal()
+    data_dir = Path(tempfile.mkdtemp(prefix="internpilot-demo-"))
+    s = demo_settings(base, data_dir)
+    c = build(s)
+    if not args.no_dashboard:
+        serve_dashboard(c)
+    print(f"Simulated portals: {base}   (data: {data_dir})")
+    out = c.supervisor.run_cycle()
+    print("Cycle result:", out)
+    if args.no_dashboard:
+        c.browser.stop()
+        return 0
+    print("Demo finished one cycle. Dashboard stays up; Ctrl+C to exit.")
+    try:
+        while True:
+            time.sleep(1)
+    except KeyboardInterrupt:
+        return 0
+
+
+def cmd_apply(args: argparse.Namespace) -> int:
+    s = _settings(args)
+    if not _need_profile(s):
+        return 2
+    c = _build(s)
+    job = c.db.get_job(args.job_id)
+    if not job:
+        print("Unknown job id")
+        return 2
+    try:
+        app = c.application.apply(job, submit=bool(args.live and not args.dry_run))
+        print(app.status.value, app.error or app.confirmation or "", app.screenshots[-1:] if app.screenshots else "")
+    finally:
+        c.browser.stop()
+    return 0
+
+
+def cmd_assist(args: argparse.Namespace) -> int:
+    from .models import JobStatus
+
+    s = _settings(args)
+    if not _need_profile(s):
+        return 2
+    c = _build(s)
+    ids = [args.job_id] if args.job_id else \
+        [j.id for j in c.db.list_jobs(status=JobStatus.NEEDS_HUMAN.value, limit=100)]
+    if not ids:
+        print("Nothing is waiting on a verification step.")
+    for jid in ids:
+        job = c.db.get_job(jid)
+        if not job:
+            print(f"No job {jid}")
+            continue
+        print(f"\n▶ {job.company}: {job.title}\n  A browser window will open, fill the form and click Submit. Then YOU:"
+              f" enter the emailed code or solve the CAPTCHA (and submit again if asked). Waiting up to "
+              f"{s.application.human_wait_minutes} min…")
+        c.human_session(jid)
+        after = c.db.get_job(jid)
+        print("  →", after.status.value if after else "removed")
+    return 0
+
+
+def cmd_login(args: argparse.Namespace) -> int:
+    from .browser import BrowserManager
+
+    s = _settings(args)
+    bm = BrowserManager(s.storage_state_path, headless=False)
+    ctx = bm.new_context()
+    page = ctx.new_page()
+    page.goto(args.url)
+    input("Sign in in the browser window, then press Enter here to save the session… ")
+    bm.save_state(ctx)
+    bm.stop()
+    print(f"Session saved to {s.storage_state_path}")
+    return 0
+
+
+def cmd_set_credential(args: argparse.Namespace) -> int:
+    from .browser import set_credential
+
+    user = input(f"Username/email for {args.domain}: ")
+    pw = getpass.getpass("Password (stored in your OS keychain): ")
+    set_credential(args.domain, user, pw)
+    print("Saved to keychain.")
+    return 0
+
+
+def cmd_import_json(args: argparse.Namespace) -> int:
+    from .sources.other import JSONImportSource
+
+    s = _settings(args)
+    if not _need_profile(s):
+        return 2
+    c = _build(s)
+    n = sum(1 for j in JSONImportSource(args.file).fetch() if c.discovery.ingest(j) == "new")
+    print(f"Imported {n} new postings")
+    c.matching.score_pending()
+    return 0
+
+
+def cmd_recheck(args: argparse.Namespace) -> int:
+    s = _settings(args)
+    c = _build(s, llm=None)
+    print(c.matching.recheck_queued())
+    return 0
+
+
+# ------------------------------------------------------------------ parsing
+def _common(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--config", default=None, help="config file (default: $INTERNPILOT_CONFIG or ./config.yaml)")
+    p.add_argument("--dry-run", action="store_true", help="force dry run (never submit)")
+    p.add_argument("--no-llm", action="store_true", help="deterministic rules only; no API calls")
+    p.add_argument("--log-json", action="store_true", help="JSON log lines on the console")
+    p.add_argument("--log-level", default=os.environ.get("INTERNPILOT_LOG_LEVEL", "INFO"))
+
+
+def parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(prog="internpilot", description="InternPilot autonomous internship agent")
+    sub = ap.add_subparsers(dest="command")
+
+    def add(name: str, fn: Any, help_: str) -> argparse.ArgumentParser:
+        p = sub.add_parser(name, help=help_)
+        _common(p)
+        p.set_defaults(fn=fn)
+        return p
+
+    for name in ("start", "run"):
+        p = add(name, cmd_start, "agent + dashboard" if name == "start" else "the agent (same as start)")
+        p.add_argument("--once", action="store_true", help="one cycle, then exit")
+        p.add_argument("--no-dashboard", action="store_true")
+        p.add_argument("--skip-build", action="store_true", help="do not build the dashboard even if out of date")
+        p.add_argument("--open", action="store_true", help="open the dashboard in a browser")
+    add("discover", cmd_discover, "discover and score only")
+    add("dashboard", cmd_dashboard, "dashboard only").add_argument("--skip-build", action="store_true")
+    add("status", cmd_status, "show the agent's state")
+    add("pause", lambda a: _set_mode(a, "paused"), "pause a running agent")
+    add("resume", lambda a: _set_mode(a, "running"), "resume a paused or stopped agent")
+    add("stop", lambda a: _set_mode(a, "stopped"), "emergency stop (process stays up)")
+    add("shutdown", cmd_shutdown, "ask a running agent process to exit")
+    add("doctor", cmd_doctor, "check the environment")
+    add("demo", cmd_demo, "synthetic demo against simulated portals").add_argument("--no-dashboard",
+                                                                                   action="store_true")
+    p = add("apply", cmd_apply, "fill one application")
+    p.add_argument("job_id")
+    p.add_argument("--live", action="store_true", help="actually submit")
+    add("assist", cmd_assist, "guided submission in a visible browser").add_argument("job_id", nargs="?")
+    add("login", cmd_login, "sign in to a portal and save the session").add_argument("url")
+    add("set-credential", cmd_set_credential, "store a portal login in the OS keychain").add_argument("domain")
+    add("import-json", cmd_import_json, "import postings from a JSON list").add_argument("file")
+    add("recheck", cmd_recheck, "re-apply eligibility rules to queued jobs")
+    return ap
+
+
+LEGACY = {"--autonomous": ["start"], "--once": ["start", "--once"], "--dashboard": ["dashboard"],
+          "--demo": ["demo"], "--stop": ["shutdown"], "--recheck": ["recheck"]}
+LEGACY_ARG = {"--apply": "apply", "--login": "login", "--set-credential": "set-credential",
+              "--import-json": "import-json"}
+
+
+def translate_legacy(argv: list[str]) -> list[str]:
+    """Map the pre-v2 flag style (`main.py --autonomous --no-dashboard`) onto subcommands."""
+    for i, a in enumerate(argv):
+        if a in LEGACY:
+            return [*LEGACY[a], *argv[:i], *argv[i + 1:]]
+        if a in LEGACY_ARG and i + 1 < len(argv):
+            return [LEGACY_ARG[a], argv[i + 1], *argv[:i], *argv[i + 2:]]
+        if a == "--assist":
+            nxt = argv[i + 1] if i + 1 < len(argv) and not argv[i + 1].startswith("-") else None
+            return ["assist", *([nxt] if nxt else []), *argv[:i], *argv[i + (2 if nxt else 1):]]
+    return ["start", *argv]
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] not in ("-h", "--help") and argv[0].startswith("--"):
+        argv = translate_legacy(argv)
+    if not argv:
+        argv = ["start"]
+    args = parser().parse_args(argv)
+    if not getattr(args, "fn", None):
+        parser().print_help()
+        return 2
+    data_dir = None
+    if args.command in {"start", "run", "discover", "dashboard", "apply", "assist"}:
+        with contextlib.suppress(Exception):
+            data_dir = load_settings(args.config).data_path / "logs"
+    setup_logging(args.log_level, json_console=True if args.log_json else None, log_dir=data_dir)
+    _graceful_sigterm()
+    return int(args.fn(args) or 0)

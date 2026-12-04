@@ -38,7 +38,7 @@ def copy_database(src_path: str, dst_path: str) -> dict[str, tuple[int, int]]:
                                f"COALESCE(MAX(id), 1), MAX(id) IS NOT NULL) FROM {t.name}"))
     with src.engine.connect() as s, dst.engine.connect() as d:
         for t in metadata.sorted_tables:
-            n = lambda c: c.execute(select(func.count()).select_from(t)).scalar()  # noqa: E731
+            n = lambda c, t=t: c.execute(select(func.count()).select_from(t)).scalar()  # noqa: E731
             out[t.name] = (n(s), n(d))
     src.close()
     dst.close()

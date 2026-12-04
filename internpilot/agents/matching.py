@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field
 
 from ..config import Settings
 from ..db import Database
-from ..embeddings import SYNONYMS, SemanticEmbedder, get_embedder, similarity
+from ..embeddings import SemanticEmbedder, get_embedder, similarity
 from ..llm import CURRENT_JOB, LLMUnavailable
 from ..models import Job, JobStatus, norm_company, norm_title
 from ..rag.compress import requirements_excerpt
@@ -175,7 +175,7 @@ class MatchingAgent:
         self.embedder = get_embedder(settings.matching.embedder, db)
         self.semantic = isinstance(self.embedder, SemanticEmbedder)
         self._exp_chunks = [c for c in profile.chunks if c.kind in {"experience", "project"}]
-        self._P = None  # profile chunk matrix (semantic), built lazily
+        self._P: np.ndarray | None = None  # profile chunk matrix (semantic), built lazily
         self._job_vecs: dict[str, np.ndarray] = {}
 
     # ------------------------------------------------------------ semantic stage
@@ -195,7 +195,7 @@ class MatchingAgent:
         todo = [j for j in jobs if j.id not in self._job_vecs]
         if todo:
             V = self.embedder.embed_many([self.job_text(j) for j in todo])
-            self._job_vecs.update({j.id: v for j, v in zip(todo, V)})
+            self._job_vecs.update({j.id: v for j, v in zip(todo, V, strict=True)})
 
     def _calibration(self) -> tuple[float, float]:
         """p10/p90 of the semantic signal over this user's own postings (no labels); cached in state."""

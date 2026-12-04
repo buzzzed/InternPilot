@@ -17,7 +17,7 @@ import os
 import re
 import threading
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 import numpy as np
 
@@ -66,7 +66,7 @@ def _tokens(text: str) -> list[str]:
         feats.append(w)
         if w in SYNONYMS:
             feats.append("syn:" + SYNONYMS[w])
-    feats += [f"{a}_{b}" for a, b in zip(words, words[1:])]
+    feats += [f"{a}_{b}" for a, b in zip(words, words[1:], strict=False)]
     return feats
 
 
@@ -76,6 +76,8 @@ class Embedder(Protocol):
     def embed(self, text: str) -> np.ndarray: ...
 
     def embed_many(self, texts: list[str]) -> np.ndarray: ...
+
+    def release(self) -> None: ...
 
 
 @functools.lru_cache(maxsize=200_000)
@@ -108,6 +110,9 @@ class HashingEmbedder:
     def embed_many(self, texts: list[str]) -> np.ndarray:
         return np.stack([self.embed(t) for t in texts]) if texts else np.zeros((0, self.dim), np.float32)
 
+    def release(self) -> None:
+        """Nothing to free: the hashing embedder holds no model."""
+
 
 class SemanticEmbedder:
     """Local sentence-transformer embeddings with a content-hash cache (see module docstring)."""
@@ -119,7 +124,7 @@ class SemanticEmbedder:
         self.db = db
         self.max_chars = max_chars
         self.cache_dir = cache_dir or os.path.expanduser("~/.cache/internpilot/models")
-        self._model = None
+        self._model: Any = None  # fastembed.TextEmbedding, loaded lazily
         self._lock = threading.Lock()
         self.hits = 0
         self.misses = 0
@@ -154,7 +159,7 @@ class SemanticEmbedder:
         if missing:
             vecs = list(self._load().embed([texts[i] for i in missing], batch_size=32))
             new = {}
-            for i, v in zip(missing, vecs):
+            for i, v in zip(missing, vecs, strict=True):
                 v = np.asarray(v, dtype=np.float32)
                 v /= float(np.linalg.norm(v)) or 1.0
                 found[keys[i]] = v

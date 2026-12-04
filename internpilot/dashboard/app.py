@@ -232,7 +232,7 @@ def create_app(container, poll_s: float = 1.0) -> FastAPI:  # noqa: ANN001
         else:
             raise HTTPException(400, "unknown action")
         db.log(f"User action '{a}' on {j.company}", "dashboard", job_id=job_id)
-        return {"ok": True, "status": db.get_job(job_id).status.value}  # type: ignore[union-attr]
+        return {"ok": True, "status": db.get_job(job_id).status.value}
 
     @app.post("/api/jobs/bulk")
     def bulk_action(body: BulkIn):
@@ -351,7 +351,7 @@ def create_app(container, poll_s: float = 1.0) -> FastAPI:  # noqa: ANN001
         m["config"] = {"workers": c.settings.application.workers,
                        "per_domain_concurrency": c.settings.application.per_domain_concurrency,
                        "min_seconds_between": c.settings.application.min_seconds_between}
-        m["stream"] = {**dispatcher.stats, "clients": len(dispatcher.subs), "cursor": "%d.%d" % dispatcher.cursor}
+        m["stream"] = {**dispatcher.stats, "clients": len(dispatcher.subs), "cursor": "{}.{}".format(*dispatcher.cursor)}
         return m
 
     cache: dict[str, Any] = {"key": None, "at": 0.0, "value": None}
@@ -383,7 +383,7 @@ def create_app(container, poll_s: float = 1.0) -> FastAPI:  # noqa: ANN001
                 while True:
                     try:
                         frame = await asyncio.wait_for(sub.queue.get(), timeout=15)
-                    except asyncio.TimeoutError:
+                    except TimeoutError:
                         if await request.is_disconnected():
                             return
                         yield ": keep-alive\n\n"

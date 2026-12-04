@@ -2,7 +2,6 @@
 import pytest
 from conftest import dashboard_client
 
-from internpilot.dashboard.app import create_app
 from internpilot.models import JobStatus
 
 pytestmark = pytest.mark.timeout(240)

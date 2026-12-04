@@ -4,6 +4,50 @@ on:
   pull_request:
 
 jobs:
+  lint:
+    # Static checks and dependency audit: fast, so they fail before the long suites.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: pip install -r requirements-dev.txt
+      - name: Ruff
+        run: ruff check .
+      - name: Mypy
+        run: mypy
+      - name: Python dependency audit
+        run: pip-audit -r requirements.txt --progress-spinner off
+      - name: npm audit (dashboard)
+        working-directory: web
+        run: npm ci --no-audit --no-fund && npm audit --audit-level=high
+
+  docker:
+    # The image builds, starts as a non-root user, and runs the synthetic demo end to end inside the container.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: docker build -t internpilot:ci .
+      - name: Smoke test (CLI, doctor, demo against simulated portals)
+        run: |
+          docker run --rm internpilot:ci python -m internpilot --help
+          docker run --rm internpilot:ci whoami | grep -x internpilot
+          docker run --rm internpilot:ci python -m internpilot doctor || true
+          docker run --rm --shm-size=1g internpilot:ci python -m internpilot demo --no-dashboard | tee demo.txt
+          grep -q "'submitted': " demo.txt
+      - name: Compose file is valid
+        run: touch config.yaml && docker compose config -q
+
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -25,7 +69,7 @@ jobs:
           npm run typecheck
           npm test
           npm run build
-      - run: pip install -r requirements.txt
+      - run: pip install -r requirements-dev.txt
       - run: python -m playwright install --with-deps chromium
       - name: Event types match the backend schemas
         run: python scripts/gen_ts_types.py --check
@@ -33,7 +77,11 @@ jobs:
         env:
           INTERNPILOT_LLM: none
           INTERNPILOT_SKIP_MODEL_TESTS: "1"
-        run: xvfb-run -a python -m pytest -q  # virtual display: assist mode opens a headed browser
+        # virtual display: assist mode opens a headed browser
+        run: xvfb-run -a python -m pytest -q --cov --cov-report=term --cov-report=json:coverage.json
+      - name: Coverage summary
+        if: always()
+        run: python -c "import json; t=json.load(open('coverage.json'))['totals']; print(f\"line coverage {t['percent_covered']:.1f}%\")"
 
   postgres:
     # The same suite against PostgreSQL: every test gets its own freshly migrated database.

@@ -176,7 +176,7 @@ def jobs_page(db, q: str | None = None, status: list[str] | None = None, lifecyc
     page_q = select(*LIST_COLS)
     if where is not None:
         count_q, page_q = count_q.where(where), page_q.where(where)
-    col = SORTS.get(sort, J.score)
+    col: Any = SORTS.get(sort, J.score)
     if sort == "company":
         col = func.lower(J.company)
         if db.dialect == "postgresql":
@@ -308,7 +308,7 @@ def attention(db) -> dict[str, Any]:  # noqa: ANN001
         g["questions"].append({"id": q["id"], "question": q["question"], "field_type": q["field_type"],
                                "options": json.loads(q["options"] or "[]"), "reason": q["reason"],
                                "sensitive": q["reason"] in {"sensitive", "attestation"}})
-    out = {
+    out: dict[str, Any] = {
         "authentication": by_status(JobStatus.NEEDS_LOGIN.value),
         "verification": by_status(JobStatus.NEEDS_HUMAN.value),
         "questions": list(groups.values()),
@@ -338,8 +338,8 @@ def recent_errors(db, redactor, limit: int = 30) -> list[dict]:  # noqa: ANN001
 
 # ------------------------------------------------------------------ analytics
 
-def _hist(values: list[float], edges: list[float], labels: list[str]) -> list[dict]:
-    out = [{"bin": lab, "count": 0} for lab in labels]
+def _hist(values: list[float] | list[int], edges: list[float] | list[int], labels: list[str]) -> list[dict]:
+    out: list[dict[str, Any]] = [{"bin": lab, "count": 0} for lab in labels]
     for v in values:
         for i in range(len(edges) - 1):
             if edges[i] <= v < edges[i + 1]:
@@ -371,7 +371,7 @@ def analytics(db, usage_summary: dict) -> dict[str, Any]:  # noqa: ANN001
     labels = [f"{e}" for e in range(0, 105, 5)]
     elig = _hist([r["score"] for r in scored if r["status"] not in NOT_ELIGIBLE], edges, labels)
     rej = _hist([r["score"] for r in scored if r["status"] in NOT_ELIGIBLE], edges, labels)
-    score_dist = [{"bin": e["bin"], "eligible": e["count"], "ineligible": r["count"]} for e, r in zip(elig, rej)]
+    score_dist = [{"bin": e["bin"], "eligible": e["count"], "ineligible": r["count"]} for e, r in zip(elig, rej, strict=True)]
 
     outcomes = {r["status"]: r["n"] for r in db._all(select(A.status, func.count().label("n")).group_by(A.status))}
     finished = db._all(select(A.started_at, A.finished_at, A.ats, A.status).where(A.finished_at.is_not(None))

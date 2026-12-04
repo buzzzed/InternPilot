@@ -8,7 +8,7 @@ from internpilot.agents.discovery import DiscoveryAgent
 from internpilot.agents.profile import Answer, choose_option
 from internpilot.agents.recovery import CircuitBreaker, PermanentError, TransientError, with_retries
 from internpilot.db import Database
-from internpilot.models import AppStatus, Application, Job, JobStatus, PendingQuestion, make_dedupe_key
+from internpilot.models import Application, AppStatus, Job, JobStatus, PendingQuestion, make_dedupe_key
 from internpilot.security import sanitize_untrusted, validate_generated_answer
 from internpilot.sources.base import canonical_url, detect_ats
 from internpilot.sources.public_boards import AshbySource, GreenhouseSource, LeverSource
@@ -118,7 +118,6 @@ def test_expired_detection(settings, db):
     a = Job(source="s", external_id="1", company="A", title="Intern A", location="X")
     b = Job(source="s", external_id="2", company="B", title="Intern B", location="Y")
     DiscoveryAgent(settings, db, [Src([a, b])]).run()
-    import sqlite3  # backdate last_seen so the stale check applies
     db._exec("UPDATE jobs SET last_seen_at='2000-01-01T00:00:00+00:00'")
     stats = DiscoveryAgent(settings, db, [Src([a])]).run()
     assert stats["expired"] == 1 and db.get_job(b.id).status == JobStatus.EXPIRED

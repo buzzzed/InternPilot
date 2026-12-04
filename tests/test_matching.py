@@ -173,8 +173,8 @@ def test_off_season_programs_rejected(m, title):
 
 
 def test_same_role_in_several_cities_applies_once(m, db):
-    jobs = [Job(source="t", company="Palantir", title="Software Engineer, Internship", location=l, description=GOOD,
-                apply_url=f"https://x/{i}") for i, l in enumerate(("New York, NY", "Atlanta, GA", "Omaha, NE"))]
+    jobs = [Job(source="t", company="Palantir", title="Software Engineer, Internship", location=loc, description=GOOD,
+                apply_url=f"https://x/{i}") for i, loc in enumerate(("New York, NY", "Atlanta, GA", "Omaha, NE"))]
     for j in jobs:
         m.apply_result(j, m.score(j))
     assert m.collapse_location_siblings() == 2

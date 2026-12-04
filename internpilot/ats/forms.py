@@ -8,9 +8,9 @@ from __future__ import annotations
 
 import asyncio
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
 
 from ..agents.profile import ALL_US_LOCATIONS, NON_US_LOCATION, Answer, ProfileAgent, choose_option
 from ..agents.responses import ResponseAgent
@@ -430,6 +430,7 @@ class FormFiller:
         if not opt:
             await page.keyboard.press("Escape")
             return None
+        assert opts is not None  # an option was chosen, so the menu was read
         await opts.nth(texts.index(opt)).click()
         await page.wait_for_timeout(150)
         return opt

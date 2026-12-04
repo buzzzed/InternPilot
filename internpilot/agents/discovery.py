@@ -47,7 +47,7 @@ class DiscoveryAgent:
                 continue
             try:
                 jobs = with_retries(src.fetch, attempts=3,
-                                    on_retry=lambda i, e, d: self.db.log(
+                                    on_retry=lambda i, e, d, scope=scope: self.db.log(  # type: ignore[misc]
                                         f"{scope}: retry {i} in {d:.0f}s ({e})", "discovery", "warn"))
                 self.breaker.success(scope)
             except Exception as e:  # noqa: BLE001 - one bad source never stops the run

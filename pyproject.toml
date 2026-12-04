@@ -1,0 +1,72 @@
+[project]
+name = "internpilot"
+version = "2.0.0"
+description = "Autonomous internship-application agent (local-first, dry run by default)"
+requires-python = ">=3.11"
+readme = "README.md"
+license = { file = "LICENSE" }
+
+[project.scripts]
+internpilot = "internpilot.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["internpilot*", "sim_portal*"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+extend-exclude = ["web", "data", "internpilot/dashboard/static"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = [
+    "E501",   # long lines are wrapped by hand; the formatter is not enforced on existing code
+    "B008",   # FastAPI's Depends()/File() defaults are the documented idiom
+    "UP017",  # datetime.timezone.utc reads fine
+    "UP042",  # (str, Enum) keeps str()/format behaviour the DB and templates rely on; StrEnum would change it
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["B011", "B017"]
+"internpilot/migrations/*" = ["E402", "I001", "E741"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["internpilot", "sim_portal"]
+
+[tool.mypy]
+python_version = "3.11"
+files = ["internpilot", "main.py"]
+ignore_missing_imports = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+check_untyped_defs = true
+no_implicit_optional = true
+
+# Known stub limitations, kept narrow: SQLAlchemy's Table() overloads, Row values typed Optional where the schema
+# guarantees NOT NULL, the Anthropic SDK's TypedDict params, and generated Alembic revisions.
+[[tool.mypy.overrides]]
+module = ["internpilot.schema"]
+disable_error_code = ["call-overload"]
+
+[[tool.mypy.overrides]]
+module = ["internpilot.db", "internpilot.agents.application"]
+disable_error_code = ["arg-type", "index", "assignment"]
+
+[[tool.mypy.overrides]]
+module = ["internpilot.llm"]
+disable_error_code = ["union-attr", "arg-type", "call-overload"]
+
+[[tool.mypy.overrides]]
+module = ["internpilot.migrations.*"]
+ignore_errors = true
+
+[[tool.mypy.overrides]]
+module = ["internpilot.events", "internpilot.cli", "internpilot.logjson", "internpilot.core.lifecycle", "internpilot.dashboard.metrics", "internpilot.dashboard.security"]
+disallow_untyped_defs = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.coverage.run]
+source = ["internpilot"]
+omit = ["internpilot/migrations/*"]

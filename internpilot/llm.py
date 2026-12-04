@@ -15,7 +15,7 @@ import contextvars
 import hashlib
 import logging
 import uuid
-from typing import TypeVar
+from typing import Any, TypeVar
 
 from pydantic import BaseModel
 
@@ -199,7 +199,7 @@ class FakeLLM:
         if not self._available:
             raise LLMUnavailable("fake unavailable")
         fields = schema.model_fields
-        data = {}
+        data: dict[str, Any] = {}
         for name, f in fields.items():
             ann = str(f.annotation)
             if "bool" in ann:

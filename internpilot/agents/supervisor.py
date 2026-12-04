@@ -14,10 +14,10 @@ import time
 from collections.abc import Callable
 
 from ..config import Settings
+from ..core.worker_pool import WorkerPool
 from ..db import Database
 from ..models import JobStatus
 from ..notify import notify
-from ..core.worker_pool import WorkerPool
 from .application import ApplicationAgent
 from .discovery import DiscoveryAgent
 from .matching import MatchingAgent
@@ -37,7 +37,7 @@ class Supervisor:
         self.human_runner = human_runner
         self.sleep = sleep
         self._wake = threading.Event()
-        self.reloader: Callable[[], None] | None = None  # re-reads config/profile edited from the dashboard
+        self.reloader: Callable[[], object] | None = None  # re-reads config/profile edited from the dashboard
         self._last_beat = 0.0
         if self.db.get_state("mode") is None:
             self.db.set_state("mode", "running")

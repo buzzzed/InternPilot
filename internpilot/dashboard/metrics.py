@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import os
 import time
+from typing import Any
 
 import psutil
 from sqlalchemy import func, select
@@ -19,7 +20,7 @@ BROWSER_NAMES = ("chrome", "chromium", "headless_shell")
 
 
 class MetricsSampler:
-    def __init__(self, container):  # noqa: ANN001
+    def __init__(self, container: Any) -> None:
         self.c = container
         self._procs: dict[int, psutil.Process] = {}
         self._self = psutil.Process(os.getpid())
@@ -72,7 +73,8 @@ class MetricsSampler:
             r.browser_rss_mb = round(r.browser_rss_mb, 1)
             r.browser_cpu_percent = round(r.browser_cpu_percent, 1)
         except psutil.Error:
-            self._procs.pop(pid, None)
+            if pid is not None:
+                self._procs.pop(pid, None)
         return r
 
     def workers(self) -> WorkersSnapshot | None:

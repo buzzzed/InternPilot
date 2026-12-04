@@ -6,12 +6,12 @@ It runs with **one command**, explains every decision, and stops to ask you when
 already on file.
 
 ```bash
-python main.py --autonomous
+./run.sh            # first run sets everything up; then: agent + dashboard at http://127.0.0.1:8765
 ```
 
 ![Overview](docs/screenshots/01-overview.png)
 
-> Screenshots come from the built-in demo (`python main.py --demo`), which uses a synthetic profile and
+> Screenshots come from the built-in demo (`./run.sh demo`), which uses a synthetic profile and
 > simulated employer portals. No real person or company data is shown.
 
 ## What it does
@@ -76,21 +76,27 @@ Requires Python 3.11+ and, to build the dashboard, Node 20+.
 
 ```bash
 git clone <this repo> && cd InternPilot
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-playwright install chromium
-(cd web && npm ci && npm run build)   # dashboard bundle, served by the Python app
+./run.sh demo        # synthetic profile + simulated portals; dashboard at http://127.0.0.1:8765
 ```
 
-Try it with no setup at all, using synthetic data and simulated portals:
+`run.sh` creates `.venv`, installs the Python packages and Chromium, copies `config.example.yaml` to
+`config.yaml` (dry run), builds the dashboard when its sources changed, and then runs the command you give it
+(default `start`). It does each step only when needed, so it is also the everyday launcher.
+`./run.sh doctor` checks the setup.
+
+Manual equivalent:
 
 ```bash
-python main.py --demo            # dashboard at http://127.0.0.1:8765
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt            # requirements-dev.txt adds ruff, mypy, coverage, pip-audit
+playwright install chromium
+(cd web && npm ci && npm run build)        # dashboard bundle, served by the Python app
+python -m internpilot start
 ```
 
 ## Dashboard
 
-`--autonomous`, `--demo` and `--dashboard` serve it at http://127.0.0.1:8765 (localhost only by default).
+`start`, `demo` and `dashboard` serve it at http://127.0.0.1:8765 (localhost only by default).
 
 | Page | What it shows |
 |---|---|
@@ -116,7 +122,7 @@ secret URL parameters, and your own contact details and address. Every action go
 lifecycle rules as the agent: a verified submission can't be re-queued, and an uncertain one can't be retried
 until you say what happened.
 
-Development: `python main.py --dashboard` in one terminal and `cd web && npm run dev` in another (Vite on :5173
+Development: `python -m internpilot dashboard` in one terminal and `cd web && npm run dev` in another (Vite on :5173
 proxies the API).
 
 ## Configure
@@ -127,8 +133,8 @@ proxies the API).
 3. Put your resume at `data/resume.pdf`.
 4. `export ANTHROPIC_API_KEY=...`, or set `llm.provider: none` to run fully deterministically.
 5. Optional, for portals that need an account:
-   `python main.py --login https://portal.example.com` opens a browser where you sign in yourself, and the
-   session is saved locally. `python main.py --set-credential portal.example.com` stores a login in your OS
+   `./run.sh login https://portal.example.com` opens a browser where you sign in yourself, and the
+   session is saved locally. `./run.sh set-credential portal.example.com` stores a login in your OS
    keychain.
 
 `config.yaml`, `.env` and everything under `data/` (profile, resume, database, receipts, browser sessions)
@@ -150,13 +156,26 @@ status change is validated and recorded in `state_transitions`, and the job deta
 
 ## Run
 
+`./run.sh <command>` and `python -m internpilot <command>` are the same thing (run.sh sets up first).
+
 ```bash
-python main.py --autonomous        # discover → score → apply, continuously, with the dashboard
-python main.py --once              # one cycle, then exit
-python main.py --apply JOB_ID      # fill one application as a dry run (screenshot, no submit)
-python main.py --apply JOB_ID --live
-python main.py --stop              # emergency stop (also a button in the dashboard)
+./run.sh                       # start: discover → score → apply, continuously, with the dashboard
+./run.sh start --once          # one cycle, then exit        (--no-dashboard, --dry-run, --no-llm, --open)
+./run.sh discover              # discover and score only; never applies
+./run.sh status                # mode, heartbeat, dry-run flag, job counts
+./run.sh pause | resume        # a running agent picks it up within ~2 s
+./run.sh stop                  # emergency stop: in-flight applications abort before their next step
+./run.sh shutdown              # ask the agent process to exit
+./run.sh apply JOB_ID [--live] # fill one application (dry run unless --live)
+./run.sh assist [JOB_ID]       # you finish a CAPTCHA/emailed code in a visible browser
 ```
+
+Only one agent runs per data directory (an OS file lock, released even if the process is killed). Ctrl+C,
+`docker stop` and SIGTERM shut down cleanly. The old `python main.py --autonomous` style still works.
+
+**Logs.** The console shows readable lines (`--log-json` or `INTERNPILOT_LOG_FORMAT=json` for JSON);
+`data/logs/internpilot.jsonl` always gets JSON lines, rotated at 5 MB × 3. Both pass through the same redactor as
+the dashboard, and the agent's audit trail (what the dashboard log shows) is included.
 
 ### Going live
 
@@ -196,7 +215,7 @@ pytest -q                                     # backend, simulated portals, live
 INTERNPILOT_TEST_PG=postgresql+psycopg://user@host/postgres pytest -q   # the same suite on PostgreSQL
 ```
 
-The backend suite (167 tests) plus 22 dashboard unit tests covers matching and eligibility, form filling, duplicates, verification, recovery,
+The backend suite (187 tests) plus 22 dashboard unit tests covers matching and eligibility, form filling, duplicates, verification, recovery,
 persistence and migrations, the lifecycle state machine, policy limits, concurrency, and the dashboard: API
 security, live stream, emergency stop during a run, and a browser test that drives a dry run end to end.
 End-to-end Playwright tests run against simulated portals:
@@ -207,18 +226,20 @@ End-to-end Playwright tests run against simulated portals:
   dropdowns, hidden file inputs, Yes/No button toggles, required-by-CSS labels, conditional fields,
   and cookie banners
 
-CI runs everything on SQLite and on PostgreSQL 17.
+CI runs everything on SQLite and on PostgreSQL 17, plus Ruff, Mypy, `pip-audit`, `npm audit`, and a Docker build
+that runs the demo inside the container. Locally: `pip install -r requirements-dev.txt && ruff check . && mypy`.
 
 ## Docker
 
 ```bash
-docker build -t internpilot .
-docker run --rm -p 127.0.0.1:8765:8765 -v "$PWD/data:/app/data" -v "$PWD/config.yaml:/app/config.yaml" \
-  -e ANTHROPIC_API_KEY internpilot
+docker compose up                       # SQLite in ./data
+docker compose --profile postgres up    # with a PostgreSQL container (set INTERNPILOT_DATABASE_URL to
+                                        #  postgresql+psycopg://internpilot:internpilot@postgres/internpilot)
 ```
 
-The image builds the dashboard in a Node stage and runs `--autonomous`. Inside the container the dashboard
-listens on all interfaces; publish it to the host's loopback only, as above.
+The image builds the dashboard in a Node stage, runs as a non-root user, has a health check, and runs
+`python -m internpilot start`. `./data` and `config.yaml` are mounted from the host, never copied into the image.
+Inside the container the dashboard listens on all interfaces; Compose publishes it on the host's loopback only.
 
 ## License
 

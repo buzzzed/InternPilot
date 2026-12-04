@@ -19,10 +19,11 @@ uncertain. Uncertain blocks every automatic resubmission of that role until the 
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
 import re
 import time
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlparse
 
 from ..ats.forms import APPLY_ENTRY_RX, BUTTONS_JS, NEXT_RX, SCAN_JS, SUBMIT_RX, FillReport, FormFiller, sel
@@ -31,7 +32,7 @@ from ..config import Settings
 from ..core.lifecycle import PROTECTED, Lifecycle, retry_delay
 from ..db import Database
 from ..llm import CURRENT_JOB
-from ..models import AppStatus, Application, Job, JobStatus, PendingQuestion, utcnow
+from ..models import Application, AppStatus, Job, JobStatus, PendingQuestion, utcnow
 from ..sources.base import ACCOUNT_REQUIRED, detect_ats
 from .profile import ProfileAgent
 from .recovery import TransientError, classify, with_retries_async
@@ -163,8 +164,8 @@ class ApplicationAgent:
             raise Outcome(AppStatus.EXPIRED, f"HTTP {resp.status}")
         await page.wait_for_timeout(1200)
         body = (await page.inner_text("body"))[:4000]
-        if EXPIRED_RX.search(body) and not await self._fields(page):
-            raise Outcome(AppStatus.EXPIRED, EXPIRED_RX.search(body).group(0))
+        if (m := EXPIRED_RX.search(body)) and not await self._fields(page):
+            raise Outcome(AppStatus.EXPIRED, m.group(0))
 
         filler = FormFiller(self.pa, self.ra, self.s.application.resume_path, self.s.application.attestations,
                             cover_letter_factory=lambda: self.ra.cover_letter(job, self.s.data_path / "generated"))
@@ -208,7 +209,7 @@ class ApplicationAgent:
             self.db.checkpoint(job.id, app.id, Lifecycle.FORM_COMPLETION,
                                f"step {steps}: {len(total.filled)} filled, {len(rep.pending)} open")
             if rep.pending:
-                uniq: dict[str, object] = {}
+                uniq: dict[str, Any] = {}
                 for pq in rep.pending:  # a re-rendered form can report the same question twice
                     uniq.setdefault(pq.question.strip().lower(), pq)
                 rep.pending = list(uniq.values())

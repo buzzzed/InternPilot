@@ -45,9 +45,9 @@ def main() -> int:
                 print(name, "error", type(e).__name__, str(e)[:120])
                 results[name].append((None, 0))
         spent = c.db.cost_today() - before
-        acc = sum(1 for (e, _), (_, truth) in zip(results[name], labeled) if e == truth)
-        agree = sum(1 for x, y in zip(results[name], results["opus/full"]) if x[0] == y[0])
-        tn = sum(1 for (e, _), (_, t) in zip(results[name], labeled) if not t and e is False)
+        acc = sum(1 for (e, _), (_, truth) in zip(results[name], labeled, strict=False) if e == truth)
+        agree = sum(1 for x, y in zip(results[name], results["opus/full"], strict=False) if x[0] == y[0])
+        tn = sum(1 for (e, _), (_, t) in zip(results[name], labeled, strict=False) if not t and e is False)
         print(f"{name:17} accuracy {acc}/{len(labeled)}  catches ineligible {tn}/{len(ineligible)}  "
               f"agrees with opus/full {agree}/{len(labeled)}  cost ${spent:.4f} (${spent / len(labeled):.5f}/review)  "
               f"{(time.time() - t0) / len(labeled):.1f}s/review")

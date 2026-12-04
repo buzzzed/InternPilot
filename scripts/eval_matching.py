@@ -25,8 +25,8 @@ from internpilot.embeddings import HashingEmbedder, SemanticEmbedder  # noqa: E4
 
 
 def auc(scores, labels, pos, neg) -> float:
-    p = [s for s, y in zip(scores, labels) if y in pos]
-    n = [s for s, y in zip(scores, labels) if y in neg]
+    p = [s for s, y in zip(scores, labels, strict=False) if y in pos]
+    n = [s for s, y in zip(scores, labels, strict=False) if y in neg]
     wins = sum((a > b) + 0.5 * (a == b) for a in p for b in n)
     return wins / (len(p) * len(n))
 
@@ -92,7 +92,7 @@ def main() -> int:
     base = [c.matching.score(j, use_llm=False) for j in jobs]
     report("full rubric score (current, hashing)", [r.score for r in base], y)
     swapped = []
-    for r, v in zip(base, sig):
+    for r, v in zip(base, sig, strict=False):
         scaled = float(np.clip((v - lo) / (hi - lo), 0, 1))
         exp_sem = 25 * (0.35 + 0.65 * scaled)
         swapped.append(r.score - r.breakdown["experience"] + exp_sem)

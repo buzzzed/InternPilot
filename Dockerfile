@@ -10,11 +10,13 @@ RUN npm run build -- --outDir /web/dist
 FROM python:3.12-slim
 WORKDIR /app
 COPY requirements.txt .
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 RUN pip install --no-cache-dir -r requirements.txt \
  && python -m playwright install --with-deps chromium
 
 COPY . .
 COPY --from=web /web/dist /app/internpilot/dashboard/static/dist
+RUN useradd --create-home --uid 10001 internpilot && mkdir -p /app/data && chown -R internpilot /app/data
 # Personal data (profile, resume, database, sessions) is mounted at runtime, never baked in: see .dockerignore.
 # Inside the container the dashboard listens on all interfaces; publish it to the host's loopback only
 # (docker run -p 127.0.0.1:8765:8765 ...) and add the host name to dashboard_allowed_hosts if you change it.
@@ -22,4 +24,7 @@ ENV INTERNPILOT_DASHBOARD_HOST=0.0.0.0 \
     PYTHONUNBUFFERED=1
 EXPOSE 8765
 VOLUME ["/app/data"]
-CMD ["python", "main.py", "--autonomous"]
+USER internpilot
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s \
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/api/health', timeout=4)"
+CMD ["python", "-m", "internpilot", "start", "--skip-build"]

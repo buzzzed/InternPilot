@@ -16,6 +16,7 @@ import hmac
 import os
 import secrets
 from pathlib import Path
+from typing import Any
 
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
@@ -61,12 +62,12 @@ SECURITY_HEADERS = [
 class DashboardGuard:
     """Plain ASGI middleware (streams Server-Sent Events without buffering)."""
 
-    def __init__(self, app, secret: str, allowed_hosts: set[str]):  # noqa: ANN001
+    def __init__(self, app: Any, secret: str, allowed_hosts: set[str]) -> None:
         self.app = app
         self.secret = secret
         self.hosts = LOCAL_HOSTS | {h.lower() for h in allowed_hosts}
 
-    async def __call__(self, scope, receive, send):  # noqa: ANN001
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
         request = Request(scope)
@@ -90,7 +91,7 @@ class DashboardGuard:
         if denied is not None:
             return await denied(scope, receive, send)
 
-        async def send_with_headers(message):  # noqa: ANN001
+        async def send_with_headers(message: Any) -> None:
             if message["type"] == "http.response.start":
                 have = {k.lower() for k, _ in message.get("headers", [])}
                 message.setdefault("headers", [])

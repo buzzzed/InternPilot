@@ -10,9 +10,9 @@ from conftest import dashboard_client
 from internpilot.agents.application import ApplicationAgent
 from internpilot.core import lifecycle as lc
 from internpilot.core.lifecycle import InvalidTransition, Lifecycle
-from internpilot.dashboard.app import create_app
 from internpilot.db import Database, _alembic_head
-from internpilot.models import AppStatus, Job, JobStatus as S, utcnow
+from internpilot.models import AppStatus, Job, utcnow
+from internpilot.models import JobStatus as S
 
 
 def mkjob(c, base, path):

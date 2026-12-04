@@ -62,7 +62,7 @@ class Container:
         self.profile.p = CandidateProfile.load(self.settings.profile_path)
         self.profile.chunks = self.profile._build_chunks()
         self.profile.invalidate_kb()
-        self.matching.__init__(self.settings, self.db, self.profile, self.llm)
+        self.matching.__init__(self.settings, self.db, self.profile, self.llm)  # type: ignore[misc]
 
     def refresh_if_changed(self) -> list[str]:
         """Called by the supervisor before each cycle: pick up edits made from a dashboard in any process."""

@@ -10,6 +10,7 @@ Every job status change goes through the lifecycle state machine (core/lifecycle
 from __future__ import annotations
 
 import json
+import logging
 import re
 import threading
 from collections.abc import Iterator
@@ -39,8 +40,8 @@ from sqlalchemy.pool import StaticPool
 
 from .core import lifecycle as lc
 from .models import (
-    AppStatus,
     Application,
+    AppStatus,
     Job,
     JobStatus,
     PendingQuestion,
@@ -70,6 +71,11 @@ MIGRATIONS = Path(__file__).parent / "migrations"
 
 def _iso(d: datetime | None) -> str | None:
     return d.isoformat() if d else None
+
+
+_audit = logging.getLogger("internpilot.audit")
+_LEVELS = {"debug": logging.DEBUG, "info": logging.INFO, "warn": logging.WARNING, "warning": logging.WARNING,
+           "error": logging.ERROR}
 
 
 def _dt(s: str | None) -> datetime | None:
@@ -609,6 +615,7 @@ class Database:
             conn.execute(events.insert(), dict(ts=_iso(utcnow()), level=level, agent=agent, job_id=job_id,
                                                message=message, data=json.dumps(data or {})))
             self._dirty = True
+        _audit.log(_LEVELS.get(level, logging.INFO), message, extra={"agent": agent, "job_id": job_id})
 
     def events(self, after_id: int = 0, limit: int = 200) -> list[dict]:
         return self._all(select(events).where(events.c.id > after_id).order_by(events.c.id.desc()).limit(limit))

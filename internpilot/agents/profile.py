@@ -14,6 +14,7 @@ import re
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 import yaml
 from pydantic import BaseModel, Field
@@ -126,7 +127,7 @@ class CandidateProfile(BaseModel):
     answers: list[KBEntry] = Field(default_factory=list)
 
     @classmethod
-    def load(cls, path: str | Path) -> "CandidateProfile":
+    def load(cls, path: str | Path) -> CandidateProfile:
         return cls.model_validate(yaml.safe_load(Path(path).read_text()))
 
 
@@ -135,7 +136,7 @@ class Chunk:
     kind: str
     title: str
     text: str
-    vec: list[float]
+    vec: Any  # np.ndarray (one embedding row)
 
 
 @dataclass
@@ -165,7 +166,7 @@ class ProfileAgent:
         self.p = profile
         self.db = db
         self.chunks = self._build_chunks()
-        self._kb_cache: list[tuple[str, str, list[float]]] | None = None
+        self._kb_cache: list[tuple[str, str, Any]] | None = None
 
     # ------------------------------------------------------------ facts
     @property
@@ -288,7 +289,7 @@ class ProfileAgent:
     MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
               "November", "December"]
 
-    def _dated_part(self, lab: str, start: str, end: str) -> "Answer | None":
+    def _dated_part(self, lab: str, start: str, end: str) -> Answer | None:
         """'Start date month' / 'End date year' style fields from 'May 2023'-style dates."""
         m = re.search(r"\b(start|from|begin|end|to|finish|graduation)\b.*\b(month|year)\b", lab)
         if not m:

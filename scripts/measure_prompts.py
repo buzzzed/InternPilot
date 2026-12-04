@@ -36,8 +36,8 @@ def main() -> int:
         res = ScoreResult(70.0, {"skills": 20.0})
         q = f"Why are you interested in this role at {j.company}?"
         for kind, build_prompt, purpose in (
-                ("review", lambda comp: c.matching.review_prompt(j, res, compress=comp), "matching"),
-                ("answer", lambda comp: c.responses.answer_prompt(q, j, compress=comp), "response")):
+                ("review", lambda comp, j=j, res=res: c.matching.review_prompt(j, res, compress=comp), "matching"),
+                ("answer", lambda comp, q=q, j=j: c.responses.answer_prompt(q, j, compress=comp), "response")):
             full = c.llm.count_tokens(build_prompt(False), purpose)
             comp = c.llm.count_tokens(build_prompt(True), purpose)
             if full and comp:

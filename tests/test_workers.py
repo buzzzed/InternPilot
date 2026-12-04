@@ -1,15 +1,13 @@
 """Phase 1 guarantees: concurrent workers, atomic claims, daily cap, idempotent submits, restart recovery."""
 from collections import Counter
 
-import httpx
 import pytest
 from conftest import dashboard_client
 
 from internpilot.agents.verification import Verdict, VerificationAgent
-from internpilot.core.worker_pool import WorkerPool
-from internpilot.dashboard.app import create_app
 from internpilot.core.lifecycle import InvalidTransition
-from internpilot.models import AppStatus, Application, Job, JobStatus
+from internpilot.core.worker_pool import WorkerPool
+from internpilot.models import Application, AppStatus, Job, JobStatus
 
 pytestmark = pytest.mark.timeout(300)
 

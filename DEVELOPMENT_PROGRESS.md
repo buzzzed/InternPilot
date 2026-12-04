@@ -22,8 +22,8 @@ This file lets any session resume the architectural migration accurately. Update
 | 2. Embeddings, caching, model routing | done | `phase2` tag |
 | 3. SQLAlchemy, migrations, lifecycle state machine | done | `phase3` tag |
 | 4. React dashboard with live events | done | `phase4` tag |
-| 5. Ruff, Mypy, structured logging, Compose, CI | next | |
-| 6. Profiling and optimization | pending | |
+| 5. Ruff, Mypy, structured logging, CLI, Compose, CI | committed; awaiting CI before `phase5` tag | |
+| 6. Profiling, optimization, resilience | next | |
 | 7. Final validation and docs | pending | |
 
 ## Phase 0 audit (2026-12-04)
@@ -476,6 +476,57 @@ on the Phase 6 list.
   the bundle natively.
 - **Mobile.** The dashboard is built for a desktop browser; there is no mobile layout.
 
+## Phase 5 results (2026-12-04)
+
+### What changed
+- **One command.** `./run.sh` creates `.venv`, installs packages and Chromium (only when `requirements.txt`
+  changed), copies the example config (dry run), builds the dashboard when its sources are newer than the
+  bundle, then runs `python -m internpilot start`: agent plus dashboard.
+- **CLI** (`internpilot/cli.py`, `python -m internpilot`): `start`/`run` (`--once`, `--no-dashboard`, `--open`,
+  `--skip-build`), `discover`, `dashboard`, `status`, `pause`, `resume`, `stop` (emergency stop: the process
+  stays up), `shutdown` (the process exits), `doctor`, `demo`, `apply`, `assist`, `login`, `set-credential`,
+  `import-json`, `recheck`. The old `main.py --flag` style is translated onto subcommands; `main.py` is now a
+  shim.
+- **Single instance.** `start` takes an `fcntl.flock` on `data/agent.lock`. The OS releases it if the process
+  dies, so a crash never leaves a stale lock (tested with SIGKILL).
+- **SIGTERM** unwinds like Ctrl+C (browser closed, log line written), so `docker stop` is clean.
+- **Structured logging** (`internpilot/logjson.py`): readable console lines, or JSON with `--log-json` /
+  `INTERNPILOT_LOG_FORMAT=json`; `data/logs/internpilot.jsonl` always JSON, rotating 5 MB × 3. Everything passes
+  through the dashboard's Redactor, including the candidate's own contact details once the profile loads.
+  `Database.log` (the audit trail) is also emitted on the `internpilot.audit` logger.
+- **Ruff** (`pyproject.toml`: E, F, W, I, B, UP; line length 120) and **Mypy** (whole package; strict
+  `disallow_untyped_defs` on `events`, `cli`, `logjson`, `core.lifecycle`, `dashboard.metrics`, `dashboard.security`).
+  Narrow, commented overrides cover stub limitations (SQLAlchemy `Table()` overloads, Optional row values, the
+  Anthropic SDK's TypedDicts, Alembic revisions). The formatter is not enforced: reformatting 56 working files
+  only for style would violate "do not rewrite working functionality purely to conform".
+- **Docker.** Non-root user, `HEALTHCHECK` on `/api/health`, shared Playwright browser path,
+  `CMD python -m internpilot start`. `docker-compose.yml`: the app (loopback-only port, `init: true`, 60 s stop
+  grace, 1 GB shm for Chromium, 3 GB memory cap), plus an optional `postgres` profile.
+- **CI:** new `lint` job (Ruff, Mypy, `pip-audit`, `npm audit --audit-level=high`) and `docker` job (build,
+  check the user is non-root, `doctor`, the demo end to end inside the container, `docker compose config`).
+  The SQLite job now reports line coverage.
+
+### Bugs found by the new checks (all fixed)
+- **`main.py --demo` crashed** with `UnboundLocalError: build` (Ruff F823): the `--recheck` branch had a
+  function-local `from internpilot.container import build`, which made `build` local to all of `main()`.
+  Regression test: `test_legacy_demo_runs`.
+- **Loop-variable capture (B023)** in the discovery retry callback and two scripts: harmless today (called
+  synchronously) but fragile; now bound explicitly.
+- **`zip()` without `strict=` (B905):** the five production sites that must be equal length now use
+  `strict=True`, so a length mismatch raises instead of silently truncating.
+- **Mypy:** the `Embedder` protocol lacked `release()`, which the matcher calls (the hashing embedder never
+  reached that path); added to the protocol and as a no-op. Double regex searches replaced with walrus
+  bindings; `None`-unsafe re-reads in the worker pool and `assist` guarded.
+
+### Verification
+- Ruff: 0 findings (131 before). Mypy: 0 errors in 49 files (135 before narrowing and fixes).
+- `pip-audit -r requirements.txt`: no known vulnerabilities. `npm audit`: 0 vulnerabilities.
+- New `tests/test_cli.py` (20 tests): legacy flag mapping (10 cases), demo regression, status/pause/resume/
+  stop/shutdown round trip, `start --once` as a full dry run (nothing reaches the portal), lock exclusivity and
+  release after SIGKILL, JSON log structure and redaction (message, extras, exceptions, audit events),
+  rotation, `doctor`, missing profile, `python -m internpilot --help`.
+- `python -m internpilot status` and `doctor` against the real database: correct counts, DRY RUN reported.
+
 ## Decisions (ADR log)
 - **ADR-001 Async migration over threads.** The synchronous Playwright API is bound to one thread, so
   thread-based concurrency needs one Chromium per worker. The async API shares one browser process across
@@ -517,6 +568,13 @@ on the Phase 6 list.
 - **ADR-013 Cookie + custom header, not tokens in JS.** The dashboard is same-origin on localhost. An
   HttpOnly SameSite=Strict cookie plus a required custom header (which a cross-site form cannot send) blocks
   CSRF and keeps the secret away from page scripts.
+- **ADR-015 Subcommands, with the old flags translated.** One entry point (`python -m internpilot`, wrapped by
+  `run.sh`) with verbs people expect (`start`, `status`, `pause`). Old invocations keep working, so scripts and
+  habits from before v2 don't break.
+- **ADR-016 OS file lock, not a PID file or heartbeat.** A PID file goes stale on a crash; a heartbeat check
+  would refuse a restart for ~30 s after one. `flock` is released by the kernel when the process dies.
+- **ADR-017 Lint fixes, not a reformat.** Ruff check is enforced; Ruff format is not, so existing working code
+  keeps its layout and diffs stay reviewable.
 - **ADR-014 Attestations stay out of the editor.** Identity, work authorization and demographic answers can
   be changed only in `data/profile.yaml`, by the person, never by a dashboard form.
 
@@ -525,22 +583,31 @@ on the Phase 6 list.
   mode (`human=True`) launches a headed browser on purpose, and the GitHub runner has no display. One test
   (`test_assist_mode_clicks_submit_itself`) failed on both jobs; everything else passed (142 + 1 skipped). The
   suites now run under `xvfb-run`. Local runs were never affected.
-- The Dockerfile (now multi-stage, with a Node build) has never been built: Docker isn't installed on the
-  development machine. Phase 5 adds Compose and a CI image build.
+- Docker isn't installed on the development machine; the image is built and smoke-tested only in CI (`docker`
+  job, from Phase 5 on).
 - 8 real jobs are needs_input, waiting on the user's answers (SAT/ACT, essays, GPA range…).
 
 - Benchmark CPU-time accounting undercounts Chromium (Phase 6).
 - Action center endpoint makes one query per blocked job (N+1). It is fine at today's volumes; fix in Phase 6.
 
 ## Next steps
-Phase 5:
-- Ruff (lint and format) and Mypy, strict on the new modules, both in CI.
-- Structured JSON logging with redaction, and Docker Compose (app plus optional PostgreSQL) built in CI.
-- A `python -m internpilot` CLI: run (`--autonomous` / `--dry-run`), discover, status, pause, resume, stop.
-- Security finalization.
+**Resume point (2026-12-04):** Phase 5 is committed and pushed. Local suites: 187 passed, 1 skipped on SQLite
+(line coverage 87%) and on PostgreSQL. To finish: check that all four CI jobs (lint, docker, test, postgres) are
+green for the Phase 5 commit (fix the docker job first if it fails; it has never run), then tag `phase5`.
+Phase 6 plan: add `tests/test_resilience.py` (SIGKILL/SIGTERM agent subprocess + restart, flaky TCP proxy for
+portal outage and timeouts, `/session/{jid}` sim route for expired portal sessions, PG backend termination).
+Make SIGTERM graceful: first signal sets a supervisor shutdown event (in-flight jobs abort before their next
+step and return to the queue), a second one raises KeyboardInterrupt.
 
-Phase 6: profiling and optimization (action-center N+1, explorer and analytics queries on PostgreSQL,
-Chromium CPU accounting, statement caching for `get_job`/`list_jobs`). Phase 7: final validation and docs.
+Phase 6 (profiling, optimization, resilience):
+- Profile a full cycle; fix only measured bottlenecks (candidates: action-center N+1, explorer/analytics on
+  PostgreSQL, Chromium CPU accounting in benchmarks, repeated `get_job` reads).
+- M4 MacBook Air: CPU, memory and browser-concurrency defaults from measurements (workers 1–8).
+- Soak test: agent plus dashboard for an extended run; memory and handle growth.
+- Resilience tests: SIGKILL mid-application and restart, SIGTERM, session expiry mid-run, network failure
+  (portal down, DNS, timeouts), database restart, dashboard restart.
+
+Phase 7: final benchmark against the Phase 0 baseline, docs, final report.
 
 (Superseded lists kept below for history.)
 
