@@ -27,9 +27,11 @@ targets:
   interests: [swe, ai_ml, embedded, firmware, computer_engineering, hardware, robotics, semiconductor, systems, backend]
 
 matching:
-  auto_apply_threshold: 80
-  review_threshold: 65
+  priority_threshold: 85     # applied first
+  auto_apply_threshold: 75   # auto-apply band 75-84 (and 85+)
+  review_threshold: 60       # review queue 60-74; below 60 skipped
   use_llm: true
+  embedder: auto                  # auto | semantic | hashing (semantic needs fastembed)
 
 application:
   auto_submit: false        # master switch for real submissions
@@ -42,5 +44,11 @@ application:
 
 llm:
   provider: anthropic       # or 'none' for fully deterministic operation
-  model: claude-opus-5-5
+  model: claude-opus-5-5          # capable tier: personalized written answers
+  fast_model: claude-haiku-5-5    # inexpensive tier: eligibility review, classification, extraction
+  # routes:                       # purpose -> fast | capable | <model id>
+  #   matching: fast
+  #   response: capable
+  cache: true                     # identical prompts are answered from the local cache
+  compress_context: true          # send only requirement lines / question-relevant sentences
   daily_budget_usd: 3.0

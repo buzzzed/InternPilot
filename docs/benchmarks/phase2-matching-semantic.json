@@ -1,0 +1,19 @@
+{
+  "label": "phase2-matching-semantic",
+  "jobs": 24,
+  "latency_ms": 300,
+  "python": "3.13.5",
+  "machine": "Darwin arm64",
+  "cpus": 10,
+  "discovery_s": 0.038,
+  "discovered": 24,
+  "score_pending_s": 1.77,
+  "scored": {
+    "queued_auto": 24
+  },
+  "embedder": "semantic",
+  "matching_jobs_per_s_cold": 33.5,
+  "matching_jobs_per_s_warm": 692.5,
+  "matching_jobs_per_s": 692.5,
+  "peak_rss_mb": 376.4
+}

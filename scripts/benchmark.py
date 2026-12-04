@@ -75,6 +75,8 @@ def main() -> int:
     ap.add_argument("--latency-ms", type=int, default=300, help="artificial portal latency per request")
     ap.add_argument("--workers", type=int, default=None, help="browser workers (if supported)")
     ap.add_argument("--score-n", type=int, default=2000, help="postings to score for matching throughput")
+    ap.add_argument("--embedder", default="hashing", choices=["hashing", "semantic"])
+    ap.add_argument("--skip-apply", action="store_true")
     a = ap.parse_args()
 
     base = start_sim_portal()
@@ -85,6 +87,7 @@ def main() -> int:
     s.discovery.fixture_url = f"{base}/api/jobs?bench={a.jobs}"
     s.application.max_per_day = 10_000
     s.matching.auto_apply_threshold = 60
+    s.matching.embedder = a.embedder
     if a.workers is not None and hasattr(s.application, "workers"):
         s.application.workers = a.workers
         s.application.per_domain_concurrency = a.workers  # simulated portals share one host
@@ -108,11 +111,26 @@ def main() -> int:
     # Matching throughput on a larger synthetic batch (no DB writes, no LLM).
     jobs = c.db.list_jobs(limit=a.jobs)
     batch = [jobs[i % len(jobs)].model_copy(update={"title": f"{jobs[i % len(jobs)].title} {i}"}) for i in range(a.score_n)]
-    t0 = time.perf_counter()
-    for j in batch:
-        c.matching.score(j, use_llm=False)
-    dt = time.perf_counter() - t0
-    res["matching_jobs_per_s"] = round(a.score_n / dt, 1)
+    # Distinct descriptions so the semantic cache cannot short-circuit the cold pass.
+    batch = [j.model_copy(update={"description": f"{j.description} Team {i}."}) for i, j in enumerate(batch)]
+    res["embedder"] = a.embedder
+    for label in ("cold", "warm"):
+        c.matching._job_vecs.clear()
+        t0 = time.perf_counter()
+        c.matching.prepare(batch)
+        for j in batch:
+            c.matching.score(j, use_llm=False)
+        dt = time.perf_counter() - t0
+        res[f"matching_jobs_per_s_{label}"] = round(a.score_n / dt, 1)
+    res["matching_jobs_per_s"] = res["matching_jobs_per_s_warm"]
+    c.matching.release()
+    if a.skip_apply:
+        sampler.stop()
+        res["peak_rss_mb"] = round(sampler.peak / 2**20, 1)
+        out = ROOT / "docs" / "benchmarks" / f"{a.label}.json"
+        out.write_text(json.dumps(res, indent=2) + "\n")
+        print(json.dumps(res, indent=2))
+        return 0
 
     cpu0 = cpu_seconds()
     t0 = time.perf_counter()

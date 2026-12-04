@@ -49,11 +49,16 @@ class TargetsConfig(BaseModel):
 
 
 class MatchingConfig(BaseModel):
-    auto_apply_threshold: int = 80
-    review_threshold: int = 65
+    priority_threshold: int = 85      # applied first
+    auto_apply_threshold: int = 75    # applied automatically (when auto_submit is on)
+    review_threshold: int = 60        # review queue; below this: skipped
     use_llm: bool = True
-    llm_band_low: int = 55   # LLM review only for scores in [low, high]
-    llm_band_high: int = 92
+    # Stage 2 semantic matching: "auto" uses the local sentence-transformer when fastembed is installed.
+    embedder: Literal["auto", "semantic", "hashing"] = "auto"
+    # LLM eligibility review (Stage 3) runs only on postings that passed the rules and scored in [low, high].
+    # On the inexpensive model it costs ~$0.0004 per posting, so the band covers everything that could apply.
+    llm_band_low: int = 55
+    llm_band_high: int = 100
     max_llm_adjust: int = 10
 
 
@@ -74,7 +79,16 @@ class ApplicationConfig(BaseModel):
 
 class LLMConfig(BaseModel):
     provider: Literal["anthropic", "none"] = "anthropic"
-    model: str = "claude-opus-5-5"
+    model: str = "claude-opus-5-5"        # capable tier: personalized writing, hard comparisons
+    fast_model: str = "claude-haiku-5-5"  # inexpensive tier: classification, extraction, eligibility review
+    # purpose -> "fast" | "capable" | an explicit model id
+    routes: dict[str, str] = Field(default_factory=lambda: {
+        "matching": "fast", "extract": "fast", "classify": "fast", "response": "capable", "cover_letter": "capable"})
+    # USD per million tokens [input, output]; unknown models fall back to input_per_mtok/output_per_mtok
+    prices: dict[str, list[float]] = Field(default_factory=lambda: {
+        "claude-opus-5-5": [4.0, 20.0], "claude-sonnet-5-5": [2.0, 10.0], "claude-haiku-5-5": [0.10, 0.50]})
+    cache: bool = True                    # exact-match cache of identical prompts
+    compress_context: bool = True         # send only requirement lines / question-relevant sentences
     scoring_effort: str = "low"
     writing_effort: str = "medium"
     daily_budget_usd: float = 3.0

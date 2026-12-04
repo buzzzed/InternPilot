@@ -16,8 +16,8 @@ This file lets any session resume the architectural migration accurately. Update
 |---|---|---|
 | 0. Audit and baselines | done | `phase0` tag |
 | 1. Async browser workers, durable queue, idempotent submit | done | `phase1` tag |
-| 2. Embeddings, caching, model routing | next | |
-| 3. SQLAlchemy, migrations, lifecycle state machine | pending | |
+| 2. Embeddings, caching, model routing | done | `phase2` tag |
+| 3. SQLAlchemy, migrations, lifecycle state machine | next | |
 | 4. React dashboard with live events | pending | |
 | 5. Ruff, Mypy, structured logging, Compose, CI | pending | |
 | 6. Profiling and optimization | pending | |
@@ -137,6 +137,82 @@ fixed in Phase 6.
 Tests: **105 passed**. That's 12 new in `tests/test_workers.py`, plus the re-render quirk in the modern
 portal.
 
+## Phase 2 results (2026-12-04)
+
+### Token use: prompt compression, measured with the free token-counting endpoint on 40 real postings
+`scripts/measure_prompts.py`, exact counts, no generation.
+
+| Prompt | Before | After | Change |
+|---|---|---|---|
+| Matching eligibility review | 3,250 tokens (mean) | 1,682 | **−48%** |
+| Open-ended written answer | 2,887 tokens (mean) | 1,793 | **−38%** |
+
+`internpilot/rag/compress.py` is deterministic:
+- The review sees the posting's requirement lines, with EEO, compensation and benefits boilerplate dropped.
+- A written answer sees the posting's opening plus the sentences most similar to the question.
+- Both retrieve 5–6 profile chunks instead of 8.
+
+### Model routing: quality checked before switching
+`scripts/eval_review_routing.py` ran on 16 real postings, 6 of them known-ineligible from verified posting
+text, with live API calls.
+
+| Arm | Accuracy vs labels | Ineligible caught | Cost per review | Latency |
+|---|---|---|---|---|
+| Opus 5.5, full prompt (previous behavior) | 12/16 | 5/6 | $0.02001 | 3.2 s |
+| Opus 5.5, compressed | 13/16 | 6/6 | $0.01207 | 2.6 s |
+| **Haiku 5.5, compressed** | 13/16 | 6/6 | **$0.00039** | 2.2 s |
+
+The three "misses" against the labels were labeling errors: Dandy requires an MS ("Currently pursuing an MS
+degree"), and two Palantir postings require "planning on graduating in 2028". Against the posting text,
+Haiku with compression was right on 16/16. The eligibility review now routes to `claude-haiku-5-5`, which is
+**51× cheaper per review than the previous behavior**. Personalized written answers stay on
+`claude-opus-5-5`. The two missed phrasings became free deterministic rules, and the rule recheck then
+removed every Palantir posting except one, which saved the user eight pointless questions.
+
+### Caching
+- **Exact-match LLM cache** (`llm_cache`): an identical model, purpose, prompt and schema costs $0.
+- **Semantic answer cache** (`answer_cache`): generated answers to questions about the candidate are reused
+  across companies when question similarity is ≥ 0.90. Company- or role-specific questions are reused only for
+  the same company and role.
+- **Embedding cache** (`embeddings`, keyed by content hash): re-embedding 110 postings took 35.8 s cold and
+  0.04 s warm.
+- Cache hits are recorded in `llm_usage` (`cached=1`). `usage_summary()` reports the hit rate, cost by model,
+  cost by purpose, and cost per submitted application. Every call is attributed to its job and process
+  session (`CURRENT_JOB` contextvar, `SESSION_ID`).
+
+### Stage 2 semantic matching: accuracy measured on 110 hand-labeled real postings
+Labels (2 core / 1 adjacent / 0 off-target) are kept locally in `data/eval/` and never committed.
+`scripts/eval_matching.py`:
+
+| Signal | AUC (core vs off) | AUC (any fit vs off) | NDCG |
+|---|---|---|---|
+| hashing similarity, title+description | 0.701 | 0.647 | 0.906 |
+| bge-small similarity, description only | 0.620 | 0.620 | 0.819 |
+| bge-small similarity, title+description | 0.779 | 0.736 | 0.903 |
+| **Full rubric, hashing experience component (previous)** | 0.906 | 0.856 | 0.967 |
+| **Full rubric, semantic experience component (new default)** | **0.925** | **0.878** | **0.969** |
+
+This is a modest but consistent gain on a small set. Semantic is the default (`matching.embedder: auto`)
+when fastembed is installed, and hashing is the fallback. Calibration maps p10–p90 of the signal over
+the user's own postings, with no labels, and is cached in `state`.
+
+### Embedding footprint and throughput
+- fastembed (ONNX Runtime) adds **+170 MB** to the venv instead of PyTorch's ~1 GB+. Model 64 MB.
+- The model adds +342 MB RSS while loaded, so it is released after every scoring pass and reloads from disk
+  in about 1–2 s.
+- Matching throughput (`phase2-matching-*.json`, 1,000 postings):
+  - hashing: 506–990 postings/s across runs (noisy machine; baseline 546)
+  - semantic: 33.5/s cold (model inference), 692/s warm (cached)
+  - peak RSS while scoring: 86 MB with hashing, 376 MB with semantic
+- The NumPy port of the hashing embedder is numerically identical to the old one (max diff 3e-8) and
+  about 2.2× faster on warm caches, thanks to cached feature hashes.
+
+### Thresholds (spec defaults)
+85+ priority, 75–84 auto-apply, 60–74 review, <60 skip. The LLM review band is now 55–100, because it is
+cheap. The local `config.yaml` was updated the same way. Live submission is still off.
+
+Tests: **116 passed** (+11: `tests/test_llm_layer.py`, the semantic-stage test, new eligibility phrasings).
+
 ## Decisions (ADR log)
 - **ADR-001 Async migration over threads.** The synchronous Playwright API is bound to one thread, so
   thread-based concurrency needs one Chromium per worker. The async API shares one browser process across
@@ -152,14 +228,28 @@ portal.
 - **ADR-004 Sync facade kept.** `ApplicationAgent.apply()` wraps `asyncio.run` around a short-lived browser,
   so the CLI, assist mode and the existing tests keep their simple call site.
 
+- **ADR-005 fastembed over sentence-transformers.** It runs the same sentence-transformer models
+  (bge-small-en-v1.5) through ONNX Runtime: +170 MB install instead of ~1 GB+ for PyTorch, with comparable
+  CPU inference. The spec allows a demonstrably better alternative; the footprint is the demonstration.
+- **ADR-006 Route by measured quality, not by assumption.** Eligibility review moved to Haiku only after it
+  matched Opus on real postings (see the Phase 2 table). Written answers stay on Opus.
+- **ADR-007 Hashing stays for lexical tasks.** KB lookup, option matching and sentence ranking compare short
+  strings, where the hashing embedder is instant and its behavior is already tested on live forms.
+
 ## Known issues
 - The Dockerfile has never been built: Docker isn't installed on the development machine.
 - 8 real jobs are needs_input, waiting on the user's answers (SAT/ACT, essays, GPA range…).
 
 - Benchmark CPU-time accounting undercounts Chromium (Phase 6).
 
-## Next steps
-Phase 2:
+## Next steps (superseded list kept below for history)
+Phase 3:
+- SQLAlchemy models over the existing schema; Alembic migrations, with the first one adopting the live DB
+  without data loss
+- explicit lifecycle state machine with persisted transitions; checkpoints
+- PostgreSQL compatibility check
+
+Old Phase 2 plan:
 - local sentence-transformer embeddings with a content-hash cache, keeping the hashing embedder as a
   fallback
 - matching accuracy check against labeled real postings

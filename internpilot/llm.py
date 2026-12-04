@@ -1,12 +1,20 @@
-"""LLM access with cost accounting, a hard daily budget, and graceful fallback.
+"""LLM access: model routing, exact-match caching, token accounting, a hard daily budget.
 
-The agent is designed so that *no* LLM is required: every LLM call site has a
-deterministic fallback. When the budget is exhausted or the provider is
-unavailable, `available()` returns False and callers use their fallback.
+The agent is designed so that *no* LLM is required: every LLM call site has a deterministic fallback.
+When the budget is exhausted or the provider is unavailable, `available()` returns False and callers use
+their fallback.
+
+* Routing: each call names a purpose ("matching", "response", ...); `LLMConfig.routes` maps purposes to the
+  inexpensive or the capable model, so classification-style work never pays Opus prices.
+* Caching: an identical (model, purpose, prompt, schema) request is answered from SQLite at zero cost.
+* Accounting: every call (and every cache hit) is recorded with its purpose, model, job and session.
 """
 from __future__ import annotations
 
+import contextvars
+import hashlib
 import logging
+import uuid
 from typing import TypeVar
 
 from pydantic import BaseModel
@@ -30,6 +38,11 @@ class LLMUnavailable(RuntimeError):
     pass
 
 
+SESSION_ID = uuid.uuid4().hex[:12]  # one per process: lets usage be grouped by execution session
+CURRENT_JOB: contextvars.ContextVar[str | None] = contextvars.ContextVar("internpilot_job", default=None)
+_NO_SERVER_FALLBACK = ("claude-haiku",)  # models the server-side fallback beta does not cover
+
+
 class LLM:
     """Thin wrapper over the Anthropic SDK."""
 
@@ -50,64 +63,124 @@ class LLM:
     def available(self) -> bool:
         return self._client is not None and self.db.cost_today() < self.cfg.daily_budget_usd
 
-    def _cost(self, usage) -> tuple[int, int, float]:
+    # ------------------------------------------------------------ routing and accounting
+    def model_for(self, purpose: str) -> str:
+        route = self.cfg.routes.get(purpose, "capable")
+        return {"fast": self.cfg.fast_model, "capable": self.cfg.model}.get(route, route)
+
+    def price(self, model: str) -> tuple[float, float]:
+        p = self.cfg.prices.get(model)
+        return (p[0], p[1]) if p and len(p) == 2 else (self.cfg.input_per_mtok, self.cfg.output_per_mtok)
+
+    def _cost(self, usage, model: str) -> tuple[int, int, float]:
         i = (usage.input_tokens or 0) + (getattr(usage, "cache_creation_input_tokens", 0) or 0)
         i += getattr(usage, "cache_read_input_tokens", 0) or 0
         o = usage.output_tokens or 0
-        return i, o, i / 1e6 * self.cfg.input_per_mtok + o / 1e6 * self.cfg.output_per_mtok
+        pin, pout = self.price(model)
+        return i, o, i / 1e6 * pin + o / 1e6 * pout
 
-    def _record(self, purpose: str, resp) -> None:
-        i, o, c = self._cost(resp.usage)
-        self.db.record_usage(purpose, self.cfg.model, i, o, c)
+    def _record(self, purpose: str, resp, model: str) -> None:
+        i, o, c = self._cost(resp.usage, model)
+        self.db.record_usage(purpose, getattr(resp, "model", None) or model, i, o, c,
+                             job_id=CURRENT_JOB.get(), session_id=SESSION_ID)
 
+    def _extra(self, model: str) -> dict:
+        if model.startswith(_NO_SERVER_FALLBACK):
+            return {}
+        return {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}
+
+    def _key(self, kind: str, purpose: str, model: str, prompt: str, extra: str) -> str:
+        h = hashlib.sha256()
+        for part in (kind, purpose, model, SYSTEM_PROMPT, extra, prompt):
+            h.update(part.encode())
+            h.update(b"\x00")
+        return h.hexdigest()
+
+    def _cached(self, key: str, purpose: str, model: str) -> str | None:
+        if not self.cfg.cache:
+            return None
+        hit = self.db.cache_get(key)
+        if hit is not None:
+            self.db.record_usage(purpose, model, 0, 0, 0.0, job_id=CURRENT_JOB.get(), session_id=SESSION_ID,
+                                 cached=True)
+        return hit
+
+    # ------------------------------------------------------------ calls
     def structured(self, purpose: str, prompt: str, schema: type[T], effort: str | None = None,
                    max_tokens: int = 4000) -> T:
         """Return a validated pydantic object or raise LLMUnavailable."""
+        model = self.model_for(purpose)
+        eff = effort or self.cfg.scoring_effort
+        key = self._key("structured", purpose, model, prompt, f"{schema.__name__}|{eff}")
+        hit = self._cached(key, purpose, model)
+        if hit is not None:
+            return schema.model_validate_json(hit)
         if not self.available():
             raise LLMUnavailable("LLM disabled or daily budget reached")
         a = self._anthropic
         try:
             resp = self._client.beta.messages.parse(
-                model=self.cfg.model,
+                model=model,
                 max_tokens=max_tokens,
                 system=SYSTEM_PROMPT,
                 messages=[{"role": "user", "content": prompt}],
                 output_format=schema,
-                output_config={"effort": effort or self.cfg.scoring_effort},
-                betas=["server-side-fallback-2026-07-01"],
-                fallbacks="default",
+                output_config={"effort": eff},
+                **self._extra(model),
             )
         except (a.APIConnectionError, a.RateLimitError, a.InternalServerError) as e:
             raise LLMUnavailable(f"transient LLM error: {e}") from e
         except a.APIStatusError as e:
             raise LLMUnavailable(f"LLM error {e.status_code}: {e.message}") from e
-        self._record(purpose, resp)
+        self._record(purpose, resp, model)
         if resp.stop_reason == "refusal" or resp.parsed_output is None:
             raise LLMUnavailable(f"no structured output (stop_reason={resp.stop_reason})")
+        if self.cfg.cache:
+            self.db.cache_put(key, purpose, model, resp.parsed_output.model_dump_json())
         return resp.parsed_output
 
     def text(self, purpose: str, prompt: str, effort: str | None = None, max_tokens: int = 4000) -> str:
+        model = self.model_for(purpose)
+        eff = effort or self.cfg.writing_effort
+        key = self._key("text", purpose, model, prompt, eff)
+        hit = self._cached(key, purpose, model)
+        if hit is not None:
+            return hit
         if not self.available():
             raise LLMUnavailable("LLM disabled or daily budget reached")
         a = self._anthropic
         try:
             resp = self._client.beta.messages.create(
-                model=self.cfg.model,
+                model=model,
                 max_tokens=max_tokens,
                 system=SYSTEM_PROMPT,
                 messages=[{"role": "user", "content": prompt}],
-                output_config={"effort": effort or self.cfg.writing_effort},
-                betas=["server-side-fallback-2026-07-01"],
-                fallbacks="default",
+                output_config={"effort": eff},
+                **self._extra(model),
             )
         except (a.APIConnectionError, a.RateLimitError, a.InternalServerError) as e:
             raise LLMUnavailable(f"transient LLM error: {e}") from e
         except a.APIStatusError as e:
             raise LLMUnavailable(f"LLM error {e.status_code}: {e.message}") from e
-        self._record(purpose, resp)
+        self._record(purpose, resp, model)
         if resp.stop_reason == "refusal":
             raise LLMUnavailable("refused")
-        return "".join(b.text for b in resp.content if b.type == "text").strip()
+        out = "".join(b.text for b in resp.content if b.type == "text").strip()
+        if self.cfg.cache and out:
+            self.db.cache_put(key, purpose, model, out)
+        return out
+
+    def count_tokens(self, prompt: str, purpose: str = "response") -> int | None:
+        """Exact input-token count for a prompt (free endpoint); None when unavailable."""
+        if self._client is None:
+            return None
+        try:
+            r = self._client.messages.count_tokens(model=self.model_for(purpose), system=SYSTEM_PROMPT,
+                                                   messages=[{"role": "user", "content": prompt}])
+            return r.input_tokens
+        except Exception as e:  # noqa: BLE001
+            log.warning("count_tokens failed: %s", e)
+            return None
 
 
 class FakeLLM:

@@ -12,8 +12,10 @@ import re
 from pathlib import Path
 
 from ..db import Database
-from ..llm import LLMUnavailable
-from ..models import Job
+from ..embeddings import cosine, embed
+from ..llm import SESSION_ID, LLMUnavailable
+from ..models import Job, norm_company, norm_title
+from ..rag.compress import relevant_excerpt
 from ..security import sanitize_untrusted, validate_generated_answer, wrap_untrusted
 from .matching import _skills_in
 from .profile import ProfileAgent
@@ -92,10 +94,63 @@ class ResponseAgent:
             return None
         if self.llm is None:
             return self._template(question, job)
-        prompt = (
-            f"{self.pa.candidate_block(question + ' ' + job.title + ' ' + job.description[:1500])}\n\n"
+        scope = self.cache_scope(q_clean, job)
+        cached = self.cached_answer(q_clean, scope)
+        if cached:
+            self.db.log(f"Reused an earlier generated answer for: {question[:70]}", "responses", "info", job.id)
+            self.db.record_usage("response", "answer-cache", 0, 0, 0.0, job_id=job.id, session_id=SESSION_ID,
+                                 cached=True)
+            return cached
+        prompt = self.answer_prompt(q_clean, job, max_words)
+        try:
+            ans = self.llm.text("response", prompt, max_tokens=4000)
+        except LLMUnavailable as e:
+            self.db.log(f"LLM unavailable for question; using template ({e})", "responses", "warn", job.id)
+            return self._template(question, job)
+        out = self._accept(ans, question, job)
+        if out:
+            self.db.answer_cache_put(scope, q_clean, out, getattr(self.llm, "model_for", lambda p: "")("response"))
+        return out
+
+    # ------------------------------------------------------------ semantic answer cache
+    COMPANY_SPECIFIC = re.compile(r"\b(why (do you want|are you interested|us|this)|this (role|position|company|team)|"
+                                  r"our (company|mission|team|product)|join us|interest(ed)? in (us|working (here|at)))",
+                                  re.I)
+    REUSE_SIMILARITY = 0.90
+
+    def cache_scope(self, question: str, job: Job) -> str:
+        """General questions about the candidate are reusable anywhere; company/role questions only for the
+        same company and role (e.g. the same role posted for another city)."""
+        if self.COMPANY_SPECIFIC.search(question) or job.company.lower() in question.lower():
+            return f"job:{norm_company(job.company)}|{norm_title(job.title)}"
+        return "general"
+
+    def cached_answer(self, question: str, scope: str) -> str | None:
+        rows = self.db.answers_in_scope(scope)
+        if not rows:
+            return None
+        qv = embed(question)
+        best, best_s = None, 0.0
+        for r in rows:
+            s = cosine(qv, embed(r["question"]))
+            if s > best_s:
+                best, best_s = r, s
+        if best is not None and best_s >= self.REUSE_SIMILARITY:
+            self.db.answer_cache_used(best["id"])
+            return best["answer"]
+        return None
+
+    def answer_prompt(self, q_clean: str, job: Job, max_words: int = 150, compress: bool | None = None) -> str:
+        if compress is None:
+            cfg = getattr(self.llm, "cfg", None)
+            compress = bool(cfg and cfg.compress_context)
+        posting = relevant_excerpt(job.description, q_clean + " " + job.title, 1500) if compress \
+            else job.description[:5000]
+        query = q_clean + " " + job.title + " " + (posting if compress else job.description[:1500])
+        return (
+            f"{self.pa.candidate_block(query, k=6 if compress else 8)}\n\n"
             f"Company: {job.company}\nRole: {job.title}\n"
-            f"{wrap_untrusted(job.description[:5000])}\n"
+            f"{wrap_untrusted(posting)}\n"
             f"{wrap_untrusted(q_clean, 'form_question')}\n\n"
             f"Write the candidate's answer to the form question in at most {max_words} words. Use only facts "
             "from the <candidate> block; mention one or two specific projects or experiences that genuinely "
@@ -104,11 +159,8 @@ class ResponseAgent:
             "does not contain the facts this question needs (or the question only applies to a different earlier "
             "answer), output exactly NO_ANSWER."
         )
-        try:
-            ans = self.llm.text("response", prompt, max_tokens=4000)
-        except LLMUnavailable as e:
-            self.db.log(f"LLM unavailable for question; using template ({e})", "responses", "warn", job.id)
-            return self._template(question, job)
+
+    def _accept(self, ans: str, question: str, job: Job) -> str | None:
         if is_non_answer(ans):
             self.db.log(f"No grounded answer for: {question[:80]}", "responses", "info", job.id)
             return None

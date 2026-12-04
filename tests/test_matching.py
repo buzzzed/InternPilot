@@ -144,6 +144,8 @@ def test_injection_text_never_reaches_llm_verbatim(settings, db, profile_agent):
     "Must graduate before Summer 2028.",
     "What You Bring\n Pursuing PhD in Computer Science, Computer Engineering, or a related field",
     "Requirements:\n Currently enrolled in a Master's program in Computer Science",
+    "- Currently pursuing an MS degree in Computer Science, Mathematics, or a related technical field",
+    "Must be planning on graduating in 2028",
 ])
 def test_real_world_eligibility_phrasings(m, snippet):
     r = m.score(job("Software Engineer Intern (Summer 2027)", GOOD + "\n" + snippet))
@@ -186,3 +188,21 @@ def test_recheck_rejects_queued_jobs_under_new_rules(m, db):
     db.save_job(j)
     out = m.recheck_queued()
     assert out["rejected"] == 1 and db.get_job(j.id).status == JobStatus.REJECTED
+
+
+@pytest.mark.skipif(not __import__("internpilot.embeddings", fromlist=["x"]).SemanticEmbedder.available()
+                    or __import__("os").environ.get("INTERNPILOT_SKIP_MODEL_TESTS") == "1",
+                    reason="semantic model not installed")
+def test_semantic_stage_ranks_and_caches(settings, db, profile_agent):
+    settings.matching.embedder = "semantic"
+    m = MatchingAgent(settings, db, profile_agent, llm=None)
+    assert m.semantic
+    good = job("Embedded Software Intern (Summer 2027)", GOOD)
+    off = job("Thermal Engineering Intern (Summer 2027)", "Design heat sinks, run CFD and thermal tests on enclosures. "
+              "SolidWorks and ANSYS experience. Mechanical engineering students.")
+    m.prepare([good, off])
+    assert m.score(good).breakdown["experience"] > m.score(off).breakdown["experience"]
+    before = m.embedder.misses
+    m.release()
+    m.prepare([good, off])                     # vectors come back from the content-hash cache
+    assert m.embedder.misses == before and m.embedder.hits >= 2

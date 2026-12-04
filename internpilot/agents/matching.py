@@ -16,13 +16,15 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
+import numpy as np
 from pydantic import BaseModel, Field
 
 from ..config import Settings
 from ..db import Database
-from ..embeddings import SYNONYMS, similarity
-from ..llm import LLMUnavailable
+from ..embeddings import SYNONYMS, SemanticEmbedder, get_embedder, similarity
+from ..llm import CURRENT_JOB, LLMUnavailable
 from ..models import Job, JobStatus, norm_company, norm_title
+from ..rag.compress import requirements_excerpt
 from ..security import wrap_untrusted
 from .profile import ProfileAgent
 
@@ -169,14 +171,69 @@ class MatchingAgent:
                 have |= implied
         self._profile_skills = have
         self._skill_text = " ".join(sorted(profile.skills_flat()))
+        # Stage 2: semantic similarity between postings and verified experience/projects.
+        self.embedder = get_embedder(settings.matching.embedder, db)
+        self.semantic = isinstance(self.embedder, SemanticEmbedder)
+        self._exp_chunks = [c for c in profile.chunks if c.kind in {"experience", "project"}]
+        self._P = None  # profile chunk matrix (semantic), built lazily
+        self._job_vecs: dict[str, np.ndarray] = {}
+
+    # ------------------------------------------------------------ semantic stage
+    @staticmethod
+    def job_text(job: Job) -> str:
+        return f"{job.title}\n{job.description}"
+
+    def _profile_matrix(self) -> np.ndarray:
+        if self._P is None:
+            self._P = self.embedder.embed_many([c.text for c in self._exp_chunks])
+        return self._P
+
+    def prepare(self, jobs: list[Job]) -> None:
+        """Embed a batch of postings in one vectorized pass (cached by content hash)."""
+        if not self.semantic or not jobs:
+            return
+        todo = [j for j in jobs if j.id not in self._job_vecs]
+        if todo:
+            V = self.embedder.embed_many([self.job_text(j) for j in todo])
+            self._job_vecs.update({j.id: v for j, v in zip(todo, V)})
+
+    def _calibration(self) -> tuple[float, float]:
+        """p10/p90 of the semantic signal over this user's own postings (no labels); cached in state."""
+        raw = self.db.get_state("semantic_calibration")
+        n_jobs = self.db.job_count()
+        if raw:
+            lo, hi, n = (float(x) for x in raw.split(","))
+            if n_jobs < 2 * n or n >= 1000:
+                return lo, hi
+        sample = [j for j in self.db.list_jobs(order="discovered_at DESC", limit=1000) if len(j.description) > 300]
+        if len(sample) < 50:
+            return 0.639, 0.711  # measured on a real 358-posting corpus (DEVELOPMENT_PROGRESS.md, Phase 2)
+        J = self.embedder.embed_many([self.job_text(j) for j in sample])
+        sig = self._signal(J)
+        lo, hi = float(np.percentile(sig, 10)), float(np.percentile(sig, 90))
+        self.db.set_state("semantic_calibration", f"{lo:.4f},{hi:.4f},{len(sample)}")
+        return lo, hi
+
+    def _signal(self, J: np.ndarray) -> np.ndarray:
+        top = np.sort(J @ self._profile_matrix().T, axis=1)[:, ::-1][:, :3]
+        return 0.6 * top[:, 0] + 0.4 * top.mean(axis=1)
+
+    def release(self) -> None:
+        """Free the model between scoring passes (it reloads from disk in ~1-2 s); vectors stay cached."""
+        if self.semantic:
+            self.embedder.release()
+        self._job_vecs.clear()
 
     # ------------------------------------------------------------ public
     def score_pending(self, limit: int = 1000) -> dict:
         counts: dict[str, int] = {}
-        for job in self.db.list_jobs(status=JobStatus.NEW.value, order="discovered_at DESC", limit=limit):
+        pending = self.db.list_jobs(status=JobStatus.NEW.value, order="discovered_at DESC", limit=limit)
+        self.prepare(pending)
+        for job in pending:
             res = self.score(job)
             self.apply_result(job, res)
             counts[job.status.value] = counts.get(job.status.value, 0) + 1
+        self.release()
         if counts:
             self.db.log(f"Scored {sum(counts.values())} postings: {counts}", "matching", data=counts)
         merged = self.collapse_location_siblings()
@@ -191,13 +248,16 @@ class MatchingAgent:
         requirement moves to REJECTED. Then same-role postings in other cities are merged.
         """
         out = {"rechecked": 0, "rejected": 0}
-        for job in self.db.list_jobs(status=[s.value for s in self.QUEUED], limit=5000):
+        # Jobs waiting on the user (answers / assist) are rechecked too: never ask questions for an ineligible role.
+        waiting = [JobStatus.NEEDS_INPUT.value, JobStatus.NEEDS_HUMAN.value, JobStatus.NEEDS_LOGIN.value]
+        for job in self.db.list_jobs(status=[s.value for s in self.QUEUED] + waiting, limit=5000):
             out["rechecked"] += 1
             res = self.score(job, use_llm=False)
             if res.rejected:
                 job.status = JobStatus.REJECTED
                 job.explanation = "REJECTED: " + "; ".join(res.rejections) + " | " + (job.explanation or "")
                 self.db.save_job(job)
+                self.db.dismiss_questions(job.id)
                 out["rejected"] += 1
         out["same_role_other_city"] = self.collapse_location_siblings()
         self.db.log(f"Rechecked queue: {out}", "matching", data=out)
@@ -245,6 +305,8 @@ class MatchingAgent:
             job.status = JobStatus.REJECTED
         elif job.score >= m.auto_apply_threshold:
             job.status = JobStatus.QUEUED_AUTO
+            if job.score >= m.priority_threshold:
+                job.explanation = "PRIORITY | " + job.explanation
         elif job.score >= m.review_threshold:
             job.status = JobStatus.QUEUED_REVIEW
         else:
@@ -269,7 +331,7 @@ class MatchingAgent:
         rejections: list[str] = []
         b = {
             "skills": self._skills(text, reasons),
-            "experience": self._experience(text, reasons),
+            "experience": self._experience(text, reasons, job),
             "education": self._education(job, text, reasons, rejections),
             "interests": self._interests(job, text, reasons, rejections),
             "location": self._location(job, reasons, rejections),
@@ -288,7 +350,11 @@ class MatchingAgent:
         m = self.s.matching
         if (use_llm and self.llm is not None and not res.rejected and m.llm_band_low <= total <= m.llm_band_high
                 and len(job.description) > 200):
-            self._llm_review(job, res)
+            tok = CURRENT_JOB.set(job.id)
+            try:
+                self._llm_review(job, res)
+            finally:
+                CURRENT_JOB.reset(tok)
         return res
 
     # ------------------------------------------------------------ components
@@ -309,7 +375,19 @@ class MatchingAgent:
             return w * (0.7 * overlap + 0.3 * sem_scaled)
         return w * (0.5 + 0.5 * sem_scaled) * 0.8  # thin posting: neutral-ish
 
-    def _experience(self, text: str, reasons: list[str]) -> float:
+    def _experience(self, text: str, reasons: list[str], job: Job | None = None) -> float:
+        base = 0.35  # has real SWE internship + shipped projects
+        if self.semantic and job is not None and self._exp_chunks:
+            v = self._job_vecs.get(job.id)
+            if v is None:
+                v = self.embedder.embed(self.job_text(job))
+            sims = self._profile_matrix() @ v
+            top = np.sort(sims)[::-1][:3]
+            sig = 0.6 * top[0] + 0.4 * top.mean()
+            lo, hi = self._calibration()
+            scaled = float(np.clip((sig - lo) / max(1e-6, hi - lo), 0.0, 1.0))
+            reasons.append(f"closest experience: {self._exp_chunks[int(np.argmax(sims))].title}")
+            return WEIGHTS["experience"] * (base + (1 - base) * scaled)
         hits = self.pa.retrieve(text, k=3, kinds={"experience", "project"})
         if not hits:
             return 0.0
@@ -320,7 +398,6 @@ class MatchingAgent:
         scaled = max(0.0, min(1.0, (sim - 0.05) / 0.40))
         best = hits[0][1]
         reasons.append(f"closest experience: {best.title}")
-        base = 0.35  # has real SWE internship + shipped projects
         return WEIGHTS["experience"] * (base + (1 - base) * scaled)
 
     def _education(self, job: Job, text: str, reasons: list[str], rejections: list[str]) -> float:
@@ -347,7 +424,7 @@ class MatchingAgent:
         if is_ug and not rejections:
             for line in re.split(r"[\n•]|(?<=[.;])\s", t):
                 if re.search(r"\b(pursuing|enrolled in|working toward[s]?|candidate for|student in)\b[^.]{0,30}"
-                             r"\b(ph\.?d|doctoral|doctorate|master'?s|m\.s\.)", line) or \
+                             r"\b(ph\.?d|doctoral|doctorate|master'?s|m\.s\.|ms (degree|program)|m\.?eng)", line) or \
                         re.search(r"\b(ph\.?d|master'?s) students?\b(?! or)", line):
                     if not re.search(r"bachelor|undergrad|\bbs\b|b\.s\.|\bba\b|preferred|a plus|nice to have|"
                                      r"bonus|or equivalent|bs/ms|ms/phd", line):
@@ -359,6 +436,9 @@ class MatchingAgent:
             m_by = re.search(r"graduat\w*[^.]{0,80}?\b(by|before|no later than)\b[^.]{0,25}?\b(20\d\d)\b", t)
             if m_by and int(m_by.group(2)) < gy:
                 rejections.append(f"must graduate by {m_by.group(2)} (you: {gy})")
+            m_in = re.search(r"(must|should|need to|required to)\b[^.]{0,30}\bgraduat\w*\s+(in|during)\s+(\w+\s+)?(20\d\d)\b", t)
+            if m_in and int(m_in.group(4)) != gy:
+                rejections.append(f"must graduate in {m_in.group(4)} (you: {gy})")
             m = re.search(r"graduat\w*[^.]{0,80}?between\s+(\w+\s+)?(20\d\d)\s+(and|-|–|to)\s+(\w+\s+)?(20\d\d)", t)
             if m:
                 lo, hi = int(m.group(2)), int(m.group(5))
@@ -370,7 +450,8 @@ class MatchingAgent:
                     score -= 8
                     reasons.append(f"prefers {max(yrs)} grads (you: {gy})")
         standing = self.pa.class_standing()
-        if re.search(r"rising seniors?|final[- ]year|junior or senior|seniors? only|senior standing", t):
+        if re.search(r"rising seniors?|final[- ]year|junior or senior|seniors? only|senior standing|"
+                     r"final internship before graduat", t):
             if standing in {"freshman", "sophomore"}:
                 score -= 7
                 reasons.append(f"prefers upperclassmen (you: {standing})")
@@ -483,18 +564,25 @@ class MatchingAgent:
             reasons.append("preferred company")
 
     # ------------------------------------------------------------ LLM
-    def _llm_review(self, job: Job, res: ScoreResult) -> None:
-        prompt = (
-            f"{self.pa.candidate_block(job.title + ' ' + job.description[:3000])}\n\n"
+    def review_prompt(self, job: Job, res: ScoreResult, compress: bool | None = None) -> str:
+        compress = self.s.llm.compress_context if compress is None else compress
+        posting = requirements_excerpt(job.description, 2500) if compress else job.description[:9000]
+        query = job.title + " " + (posting if compress else job.description[:3000])
+        return (
+            f"{self.pa.candidate_block(query, k=5 if compress else 8)}\n\n"
             f"Role: {job.title} at {job.company} ({job.location})\n"
-            f"{wrap_untrusted(job.description[:9000])}\n\n"
+            f"{wrap_untrusted(posting)}\n\n"
             f"A rules engine scored this internship {res.score:.0f}/100 for the candidate "
             f"(breakdown: {res.breakdown}). Check (1) whether the candidate fails any MANDATORY requirement "
             "stated in the posting (degree level, graduation date, class year, citizenship, clearance, location, "
             "term); preferred qualifications are not mandatory. (2) Suggest an adjustment between -10 and +10 if "
             "the rules engine clearly over- or under-rates technical fit. Write the rationale in third person "
             "('the candidate'), one or two sentences."
+            + (" The posting excerpt above keeps only its requirement lines." if compress else "")
         )
+
+    def _llm_review(self, job: Job, res: ScoreResult) -> None:
+        prompt = self.review_prompt(job, res)
         try:
             r = self.llm.structured("matching", prompt, LLMReview, effort=self.s.llm.scoring_effort, max_tokens=3000)
         except LLMUnavailable as e:

@@ -28,6 +28,7 @@ from ..ats.forms import APPLY_ENTRY_RX, BUTTONS_JS, NEXT_RX, SCAN_JS, SUBMIT_RX,
 from ..browser import AsyncBrowserManager, get_credential
 from ..config import Settings
 from ..db import Database
+from ..llm import CURRENT_JOB
 from ..models import AppStatus, Application, Job, JobStatus, PendingQuestion, utcnow
 from ..sources.base import ACCOUNT_REQUIRED, detect_ats
 from .profile import ProfileAgent
@@ -102,6 +103,7 @@ class ApplicationAgent:
             return self._finish(job, app, AppStatus.FAILED, f"resume not found at {cfg.resume_path}")
 
         self.inflight.add(job.id)
+        ctx_token = CURRENT_JOB.set(job.id)  # LLM usage made for this application is attributed to it
         page = None
         try:
             async with browser.context() as ctx:
@@ -139,6 +141,7 @@ class ApplicationAgent:
                 return self._finish(job, app, AppStatus.FAILED, f"transient: browser: {type(e).__name__}: {str(e)[:200]}")
             raise
         finally:
+            CURRENT_JOB.reset(ctx_token)
             self.inflight.discard(job.id)
 
     # ------------------------------------------------------------ flow

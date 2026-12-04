@@ -61,6 +61,20 @@ CREATE TABLE IF NOT EXISTS llm_usage (
 
 CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT);
 
+CREATE TABLE IF NOT EXISTS embeddings (
+  key TEXT PRIMARY KEY, model TEXT, dim INTEGER, vec BLOB, created_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS answer_cache (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, scope TEXT, question TEXT, answer TEXT, model TEXT, created_at TEXT,
+  uses INTEGER DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS ix_answer_scope ON answer_cache(scope);
+
+CREATE TABLE IF NOT EXISTS llm_cache (
+  key TEXT PRIMARY KEY, purpose TEXT, model TEXT, output TEXT, created_at TEXT, hits INTEGER DEFAULT 0
+);
+
 -- Write-ahead record of every live Submit click. A 'pending' row that outlives its process means the
 -- outcome is unknown: the job becomes submit_uncertain and is never resubmitted automatically.
 CREATE TABLE IF NOT EXISTS submit_intents (
@@ -100,7 +114,14 @@ class Database:
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.executescript(SCHEMA)
+        self._add_columns("llm_usage", {"job_id": "TEXT", "session_id": "TEXT", "cached": "INTEGER DEFAULT 0"})
         self._conn.commit()
+
+    def _add_columns(self, table: str, cols: dict[str, str]) -> None:
+        have = {r[1] for r in self._conn.execute(f"PRAGMA table_info({table})")}
+        for name, decl in cols.items():
+            if name not in have:
+                self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
 
     # ------------------------------------------------------------ helpers
     def _exec(self, sql: str, params: Iterable[Any] = ()) -> sqlite3.Cursor:
@@ -201,6 +222,9 @@ class Database:
 
     def set_job_status(self, job_id: str, status: JobStatus) -> None:
         self._exec("UPDATE jobs SET status=? WHERE id=?", (status.value, job_id))
+
+    def job_count(self) -> int:
+        return self._all("SELECT COUNT(*) n FROM jobs")[0]["n"]
 
     def job_counts(self) -> dict[str, int]:
         return {r["status"]: r["n"] for r in self._all("SELECT status, COUNT(*) n FROM jobs GROUP BY status")}
@@ -386,6 +410,11 @@ class Database:
         )
         return next((q for q in self.list_questions("answered") if q.id == qid), None)
 
+    def dismiss_questions(self, job_id: str) -> int:
+        """Close a job's open questions (e.g. the job turned out to be ineligible)."""
+        return self._exec("UPDATE pending_questions SET status='dismissed' WHERE job_id=? AND status='open'",
+                          (job_id,)).rowcount
+
     def open_question_count(self, job_id: str) -> int:
         return self._all(
             "SELECT COUNT(*) n FROM pending_questions WHERE job_id=? AND status='open'", (job_id,)
@@ -418,11 +447,54 @@ class Database:
         rows = self._all("SELECT * FROM events WHERE id > ? ORDER BY id DESC LIMIT ?", (after_id, limit))
         return [dict(r) for r in rows]
 
-    def record_usage(self, purpose: str, model: str, input_tokens: int, output_tokens: int, cost: float) -> None:
+    def record_usage(self, purpose: str, model: str, input_tokens: int, output_tokens: int, cost: float,
+                     job_id: str | None = None, session_id: str | None = None, cached: bool = False) -> None:
         self._exec(
-            "INSERT INTO llm_usage (ts,purpose,model,input_tokens,output_tokens,cost_usd) VALUES (?,?,?,?,?,?)",
-            (_iso(utcnow()), purpose, model, input_tokens, output_tokens, cost),
+            "INSERT INTO llm_usage (ts,purpose,model,input_tokens,output_tokens,cost_usd,job_id,session_id,cached)"
+            " VALUES (?,?,?,?,?,?,?,?,?)",
+            (_iso(utcnow()), purpose, model, input_tokens, output_tokens, cost, job_id, session_id, int(cached)),
         )
+
+    # ------------------------------------------------------------ embedding cache
+    def emb_get_many(self, keys: list[str]) -> dict:
+        import numpy as np
+
+        out = {}
+        for i in range(0, len(keys), 500):
+            part = keys[i:i + 500]
+            for r in self._all(f"SELECT key, vec FROM embeddings WHERE key IN ({','.join('?' * len(part))})", part):
+                out[r["key"]] = np.frombuffer(r["vec"], dtype=np.float32)
+        return out
+
+    def emb_put_many(self, model: str, vecs: dict) -> None:
+        now = _iso(utcnow())
+        with self._lock:
+            self._conn.executemany("INSERT OR REPLACE INTO embeddings VALUES (?,?,?,?,?)",
+                                   [(k, model, len(v), v.astype("float32").tobytes(), now) for k, v in vecs.items()])
+            self._conn.commit()
+
+    # ------------------------------------------------------------ generated-answer cache
+    def answers_in_scope(self, scope: str) -> list[sqlite3.Row]:
+        return self._all("SELECT id, question, answer FROM answer_cache WHERE scope=?", (scope,))
+
+    def answer_cache_put(self, scope: str, question: str, answer: str, model: str = "") -> None:
+        self._exec("INSERT INTO answer_cache (scope,question,answer,model,created_at) VALUES (?,?,?,?,?)",
+                   (scope, question, answer, model, _iso(utcnow())))
+
+    def answer_cache_used(self, row_id: int) -> None:
+        self._exec("UPDATE answer_cache SET uses=uses+1 WHERE id=?", (row_id,))
+
+    # ------------------------------------------------------------ LLM response cache
+    def cache_get(self, key: str) -> str | None:
+        rows = self._all("SELECT output FROM llm_cache WHERE key=?", (key,))
+        if not rows:
+            return None
+        self._exec("UPDATE llm_cache SET hits=hits+1 WHERE key=?", (key,))
+        return rows[0]["output"]
+
+    def cache_put(self, key: str, purpose: str, model: str, output: str) -> None:
+        self._exec("INSERT OR REPLACE INTO llm_cache (key,purpose,model,output,created_at,hits) VALUES (?,?,?,?,?,0)",
+                   (key, purpose, model, output, _iso(utcnow())))
 
     def usage_summary(self) -> dict:
         start = utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
@@ -431,15 +503,34 @@ class Database:
             " COUNT(*) n FROM llm_usage WHERE ts >= ?", (start.isoformat(),))[0]
         total = self._all(
             "SELECT COALESCE(SUM(cost_usd),0) c, COUNT(*) n FROM llm_usage")[0]
-        by_purpose = self._all("SELECT purpose, COUNT(*) n, SUM(cost_usd) c FROM llm_usage GROUP BY purpose")
+        by_purpose = self._all("SELECT purpose, COUNT(*) n, SUM(cost_usd) c, SUM(cached) h FROM llm_usage GROUP BY purpose")
+        by_model = self._all("SELECT model, COUNT(*) n, SUM(input_tokens) i, SUM(output_tokens) o, SUM(cost_usd) c "
+                             "FROM llm_usage WHERE COALESCE(cached,0)=0 GROUP BY model")
+        hits = self._all("SELECT COUNT(*) n, COALESCE(SUM(cached),0) h FROM llm_usage")[0]
+        submitted = self._all("SELECT COUNT(*) n FROM applications WHERE status='submitted'")[0]["n"]
+        app_cost = self._all("SELECT COALESCE(SUM(u.cost_usd),0) c FROM llm_usage u JOIN applications a "
+                             "ON a.job_id=u.job_id WHERE a.status='submitted'")[0]["c"]
         return {
             "today_usd": round(today["c"], 4), "today_calls": today["n"], "today_input_tokens": today["i"],
             "today_output_tokens": today["o"], "total_usd": round(total["c"], 4), "total_calls": total["n"],
-            "by_purpose": {r["purpose"]: {"calls": r["n"], "usd": round(r["c"] or 0, 4)} for r in by_purpose},
+            "by_purpose": {r["purpose"]: {"calls": r["n"], "usd": round(r["c"] or 0, 6), "cache_hits": r["h"] or 0}
+                           for r in by_purpose},
+            "by_model": {r["model"]: {"calls": r["n"], "input_tokens": r["i"], "output_tokens": r["o"],
+                                      "usd": round(r["c"] or 0, 6)} for r in by_model},
+            "cache_hit_rate": round(hits["h"] / hits["n"], 3) if hits["n"] else 0.0,
+            "submitted_applications": submitted,
+            "usd_per_submitted_application": round(total["c"] / submitted, 4) if submitted else None,
+            "llm_usd_on_submitted_jobs": round(app_cost, 4),
         }
 
+    def usage_by_session(self, session_id: str) -> dict:
+        r = self._all("SELECT COUNT(*) n, COALESCE(SUM(cost_usd),0) c, COALESCE(SUM(input_tokens),0) i, "
+                      "COALESCE(SUM(output_tokens),0) o FROM llm_usage WHERE session_id=?", (session_id,))[0]
+        return {"calls": r["n"], "usd": round(r["c"], 4), "input_tokens": r["i"], "output_tokens": r["o"]}
+
     def cost_today(self) -> float:
-        return self.usage_summary()["today_usd"]
+        start = utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
+        return self._all("SELECT COALESCE(SUM(cost_usd),0) c FROM llm_usage WHERE ts >= ?", (start.isoformat(),))[0]["c"]
 
     def get_state(self, key: str, default: str | None = None) -> str | None:
         rows = self._all("SELECT value FROM state WHERE key=?", (key,))

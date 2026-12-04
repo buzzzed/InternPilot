@@ -57,6 +57,7 @@ def settings(tmp_path):
     s.application.min_seconds_between = 0
     s.application.page_timeout_ms = 15_000
     s.llm.provider = "none"
+    s.matching.embedder = "hashing"  # deterministic and model-free; the semantic path has its own test
     return s
 
 

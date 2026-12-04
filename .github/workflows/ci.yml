@@ -18,4 +18,5 @@ jobs:
       - name: Tests (deterministic; no API key, no real portals)
         env:
           INTERNPILOT_LLM: none
+          INTERNPILOT_SKIP_MODEL_TESTS: "1"
         run: python -m pytest -q
