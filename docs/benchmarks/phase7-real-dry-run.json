@@ -1,0 +1,102 @@
+{
+  "applications": 6,
+  "llm": "on",
+  "outcomes": {
+    "needs_input": 3,
+    "dry_run_ok": 3
+  },
+  "mean_seconds": 14.5,
+  "mean_fields_filled": 17.5,
+  "total_cost_usd": 0.0985,
+  "cost_per_application_usd": 0.0164,
+  "tokens_per_application": {
+    "input": 1460,
+    "output": 529
+  },
+  "rows": [
+    {
+      "ats": "greenhouse",
+      "status": "dry_run_ok",
+      "fields_filled": 17,
+      "open_questions": 0,
+      "seconds": 12.8,
+      "llm_calls": 0,
+      "cached_calls": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": 0.0,
+      "by_model": {}
+    },
+    {
+      "ats": "greenhouse",
+      "status": "dry_run_ok",
+      "fields_filled": 27,
+      "open_questions": 0,
+      "seconds": 17.1,
+      "llm_calls": 0,
+      "cached_calls": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": 0.0,
+      "by_model": {}
+    },
+    {
+      "ats": "lever",
+      "status": "needs_input",
+      "fields_filled": 20,
+      "open_questions": 9,
+      "seconds": 4.5,
+      "llm_calls": 0,
+      "cached_calls": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": 0.0,
+      "by_model": {}
+    },
+    {
+      "ats": "lever",
+      "status": "needs_input",
+      "fields_filled": 22,
+      "open_questions": 6,
+      "seconds": 36.9,
+      "llm_calls": 5,
+      "cached_calls": 0,
+      "input_tokens": 8763,
+      "output_tokens": 3174,
+      "cost_usd": 0.09853,
+      "by_model": {
+        "claude-opus-5-5/response": {
+          "calls": 5,
+          "input_tokens": 8763,
+          "output_tokens": 3174
+        }
+      }
+    },
+    {
+      "ats": "ashby",
+      "status": "needs_input",
+      "fields_filled": 14,
+      "open_questions": 1,
+      "seconds": 9.3,
+      "llm_calls": 0,
+      "cached_calls": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": 0.0,
+      "by_model": {}
+    },
+    {
+      "ats": "ashby",
+      "status": "dry_run_ok",
+      "fields_filled": 5,
+      "open_questions": 0,
+      "seconds": 6.6,
+      "llm_calls": 0,
+      "cached_calls": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": 0.0,
+      "by_model": {}
+    }
+  ]
+}

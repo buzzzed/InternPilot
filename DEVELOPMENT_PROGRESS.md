@@ -23,8 +23,8 @@ This file lets any session resume the architectural migration accurately. Update
 | 3. SQLAlchemy, migrations, lifecycle state machine | done | `phase3` tag |
 | 4. React dashboard with live events | done | `phase4` tag |
 | 5. Ruff, Mypy, structured logging, CLI, Compose, CI | done | `phase5` tag (CI run 47433742397, all 4 jobs green) |
-| 6. Profiling, optimization, resilience | committed; awaiting CI before `phase6` tag | |
-| 7. Final validation and docs | pending | |
+| 6. Profiling, optimization, resilience | done | `phase6` tag (CI run 47446385011, all 4 jobs green) |
+| 7. Final validation and docs | committed; awaiting CI before `phase7` tag | |
 
 ## Phase 0 audit (2026-12-04)
 
@@ -561,17 +561,22 @@ Benchmark: `scripts/benchmark.py --jobs 24 --latency-ms 300`, 24 simulated appli
   when the page already shows both a success message and a confirmation number; anything else still gets the
   full 2 s. Wall time at 4 workers: **69.4 s → 62.0 s (−11%)**, p50 latency 9.42 → 8.75 s, same 18 verified
   submissions. The other fixed waits (1.2 s after load, 1.5 s after a resume upload) protect client-side
-  rendering and resume-parsing portals found on live sites, so they stay.
+  rendering and resume-parsing portals found on live sites, so they stayed in Phase 6 (the upload wait was
+  made adaptive in Phase 7, once the bisect showed what it cost).
 - **Action-center N+1 removed** (`Database.latest_applications`, one query per section). With 400 blocked
   jobs: SQLite **72.2 → 10.3 ms**, PostgreSQL **160.4 → 15.2 ms**; statements **407 → 11**. Regression test
   bounds the statement count.
 - **Not changed, on purpose:** Chromium launch flags and media blocking (no measured problem); the dashboard
   queries (Phase 4: 2–13 ms per endpoint on the real database).
 
-**A note on comparing runs across time.** The Phase 1 code re-run today takes 70.4 s at 4 workers, not the 57.9 s
-it took when Phase 1 was measured; the Phase 3 code takes 69.3 s. So the code didn't regress: the machine was
-in a different state (other apps, power). Old-vs-new comparisons are only valid when run back to back, which
-is how the Phase 7 final comparison is done.
+**Correction (Phase 7): the slowdown across phases was the code, not the machine.** Phase 6 claimed that the
+Phase 1 code re-run more slowly because the machine was in a different state. That was wrong. The Phase 7 final
+benchmark ran Phase 0 back to back with the final code, and Phase 0 still took 207 s, the same as on day one;
+the final code at 1 worker took 230.7 s (p50 8.36 s vs 6.16 s). A bisect over the phase tags (1 worker, 8 jobs)
+gave phase0 69.9 s, phase1–phase5 about 87.8 s each, and phase6 77.2 s. The cause was a fixed 1.5 s wait after every file upload,
+added in Phase 1 together with the Ashby re-render fix (resume-parsing portals re-render the form after the
+upload). Each application uploads one or two files, so that wait cost about 1.5–3 s per application. Phase 7
+replaces it with an adaptive wait (see Phase 7 results).
 
 ### M4 MacBook Air (10 cores: 4P + 6E, 16 GB) — workers, CPU, memory
 Same benchmark, after the optimization above:
@@ -623,6 +628,50 @@ The same run on PostgreSQL for 15 minutes (`phase6-soak-postgres.json`): 108 app
 
 Test hygiene found along the way: fixtures left SQLite connections open (`ResourceWarning: unclosed database`
 in the suite output). An autouse fixture now closes every `Database` a test opens; the warnings are gone.
+
+## Phase 7 results (2026-12-04)
+
+Full write-up for the user: `docs/FINAL_REPORT.md`. Short version:
+
+### Final benchmark, back to back with Phase 0
+Same harness (`scripts/benchmark.py --jobs 24 --latency-ms 300`), same session. Phase 0 ran from its tag first and
+last: 206.8 s and 206.3 s, matching the original 207.1 s.
+
+| Run | Wall | Throughput | Mean / p50 latency | Peak / mean RSS | CPU, % of one core |
+|---|---|---|---|---|---|
+| Phase 0 (a / b) | 206.8 / 206.3 s | 418/h | 8.55 / 6.15 s | 563 / 492 MB | 8.6% |
+| Final, 1 worker | 196.4 s | 440/h | 8.13 / 6.54 s | 590 / 544 MB | 9.7% |
+| Final, 3 workers (default) | 66.3 s (**3.1×**) | 1,303/h | 8.18 / 6.52 s | 865 / 739 MB | 22.0% |
+| Final, 8 workers | 32.3 s (**6.4×**) | 2,676/h | 8.33 / 6.76 s | 1,467 / 1,014 MB | 38.6% |
+
+All runs: 18 verified submissions and 6 `needs_input`. Matching: 550 → 1,009 postings/s.
+
+### Regression found by the final benchmark, and fixed
+The first final run had the 1-worker case **slower** than Phase 0: 230.7 s vs 207.4 s. The bisect and its cause
+are in the Phase 6 correction above: a fixed 1.5 s wait after each file upload, added in Phase 1.
+`settle()` in `internpilot/ats/forms.py` replaces it. It waits until no request is in flight and the DOM hasn't
+changed for 500 ms, at most 1.5 s, and takes about 550 ms on the simulated portals. The simulated resume-parsing
+re-render, which fires 300 ms after the upload, still lands inside the wait. The first version passed bound builtins
+(`set.add`) to `page.on`, which Playwright rejects. The exception surfaced as "Resume/CV" being sent to the user as a
+question, and the portal tests caught it (8 failures). It now uses plain functions.
+New test: `test_upload_settle_waits_for_rerender_but_not_longer`.
+
+### Real-portal dry run with the LLM on
+`scripts/dry_run_check.py --per-ats 2` (backup copy of the real DB, dry run forced, Submit never clicked):
+- 6 applications: Greenhouse 2× dry_run_ok (17 and 27 fields); Ashby 1× dry_run_ok, 1× one consent question;
+  Lever 2× needs_input with questions only the user can answer (GPA, offer deadlines, …).
+- LLM: 5 Opus calls for written answers, 8,763 input / 3,174 output tokens, **$0.0985 in total, $0.0164 per
+  application**. That is 1,753 input tokens per answer vs 2,730 in Phase 0 usage (−36%), and $0.0197 per answer vs
+  $0.0257 (−23%). Aggregates only: `docs/benchmarks/phase7-real-dry-run.json`.
+
+### Coverage
+Phase 0, measured from its tag: 93 tests, **82.4%** of 2,640 statements. Final: **86.9%** of 5,313.
+
+### Verification
+- SQLite: **196 passed, 2 skipped** (533 s). PostgreSQL 17: **197 passed, 1 skipped** (589 s). Skips: the
+  PostgreSQL-only connection-drop test, and the semantic-model test (skipped in CI too).
+- Ruff and Mypy clean.
+- Live submission still disabled (`dry_run: true`).
 
 ## Decisions (ADR log)
 - **ADR-001 Async migration over threads.** The synchronous Playwright API is bound to one thread, so
@@ -678,6 +727,9 @@ in the suite output). An autouse fixture now closes every `Database` a test open
 - **ADR-019 Early exit only on complete evidence.** The post-submit wait ends early only when both the success
   text and a confirmation number are on the page, so verification sees exactly what it would have after the
   full wait. Pre-submit waits stay fixed: they protect real-portal behaviour the simulator can't reproduce.
+- **ADR-020 Adaptive post-upload wait, capped at the old fixed wait.** The wait ends after 500 ms with no request in
+  flight and no DOM change, and never takes longer than the 1.5 s it replaced, so no portal gets less time than
+  before after its last activity. The Phase 1 relocation fallback stays in place for re-renders that start later.
 - **ADR-014 Attestations stay out of the editor.** Identity, work authorization and demographic answers can
   be changed only in `data/profile.yaml`, by the person, never by a dashboard form.
 
@@ -692,13 +744,12 @@ in the suite output). An autouse fixture now closes every `Database` a test open
 
 
 ## Next steps
-**Resume point (2026-12-04):** Phase 5 is committed and pushed. Local suites: 187 passed, 1 skipped on SQLite
-(line coverage 87%) and on PostgreSQL. To finish: check that all four CI jobs (lint, docker, test, postgres) are
-green for the Phase 5 commit (fix the docker job first if it fails; it has never run), then tag `phase5`.
-Phase 6 plan: add `tests/test_resilience.py` (SIGKILL/SIGTERM agent subprocess + restart, flaky TCP proxy for
-portal outage and timeouts, `/session/{jid}` sim route for expired portal sessions, PG backend termination).
-Make SIGTERM graceful: first signal sets a supervisor shutdown event (in-flight jobs abort before their next
-step and return to the queue), a second one raises KeyboardInterrupt.
+**Resume point (2026-12-04):** Phases 0–6 are tagged. Phase 7 is committed: final benchmark, upload-wait fix,
+real dry run, `docs/FINAL_REPORT.md`. To finish: check that all four CI jobs are green, then tag `phase7`.
+Afterwards, live submission stays off until the user reviews the dry runs, answers the open questions, sets the
+operating rules and turns off `dry_run` (see "Going live" in the final report).
+
+(Older plans below, kept for history.)
 
 Phase 6 (profiling, optimization, resilience):
 - Profile a full cycle; fix only measured bottlenecks (candidates: action-center N+1, explorer/analytics on

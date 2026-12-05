@@ -134,3 +134,36 @@ def test_assist_mode_clicks_submit_itself(container, submissions):
     app = c.application.apply(mkjob(c, base, "/gh/7", company="Assist Co"), submit=True, human=True)
     assert app.status == AppStatus.SUBMITTED, app.error
     assert len(submissions()) == before + 1
+
+
+def test_upload_settle_waits_for_rerender_but_not_longer(reset_portal, tmp_path):
+    """The adaptive post-upload wait outlasts a resume-parsing re-render and returns well before the old fixed 1.5 s."""
+    import asyncio
+    import time
+
+    from playwright.async_api import async_playwright
+
+    from internpilot.ats.forms import settle
+
+    f = tmp_path / "resume.pdf"
+    f.write_bytes(b"%PDF-1.4\n%%EOF\n")
+
+    async def run():
+        out = {}
+        async with async_playwright() as p:
+            b = await p.chromium.launch()
+            try:
+                pg = await b.new_page()
+                for path in ("/gh/1", "/modern/1"):
+                    await pg.goto(reset_portal + path)
+                    await pg.locator("input[type=file]").first.set_input_files(str(f))
+                    t = time.perf_counter()
+                    await settle(pg)
+                    out[path] = (time.perf_counter() - t, await pg.evaluate("window.rerendered || false"))
+            finally:
+                await b.close()
+        return out
+
+    out = asyncio.run(run())
+    assert out["/modern/1"][1] is True        # the 300 ms re-render happened before settle returned
+    assert out["/gh/1"][0] < 1.2 and out["/modern/1"][0] < 1.2

@@ -34,20 +34,21 @@ flowchart LR
     subgraph Sources
       GH[Greenhouse API]; LV[Lever API]; AB[Ashby API]; RW[Runway, opt-in]; JS[JSON import]
     end
-    Sources --> D[Discovery Agent<br/>sanitize · dedupe · expire]
-    D --> DB[(SQLite WAL / PostgreSQL)]
+    Sources --> D[Discovery Agent<br/>sanitize · dedupe · expire · breaker]
+    D --> DB[(SQLite WAL / PostgreSQL<br/>SQLAlchemy · Alembic<br/>17-state lifecycle · submit intents)]
     P[Profile Agent<br/>verified facts · KB · retrieval] --> M
-    DB --> M[Matching Agent<br/>rubric + Claude review]
-    M --> S{Supervisor<br/>policy · caps · stop}
-    S -->|≥ auto threshold| A[Application Agent<br/>Playwright state machine]
-    S -->|review band| H[Dashboard: Needs you]
+    DB --> M[Matching Agent<br/>rubric · local embeddings<br/>eligibility rules · Haiku review]
+    M --> S{Supervisor<br/>policy · caps · pause/stop<br/>restart recovery}
+    S -->|≥ auto threshold| W[Worker pool<br/>async · N browser contexts<br/>per-domain limits · memory cap]
+    W --> A[Application Agent<br/>Playwright state machine]
+    S -->|review band| H[Dashboard: Action center]
     A --> F[Form engine<br/>scan · decide · fill]
-    F --> R[Response Agent<br/>grounded answers + validation]
+    F --> R[Response Agent<br/>Opus · grounded answers<br/>exact + semantic caches]
     A --> V[Verification Agent<br/>confirmation · receipts]
     A --> E[Error Recovery<br/>retry · backoff · breaker]
     F -->|unknown / sensitive| H
     H -->|your answer → KB| P
-    DB --> UI[FastAPI dashboard]
+    DB -->|SSE tail| UI[React dashboard<br/>FastAPI · live events]
 ```
 
 Code map:
@@ -62,6 +63,13 @@ Code map:
 | `internpilot/agents/verification.py` | Verification Agent |
 | `internpilot/agents/recovery.py` | Error Recovery: retries, backoff, circuit breaker |
 | `internpilot/agents/supervisor.py` | Supervisor: scheduling, policy, controls |
+| `internpilot/core/worker_pool.py` | Async worker pool: durable claims, per-domain limits, submit gate, memory-aware cap |
+| `internpilot/core/lifecycle.py` | The 17-state lifecycle and its allowed transitions |
+| `internpilot/browser/` | Shared Chromium, isolated contexts, saved sessions, keychain credentials |
+| `internpilot/db.py`, `schema.py`, `migrations/` | SQLAlchemy Core data layer (SQLite or PostgreSQL), Alembic migrations, restart recovery |
+| `internpilot/llm.py` | Claude client: model routing, exact-match cache, token and cost accounting |
+| `internpilot/embeddings.py`, `rag/` | Local embeddings (fastembed) with a content-hash cache; prompt compression |
+| `internpilot/cli.py`, `logjson.py` | `python -m internpilot` command line; structured, redacted logging |
 | `internpilot/ats/forms.py` | Generic form engine: scans inputs, react-select menus, button toggles, radio/checkbox groups |
 | `internpilot/sources/` | Job sources |
 | `internpilot/security.py` | Prompt-injection defenses |
@@ -251,6 +259,12 @@ docker compose --profile postgres up    # with a PostgreSQL container (set INTER
 The image builds the dashboard in a Node stage, runs as a non-root user, has a health check, and runs
 `python -m internpilot start`. `./data` and `config.yaml` are mounted from the host, never copied into the image.
 Inside the container the dashboard listens on all interfaces; Compose publishes it on the host's loopback only.
+
+## Performance and project history
+
+`docs/FINAL_REPORT.md` compares the original and final versions on speed, throughput, memory, token use and API
+cost, test coverage and reliability, with measured numbers only. `DEVELOPMENT_PROGRESS.md` records each phase, the
+decisions (ADR log) and the raw measurements; the benchmark JSON is in `docs/benchmarks/`.
 
 ## License
 

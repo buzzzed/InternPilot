@@ -110,7 +110,9 @@ def main() -> int:
     s.discovery.fixture_url = f"{base}/api/jobs?bench={a.jobs}"
     s.application.max_per_day = 10_000
     s.matching.auto_apply_threshold = 60
-    s.matching.embedder = a.embedder
+    # Guards below let this harness measure older tags too (e.g. phase0) with identical instrumentation.
+    if hasattr(s.matching, "embedder"):
+        s.matching.embedder = a.embedder
     if a.workers is not None and hasattr(s.application, "workers"):
         s.application.workers = a.workers
         s.application.per_domain_concurrency = a.workers  # simulated portals share one host
@@ -138,15 +140,18 @@ def main() -> int:
     batch = [j.model_copy(update={"description": f"{j.description} Team {i}."}) for i, j in enumerate(batch)]
     res["embedder"] = a.embedder
     for label in ("cold", "warm"):
-        c.matching._job_vecs.clear()
+        if hasattr(c.matching, "_job_vecs"):
+            c.matching._job_vecs.clear()
         t0 = time.perf_counter()
-        c.matching.prepare(batch)
+        if hasattr(c.matching, "prepare"):
+            c.matching.prepare(batch)
         for j in batch:
             c.matching.score(j, use_llm=False)
         dt = time.perf_counter() - t0
         res[f"matching_jobs_per_s_{label}"] = round(a.score_n / dt, 1)
     res["matching_jobs_per_s"] = res["matching_jobs_per_s_warm"]
-    c.matching.release()
+    if hasattr(c.matching, "release"):
+        c.matching.release()
     if a.skip_apply:
         sampler.stop()
         res["peak_rss_mb"] = round(sampler.peak / 2**20, 1)

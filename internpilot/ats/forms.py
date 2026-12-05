@@ -209,6 +209,56 @@ def sel(fid: str) -> str:
     return f'[data-ip-id="{fid}"]'
 
 
+_WATCH_DOM = """() => { if (window.__ipObs) { window.__ipObs.disconnect(); }
+  window.__ipLastMut = performance.now();
+  window.__ipObs = new MutationObserver(() => { window.__ipLastMut = performance.now(); });
+  window.__ipObs.observe(document, {subtree: true, childList: true, attributes: true, characterData: true});
+  return true; }"""
+_QUIET_FOR = "() => performance.now() - (window.__ipLastMut || 0)"
+
+
+async def settle(page, quiet_ms: int = 500, max_ms: int = 1500) -> None:
+    """Wait until the page has made no network request and no DOM change for `quiet_ms` (at most `max_ms`).
+
+    Replaces a fixed 1.5 s sleep after file uploads. Resume-parsing portals (Ashby, some Greenhouse boards) send
+    the file off and then re-render the form, wiping what was filled; that work shows up as a request in flight
+    or DOM mutations, so the wait lasts as long as it does. A static form is quiet after `quiet_ms`."""
+    pending: set[int] = set()
+
+    # Playwright wraps each handler by setting an attribute on it, so these must be plain functions
+    # (a bound builtin such as set.add is refused).
+    def on_req(req) -> None:
+        pending.add(id(req))
+
+    def on_done(req) -> None:
+        pending.discard(id(req))
+
+    handlers = (("request", on_req), ("requestfinished", on_done), ("requestfailed", on_done))
+    loop = asyncio.get_running_loop()
+    start = loop.time()
+    try:
+        for ev, fn in handlers:
+            page.on(ev, fn)
+        await page.evaluate(_WATCH_DOM)
+        while (loop.time() - start) * 1000 < max_ms:
+            await asyncio.sleep(0.05)
+            if pending:
+                continue
+            try:
+                if await page.evaluate(_QUIET_FOR) >= quiet_ms:
+                    return
+            except Exception:  # noqa: BLE001 - navigating or re-rendering: keep waiting
+                continue
+    except Exception:  # noqa: BLE001 - page gone; nothing left to wait for
+        return
+    finally:
+        for ev, fn in handlers:
+            try:
+                page.remove_listener(ev, fn)
+            except Exception:  # noqa: BLE001
+                pass
+
+
 class FormFiller:
     def __init__(self, profile: ProfileAgent, responses: ResponseAgent, resume_path: str,
                  attestation_policy: str = "use_kb", cover_letter_factory: Callable[[], Path | None] | None = None):
@@ -362,7 +412,7 @@ class FormFiller:
         loc = page.locator(sel(f["id"]))
         if kind == "file":
             await loc.set_input_files(str(ans.value))
-            await page.wait_for_timeout(1500)  # let resume-parsing portals finish re-rendering
+            await settle(page)  # let resume-parsing portals finish re-rendering
             return Path(str(ans.value)).name
         if kind == "checkbox":
             want = str(ans.value) == "true"
