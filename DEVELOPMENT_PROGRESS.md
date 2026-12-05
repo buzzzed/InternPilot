@@ -983,6 +983,7 @@ All runs in dry run on copies of the real database; nothing was submitted.
 - Ruff and Mypy clean.
 - The service was restarted on the new code: the database migrated to 0005 (backup kept locally), and no batch
   was started.
+- GitHub Actions on 9a8271a: lint, SQLite tests, PostgreSQL tests and the Docker image all green.
 
 ## Decisions (ADR log)
 - **ADR-031 Facts carry their source; the model may only cite them.** Every statement the agent can make is a
