@@ -24,7 +24,7 @@ This file lets any session resume the architectural migration accurately. Update
 | 4. React dashboard with live events | done | `phase4` tag |
 | 5. Ruff, Mypy, structured logging, CLI, Compose, CI | done | `phase5` tag (CI run 47433742397, all 4 jobs green) |
 | 6. Profiling, optimization, resilience | done | `phase6` tag (CI run 47446385011, all 4 jobs green) |
-| 7. Final validation and docs | committed; awaiting CI before `phase7` tag | |
+| 7. Final validation and docs | done | `phase7` tag (CI run 47455465212, all 4 jobs green) |
 
 ## Phase 0 audit (2026-12-04)
 
@@ -744,10 +744,9 @@ Phase 0, measured from its tag: 93 tests, **82.4%** of 2,640 statements. Final: 
 
 
 ## Next steps
-**Resume point (2026-12-04):** Phases 0–6 are tagged. Phase 7 is committed: final benchmark, upload-wait fix,
-real dry run, `docs/FINAL_REPORT.md`. To finish: check that all four CI jobs are green, then tag `phase7`.
-Afterwards, live submission stays off until the user reviews the dry runs, answers the open questions, sets the
-operating rules and turns off `dry_run` (see "Going live" in the final report).
+**Resume point (2026-12-04):** All phases 0–7 are done and tagged (`phase7`: CI run 47455465212, all four jobs
+green). Live submission stays off until the user reviews the dry runs, answers the open questions, sets the
+operating rules and turns off `dry_run` (see "Going live" in `docs/FINAL_REPORT.md`).
 
 (Older plans below, kept for history.)
 
