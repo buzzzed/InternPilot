@@ -28,7 +28,8 @@ targets:
 
 matching:
   priority_threshold: 85     # applied first
-  auto_apply_threshold: 75   # auto-apply band 75-84 (and 85+)
+  auto_queue: false         # true: queue postings at or above auto_apply_threshold without asking
+  auto_apply_threshold: 75   # used only when auto_queue is true
   review_threshold: 60       # review queue 60-74; below 60 skipped
   use_llm: true
   embedder: auto                  # auto | semantic | hashing (semantic needs fastembed)

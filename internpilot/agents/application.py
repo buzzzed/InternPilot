@@ -174,7 +174,7 @@ class ApplicationAgent:
         while steps < self.s.application.max_form_steps:
             steps += 1
             self._check_halt()
-            await self._login_if_needed(page, job)
+            await self._login_if_needed(page, job, human)
             await self._decline_cookies(page)
             fields = await self._fields(page)
             for _ in range(20):  # many portals render the form client-side ("Fetching application form…")
@@ -183,6 +183,19 @@ class ApplicationAgent:
                 await page.wait_for_timeout(500)
                 fields = await self._fields(page)
             if not fields:
+                # A full-page bot check (Cloudflare "Verify you are human" on Workday, hCaptcha walls) hides the
+                # form entirely: that is a job for the person, not "no application form".
+                if await self.verifier.challenge_page(page):
+                    host = urlparse(page.url).hostname or "the portal"
+                    if not human:
+                        raise Outcome(AppStatus.NEEDS_HUMAN, f"security check on {host}: open the browser and "
+                                                             "complete it; the application continues by itself")
+                    self.db.log(f"Waiting for you to complete the security check on {host}", "application",
+                                job_id=job.id)
+                    if not await self._wait_for_person(page, lambda: self._no_captcha(page)):
+                        raise Outcome(AppStatus.NEEDS_HUMAN, f"security check on {host} was not completed in time")
+                    steps -= 1  # the challenge was not a form step
+                    continue
                 if await self._click_button(page, APPLY_ENTRY_RX):
                     await page.wait_for_timeout(1500)
                     continue
@@ -317,6 +330,11 @@ class ApplicationAgent:
             if classify(e) is TransientError:
                 raise TransientError(str(e)) from e
             raise
+        if resp is not None and resp.status in (403, 429, 503):
+            # Cloudflare answers its bot check with 403/429/503; retrying never clears it, a person does.
+            await page.wait_for_timeout(1500)
+            if await self.verifier.challenge_page(page):
+                return resp
         if resp is not None and (resp.status >= 500 or resp.status == 429):
             raise TransientError(f"HTTP {resp.status} from {url}")
         return resp
@@ -376,16 +394,24 @@ class ApplicationAgent:
         except Exception:  # noqa: BLE001
             return "unknown validation error"
 
-    async def _login_if_needed(self, page, job: Job) -> None:
+    async def _login_if_needed(self, page, job: Job, human: bool = False) -> None:
         pw = page.locator("input[type=password]")
         if await pw.count() == 0 or not await pw.first.is_visible():
             return
         host = urlparse(page.url).hostname or ""
         domain = ".".join(host.split(".")[-2:])
         cred = get_credential(host) or get_credential(domain)
+        if not cred and human:
+            # The person is at the window: they sign in (or create the portal account) themselves; InternPilot
+            # never types a password it was not given. Continue once the sign-in form is gone.
+            self.db.log(f"Waiting for you to sign in on {host} in the open window", "application", job_id=job.id)
+            if await self._wait_for_person(page, lambda: self._no_password(page)):
+                await page.wait_for_timeout(1500)
+                return
+            raise Outcome(AppStatus.NEEDS_LOGIN, f"sign-in on {host} was not completed in time")
         if not cred:
-            raise Outcome(AppStatus.NEEDS_LOGIN, f"sign-in required on {host}; run "
-                          f"`python main.py --login {page.url}` once (or --set-credential {domain})")
+            raise Outcome(AppStatus.NEEDS_LOGIN, f"sign-in required on {host}: open the browser from Needs "
+                          f"Attention and sign in once (InternPilot never creates accounts or types passwords)")
         user, secret = cred
         email = page.locator("input[type=email], input[name*=user i], input[name*=email i], input[id*=email i]")
         if await email.count():
@@ -398,12 +424,37 @@ class ApplicationAgent:
         if await pw2.count() and await pw2.first.is_visible():
             raise Outcome(AppStatus.NEEDS_LOGIN, f"stored credentials rejected on {host}")
 
+    async def _wait_for_person(self, page, done) -> bool:
+        """Poll `done()` (an async predicate) while the person works in the visible window."""
+        deadline = time.time() + self.s.application.human_wait_minutes * 60
+        while time.time() < deadline:
+            self._check_halt()
+            try:
+                if await done():
+                    return True
+            except Exception:  # noqa: BLE001 - mid-navigation
+                pass
+            await page.wait_for_timeout(2000)
+        return False
+
+    async def _no_captcha(self, page) -> bool:
+        return not await self.verifier.challenge_page(page)
+
+    @staticmethod
+    async def _no_password(page) -> bool:
+        pw = page.locator("input[type=password]")
+        return await pw.count() == 0 or not await pw.first.is_visible()
+
     def _check_halt(self) -> None:
         if self.halted():
             raise Outcome(AppStatus.FAILED, "stopped by the user before Submit; back in the queue",
                           JobStatus.QUEUED_AUTO)
 
     def _record_pending(self, job: Job, app: Application, rep: FillReport) -> None:
+        # This attempt saw the form as it is now: questions left open by an earlier attempt that this one could
+        # answer (or that the form no longer asks) must not linger in Needs Attention.
+        still = {p.question for p in rep.pending}
+        self.db.dismiss_questions(job.id, keep=still)
         for p in rep.pending:
             self.db.add_question(PendingQuestion(job_id=job.id, application_id=app.id, question=p.question,
                                                  field_type=p.field_type, options=p.options, reason=p.reason))

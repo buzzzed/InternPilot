@@ -34,6 +34,8 @@ export interface Overview {
   live_submissions: boolean;
   mode: string;
   activity: string;
+  discover_pending?: boolean;
+  last_discovery?: number | null;
   budget_usd: number;
   today_usd: number;
 }

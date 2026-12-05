@@ -106,6 +106,7 @@ def demo_settings(base: str, data_dir: Path) -> Settings:
     s.application.auto_submit = True     # submissions only ever reach the local simulated portal
     s.application.dry_run = False
     s.application.min_seconds_between = 0
+    s.matching.auto_queue = True         # the demo shows autonomous mode end to end
     s.llm.provider = "none"
     return s
 
@@ -136,9 +137,10 @@ def ensure_dashboard(force: bool = False) -> str:
 
 
 @contextlib.contextmanager
-def agent_lock(data_dir: Path) -> Iterator[None]:
+def agent_lock(data_dir: Path, wait: bool = False) -> Iterator[None]:
     """One agent process per data directory. The OS drops the lock if the process dies, so a crash never leaves
-    a stale lock behind (unlike a PID file)."""
+    a stale lock behind (unlike a PID file). With `wait` (the launchd service) a second copy sleeps until the
+    first exits and then takes over, instead of exiting and being restarted in a loop."""
     import fcntl
 
     data_dir.mkdir(parents=True, exist_ok=True)
@@ -146,9 +148,13 @@ def agent_lock(data_dir: Path) -> Iterator[None]:
     try:
         fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
-        f.close()
-        raise SystemExit(f"Another InternPilot agent is already running on {data_dir} "
-                         "(stop it first, or use `python -m internpilot status`).") from None
+        if wait:
+            log.info("Another InternPilot agent is running on %s; waiting for it to exit", data_dir)
+            fcntl.flock(f, fcntl.LOCK_EX)  # blocks without using CPU
+        else:
+            f.close()
+            raise SystemExit(f"Another InternPilot agent is already running on {data_dir} "
+                             "(stop it first, or use `python -m internpilot status`).") from None
     f.seek(0)
     f.truncate()
     f.write(f"{os.getpid()}\n")
@@ -223,7 +229,10 @@ def _run_agent(c: Any, s: Settings, dashboard: bool, once: bool) -> int:
     if s.stop_file.exists():
         s.stop_file.unlink()
     _graceful_sigterm(c.supervisor)
-    c.supervisor.set_mode("running")
+    # Keep the mode the person chose. A restart (login, crash recovery, update) must not undo a Pause or an
+    # emergency stop, and starting never queues anything: only internships the person chose are applied to.
+    if c.supervisor.mode != "running":
+        log.info("Agent is %s; resume it from the dashboard or the extension", c.supervisor.mode)
     try:
         c.supervisor.run_forever()
     except KeyboardInterrupt:
@@ -244,7 +253,7 @@ def cmd_start(args: argparse.Namespace) -> int:
             log.info("Dashboard: %s", ensure_dashboard())
         except subprocess.CalledProcessError as e:
             log.warning("Dashboard build failed (%s); continuing with the API only", e)
-    with agent_lock(s.data_path):
+    with agent_lock(s.data_path, wait=getattr(args, "wait_for_lock", False)):
         if getattr(args, "keep_awake", False) and shutil.which("caffeinate"):
             # -i: no idle sleep; -w: ends with this process, even if it is killed.
             subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())])
@@ -358,9 +367,12 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     check("Profile", Path(s.profile_path).exists(), s.profile_path)
     check("Resume", bool(s.application.resume_path) and Path(s.application.resume_path).exists(),
           s.application.resume_path or "not set", fatal=False)
-    has_key = bool(os.environ.get("ANTHROPIC_API_KEY"))
-    check("Anthropic API key", has_key or s.llm.provider == "none",
-          "found" if has_key else "not set: deterministic rules only", fatal=False)
+    from .secrets import key_source
+
+    src = key_source()
+    check("Anthropic API key", src != "none" or s.llm.provider == "none",
+          f"found ({src})" if src != "none" else "not set: deterministic rules only (internpilot set-api-key)",
+          fatal=False)
     check("Submission mode", True, "DRY RUN" if s.application.dry_run else "LIVE (real applications are submitted)")
     return 0 if ok else 1
 
@@ -453,6 +465,25 @@ def cmd_set_credential(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_set_api_key(args: argparse.Namespace) -> int:
+    """Store the Anthropic API key in the login Keychain, so the background service can use it."""
+    from .secrets import store_anthropic_key
+
+    if args.from_env:
+        key = os.environ.get("ANTHROPIC_API_KEY", "")
+        if not key:
+            print("ANTHROPIC_API_KEY is not set in this shell.")
+            return 2
+    else:
+        key = getpass.getpass("Anthropic API key (stored in your macOS Keychain, never in a file): ")
+    if not key.strip().startswith("sk-"):
+        print("That does not look like an Anthropic API key (they start with sk-). Nothing saved.")
+        return 2
+    store_anthropic_key(key)
+    print("Saved to the Keychain (service InternPilot). The background service will use it.")
+    return 0
+
+
 def cmd_import_json(args: argparse.Namespace) -> int:
     from .sources.other import JSONImportSource
 
@@ -500,6 +531,8 @@ def parser() -> argparse.ArgumentParser:
         p.add_argument("--open", action="store_true", help="open the dashboard in a browser")
         p.add_argument("--keep-awake", action="store_true",
                        help="macOS: keep the Mac from sleeping while the agent runs (caffeinate)")
+        p.add_argument("--wait-for-lock", action="store_true",
+                       help="if another agent is running, wait for it to exit instead of quitting (launchd)")
     add("discover", cmd_discover, "discover and score only")
     add("dashboard", cmd_dashboard, "dashboard only").add_argument("--skip-build", action="store_true")
     add("status", cmd_status, "show the agent's state")
@@ -516,6 +549,8 @@ def parser() -> argparse.ArgumentParser:
     add("assist", cmd_assist, "guided submission in a visible browser").add_argument("job_id", nargs="?")
     add("login", cmd_login, "sign in to a portal and save the session").add_argument("url")
     add("set-credential", cmd_set_credential, "store a portal login in the OS keychain").add_argument("domain")
+    add("set-api-key", cmd_set_api_key, "store the Anthropic API key in the Keychain").add_argument(
+        "--from-env", action="store_true", help="copy ANTHROPIC_API_KEY from this shell instead of prompting")
     add("import-json", cmd_import_json, "import postings from a JSON list").add_argument("file")
     add("recheck", cmd_recheck, "re-apply eligibility rules to queued jobs")
     return ap

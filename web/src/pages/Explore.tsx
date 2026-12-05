@@ -1,7 +1,9 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useApply, useApplyPreview, useExplorer, useJob, type ApplyTarget, type ExplorerParams } from "../api/queries";
-import type { ApplyResult, JobRow } from "../api/types";
+import { api } from "../api/client";
+import { useApply, useApplyPreview, useControl, useExplorer, useJob, type ApplyTarget, type ExplorerParams } from "../api/queries";
+import type { ApplyResult, JobRow, Overview } from "../api/types";
 import * as Icon from "../components/icons";
 import { EmptyState, Popover, Score, Status } from "../components/kit";
 import { ScoreBreakdown } from "../components/JobDrawer";
@@ -184,6 +186,43 @@ function JobSheet({ id, onClose, onApply, applying }: { id: string | null; onClo
   );
 }
 
+/** Looks for new postings and scores them. Never applies: only what you queue gets applied to. */
+export function RefreshButton({ onDone }: { onDone: (msg: string) => void }) {
+  const qc = useQueryClient();
+  const control = useControl();
+  const [since, setSince] = useState<number | null>(null); // last_discovery when the button was pressed
+  const ov = useQuery({ queryKey: ["overview"], queryFn: () => api<Overview>("/api/overview"), refetchInterval: since !== null ? 1500 : false });
+  const d = ov.data;
+  const working = since !== null || control.isPending;
+
+  useEffect(() => {
+    if (since === null || !d) return;
+    if ((d.last_discovery ?? 0) > since) {
+      setSince(null);
+      void qc.invalidateQueries({ queryKey: ["explorer"] });
+      void qc.invalidateQueries({ queryKey: ["apply-preview"] });
+      onDone("Internships refreshed");
+    } else if (d.mode === "stopped") {
+      setSince(null);
+      onDone("Refresh needs the agent: it was stopped. Resume it from the Agent menu.");
+    }
+  }, [d, since, qc, onDone]);
+
+  const start = () => {
+    if (d && !d.agent_alive) { onDone("The agent isn't running, so it can't look for internships right now."); return; }
+    if (d?.mode === "stopped") { onDone("The agent is stopped. Resume it from the Agent menu to refresh."); return; }
+    const base = d?.last_discovery ?? 0;
+    control.mutate("discover", { onSuccess: () => setSince(base), onError: (e) => onDone(e instanceof Error ? e.message : String(e)) });
+  };
+
+  return (
+    <Button disabled={working} onClick={start} title="Look for new internships and score them. Nothing is applied to.">
+      <Icon.Retry size={13} className={cx(working && "animate-spin")} />
+      {working ? (d?.activity === "scoring" ? "Scoring…" : "Refreshing…") : "Refresh internships"}
+    </Button>
+  );
+}
+
 export default function Explore() {
   const [text, setText] = useState("");
   const q = useDebounced(text);
@@ -243,6 +282,7 @@ export default function Explore() {
         <Toolbar text={text} setText={setText} group={group} setGroup={setGroup} minScore={minScore} setMinScore={setMinScore}
           ats={ats} setAts={setAts} platforms={platforms} />
         <div className="flex shrink-0 items-center gap-2">
+          <RefreshButton onDone={setNotice} />
           {selected.size > 0 && (
             <>
               <button className="text-[12px] text-ink-3 hover:text-ink" onClick={() => setSelected(new Set())}>Clear</button>
@@ -290,7 +330,7 @@ export default function Explore() {
           onSort={(k) => setSort((s) => ({ key: k, desc: s.key === k ? !s.desc : k === "score" || k === "posted_at" }))} />
         {res.isLoading ? <div className="p-4"><Loading rows={10} /></div> : rows.length === 0 ? (
           <EmptyState title={q || minScore || ats ? "No internships match these filters" : "No internships yet"}>
-            {q || minScore || ats ? "Try a broader search or a lower minimum match." : "The agent adds postings here as it discovers them."}
+            {q || minScore || ats ? "Try a broader search or a lower minimum match." : "Press Refresh internships to look for new postings."}
           </EmptyState>
         ) : (
           <div ref={scroller} className={cx("min-h-0 flex-1 overflow-y-auto transition-opacity", res.isFetching && !res.isLoading && "opacity-70")}>

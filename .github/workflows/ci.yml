@@ -18,7 +18,9 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: web/package-lock.json
+          cache-dependency-path: |
+            web/package-lock.json
+            extension/package-lock.json
       - run: pip install -r requirements-dev.txt
       - name: Ruff
         run: ruff check .
@@ -29,6 +31,11 @@ jobs:
       - name: npm audit (dashboard)
         working-directory: web
         run: npm ci --no-audit --no-fund && npm audit --audit-level=high
+      - name: Chrome extension (typecheck, build, unit tests, npm audit)
+        working-directory: extension
+        run: npm ci --no-audit --no-fund && npm test && npm audit --audit-level=high
+      - name: Install scripts parse
+        run: bash -n scripts/install.sh && bash -n scripts/update.sh && bash -n scripts/uninstall.sh
 
   docker:
     # The image builds, starts as a non-root user, and runs the synthetic demo end to end inside the container.

@@ -31,7 +31,7 @@ LIVE_PHRASE = "ENABLE LIVE SUBMISSIONS"
 EDITABLE: dict[str, set[str]] = {
     "application": {"auto_submit", "dry_run", "max_per_day", "min_seconds_between", "workers",
                     "per_domain_concurrency", "max_retries", "retry_base_minutes", "headless", "human_wait_minutes"},
-    "matching": {"priority_threshold", "auto_apply_threshold", "review_threshold", "use_llm", "llm_band_low",
+    "matching": {"priority_threshold", "auto_apply_threshold", "auto_queue", "review_threshold", "use_llm", "llm_band_low",
                  "llm_band_high"},
     "llm": {"model", "fast_model", "daily_budget_usd", "routes", "cache", "compress_context"},
     "discovery": {"interval_minutes", "greenhouse_boards", "lever_companies", "ashby_orgs", "max_age_days"},

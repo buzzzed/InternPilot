@@ -71,7 +71,7 @@ def write_cfg(settings, tmp_path, base: str, n: int, **app) -> str:
                    "max_per_day": 500}
     application.update(app)
     data = {"data_dir": settings.data_dir, "profile_path": settings.profile_path, "db_path": settings.db_path,
-            "llm": {"provider": "none"}, "matching": {"embedder": "hashing", "auto_apply_threshold": 60},
+            "llm": {"provider": "none"}, "matching": {"embedder": "hashing", "auto_apply_threshold": 60, "auto_queue": True},
             "discovery": {"fixture_url": f"{base}/api/jobs?bench={n}", "interval_minutes": 60},
             "application": application}
     p = tmp_path / "agent.yaml"

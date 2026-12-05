@@ -26,6 +26,7 @@ This file lets any session resume the architectural migration accurately. Update
 | 6. Profiling, optimization, resilience | done | `phase6` tag (CI run 47446385011, all 4 jobs green) |
 | 7. Final validation and docs | done | `phase7` tag (CI run 47455465212, all 4 jobs green) |
 | Frontend redesign | done | `redesign` tag (CI run 47470683635, all 4 jobs green) |
+| Audit, repair, Chrome extension, launchd service | done | `extension` tag (CI: see the section below) |
 
 ## Phase 0 audit (2026-12-04)
 
@@ -725,7 +726,111 @@ lifecycle, safeguards and orchestration are unchanged apart from the additions l
   detail, the live gate holding, Diagnostics, and emergency stop. Its screenshots are in `docs/screenshots/`.
 - The real database was backed up before migration 0004 was applied (`data/backups/`, git-ignored).
 
+## Functionality audit, repair and Chrome extension (2026-12-04/05)
+
+Work order from the spec: repair → real-site dry runs → simplify the dashboard → extension → standalone service →
+notifications → acceptance → install and docs.
+
+### What was broken (and is fixed)
+| Problem | Effect | Fix |
+|---|---|---|
+| Every posting scoring ≥ 75 went straight to `queued_auto` | The agent applied (dry run) to internships nobody chose, and would have kept doing so on every start | `matching.auto_queue` (default **false**): eligible postings wait in Explore; only Apply/Apply selected/Apply all queue. Autonomous mode is opt-in |
+| `start` forced the mode to `running` | A restart (login, crash, update) undid Pause and emergency stop | The persisted mode is kept; starting never queues anything |
+| Pausing during the sleep between cycles kept the loop sleeping | Discover and Resume did nothing for up to an hour | `_interruptible_sleep` returns as soon as the agent is not running |
+| No discover-only action | Refreshing the list meant running a full apply cycle | `discover` control action and `Supervisor.discover_and_score` (runs while paused, not when stopped); Explore's **Refresh internships** button |
+| "Open browser" requests were handled only between cycles | A person waiting to solve a CAPTCHA waited for the whole batch | A `human-requests` thread polls every 2 s; one window per job |
+| Needs Attention listed questions of submitted or CAPTCHA-blocked jobs, and the badge counted questions (51) instead of applications | Misleading, inflated count | Questions only for `needs_input` jobs; `counts.items` = applications waiting on a person |
+| Re-running an application kept stale questions the form no longer asks | Old questions blocked automatic resumption | `dismiss_questions(keep=…)` on every run |
+| `ANTHROPIC_API_KEY` only in `~/.zshrc` | A launchd service (no shell profile) would have run with no LLM | `internpilot/secrets.py`: environment, then macOS Keychain; `set-api-key [--from-env]`; doctor shows the source |
+| Lever checkbox groups took an option's text as the question; long legal questions became "✱" | Wrong or missing answers on real Lever forms | `SCAN_JS` finds the question label (not an option label); the 400-character cap became 3000 and marker-only text is rejected |
+| Lever radios behind an overlay ignored clicks | Required answers silently not entered | `FormFiller._check`: check → label click → set `checked` + events; raises if still unchecked |
+| A Cloudflare interstitial (HTTP 403/429, "Just a moment…") was reported as "no application form found" (FAILED) or retried as transient | Workday postings failed instead of asking for a person | `Verifier.challenge_page`; without a person → NEEDS_HUMAN, with a person → wait for the check to clear, then continue |
+| Missing deterministic rules seen on real forms | Questions sent to the person or the LLM unnecessarily, or answered wrongly | Graduation month + year, enrollment, embargoed countries, SMS consent (No), visa type for citizens, internship timeframe, final internship, referral yes/no (never answered as a source), and the export-control "U.S. person" definition, which had been answered **No** by the sponsorship rule because its fine print mentions visas |
+| A country only in the title ("Internship - France", "(Munich)") | Non-US postings stayed eligible | Title-place check against the non-US list |
+| Sign-in walls without a saved credential | Ambiguous error | NEEDS_LOGIN with "sign in once; InternPilot never creates accounts or types passwords"; with a person, it waits for them |
+
+### Real-site dry runs (submit=False, copy of the real database)
+- **Greenhouse:** two postings reached `dry_run_ok` (27 and 21 fields, checked against screenshots). A third
+  stopped on a genuine question (availability for a 6-month January co-op).
+- **Ashby:** one `dry_run_ok` (15 fields). Two stop on genuine personal questions (SAT/ACT, a failure story,
+  and similar), which the agent must not answer.
+- **Lever:** 28 fields filled with 2 genuine questions on one posting, and 24 with 6 on another (offer deadlines,
+  high-school name and year, an opinion essay, a date, languages). Before the fixes above, these postings
+  produced wrong labels and unentered radios.
+- **Workday:** stops at the site's Cloudflare check → NEEDS_HUMAN (correct). Workday also requires creating an
+  account, which InternPilot never does, so the form itself was **not** reached or tested.
+- **Runway:** disabled and no saved session, so it is untested. It needs the user to sign in themselves.
+- The structures that failed on real boards are reproduced in the simulator (`/fixtures/lever-real`,
+  `/fixtures/challenge`) and covered by tests.
+
+### Chrome extension and service
+- `extension/` (TypeScript, MV3): popup (status, available, attention, progress, Open / Discover / Pause-Resume),
+  badge, notifications for verification, questions, sign-in, uncertain, failed and batch complete, each raised once
+  (`chrome.storage.local`). A click deep-links to `/attention?job=<id>` or `/applications`.
+- Fixed extension ID from the manifest `key` (`amjjnamlgpmgmliiafjojgdlaobcagdo`). The private key is not kept
+  or needed for unpacked loading.
+- `internpilot/native_host.py`: Chrome native messaging; returns only `{base, token}`, or kickstarts launchd.
+- Backend: `GET /api/summary`, `POST /api/ext/control` (pause, resume, discover only). The `DashboardGuard`
+  accepts `Authorization: Bearer` with `data/.extension_token` on those two paths only, and refuses any other
+  Origin. Chrome sends no Origin on an extension's GET, which was found during acceptance.
+- `scripts/install.sh` / `update.sh` / `uninstall.sh`. The LaunchAgent `com.internpilot.agent` uses
+  `RunAtLoad` and `KeepAlive {SuccessfulExit: false}`, and runs `start --skip-build --wait-for-lock` (a second
+  copy blocks on the flock instead of crash-looping).
+
+### Acceptance run (measured, 2026-12-04 23:18–23:31)
+Run with the exact LaunchAgent command under `env -i` (no shell profile, no Claude Code environment, no API key)
+against the simulated portals, with the built extension in a separate Chromium profile whose native messaging
+host pointed at that instance:
+1. Startup only discovered and scored (8 waiting for review, 3 rejected, 0 queued). Nothing was applied.
+2. The extension loaded with the fixed ID, connected through the native host, and showed "Running · dry run, 8
+   available". Pause and Discover worked from the popup. Discover while paused exposed the sleep bug above.
+3. Open InternPilot → Explore; three postings checked → Apply selected 3 → exactly those 3 `queued_auto`, and 9 of
+   9 others unchanged. While paused, nothing started.
+4. Resume from the popup, then the dashboard was closed. All three finished with no dashboard open (filled /
+   question / verification) in 10 s.
+5. Badge "2"; notifications `questions:…`, `verification:…`, `batch:…`.
+6. `/attention?job=<id>` highlighted the item; answering resumed the application automatically → `dry_run_ok`;
+   the detail sheet lists the 7 fields entered.
+7. SIGTERM restart: jobs, applications (4 → 4), saved answers and mode were identical.
+8. A second `start --wait-for-lock` waited ("waiting for it to exit") instead of running.
+9. `kill -9` during `applying` → restart → "Recovered interrupted work: requeued 1" → `dry_run_ok`.
+10. Apply twice in a row → `already_queued = 1`; application attempts 1 → 2 (one new attempt, not two).
+11. Idle: about 114–137 MB RSS, 0.2–0.6% CPU, no Chromium processes.
+
+**Not tested:**
+- Registering the real LaunchAgent and Keychain entry on this Mac. The install script was blocked by the session's
+  permission policy, so the user runs it.
+- launchd's own restart after a crash (the recovery code path was tested by restarting manually).
+- Clicking a real macOS notification banner (the deep link it opens was tested).
+- The extension in the user's own Chrome profile.
+
+### Verification
+- PostgreSQL 17: **233 passed, 1 skipped**. SQLite: 229 passed, 2 skipped on the full run. The two failures
+  (`test_legacy_demo_runs`, `test_start_once_is_a_dry_run`) expected the old auto-queue. The demo and that test now
+  opt into `auto_queue` explicitly, and the new `test_start_applies_to_nothing_unless_chosen` checks the default.
+  `test_cli.py` then passed 21/21. The headed assist test is deselected locally (no display) and runs in CI.
+- New tests: `test_audit_fixes.py` (21 cases), `test_extension.py` (7), and 5 real-structure portal tests.
+- Dashboard: 29 Vitest tests (Refresh internships added). Extension: 6 `node --test` tests.
+- Ruff and Mypy are clean. `npm audit`: 0 vulnerabilities in `web/` and `extension/`.
+
+### Measured API cost (real usage log, 2026-12-02 → 05)
+$2.34 in total: written answers $1.44 (56 calls, Opus), evaluation runs $0.52, eligibility review $0.37 (an early
+burst on Opus before routing; now Haiku) plus $0.01 on Haiku.
+
 ## Decisions (ADR log)
+- **ADR-024 Nothing is applied to unless the person chose it.** Scoring never queues by default
+  (`matching.auto_queue: false`). Starting, restarting and Discover never create a batch. Autonomous queuing stays
+  available as an explicit setting.
+- **ADR-025 The extension talks to the backend with a token handed over by native messaging.** Alternatives were
+  rejected. Sharing the dashboard cookie fails because extensions cannot read HttpOnly cookies reliably, and it
+  would open every endpoint. Pasting the token by hand is worse to use. Opening CORS would widen the attack
+  surface. Chrome starts the native host only for the extension ID pinned in its manifest. The token opens two
+  endpoints, and the narrow control endpoint has no emergency stop and no settings.
+- **ADR-026 launchd, not a menu-bar app.** A LaunchAgent gives start-at-login, crash restart and logs with no new
+  runtime. The single-instance flock already existed; `--wait-for-lock` makes a duplicate wait instead of
+  crash-looping.
+- **ADR-027 The API key moves to the Keychain.** Background services do not read shell profiles. The environment
+  variable still wins for development and CI.
 - **ADR-001 Async migration over threads.** The synchronous Playwright API is bound to one thread, so
   thread-based concurrency needs one Chromium per worker. The async API shares one browser process across
   isolated contexts, which uses less memory per worker. The form engine is converted mechanically
@@ -803,11 +908,18 @@ lifecycle, safeguards and orchestration are unchanged apart from the additions l
   suites now run under `xvfb-run`. Local runs were never affected.
 - Docker isn't installed on the development machine; the image is built and smoke-tested only in CI (`docker`
   job, from Phase 5 on).
-- 8 real jobs are needs_input, waiting on the user's answers (SAT/ACT, essays, GPA range…).
+- 7 real jobs are needs_input, waiting on the user's answers (SAT/ACT, essays, GPA range, offer deadlines…).
+- `test_assist_mode_clicks_submit_itself` needs a display: a headed Chromium cannot start in the agent's shell
+  on the development Mac (the window closes immediately), so it was deselected locally; CI runs it under xvfb.
+- Workday forms remain untested past the Cloudflare check (account creation is required and never automated).
 
 
 ## Next steps
-**Resume point (2026-12-04):** All phases 0–7 are done and tagged (`phase7`: CI run 47455465212, all four jobs
+**Resume point (2026-12-05):** The audit, repair, Chrome extension and launchd service are done (`extension`
+tag). The user still needs to run `scripts/install.sh` and Load Unpacked `extension/dist`, then may authorize one
+real test application. `dry_run: true` stays until then.
+
+**Earlier resume point (2026-12-04):** All phases 0–7 are done and tagged (`phase7`: CI run 47455465212, all four jobs
 green). The frontend redesign is done (`redesign` tag). Live submission stays off until the user reviews the dry runs, answers the open questions, sets the
 operating rules and turns off `dry_run` (see "Going live" in `docs/FINAL_REPORT.md`).
 

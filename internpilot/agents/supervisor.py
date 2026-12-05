@@ -35,6 +35,8 @@ class Supervisor:
         self.matching = matching
         self.application = application
         self.human_runner = human_runner
+        self._human_lock = threading.Lock()
+        self._human_active: set[str] = set()
         self.sleep = sleep
         self._wake = threading.Event()
         # Process shutdown (SIGTERM, Ctrl+C): like an emergency stop for this process only. Nothing is persisted,
@@ -103,6 +105,8 @@ class Supervisor:
             return out
         self.db.set_state("activity", "scoring")
         out["scoring"] = self.matching.score_pending()
+        if discover:
+            self.db.set_state("last_discovery", str(time.time()))
         self._requeue_answered()
         if apply:
             self.db.set_state("activity", "applying")
@@ -110,6 +114,30 @@ class Supervisor:
         self.db.set_state("activity", "idle")
         self.db.set_state("last_cycle", str(time.time()))
         return out
+
+    def discover_and_score(self) -> dict:
+        """Find and score new postings without applying to anything (the Discover button). Runs even while
+        applying is paused; an emergency stop or shutdown still prevents it."""
+        if self.shutdown.is_set() or self.mode == "stopped":
+            return {}
+        out: dict = {}
+        try:
+            if self.reloader is not None:
+                self.reloader()
+            self.db.set_state("activity", "discovering")
+            out["discovery"] = self.discovery.run()
+            self.db.set_state("activity", "scoring")
+            out["scoring"] = self.matching.score_pending()
+            self.db.set_state("last_discovery", str(time.time()))
+        finally:
+            self.db.set_state("activity", "idle")
+        return out
+
+    def _discover_requested(self) -> bool:
+        if self.db.get_state("discover_now") == "1":
+            self.db.set_state("discover_now", "0")
+            return True
+        return False
 
     def apply_queue(self) -> dict:
         """Apply to every queued job through the async worker pool (one shared Chromium)."""
@@ -166,7 +194,15 @@ class Supervisor:
                 except Exception:  # noqa: BLE001
                     pass
 
+        def watch_human() -> None:  # "Open browser" must not wait for a running batch to finish
+            while not beating.wait(2):
+                try:
+                    self._handle_human_requests()
+                except Exception:  # noqa: BLE001
+                    pass
+
         threading.Thread(target=beat, name="heartbeat", daemon=True).start()
+        threading.Thread(target=watch_human, name="human-requests", daemon=True).start()
         try:
             self._loop()
         finally:
@@ -189,20 +225,39 @@ class Supervisor:
             else:
                 # Paused or stopped from the dashboard: stay alive (the dashboard keeps working) and idle
                 # until resumed. Checked every 2 s, so a dashboard in another process can resume it too.
+                if self._discover_requested():
+                    try:
+                        self.discover_and_score()
+                    except Exception as e:  # noqa: BLE001
+                        self.db.log(f"Discovery error: {type(e).__name__}: {e}", "supervisor", "error")
                 self.heartbeat()
                 self._wake.wait(timeout=2.0)
                 self._wake.clear()
 
     def _handle_human_requests(self) -> None:
-        jid = self.db.get_state("human_request")
-        if jid and self.human_runner:
+        with self._human_lock:
+            jid = self.db.get_state("human_request")
+            if not jid or not self.human_runner:
+                return
             self.db.set_state("human_request", "")
-            threading.Thread(target=self.human_runner, args=(jid,), daemon=True).start()
+            if jid in self._human_active:
+                return  # that window is already open
+            self._human_active.add(jid)
+
+        def run() -> None:
+            try:
+                self.human_runner(jid)  # type: ignore[misc]
+            finally:
+                self._human_active.discard(jid)
+
+        threading.Thread(target=run, name=f"human-{jid[:8]}", daemon=True).start()
 
     def _interruptible_sleep(self, seconds: float) -> None:
         end = time.time() + seconds
         while time.time() < end and not self.shutdown.is_set():
             self.heartbeat()
+            if self.mode != "running":
+                return  # paused or stopped: the loop's idle branch handles Discover and Resume at once
             if self.mode == "running" and self.db.get_state("apply_now") == "1":
                 # A person just unblocked a job (answered its questions, signed in, chose retry): resume that
                 # work now instead of waiting for the next discovery cycle.
@@ -218,6 +273,8 @@ class Supervisor:
             if self.mode == "running" and self.db.get_state("run_now") == "1":
                 self.db.set_state("run_now", "0")
                 return
+            if self.mode == "running" and self._discover_requested():
+                return  # the loop's next cycle discovers, scores, and applies only to what you queued
             if self.mode == "stopped" or self.db.get_state("human_request"):
                 if self.db.get_state("human_request"):
                     self._handle_human_requests()

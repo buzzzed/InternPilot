@@ -82,6 +82,7 @@ def settings(tmp_path, db_url):
     s.application.page_timeout_ms = 15_000
     s.llm.provider = "none"
     s.matching.embedder = "hashing"  # deterministic and model-free; the semantic path has its own test
+    s.matching.auto_queue = True  # these tests exercise the autonomous queue; test_auto_queue_off covers the default
     return s
 
 

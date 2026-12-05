@@ -88,9 +88,6 @@ function General() {
         <Row label="Minimum match score" help="Postings below this are hidden as low matches.">
           <NumberField label="Minimum match score" value={num("matching", "review_threshold")} onChange={set("matching", "review_threshold")} min={0} max={100} />
         </Row>
-        <Row label="Apply automatically from" help="The agent queues postings at or above this score on its own. Everything else waits for you in Explore.">
-          <NumberField label="Auto-apply score" value={num("matching", "auto_apply_threshold")} onChange={set("matching", "auto_apply_threshold")} min={0} max={100} />
-        </Row>
         <Row label="Target roles" help="Comma-separated categories, e.g. embedded, firmware, software.">
           <ListField label="Target roles" value={list("targets", "interests")} onChange={set("targets", "interests")} placeholder="embedded, firmware, software" />
         </Row>

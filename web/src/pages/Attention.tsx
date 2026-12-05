@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { useSearchParams } from "react-router-dom";
 import { ApiError } from "../api/client";
 import { useAnswer, useAttention, useJobAction } from "../api/queries";
 import type { AttentionJob, QuestionGroup } from "../api/types";
@@ -30,11 +31,11 @@ function Section({ title, count, children }: { title: string; count: number; chi
   );
 }
 
-function Item({ icon, title, sub, help, children, error }: {
-  icon: ReactNode; title: string; sub?: string; help: ReactNode; children: ReactNode; error?: unknown;
+function Item({ id, icon, title, sub, help, children, error }: {
+  id: string; icon: ReactNode; title: string; sub?: string; help: ReactNode; children: ReactNode; error?: unknown;
 }) {
   return (
-    <div className="flex gap-3 px-3 py-3">
+    <div data-job={id} className="flex gap-3 px-3 py-3">
       <div className="mt-0.5 text-ink-3">{icon}</div>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-baseline gap-x-2">
@@ -69,7 +70,7 @@ function JobItem({ j, kind }: { j: AttentionJob; kind: "authentication" | "verif
   };
   const icon = { authentication: <Icon.Key />, verification: <Icon.Shield />, uncertain: <Icon.Help />, failed: <Icon.Alert /> }[kind];
   return (
-    <Item icon={icon} title={j.company} sub={j.title} error={act.error}
+    <Item id={j.id} icon={icon} title={j.company} sub={j.title} error={act.error}
       help={<>{help[kind]}{opened && kind !== "uncertain" && <span className="mt-1 block text-[12px] text-accent-ink">A browser window opens on this Mac within a few seconds.</span>}
         {shots.length > 0 && <span className="mt-1 flex gap-3 text-[12px]">{shots.map((u, i) => <a key={u} href={u} target="_blank" rel="noreferrer" className="text-ink-3 underline-offset-2 hover:text-ink hover:underline">Screenshot {i + 1}</a>)}</span>}</>}>
       {kind === "uncertain" ? (
@@ -126,7 +127,7 @@ function QuestionField({ q }: { q: Q }) {
 
 function QuestionItem({ g }: { g: QuestionGroup }) {
   return (
-    <div className="flex gap-3 px-3 py-3">
+    <div data-job={g.job_id} className="flex gap-3 px-3 py-3">
       <div className="mt-0.5 text-ink-3"><Icon.Message /></div>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-baseline gap-x-2">
@@ -142,8 +143,24 @@ function QuestionItem({ g }: { g: QuestionGroup }) {
   );
 }
 
+/** A notification links to /attention?job=<id>: bring that item into view and mark it. */
+function useFocusJob(ready: boolean) {
+  const [params] = useSearchParams();
+  const job = params.get("job");
+  useEffect(() => {
+    if (!ready || !job) return;
+    const el = document.querySelector<HTMLElement>(`[data-job="${CSS.escape(job)}"]`);
+    if (!el) return;
+    el.scrollIntoView?.({ block: "center" });
+    el.classList.add("bg-accent/10");
+    const t = setTimeout(() => el.classList.remove("bg-accent/10"), 2500);
+    return () => clearTimeout(t);
+  }, [ready, job]);
+}
+
 export default function Attention() {
   const a = useAttention();
+  useFocusJob(Boolean(a.data));
   if (a.isLoading) return <div className="mx-auto max-w-3xl p-6"><Loading rows={6} /></div>;
   if (a.error) return <div className="mx-auto max-w-3xl p-6"><ErrorState error={a.error} /></div>;
   const d = a.data!;

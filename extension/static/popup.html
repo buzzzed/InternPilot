@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>InternPilot</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header>
+    <span class="wordmark" aria-label="InternPilot">
+      <svg width="17" height="17" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M28 4 4 15.6l11.2 3Z" fill="currentColor" />
+        <path d="M28 4 17.2 20.4 14.6 28Z" fill="currentColor" opacity="0.62" />
+      </svg>
+      <span>Intern<span class="dim">Pilot</span></span>
+    </span>
+    <span id="status" class="status off" role="status"><i></i><span>Connecting…</span></span>
+  </header>
+
+  <section class="stats">
+    <button id="available" class="stat" title="Open Explore">
+      <span class="num" id="available-n">–</span><span class="lbl">Available internships</span>
+    </button>
+    <button id="attention" class="stat" title="Open Needs Attention">
+      <span class="num" id="attention-n">–</span><span class="lbl">Need your attention</span>
+    </button>
+  </section>
+
+  <section class="progress" aria-label="Current progress">
+    <div class="row"><span id="progress-text">–</span><span id="progress-n" class="dim"></span></div>
+    <div class="bar"><div id="progress-bar"></div></div>
+  </section>
+
+  <p id="message" class="message" hidden></p>
+
+  <footer>
+    <button id="open" class="primary">Open InternPilot</button>
+    <div class="pair">
+      <button id="discover">Discover Internships</button>
+      <button id="toggle">Pause</button>
+    </div>
+  </footer>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

@@ -410,6 +410,14 @@ class ProfileAgent:
                 return Answer("U.S. Citizen", "profile", ["US Citizen or Permanent Resident", "U.S. Citizen",
                                                           "US Citizen", "United States Citizen", "Citizen"])
             return None
+        if has(r"(what|which) (type|kind) of visa", r"type of visa", r"what visa", r"visa (type|status)") \
+                and wa.us_citizen and not has(r"sponsor", r"\brequire", r"u\.?s\.? person"):
+            return Answer("N/A - I am a US citizen", "profile",
+                          ["N/A - I am a US citizen", "N/A", "Not applicable", "US citizen", "None"])
+        if has(r"\bu\.?s\.? person\b") and not has(r"sponsor"):
+            # Export-control definition (citizen, national, green card, refugee, asylee). Its fine print mentions
+            # visas, so it must be decided before the sponsorship rule. A citizen is one; anyone else is asked.
+            return _yn(True) if wa.us_citizen else None
         if has(r"sponsor", r"\bvisa\b", r"h-?1b", r"immigration"):
             return _yn(wa.needs_sponsorship)
         if has(r"authori[sz]ed to work", r"legally (authorized|eligible|able) to work", r"eligible to work",
@@ -454,13 +462,30 @@ class ProfileAgent:
                 return Answer(hs.city, "profile") if hs.city else None
             return Answer(hs.name, "profile") if hs.name else None
         if has(r"graduation (date|year|month)", r"expected graduation", r"when (do|will) you graduate",
-               r"grad(uation)? date", r"anticipated graduation"):
+               r"grad(uation)? date", r"anticipated graduation", r"\b(month|year|date)s?\b.{0,20}\bof graduation"):
+            season = {"december": "Winter", "january": "Winter", "february": "Winter", "march": "Spring",
+                      "april": "Spring", "may": "Spring", "june": "Summer", "july": "Summer", "august": "Summer",
+                      }.get((e.grad_month or "").lower(), "Fall")
+            if has(r"month") and has(r"year"):  # "expected month and year of graduation"
+                # When every listed term is earlier than yours, "Future graduation date" is the truthful choice.
+                return Answer(f"{e.grad_month} {e.grad_year}", "profile",
+                              [f"{e.grad_month} {e.grad_year}", f"{season} {e.grad_year}", str(e.grad_year),
+                               "Future Graduation Date", "Future", "Later"])
             if field_type in {"number"} or has(r"year"):
                 return Answer(str(e.grad_year), "profile")
             if has(r"month"):
                 return Answer(e.grad_month, "profile")
             return Answer(f"{e.grad_month} {e.grad_year}", "profile",
                           [f"{e.grad_month} {e.grad_year}", str(e.grad_year)])
+        # Before the school-name rule: "Will you be enrolled in a university…?" is a yes/no question.
+        if has(r"currently (enrolled|a student|pursuing)", r"are you a (current )?student", r"enrolled in",
+               r"will you (still )?be (a student|enrolled)"):
+            return Answer("Yes", "profile", YES)
+        if has(r"embargoed countr") and not has(r"if you answered"):
+            # A U.S. citizen is not a "foreign person" for deemed-export purposes.
+            return _yn(False) if wa.us_citizen else None
+        if has(r"\btext (me|message)", r"\bsms\b", r"opt[- ]in to (text|sms)"):
+            return Answer("No", "rule", ["No"])  # a messaging preference: off unless you save a different answer
         if has(r"school", r"university", r"college", r"institution"):
             return Answer(e.school, "profile", [e.school, e.school.replace("Institute of Technology", "Tech")])
         if has(r"\bdegree\b", r"level of education", r"highest education"):
@@ -480,7 +505,13 @@ class ProfileAgent:
         if has(r"program type", r"current program", r"degree (type|level)", r"type of (degree|program)"):
             return Answer(p.preferences.degree_level, "profile", [p.preferences.degree_level, "Bachelor's Degree",
                                                                   "Bachelor's", "Undergraduate", "BS"])
-        if has(r"which terms?\b", r"terms?\(s\)", r"which (season|semester|session)", r"internship (term|season)"):
+        if has(r"final internship", r"last internship before (you )?graduat"):
+            years = [int(y) for t in p.preferences.target_terms for y in re.findall(r"\b(20\d\d)\b", t)]
+            if years and e.grad_year and max(years) < int(e.grad_year):
+                return _yn(False)  # this internship is at least a year before graduation
+            return None
+        if has(r"which terms?\b", r"terms?\(s\)", r"which (season|semester|session)", r"internship (term|season)",
+               r"\btime ?frame\b.*\bintern", r"(looking|want|like|hoping) to intern\b"):
             terms = [t.split()[0] for t in p.preferences.target_terms] or ["Summer"]
             return Answer(terms if field_type == "checkbox_group" else terms[0], "profile",
                           [*p.preferences.target_terms, *terms])
@@ -491,6 +522,8 @@ class ProfileAgent:
         # --- logistics
         if has(r"start date", r"available to start", r"earliest start", r"when can you start", r"availability"):
             return Answer(p.preferences.start_date, "profile") if p.preferences.start_date else None
+        if has(r"^(were|are|have|did) you\b.*\breferr") or has(r"referred by (a|an) (current )?.*employee"):
+            return None  # whether someone referred you is a fact only you know
         if has(r"how (did )?you (hear|heard|find|found|learn)", r"where did you (hear|find|learn)", r"source", r"referr(ed|al) (by|source)"):
             if source in {"greenhouse", "lever", "ashby", "smartrecruiters", "workday"} and company:
                 # Found on the employer's own careers board.

@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "InternPilot",
+  "version": "1.0.0",
+  "description": "Status, alerts and controls for your local InternPilot agent.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA0AdlpqpxNOwG9DecU+Cqw8Cg0hvXKTIHZsD/IPwzzA9yCBmyySd9sPRf8v+M/P+W7tta5TRQqBppI8TG30dYjKcVmkD8YtnSrWJSxWsU8CSuYHlIkW3H70fDmMJaUKxk3KWoaddPH9uI+6zibXBlbhZ4mBFrF/JOW9iZiTyV9wk/6DslYJGpXNmjJw/IEwW3eUOdDnMlnG58CnH+saogDCr99oIL8HGDTsNIqdoE1nOzCgb0aA9lboy0eLU4LqkFe+mZhlPjlcXZL3hEZwFzheMmG1JoI2Hy09V8NPwQJpMtMMHccNDfHxrdeP4QBK6tHC96UyD1e5YcYPU6fh0NkQIDAQAB",
+  "minimum_chrome_version": "120",
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "InternPilot",
+    "default_icon": { "16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png", "128": "icons/icon-128.png" }
+  },
+  "icons": { "16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png", "128": "icons/icon-128.png" },
+  "background": { "service_worker": "background.js", "type": "module" },
+  "permissions": ["alarms", "notifications", "nativeMessaging", "storage"],
+  "host_permissions": ["http://127.0.0.1:8765/*"],
+  "content_security_policy": { "extension_pages": "script-src 'self'; object-src 'none'; connect-src http://127.0.0.1:8765" }
+}

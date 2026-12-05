@@ -9,6 +9,11 @@ The dashboard binds to 127.0.0.1, but a web page open in the same browser can st
    attach a SameSite=Strict cookie to a request started by another site.
 3. Mutations (POST/PUT/PATCH/DELETE) also need the `X-InternPilot: 1` header. Browsers only send a custom header
    cross-origin after a CORS preflight, and this server never answers one, so a foreign page cannot forge them.
+
+The Chrome extension has no cookie. It sends `Authorization: Bearer <token>` (data/.extension_token, mode 0600,
+handed to it by the native messaging host, which Chrome lets only this extension start). A request carrying the
+token is refused if it names any other origin, and the token opens only EXTENSION_PATHS: the toolbar summary and
+pause/resume/discover. A web page cannot attach the header without a CORS preflight, which is never answered.
 """
 from __future__ import annotations
 
@@ -26,10 +31,14 @@ CSRF_HEADER = "x-internpilot"
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1", "[::1]"}
 OPEN_PATHS = {"/api/health"}
 MUTATING = {"POST", "PUT", "PATCH", "DELETE"}
+# Fixed by the public key in extension/manifest.json ("key"); tests check the two agree.
+EXTENSION_ID = "amjjnamlgpmgmliiafjojgdlaobcagdo"
+EXTENSION_ORIGIN = f"chrome-extension://{EXTENSION_ID}"
+EXTENSION_PATHS = {("GET", "/api/summary"), ("POST", "/api/ext/control")}
 
 
-def load_secret(data_dir: Path) -> str:
-    p = Path(data_dir) / ".dashboard_secret"
+def load_secret(data_dir: Path, name: str = ".dashboard_secret") -> str:
+    p = Path(data_dir) / name
     try:
         s = p.read_text().strip()
         if len(s) >= 32:
@@ -62,10 +71,25 @@ SECURITY_HEADERS = [
 class DashboardGuard:
     """Plain ASGI middleware (streams Server-Sent Events without buffering)."""
 
-    def __init__(self, app: Any, secret: str, allowed_hosts: set[str]) -> None:
+    def __init__(self, app: Any, secret: str, allowed_hosts: set[str], extension_token: str | None = None) -> None:
         self.app = app
         self.secret = secret
+        self.extension_token = extension_token
         self.hosts = LOCAL_HOSTS | {h.lower() for h in allowed_hosts}
+
+    def _extension(self, request: Request) -> JSONResponse | None:
+        """None when the request is a valid extension request; a refusal otherwise."""
+        token = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
+        if not self.extension_token or not hmac.compare_digest(token, self.extension_token):
+            return JSONResponse({"detail": "invalid extension token"}, status_code=401)
+        # Chrome omits Origin on an extension's GET requests and sends chrome-extension://<id> on others. Any
+        # other origin (a web page, another extension) is refused even with the right token.
+        origin = request.headers.get("origin")
+        if origin is not None and origin != EXTENSION_ORIGIN:
+            return JSONResponse({"detail": "token accepted only from the InternPilot extension"}, status_code=403)
+        if (request.method, request.url.path) not in EXTENSION_PATHS:
+            return JSONResponse({"detail": "not available to the extension"}, status_code=403)
+        return None
 
     async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
         if scope["type"] != "http":
@@ -79,7 +103,9 @@ class DashboardGuard:
         else:
             path = request.url.path
             protected = (path.startswith("/api/") or path.startswith("/receipts/")) and path not in OPEN_PATHS
-            if protected:
+            if protected and request.headers.get("authorization"):
+                denied = self._extension(request)
+            elif protected:
                 if not hmac.compare_digest(request.cookies.get(COOKIE, ""), self.secret):
                     denied = JSONResponse({"detail": "open the dashboard page to start a session"}, status_code=401)
                 elif request.method in MUTATING:

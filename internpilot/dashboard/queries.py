@@ -344,7 +344,10 @@ def attention(db) -> dict[str, Any]:  # noqa: ANN001
     P = pending_questions.c
     qrows = db._all(select(P.id, P.job_id, P.question, P.field_type, P.options, P.reason, P.created_at, J.company,
                            J.title, J.status).select_from(pending_questions.join(jobs, J.id == P.job_id))
-                    .where(P.status == "open").order_by(J.company, P.id).limit(500))
+                    # Only jobs actually paused on answers: a submitted, skipped or CAPTCHA-blocked job's old
+                    # questions are not something to act on.
+                    .where(P.status == "open", J.status == JobStatus.NEEDS_INPUT.value)
+                    .order_by(J.company, P.id).limit(500))
     groups: dict[str, dict] = {}
     for q in qrows:
         g = groups.setdefault(q["job_id"], {"job_id": q["job_id"], "company": q["company"], "title": q["title"],
@@ -363,6 +366,10 @@ def attention(db) -> dict[str, Any]:  # noqa: ANN001
     out["counts"] = {k: (sum(len(g["questions"]) for g in v) if k == "questions" else len(v))
                      for k, v in out.items()}
     out["counts"]["sensitive"] = sum(1 for g in groups.values() for q in g["questions"] if q["sensitive"])
+    # Applications waiting on the person (one per job, whatever the number of questions): the nav badge,
+    # the extension badge and notifications use this.
+    out["counts"]["items"] = sum(len(out[k]) for k in ("authentication", "verification", "questions", "uncertain",
+                                                          "failed"))
     return out
 
 

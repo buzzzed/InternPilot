@@ -57,6 +57,25 @@ class VerificationAgent:
         except Exception:  # noqa: BLE001
             return False
 
+    @classmethod
+    async def challenge_page(cls, page) -> bool:
+        """A whole page held back by a bot check (Cloudflare "Just a moment…", hCaptcha/Arkose walls). The widget
+        often lives in a closed shadow root, so also look at the frame list and the page title. Only used when no
+        form is visible, so an invisible Turnstile on a normal form never counts."""
+        if await cls.has_captcha(page):
+            return True
+        try:
+            if any(re.search(r"challenges\.cloudflare\.com|hcaptcha\.com|arkoselabs|funcaptcha", f.url or "")
+                   for f in page.frames):
+                return True
+            title = (await page.title() or "").lower()
+            if "just a moment" in title or "attention required" in title:
+                return True
+            body = (await page.inner_text("body"))[:1500]
+            return bool(re.search(r"security check", body, re.I) and re.search(r"(support|ray) id", body, re.I))
+        except Exception:  # noqa: BLE001
+            return False
+
     async def check(self, page, form_still_present: bool) -> Verdict:
         try:
             text = await page.inner_text("body")

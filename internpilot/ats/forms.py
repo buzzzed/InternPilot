@@ -65,8 +65,10 @@ SCAN_JS = r"""
       if (inputs.length > 1 || i > 2) {
         for (const q of ['legend, [class*="label"]:not(label), [class*="question"], [class*="prompt"]',
                          'label, p, span, div']) {
+          // Long legal questions (export-control definitions) run past 1,000 characters; a bare "✱" is not a label.
           const l = [...c.querySelectorAll(q)].find(x => !x.contains(el) && !isOptionText(x) && textOf(x)
-                                                        && textOf(x).length < 400);
+                                                        && textOf(x).length < 3000
+                                                        && textOf(x).replace(/[*✱\s]/g, '').length > 1);
           if (l) return textOf(l);
         }
       }
@@ -79,7 +81,13 @@ SCAN_JS = r"""
                              return !!(t && /(^|[\s_-])_?required/i.test(t.className || '')); };
   const isReq = (el, label) => !!(el.required || el.getAttribute('aria-required') === 'true' || /[*✱]\s*$/.test(label)
                                  || /\(required\)/i.test(label) || reqByClass(el));
-  const entryLabel = e => { const t = e && e.querySelector('legend, label, [class*="title"], [class*="question-label"]');
+  // The question's own label, never an option's text: Lever puts the question in .application-label and each
+  // checkbox in its own <label>, so "the first <label>" would be the first choice ("Austin, Texas").
+  const isOptionLabel = l => !!(l.closest('label') && l.closest('label').querySelector('input')) ||
+                             !!l.querySelector('input, select, textarea');
+  const entryLabel = e => { if (!e) return '';
+                            const t = [...e.querySelectorAll('legend, [class*="question-label"], [class*="label"]:not(label), [class*="title"], label')]
+                              .find(x => !isOptionLabel(x) && textOf(x));
                             return t ? textOf(t) : ''; };
   let n = parseInt(document.body.dataset.ipNext || '0');
   const tag = el => { if (!el.dataset.ipId) { el.dataset.ipId = String(++n); } return el.dataset.ipId; };
@@ -419,7 +427,7 @@ class FormFiller:
         if kind == "checkbox":
             want = str(ans.value) == "true"
             if want:
-                await loc.check(force=True)
+                await self._check(loc)
             return "checked" if want else "unchecked"
         if kind == "select":
             opt = choose_option(f["options"], ans)
@@ -438,7 +446,7 @@ class FormFiller:
             if not opt:
                 return None
             idx = f["options"].index(opt)
-            await page.locator(sel(f["option_ids"][idx])).check(force=True)
+            await self._check(page.locator(sel(f["option_ids"][idx])))
             return opt
         if kind == "checkbox_group":
             wanted = ans.value if isinstance(ans.value, list) else [ans.value]
@@ -446,7 +454,7 @@ class FormFiller:
             for w in wanted:
                 opt = choose_option(f["options"], Answer(w, ans.source, ans.candidates))
                 if opt:
-                    await page.locator(sel(f["option_ids"][f["options"].index(opt)])).check(force=True)
+                    await self._check(page.locator(sel(f["option_ids"][f["options"].index(opt)])))
                     chosen.append(opt)
             return ", ".join(chosen) or None
         if kind == "combobox":
@@ -454,6 +462,25 @@ class FormFiller:
         value = str(ans.value)
         await loc.fill(value)
         return value if len(value) < 120 else value[:117] + "..."
+
+    @staticmethod
+    async def _check(loc) -> None:
+        """Tick a radio button or checkbox. Some portals (Lever on some boards) style the input so a direct click
+        lands on an overlay and changes nothing: fall back to the option's own <label>, then to setting the
+        input and firing the events a framework listens for. Raises if the box still is not ticked."""
+        try:
+            await loc.check(force=True, timeout=5000)
+            return
+        except Exception:  # noqa: BLE001 - try the label next
+            pass
+        await loc.evaluate("e => (e.closest('label') || e).click()")
+        if await loc.is_checked():
+            return
+        await loc.evaluate("""e => { e.checked = true;
+                                     e.dispatchEvent(new Event('input', {bubbles: true}));
+                                     e.dispatchEvent(new Event('change', {bubbles: true})); }""")
+        if not await loc.is_checked():
+            raise RuntimeError("the option could not be selected")
 
     async def _combobox(self, page, loc, ans: Answer) -> str | None:
         """React-select style dropdowns: open, read *this* dropdown's options, pick the best match."""

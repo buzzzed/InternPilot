@@ -109,7 +109,8 @@ def create_app(container, poll_s: float = 1.0) -> FastAPI:  # noqa: ANN001
 
     app = FastAPI(title="InternPilot", docs_url="/api/docs", openapi_url="/api/openapi.json", lifespan=lifespan)
     app.state.dispatcher = dispatcher
-    app.add_middleware(DashboardGuard, secret=secret, allowed_hosts=set(c.settings.dashboard_allowed_hosts))
+    app.add_middleware(DashboardGuard, secret=secret, allowed_hosts=set(c.settings.dashboard_allowed_hosts),
+                       extension_token=load_secret(c.settings.data_path, ".extension_token"))
 
     def heartbeat() -> float | None:
         hb = db.get_state("agent_heartbeat")
@@ -155,6 +156,9 @@ def create_app(container, poll_s: float = 1.0) -> FastAPI:  # noqa: ANN001
         out = queries.overview(db, c.settings, float(started) if started else None, heartbeat())
         out["mode"] = c.supervisor.mode
         out["activity"] = db.get_state("activity", "idle")
+        out["discover_pending"] = db.get_state("discover_now") == "1"
+        last = db.get_state("last_discovery")
+        out["last_discovery"] = float(last) if last else None
         out["budget_usd"] = c.settings.llm.daily_budget_usd
         out["today_usd"] = round(db.cost_today(), 4)
         return out
@@ -492,9 +496,49 @@ def create_app(container, poll_s: float = 1.0) -> FastAPI:  # noqa: ANN001
         elif a == "run_now":
             db.set_state("run_now", "1")
             c.supervisor._wake.set()
+        elif a == "discover":
+            db.set_state("discover_now", "1")
+            c.supervisor._wake.set()
+            db.log("Discovery requested", "dashboard")
         else:
             raise HTTPException(400, "unknown action")
         return {"mode": c.supervisor.mode}
+
+    # ------------------------------------------------------------ Chrome extension
+    @app.get("/api/summary")
+    def summary():
+        """Everything the toolbar popup, badge and notifications need, in one small request."""
+        att = queries.attention(db)
+        items = []
+        for kind in ("verification", "authentication", "uncertain", "failed"):
+            for j in att[kind]:
+                la = j.get("last_application") or {}
+                items.append({"job_id": j["id"], "kind": kind, "company": j["company"], "title": j["title"],
+                              "detail": (redactor().text(la.get("error") or "") or "")[:160]})
+        for g in att["questions"]:
+            items.append({"job_id": g["job_id"], "kind": "questions", "company": g["company"], "title": g["title"],
+                          "detail": f"{len(g['questions'])} question(s) to answer"})
+        last = db.get_state("last_discovery")
+        prog = queries.batch_progress(db, batch_ids())
+        raw = db.get_state("apply_batch")
+        return {
+            "agent_alive": _alive(), "mode": c.supervisor.mode, "activity": db.get_state("activity", "idle"),
+            "live": is_live(), "dry_run": c.settings.application.dry_run,
+            "available": db.job_counts().get(JobStatus.QUEUED_REVIEW.value, 0),
+            "attention": {"count": att["counts"]["items"], "items": items[:50]},
+            "batch": {**prog, "started": json.loads(raw).get("started") if raw else None},
+            "last_discovery": float(last) if last else None,
+            "dashboard": f"http://{c.settings.dashboard_host}:{c.settings.dashboard_port}",
+        }
+
+    @app.post("/api/ext/control")
+    def ext_control(body: ActionIn):
+        """The popup's buttons. Deliberately narrower than /api/control: no emergency stop, no settings."""
+        if body.action not in {"pause", "resume", "discover"}:
+            raise HTTPException(400, "unknown action")
+        out = control(body)
+        db.log(f"{body.action.capitalize()} from the Chrome extension", "dashboard")
+        return out
 
     # ------------------------------------------------------------ candidate profile
     @app.get("/api/profile")

@@ -113,3 +113,27 @@ describe("Explore · Apply all", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("Queued 7 applications");
   });
 });
+
+describe("Explore · Refresh internships", () => {
+  it("asks the agent to discover (never to apply) and reports when the new list is in", async () => {
+    const controls: string[] = [];
+    let last = 100;
+    mockApi({
+      "/api/explorer": () => ({ items: [], total: 0, offset: 0, limit: 200, facets: { ats: {} } }),
+      "/api/apply": () => ({ count: 0, already_queued: 0, excluded: {}, live: false, mode: "paused", agent_alive: true }),
+      "/api/overview": () => ({ agent_alive: true, mode: "paused", activity: controls.length ? "discovering" : "idle", last_discovery: last }),
+      "/api/control": (init) => {
+        controls.push(JSON.parse(String(init!.body)).action);
+        setTimeout(() => { last = 200; }, 50); // the agent finishes discovering and scoring
+        return { mode: "paused" };
+      },
+    });
+    wrap(<Explore />);
+    const btn = await screen.findByRole("button", { name: /Refresh internships/ });
+    await waitFor(() => expect(btn).toBeEnabled());
+    await userEvent.click(btn);
+    expect(controls).toEqual(["discover"]);
+    expect(await screen.findByRole("status", {}, { timeout: 5000 })).toHaveTextContent("Internships refreshed");
+    expect(screen.getByRole("button", { name: /Refresh internships/ })).toBeEnabled();
+  });
+});

@@ -8,11 +8,13 @@
 
 An autonomous agent that finds internships, scores them against your verified profile, and fills out and
 submits applications on the employers' own portals (Greenhouse, Lever, Ashby, SmartRecruiters, Workday).
-It runs with **one command**, explains every decision, and stops to ask you whenever an answer is not
-already on file.
+It runs in the background on your Mac, is controlled from a Chrome extension and a local dashboard, explains
+every decision, and stops to ask you whenever an answer is not already on file. It applies only to the
+internships you choose.
 
 ```bash
-./run.sh            # first run sets everything up; then: agent + dashboard at http://127.0.0.1:8765
+scripts/install.sh  # background service (starts at login) + Chrome extension helper; then Load Unpacked
+./run.sh demo       # or just try it: synthetic profile, simulated portals, dashboard at http://127.0.0.1:8765
 ```
 
 ![Explore](docs/screenshots/01-explore.png)
@@ -26,7 +28,7 @@ already on file.
 |---|---|
 | **Discover** | Official public job-board APIs (Greenhouse, Lever, Ashby), JSON imports, and an opt-in reader for your own Runway session. Postings are de-duplicated across sources (normalized company, title and city) and marked expired when they disappear or return 404. |
 | **Match** | A 0–100 score using your rubric: skills 30, projects/experience 25, education 20, interests 15, location 5, recency 5. Retrieval runs over profile chunks with local embeddings. Claude reviews borderline scores (adjustment bounded to ±10) and checks eligibility. Postings that fail a mandatory requirement are rejected outright: PhD/Master's only, new grad, graduation window, minimum GPA, active clearance, outside the US, wrong term, other-university only. |
-| **Decide** | ≥ 85 priority (applied first) · 75–84 auto-apply · 60–74 review queue · < 60 skip. All thresholds are configurable. |
+| **Decide** | Eligible postings scoring ≥ 60 wait in Explore for you to pick (≥ 85 marked priority); < 60 skip. Nothing is applied to until you press Apply. An opt-in autonomous mode (`matching.auto_queue`) queues postings ≥ 75 by itself. All thresholds are configurable. |
 | **Apply** | Playwright drives the real form. It fills the form from your profile and a growing knowledge base of answers you've verified, attaches your resume, and writes open-ended answers with Claude from verified facts only. It then confirms the submission and saves a screenshot and an HTML receipt. |
 | **Recover** | Bounded retries with exponential backoff and jitter, a per-source circuit breaker, and saved browser sessions. On a CAPTCHA, login wall, unknown question or attestation it pauses that application, notifies you, and moves on to the next. |
 | **Supervise** | Daily cap, minimum score, preferred and excluded companies, locations, search interval, LLM budget, auto-submit switch, dry run, pause/resume, and an emergency stop. |
@@ -85,10 +87,44 @@ Code map:
 | `internpilot/events.py` | Typed live events, redaction, SSE dispatcher |
 | `web/` | React dashboard (TypeScript, Vite, Tailwind, TanStack Query, Recharts) |
 | `sim_portal/` | Simulated employer portals used by the tests and the demo |
+| `extension/` | Chrome extension (TypeScript, Manifest V3): popup, badge, notifications |
+| `scripts/` | `install.sh`, `update.sh`, `uninstall.sh` (launchd service and Chrome native messaging host) |
 
 ## Install
 
-Requires Python 3.11+ and, to build the dashboard, Node 20+.
+Requires macOS for the background service, Python 3.11+, Node 20+ and Google Chrome.
+
+### Background service and Chrome extension (recommended)
+
+```bash
+git clone <this repo> && cd InternPilot
+cp profiles/example_profile.yaml data/profile.yaml   # fill in true facts only; resume at data/resume.pdf
+scripts/install.sh
+```
+
+`install.sh` sets up `.venv` and Chromium, builds the dashboard and the extension, moves `ANTHROPIC_API_KEY`
+from your shell into the macOS Keychain (if set), registers the Chrome helper, registers the
+`com.internpilot.agent` LaunchAgent and checks that the backend answers. Your `data/` folder, `config.yaml`,
+history and saved answers are never touched. Then load the extension once:
+
+1. Open `chrome://extensions` and turn on **Developer mode**.
+2. **Load unpacked** → choose `InternPilot/extension/dist`.
+3. Pin InternPilot from the puzzle-piece menu.
+
+From then on nothing needs a terminal. The service starts at login and restarts after a crash. A second copy
+waits instead of running twice, and interrupted applications are recovered on the next start. When idle it
+uses about 120 MB of memory and well under 1% CPU, with no browser running. It keeps working when the dashboard
+is closed. Restarting never changes what you chose: a paused or stopped agent stays paused or stopped, and
+starting never queues anything.
+
+| | |
+|---|---|
+| Update | `scripts/update.sh` (git pull, then reinstall in place; data kept, database migrated on start) |
+| Uninstall | `scripts/uninstall.sh` (`--forget-key` also removes the API key from the Keychain); then remove the extension |
+| Logs | `data/logs/service.log` (service output), `data/logs/internpilot.jsonl` (structured, redacted) |
+| Stop until next login | `./run.sh shutdown` · start again: the extension's **Start agent**, or `launchctl kickstart gui/$(id -u)/com.internpilot.agent` |
+
+### Without the service
 
 ```bash
 git clone <this repo> && cd InternPilot
@@ -118,10 +154,10 @@ Three sections, a batch indicator and a settings icon. Everything technical live
 
 | Section | What it does |
 |---|---|
-| **Explore** (home) | Every eligible internship in one compact table: company, position, location, match score, posting date and status. Search, filter (status, minimum match, platform), sort, and open a posting for its score breakdown. **Apply** acts on one posting, **Apply selected** queues exactly the checked ones, and **Apply all** queues every eligible posting you haven't applied to that matches the current filters, showing the count before you confirm. After that the agent works through the batch on its own. Submit happens only where automation is allowed and live mode is on. Duplicates, daily caps, eligibility and submit locks still apply. The header shows progress as *done / total* |
+| **Explore** (home) | **Refresh internships** looks for new postings and scores them (it never applies). Every eligible internship in one compact table: company, position, location, match score, posting date and status. Search, filter (status, minimum match, platform), sort, and open a posting for its score breakdown. **Apply** acts on one posting, **Apply selected** queues exactly the checked ones, and **Apply all** queues every eligible posting you haven't applied to that matches the current filters, showing the count before you confirm. After that the agent works through the batch on its own. Submit happens only where automation is allowed and live mode is on. Duplicates, daily caps, eligibility and submit locks still apply. The header shows progress as *done / total* |
 | **Needs Attention** | Only things a person has to do: sign in, a CAPTCHA or human check, questions only you can answer (attestations and sensitive disclosures flagged), unconfirmed submissions, and failures. Each item says what is needed and has one direct action: open the browser on that application, answer inline, retry, or say whether it was submitted. Resolving an item resumes that application while the others keep running. The count sits next to the nav label. With nothing waiting it reads "You're all caught up." |
 | **Applications** | Every application, queued, in progress, filled, submitted or failed, with date, match and status. Opening one shows the confirmation or error, the application URL, the resume used, the cover letter, open questions, and **every field exactly as entered**, each tagged with where the answer came from (profile, saved answer, rule, or written by AI). *Filled, not submitted* (dry run) is never shown as *Submitted* |
-| **Settings** | Minimum match, auto-apply score, target roles and locations, daily limit, browser concurrency, API budget and models, and the live-submission gate. Also: profile & resume, every other setting, and **Diagnostics** (live log, workers and resources, the 17-state pipeline, analytics) |
+| **Settings** | Minimum match, target roles and locations, daily limit, browser concurrency, API budget and models, and the live-submission gate. Also: profile & resume, every other setting, and **Diagnostics** (live log, workers and resources, the 17-state pipeline, analytics) |
 
 The agent menu in the header shows whether the agent is running and holds pause, resume and the emergency stop.
 The interface is dark, compact and keyboard-friendly (`/` or ⌘K to search, `esc` to close a panel). It uses Geist.
@@ -145,8 +181,34 @@ secret URL parameters, and your own contact details and address. Every action go
 lifecycle rules as the agent: a verified submission can't be re-queued, and an uncertain one can't be retried
 until you say what happened.
 
+Notifications link here: `/attention?job=<id>` scrolls to and highlights that application.
+
 Development: `python -m internpilot dashboard` in one terminal and `cd web && npm run dev` in another (Vite on :5173
 proxies the API).
+
+## Chrome extension
+
+<img src="docs/screenshots/09-extension-popup.png" width="320" align="right" alt="InternPilot popup">
+
+The toolbar popup shows the agent's status, how many internships are available, how many applications need
+you, and the current batch's progress. Its buttons are **Open InternPilot**, **Discover Internships** and
+**Pause/Resume** (or **Start agent** when the service is down). The badge counts the applications waiting on
+you.
+
+Chrome notifications are raised for human verification, unanswered questions, a required sign-in, an
+unconfirmed submission, a failed application and a finished batch. Each one appears once. Clicking it opens
+that application in Needs Attention, or Applications for a batch. The service worker checks every 30 seconds
+and sleeps in between.
+
+**How it connects.** The extension (TypeScript, Manifest V3, `extension/`) has a fixed ID, set by the public key
+in its manifest. It asks a native messaging host for the backend address and a token. Chrome starts that host
+only for this extension ID. The token lives in `data/.extension_token` (mode 0600), and the extension keeps it
+in memory only. The backend accepts the token on exactly two endpoints, `GET /api/summary` and
+`POST /api/ext/control` (pause, resume, discover). Any request that names another origin is refused. The
+extension's permissions are `alarms`, `notifications`, `nativeMessaging` and `storage`, plus host access to
+`http://127.0.0.1:8765` only: no content scripts, no tabs permission, no access to the sites you visit.
+
+<br clear="right">
 
 ## Configure
 
@@ -154,11 +216,23 @@ proxies the API).
 2. `cp profiles/example_profile.yaml data/profile.yaml`. Fill in **only true facts**. Leave unknown fields
    `null`: the agent asks you once and then remembers the answer.
 3. Put your resume at `data/resume.pdf`.
-4. `export ANTHROPIC_API_KEY=...`, or set `llm.provider: none` to run fully deterministically.
+4. API key: `./run.sh set-api-key` stores it in the macOS Keychain, where the background service finds it
+   (launchd never reads `~/.zshrc`). An exported `ANTHROPIC_API_KEY` still works and wins. Or set
+   `llm.provider: none` to run fully deterministically. Claude Code is not needed for anything.
 5. Optional, for portals that need an account:
    `./run.sh login https://portal.example.com` opens a browser where you sign in yourself, and the
    session is saved locally. `./run.sh set-credential portal.example.com` stores a login in your OS
    keychain.
+
+**API costs.** You pay Anthropic directly for your own key. Calls are routed by purpose: eligibility review on
+the inexpensive model (`claude-haiku-5-5`), written answers and cover letters on the capable one
+(`claude-opus-5-5`). Identical prompts are answered from a local cache. Everything else (profile fields, saved
+answers, rules for work authorization, graduation, EEO, consent) costs nothing. Measured on this project's own
+usage log over four days of real dry runs: **$2.34 in total**. Of that, $1.44 was 56 written answers (about
+$0.026 each) and $0.37 was eligibility review. The remaining $0.52 was one-off evaluation runs. Each
+call is recorded with its model and cost (Settings → Diagnostics → Analytics). `llm.daily_budget_usd` (default
+$3) is a hard stop. Prices come from the table in `internpilot/config.py`; check Anthropic's pricing page for
+current rates.
 
 `config.yaml`, `.env` and everything under `data/` (profile, resume, database, receipts, browser sessions)
 are git-ignored.
@@ -242,12 +316,13 @@ application:
 ```bash
 pytest -q                                     # backend, simulated portals, live stream, browser end-to-end
 (cd web && npm run typecheck && npm test)     # dashboard unit and component tests
+(cd extension && npm test)                    # extension: typecheck, build, badge/notification logic
 INTERNPILOT_TEST_PG=postgresql+psycopg://user@host/postgres pytest -q   # the same suite on PostgreSQL
 ```
 
-The backend suite (201 tests) plus 28 dashboard unit and component tests covers matching and eligibility, form filling, duplicates, verification, recovery,
+The backend suite (235 tests), 29 dashboard unit and component tests and 6 extension tests cover matching and eligibility, form filling, duplicates, verification, recovery,
 persistence and migrations, the lifecycle state machine, policy limits, concurrency, and the dashboard: API
-security, live stream, emergency stop during a run, and a browser test that drives a dry run end to end through Explore, Apply selected, Needs Attention, Applications and Settings.
+security, extension token rules, the native messaging host, live stream, emergency stop during a run, and a browser test that drives a dry run end to end through Explore, Apply selected, Needs Attention, Applications and Settings.
 Resilience tests kill or stop a real agent process mid-run and restart it, take the portal down or make it hang
 mid-application, expire a portal session, and drop PostgreSQL connections under a running agent; they check that
 nothing is submitted twice and nothing is left stuck. `scripts/soak.py` runs the whole system for an extended
@@ -256,6 +331,8 @@ End-to-end Playwright tests run against simulated portals:
 
 - Greenhouse-style, Lever-style, and a three-step wizard
 - CAPTCHA, login wall, flaky 503, and expired posting
+- Structures that broke on real boards during the audit: Lever question labels and overlaid radios, and a
+  Cloudflare-style security check (pauses for a person, resumes once it clears)
 - A "modern" portal reproducing quirks found on live Greenhouse and Ashby forms: late-loading
   dropdowns, hidden file inputs, Yes/No button toggles, required-by-CSS labels, conditional fields,
   and cookie banners

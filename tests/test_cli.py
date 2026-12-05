@@ -21,7 +21,7 @@ pytestmark = pytest.mark.timeout(240)
 def cfg(settings, tmp_path, reset_portal):
     """A config file pointing at a throwaway data dir and the simulated portal."""
     data = {"data_dir": settings.data_dir, "profile_path": settings.profile_path, "db_path": settings.db_path,
-            "llm": {"provider": "none"}, "matching": {"embedder": "hashing"},
+            "llm": {"provider": "none"}, "matching": {"embedder": "hashing", "auto_queue": True},  # autonomous mode
             "discovery": {"fixture_url": f"{reset_portal}/api/jobs", "interval_minutes": 60},
             "application": {"resume_path": settings.application.resume_path, "dry_run": True, "auto_submit": True,
                             "min_seconds_between": 0}}
@@ -98,6 +98,19 @@ def test_start_once_is_a_dry_run(cfg, settings, submissions):
     lines = [json.loads(x) for x in log.read_text().splitlines()]
     assert any(x["logger"] == "internpilot.cli" and "DRY RUN" in x["msg"] for x in lines)
     assert any(x["logger"] == "internpilot.audit" and x.get("agent") == "application" for x in lines)
+
+
+def test_start_applies_to_nothing_unless_chosen(cfg, settings, submissions):
+    """Default (auto_queue false): starting discovers and scores, but no application is opened for anything the
+    person did not pick, however high it scores."""
+    raw = yaml.safe_load(Path(cfg).read_text())
+    raw["matching"]["auto_queue"] = False
+    Path(cfg).write_text(yaml.safe_dump(raw))
+    assert cli.main(["start", "--once", "--no-dashboard", "--skip-build", "--config", cfg]) == 0
+    db = Database(settings.db_path)
+    counts = db.job_counts()
+    assert counts.get("queued_review", 0) >= 1 and not counts.get("queued_auto") and not counts.get("dry_run_ok")
+    assert db.list_applications(limit=10) == [] and submissions() == []
 
 
 def test_one_agent_per_data_dir(tmp_path):

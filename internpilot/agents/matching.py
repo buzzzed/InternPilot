@@ -108,6 +108,8 @@ US_CODES = ("AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|M
 # Only real state codes count: ", UK" or ", ON" must not pass as a US address.
 US_RX = re.compile(rf"\b({US_STATES})\b|,\s*(?-i:{US_CODES})\b|\b(?-i:USA|US)\b", re.I)
 
+TITLE_PLACE = re.compile(r"(?:\s[-–—|]\s*|\()\s*([^-–—|()]+?)\s*\)?\s*$")  # last " - X" or "(X)" of a title
+
 HUBS = ["atlanta", "san francisco", "san jose", "santa clara", "sunnyvale", "mountain view", "palo alto",
         "menlo park", "cupertino", "redwood city", "san mateo", "milpitas", "fremont", "oakland", "berkeley",
         "seattle", "redmond", "bellevue", "new york", "brooklyn", "boston", "cambridge", "austin", "los angeles",
@@ -303,11 +305,13 @@ class MatchingAgent:
         job.explanation = self.explain(res)
         if res.rejected:
             job.status = JobStatus.REJECTED
-        elif job.score >= m.auto_apply_threshold:
+        elif m.auto_queue and job.score >= m.auto_apply_threshold:
             job.status = JobStatus.QUEUED_AUTO
             if job.score >= m.priority_threshold:
                 job.explanation = "PRIORITY | " + job.explanation
         elif job.score >= m.review_threshold:
+            if job.score >= m.priority_threshold:
+                job.explanation = "PRIORITY | " + job.explanation
             job.status = JobStatus.QUEUED_REVIEW
         else:
             job.status = JobStatus.SKIPPED
@@ -520,6 +524,12 @@ class MatchingAgent:
         low = loc.lower()
         if "US" in self.s.targets.countries_allowed and loc and NON_US.search(low) and not US_RX.search(loc):
             rejections.append(f"outside the US ({loc})")
+            return 0.0
+        # Some boards list a US office but put the real country in the title ("Internship - France").
+        tail = TITLE_PLACE.search(job.title or "")
+        if "US" in self.s.targets.countries_allowed and tail and NON_US.search(tail.group(1).lower()) \
+                and not US_RX.search(tail.group(1)):
+            rejections.append(f"based outside the US ({tail.group(1).strip()})")
             return 0.0
         prefs = [p.lower() for p in self.s.targets.preferred_locations] or HUBS
         if any(p in low for p in prefs):

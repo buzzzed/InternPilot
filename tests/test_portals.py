@@ -167,3 +167,78 @@ def test_upload_settle_waits_for_rerender_but_not_longer(reset_portal, tmp_path)
     out = asyncio.run(run())
     assert out["/modern/1"][1] is True        # the 300 ms re-render happened before settle returned
     assert out["/gh/1"][0] < 1.2 and out["/modern/1"][0] < 1.2
+
+
+# ---- structures seen on real boards during the 2026-12 audit -------------------------------------------------
+def test_lever_question_labels_come_from_the_question_not_its_options(container):
+    """Lever puts each option in its own <label>; the question text is in .application-label. A long legal
+    question must not collapse to its required marker."""
+    from playwright.sync_api import sync_playwright
+
+    from internpilot.ats.forms import SCAN_JS
+    base = container.settings.discovery.fixture_url.rsplit("/api", 1)[0]
+    with sync_playwright() as pw:
+        b = pw.chromium.launch()
+        page = b.new_page()
+        page.goto(f"{base}/fixtures/lever-real/1")
+        fields = page.evaluate(SCAN_JS)
+        b.close()
+    labels = [f["label"] for f in fields]
+    assert any(lbl.startswith("What timeframe are you looking to intern") for lbl in labels), labels
+    assert any(lbl.startswith("Are you a U.S. person") for lbl in labels), labels
+    assert not any(lbl.strip() in {"✱", "*", "Summer 2027", "Yes"} for lbl in labels), labels
+
+
+def test_lever_real_structure_dry_run(container, submissions):
+    """Checkbox groups, a legal yes/no, and a radio whose direct click is swallowed by an overlay."""
+    c = container
+    base = c.settings.discovery.fixture_url.rsplit("/api", 1)[0]
+    before = len(submissions())
+    app = c.application.apply(mkjob(c, base, "/fixtures/lever-real/1", company="Lever Real"), submit=False)
+    assert app.status == AppStatus.DRY_RUN_OK, (app.error, c.db.list_questions("open"))
+    assert len(submissions()) == before
+    entered = app.answers
+    assert "Summer 2027" in repr(entered)
+    sponsor = next(v for k, v in entered.items() if k.startswith("Will you now or in the future require"))
+    us_person = next(v for k, v in entered.items() if k.startswith("Are you a U.S. person"))
+    enrolled = next(v for k, v in entered.items() if k.startswith("Will you be enrolled"))
+    assert (sponsor, us_person, enrolled) == ("No", "Yes", "Yes")
+
+
+def test_lever_real_structure_submits_every_required_answer(container, submissions):
+    c = container
+    base = c.settings.discovery.fixture_url.rsplit("/api", 1)[0]
+    app = c.application.apply(mkjob(c, base, "/fixtures/lever-real/2", company="Lever Real"), submit=True)
+    assert app.status == AppStatus.SUBMITTED, app.error
+    data = submissions()[-1]["data"]
+    assert data["cards[c][field2]"] == "No" and data["cards[b][field1]"] == "Yes"
+    assert data["cards[d][field3]"] == "Yes" and data["cards[a][field0]"] == "Summer 2027"
+
+
+def test_security_check_interstitial_needs_a_person(container, submissions):
+    """A Cloudflare-style 403 page is a person's job, not a failure and not a retry."""
+    c = container
+    base = c.settings.discovery.fixture_url.rsplit("/api", 1)[0]
+    app = c.application.apply(mkjob(c, base, "/fixtures/challenge/2"), submit=False)
+    assert app.status == AppStatus.NEEDS_HUMAN, app.error
+    assert "security check" in app.error
+
+
+def test_security_check_resumes_once_the_person_passes_it(container, submissions):
+    """With the person at the browser, the agent waits for the check to clear, then fills the form."""
+    c = container
+    base = c.settings.discovery.fixture_url.rsplit("/api", 1)[0]
+    import asyncio
+
+    from internpilot.browser.manager import AsyncBrowserManager
+    job = mkjob(c, base, "/fixtures/challenge/3?clears_after_ms=3000")
+
+    async def run():  # `human` decides the waiting; the window itself can stay headless here
+        bm = AsyncBrowserManager(c.settings.storage_state_path, headless=True)
+        try:
+            return await c.application.apply_async(job, bm, submit=False, human=True)
+        finally:
+            await bm.stop()
+
+    app = asyncio.run(run())
+    assert app.status == AppStatus.DRY_RUN_OK, app.error

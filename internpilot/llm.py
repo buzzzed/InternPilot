@@ -54,8 +54,13 @@ class LLM:
             try:
                 import anthropic
 
+                from .secrets import anthropic_key
+
                 self._anthropic = anthropic
-                self._client = anthropic.Anthropic(max_retries=3)
+                key = anthropic_key()
+                if key is None:
+                    raise RuntimeError("no API key: set ANTHROPIC_API_KEY or run `internpilot set-api-key`")
+                self._client = anthropic.Anthropic(api_key=key, max_retries=3)
             except Exception as e:  # pragma: no cover - import/credential errors
                 log.warning("Anthropic client unavailable: %s", e)
                 self._client = None

@@ -47,8 +47,10 @@ export const STATUS_GROUPS: Array<{ value: string; label: string; statuses: JobS
 // What a single Apply button can act on (mirrors APPLY_PICKED in the dashboard API; the server decides).
 export const APPLYABLE = new Set<string>(["queued_review", "skipped", "rejected", "failed", "dry_run_ok", "new"]);
 
-/** Items waiting on the person: sign-ins, verifications, open questions, unconfirmed submissions, failures. */
+/** Applications waiting on the person (one per job): sign-ins, verifications, jobs with open questions,
+ * unconfirmed submissions, failures. The server counts them; older servers did not, so sum as a fallback. */
 export function attentionCount(c: Record<string, number> | undefined): number {
   if (!c) return 0;
+  if (typeof c.items === "number") return c.items;
   return (c.authentication ?? 0) + (c.verification ?? 0) + (c.questions ?? 0) + (c.uncertain ?? 0) + (c.failed ?? 0);
 }

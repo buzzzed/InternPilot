@@ -1,0 +1,175 @@
+"""Regressions found in the 2026-12 functionality audit (real dry runs on public boards, the dashboard flows).
+
+Each test names the behaviour that was wrong before the fix."""
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from conftest import dashboard_client
+
+from internpilot.agents.matching import MatchingAgent
+from internpilot.models import Job, JobStatus, PendingQuestion
+
+pytestmark = pytest.mark.timeout(120)
+
+GOOD = ("Build Python services and embedded tooling. You will write Python and C++, work with Linux, REST APIs "
+        "and SQL, and integrate a Raspberry Pi sensor over I2C. Experience with LLM agents and RAG is a plus. "
+        "Open to sophomores pursuing a BS in Computer Engineering or Computer Science.")
+
+
+def job(title, desc=GOOD, loc="San Francisco, CA"):
+    return Job(source="t", company="Acme", title=title, location=loc, description=desc,
+               posted_at=datetime.now(timezone.utc) - timedelta(days=1), apply_url=f"https://x/{title}")
+
+
+# ------------------------------------------------------------------ matching
+def test_high_scores_wait_for_the_person_unless_auto_queue_is_on(settings, db, profile_agent):
+    """Before: every posting scoring >= 75 was queued and applied to without anyone choosing it."""
+    settings.matching.auto_queue = False
+    m = MatchingAgent(settings, db, profile_agent, llm=None)
+    j = job("Software Engineering Intern (Summer 2027)")
+    r = m.score(j)
+    assert r.score >= settings.matching.auto_apply_threshold, m.explain(r)
+    m.apply_result(j, r)
+    assert db.get_job(j.id).status == JobStatus.QUEUED_REVIEW
+
+    settings.matching.auto_queue = True
+    j2 = job("Embedded Software Intern (Summer 2027)")
+    m.apply_result(j2, m.score(j2))
+    assert db.get_job(j2.id).status == JobStatus.QUEUED_AUTO
+
+
+@pytest.mark.parametrize("title,rejected", [
+    ("Hardware Engineering Internship - France", True),
+    ("Software Intern (Munich)", True),
+    ("Software Intern | Toronto", True),
+    ("Software Intern - Austin, TX", False),
+    ("Software Intern (Summer 2027)", False),
+])
+def test_country_in_the_title_counts(settings, db, profile_agent, title, rejected):
+    """Before: a posting located "Remote" whose title ends in a foreign country or city was kept."""
+    m = MatchingAgent(settings, db, profile_agent, llm=None)
+    r = m.score(job(title, loc="Remote"))
+    assert any("outside the US" in x for x in r.rejections) is rejected, r.rejections
+
+
+# ------------------------------------------------------------------ profile rules seen on real forms
+@pytest.mark.parametrize("label,expected", [
+    ("Will you be enrolled in a university at the time of this internship?", "Yes"),
+    ("Are you currently enrolled in a degree program?", "Yes"),
+    ("Do you consent to receive text messages (SMS) about your application?", "No"),
+    ("What type of visa do you currently hold?", "N/A - I am a US citizen"),
+    ("Are you a U.S. person, as defined by export control regulations (citizen, permanent resident, refugee "
+     "or asylee)? Temporary residence does not mean visa status such as H or F.", "Yes"),
+    ("Will you now or in the future require sponsorship for employment visa status (e.g., H-1B, etc.)?", "No"),
+    ("What timeframe are you looking to intern?", None),  # any value: must be answered, not left to the LLM
+])
+def test_rules_for_questions_seen_on_real_boards(profile_agent, label, expected):
+    a = profile_agent.answer(label, "radio")
+    assert a is not None, label
+    if expected is not None:
+        assert a.value == expected, (label, a)
+
+
+def test_month_and_year_of_graduation(profile_agent):
+    a = profile_agent.answer("Month and year of graduation", "select")
+    assert a is not None and a.value == "May 2029"
+
+
+def test_referral_yes_no_is_not_answered_with_a_source(profile_agent):
+    """Before: "Were you referred by a current employee?" was answered like "How did you hear about us?"."""
+    assert profile_agent.answer("Were you referred by a current employee?", "radio") is None
+
+
+# ------------------------------------------------------------------ questions and Needs Attention
+def test_rerun_closes_questions_the_form_no_longer_asks(db):
+    j = job("Software Intern (Summer 2027)")
+    db.save_job(j)
+    for q in ("Old question", "Still asked"):
+        db.add_question(PendingQuestion(job_id=j.id, question=q))
+    db.dismiss_questions(j.id, keep={"Still asked"})
+    assert [q.question for q in db.list_questions("open")] == ["Still asked"]
+
+
+def test_attention_lists_only_jobs_waiting_on_answers_and_counts_items(container):
+    """Before: old questions of submitted or CAPTCHA-blocked jobs showed up, and the badge counted questions."""
+    c = container
+    waiting, blocked = job("Firmware Intern (Summer 2027)"), job("Robotics Intern (Summer 2027)")
+    for j in (waiting, blocked):
+        c.db.save_job(j)
+        for q in ("Q1", "Q2", "Q3"):
+            c.db.add_question(PendingQuestion(job_id=j.id, question=q))
+    c.db._exec("UPDATE jobs SET status=:s WHERE id=:i", {"s": JobStatus.NEEDS_INPUT.value, "i": waiting.id})
+    c.db._exec("UPDATE jobs SET status=:s WHERE id=:i", {"s": JobStatus.NEEDS_HUMAN.value, "i": blocked.id})
+    att = dashboard_client(c).get("/api/attention").json()
+    assert [g["job_id"] for g in att["questions"]] == [waiting.id]
+    assert att["counts"]["questions"] == 3
+    assert att["counts"]["items"] == 2  # one job with questions + one verification
+
+
+# ------------------------------------------------------------------ discover without applying
+def test_discover_action_finds_and_scores_without_applying(container, submissions):
+    c = container
+    c.supervisor.set_mode("paused")
+    api = dashboard_client(c)
+    assert api.post("/api/control", json={"action": "discover"}).json()["mode"] == "paused"
+    assert c.db.get_state("discover_now") == "1"
+    assert c.supervisor._discover_requested() and c.db.get_state("discover_now") == "0"
+    out = c.supervisor.discover_and_score()  # what the paused loop runs for the request
+    assert out["discovery"] and c.db.get_state("last_discovery")
+    assert c.db.list_jobs(limit=100) and submissions() == []
+    assert c.supervisor.mode == "paused"
+    assert not c.db.list_jobs(status=JobStatus.APPLYING.value)
+
+
+def test_discover_is_refused_after_an_emergency_stop(container):
+    c = container
+    c.supervisor.emergency_stop("test")
+    assert c.supervisor.discover_and_score() == {}
+    assert c.db.list_jobs(limit=10) == []
+
+
+# ------------------------------------------------------------------ API key for a background service
+def test_api_key_environment_wins_then_keychain(monkeypatch):
+    import sys
+    import types
+
+    from internpilot import secrets
+    store: dict = {}
+    fake = types.SimpleNamespace(get_password=lambda s, k: store.get((s, k)),
+                                 set_password=lambda s, k, v: store.__setitem__((s, k), v))
+    monkeypatch.setitem(sys.modules, "keyring", fake)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    assert secrets.anthropic_key() is None and secrets.key_source() == "none"
+    secrets.store_anthropic_key("  sk-ant-test  ")
+    assert secrets.anthropic_key() == "sk-ant-test" and secrets.key_source() == "keychain"
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-env")
+    assert secrets.anthropic_key() == "sk-env" and secrets.key_source() == "environment"
+
+
+def test_discover_while_paused_runs_even_mid_sleep(container, submissions):
+    """Before: pausing during the long sleep between cycles left the loop sleeping, so Discover did nothing
+    for up to an hour."""
+    import threading
+    import time
+
+    c = container
+    c.settings.discovery.interval_minutes = 60
+    t = threading.Thread(target=c.supervisor.run_forever, daemon=True)
+    t.start()
+    try:
+        end = time.time() + 30
+        while not c.db.get_state("last_discovery") and time.time() < end:
+            time.sleep(0.1)
+        first = float(c.db.get_state("last_discovery"))
+        c.supervisor.set_mode("paused")
+        c.db.set_state("discover_now", "1")
+        c.supervisor._wake.set()
+        end = time.time() + 20
+        while float(c.db.get_state("last_discovery") or 0) <= first and time.time() < end:
+            time.sleep(0.1)
+        assert float(c.db.get_state("last_discovery")) > first
+        assert c.supervisor.mode == "paused" and submissions() == []
+    finally:
+        c.settings.stop_file.write_text("stop")
+        c.supervisor._wake.set()
+        t.join(20)

@@ -385,6 +385,65 @@ def captcha(jid: str):
 <button type="submit">Submit application</button></form></body></html>"""
 
 
+# ---- structures copied from real portals during the 2026-12 audit (not in the job list) ----------------------
+US_PERSON = ("Are you a U.S. person, which means you are one of the following: U.S. citizen; U.S. national under "
+             "8 U.S.C. 1408; Alien lawfully admitted for permanent residence (green card holder); Alien lawfully "
+             "admitted for temporary residence* under 8 U.S.C. 1160(a) or 8 U.S.C. 1255a(a); Alien admitted as a "
+             "refugee under 8 U.S.C. 1157; or Alien granted asylum under 8 U.S.C. 1158? *Temporary residence does "
+             "not mean visa status such as B, H, E, L, F, or J.")
+
+
+def _lever_q(text: str, name: str, kind: str, options: list[str], cover: bool = False) -> str:
+    """A Lever custom question: the question in .application-label, each option in its own <label>. `cover` lays
+    an element over the input that swallows clicks (a direct click then changes nothing, as seen on a real board)."""
+    opts = "".join(
+        f'<li><label style="position:relative"><input type="{kind}" name="{name}" value="{o}"'
+        f'{" required" if kind == "radio" else ""}><span class="application-answer-alternative">{o}</span>'
+        + ('<span style="position:absolute;left:-2px;top:-2px;width:22px;height:22px" '
+           'onclick="event.preventDefault();event.stopPropagation()"></span>' if cover else "")
+        + "</label></li>" for o in options)
+    return (f'<li class="application-question custom-question"><div><div class="application-label full-width">'
+            f'<div class="text">{text}<span class="required">✱</span></div></div>'
+            f'<div class="application-field full-width required-field"><ul>{opts}</ul></div></div></li>')
+
+
+@app.get("/fixtures/lever-real/{jid}", response_class=HTMLResponse)
+def lever_real(jid: str):
+    qs = "".join([
+        _lever_q("What timeframe are you looking to intern?", "cards[a][field0]", "checkbox",
+                 ["Winter/Spring 2027", "Summer 2027", "Fall 2027"]),
+        _lever_q(US_PERSON, "cards[b][field1]", "radio", ["Yes", "No"]),
+        _lever_q("Will you now or in the future require sponsorship for employment visa status (e.g., H-1B, etc.)?",
+                 "cards[c][field2]", "radio", ["Yes", "No"], cover=True),
+        _lever_q("Will you be enrolled in a university at the time of this internship?", "cards[d][field3]", "radio",
+                 ["Yes", "No"]),
+    ])
+    return f"""<html><head>{STYLE}</head><body><form method="post" action="/fixtures/lever-real/{jid}/submit"
+enctype="multipart/form-data"><ul>
+<li class="application-question"><label>Resume/CV ✱<input type="file" name="resume" required></label></li>
+<li class="application-question"><label>Full name ✱<input type="text" name="name" required></label></li>
+<li class="application-question"><label>Email ✱<input type="email" name="email" required></label></li>
+{qs}</ul><button type="submit">Submit application</button></form></body></html>"""
+
+
+@app.post("/fixtures/lever-real/{jid}/submit")
+async def lever_real_submit(jid: str, request: Request):
+    return await _record(request, "lever-real", jid, ["resume", "name", "email", "cards[a][field0]",
+                                                     "cards[b][field1]", "cards[c][field2]", "cards[d][field3]"])
+
+
+@app.get("/fixtures/challenge/{jid}", response_class=HTMLResponse)
+def challenge(jid: str, clears_after_ms: int = 0):
+    """A Cloudflare-style interstitial: 403, "Just a moment...", the widget in a challenges.cloudflare.com frame.
+    With clears_after_ms the page turns into the application form, as it does once a person passes the check."""
+    clear = (f"<script>setTimeout(() => location.replace('/gh/{jid}'), {clears_after_ms});</script>"
+             if clears_after_ms else "")
+    html = (f"<html><head><title>Just a moment...</title></head><body><h1>Security Check</h1>"
+            f"<iframe src='/fake-captcha?h=challenges.cloudflare.com' width=300 height=65></iframe>"
+            f"<p>Support ID: abc123</p>{clear}</body></html>")
+    return HTMLResponse(html, status_code=403)
+
+
 @app.get("/fake-captcha", response_class=HTMLResponse)
 def fake_captcha():
     return "<html><body><label><input type=checkbox> I'm not a robot</label></body></html>"

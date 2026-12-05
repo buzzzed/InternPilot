@@ -50,7 +50,10 @@ class TargetsConfig(BaseModel):
 
 class MatchingConfig(BaseModel):
     priority_threshold: int = 85      # applied first
-    auto_apply_threshold: int = 75    # applied automatically (when auto_submit is on)
+    auto_apply_threshold: int = 75    # applied automatically, only when auto_queue is on
+    # Off: the agent discovers and scores, and applies only to what you queue (Apply / Apply selected / Apply all).
+    # On: postings at or above auto_apply_threshold are queued as soon as they are scored.
+    auto_queue: bool = False
     review_threshold: int = 60        # review queue; below this: skipped
     use_llm: bool = True
     # Stage 2 semantic matching: "auto" uses the local sentence-transformer when fastembed is installed.
