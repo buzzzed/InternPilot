@@ -120,6 +120,7 @@ class Application(BaseModel):
     receipt_path: str | None = None
     screenshots: list[str] = Field(default_factory=list)
     answers: dict = Field(default_factory=dict)   # label -> value actually entered
+    answer_sources: dict = Field(default_factory=dict)  # label -> profile | kb | rule | llm
     error: str | None = None
     dry_run: bool = True
     checkpoint: str | None = None   # last lifecycle checkpoint reached (FORM_ANALYSIS ... READY_TO_SUBMIT)

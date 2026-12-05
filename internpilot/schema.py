@@ -40,6 +40,7 @@ applications = Table(
     Column("attempt", Integer), Column("ats", Text), Column("confirmation", Text), Column("receipt_path", Text),
     Column("screenshots", Text), Column("answers", Text), Column("error", Text), Column("dry_run", Integer),
     Column("checkpoint", Text),  # 0002_lifecycle
+    Column("answer_sources", Text),  # 0004_answer_sources
     **_AUTO,
 )
 Index("ix_apps_job", applications.c.job_id)

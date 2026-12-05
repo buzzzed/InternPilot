@@ -107,6 +107,7 @@ export interface ApplicationView {
   dry_run: boolean;
   checkpoint: string | null;
   answers: Record<string, unknown>;
+  answer_sources?: Record<string, string>;
   duration_s: number | null;
   fields_completed: number;
   screenshot_urls: string[];
@@ -269,4 +270,29 @@ export interface Profile {
   resume: { exists: boolean; name: string; bytes: number; modified: number | null };
   kb: Array<{ qkey: string; question: string; answer: string; source: string; updated_at: string }>;
   invalidated?: Record<string, number>;
+}
+
+export interface ApplyResult {
+  count: number;
+  already_queued: number;
+  excluded: Record<string, number>;
+  live: boolean;
+  mode: string;
+  agent_alive: boolean;
+  started?: string | null;
+}
+
+export interface Batch {
+  total: number;
+  done: number;
+  active: number;
+  submitted: number;
+  filled: number;
+  needs_you: number;
+  failed: number;
+  other: number;
+  live: boolean;
+  mode: string;
+  agent_alive: boolean;
+  started?: string | null;
 }

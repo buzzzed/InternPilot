@@ -1,0 +1,115 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Attention as AttentionData } from "../api/types";
+import Attention from "../pages/Attention";
+import Explore from "../pages/Explore";
+import { attentionCount, statusView } from "../lib/status";
+
+function wrap(ui: ReactNode) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(<QueryClientProvider client={qc}><MemoryRouter>{ui}</MemoryRouter></QueryClientProvider>);
+}
+
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+
+/** Route fetch by path; records every call. */
+function mockApi(routes: Record<string, (init?: RequestInit) => unknown>) {
+  return vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const path = String(input).split("?")[0]!;
+    const hit = routes[path];
+    if (!hit) return json({ detail: `unmocked ${path}` }, 404);
+    return json(hit(init));
+  });
+}
+
+const emptyAttention: AttentionData = {
+  authentication: [], verification: [], questions: [], uncertain: [], failed: [], retries: [],
+  counts: { authentication: 0, verification: 0, questions: 0, uncertain: 0, failed: 0, retries: 0 },
+};
+
+afterEach(() => vi.restoreAllMocks());
+
+describe("statusView", () => {
+  it("never lets a filled dry run read as submitted", () => {
+    expect(statusView("dry_run_ok").label).toBe("Filled · not submitted");
+    expect(statusView("submitted").label).toBe("Submitted");
+    expect(statusView("dry_run_ok").tone).not.toBe(statusView("submitted").tone);
+  });
+
+  it("falls back to readable text for unknown statuses", () => {
+    expect(statusView("some_new_state").label).toBe("some new state");
+    expect(statusView(null).label).toBe("—");
+  });
+});
+
+describe("attentionCount", () => {
+  it("counts only items that need the person, not scheduled retries", () => {
+    expect(attentionCount({ authentication: 1, verification: 2, questions: 3, uncertain: 1, failed: 4, retries: 9 })).toBe(11);
+    expect(attentionCount(undefined)).toBe(0);
+  });
+});
+
+describe("Needs Attention", () => {
+  it("shows the caught-up state when nothing is waiting", async () => {
+    mockApi({ "/api/attention": () => emptyAttention });
+    wrap(<Attention />);
+    expect(await screen.findByText("You're all caught up.")).toBeInTheDocument();
+  });
+
+  it("explains a question and saves the answer to the server", async () => {
+    const data: AttentionData = {
+      ...emptyAttention,
+      questions: [{
+        job_id: "j1", company: "Acme", title: "Firmware Intern", status: "needs_input",
+        questions: [{ id: 7, question: "Are you authorized to work in the US?", field_type: "text", options: [], reason: "attestation", sensitive: true }],
+      }],
+      counts: { ...emptyAttention.counts, questions: 1 },
+    };
+    const fetchMock = mockApi({ "/api/attention": () => data, "/api/questions/7": () => ({ ok: true }) });
+    wrap(<Attention />);
+    expect(await screen.findByText("Acme")).toBeInTheDocument();
+    expect(screen.getByText("Attestation")).toBeInTheDocument();
+    expect(screen.getByText(/never guesses these/)).toBeInTheDocument();
+    const save = screen.getByRole("button", { name: "Save" });
+    expect(save).toBeDisabled();
+    await userEvent.type(screen.getByLabelText("Are you authorized to work in the US?"), "Yes");
+    await userEvent.click(save);
+    await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u) === "/api/questions/7")).toBe(true));
+    const [, init] = fetchMock.mock.calls.find(([u]) => String(u) === "/api/questions/7")!;
+    expect(JSON.parse(String(init!.body))).toEqual({ answer: "Yes" });
+  });
+});
+
+describe("Explore · Apply all", () => {
+  it("shows how many will be queued, then queues exactly the current filter", async () => {
+    const applyBodies: Array<Record<string, unknown>> = [];
+    mockApi({
+      "/api/explorer": () => ({ items: [], total: 0, offset: 0, limit: 200, facets: { ats: {} } }),
+      "/api/apply": (init) => {
+        const body = JSON.parse(String(init!.body));
+        applyBodies.push(body);
+        return { count: 7, already_queued: 0, excluded: {}, live: false, mode: "running", agent_alive: true };
+      },
+    });
+    wrap(<Explore />);
+    const trigger = await screen.findByTestId("apply-all");
+    await waitFor(() => expect(trigger).toHaveTextContent("Apply all 7"));
+    // The count comes from a preview: nothing is queued yet.
+    expect(applyBodies.every((b) => b.preview === true)).toBe(true);
+
+    await userEvent.click(trigger);
+    expect(screen.getByText("Queue 7 internships?")).toBeInTheDocument();
+    expect(screen.getByText(/Dry run is on/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Queue 7" }));
+
+    await waitFor(() => expect(applyBodies.some((b) => !b.preview)).toBe(true));
+    const real = applyBodies.find((b) => !b.preview)!;
+    expect(real.ids).toBeUndefined();
+    expect(real.status).toContain("queued_review");
+    expect(await screen.findByRole("status")).toHaveTextContent("Queued 7 applications");
+  });
+});

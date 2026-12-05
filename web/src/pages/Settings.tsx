@@ -1,155 +1,185 @@
-import { useMemo, useState } from "react";
-import { useConfig, useControl, useOverview, useSaveConfig } from "../api/queries";
-import { Badge, Button, Card, cx, ErrorState, Input, KV, Loading, PageHeader } from "../components/ui";
-import { humanize } from "../lib/format";
+import { lazy, Suspense, useMemo, useState, type ReactNode } from "react";
+import { NavLink, Route, Routes } from "react-router-dom";
+import { useConfig, useSaveConfig } from "../api/queries";
+import { Button, cx, ErrorState, Loading } from "../components/ui";
+import Advanced, { LiveGate } from "./settings/Advanced";
+
+const Profile = lazy(() => import("./Profile"));
+const Monitor = lazy(() => import("./Monitor"));
+const Pipeline = lazy(() => import("./Pipeline"));
+const Analytics = lazy(() => import("./Analytics"));
 
 type Patch = Record<string, Record<string, unknown>>;
 
-const LABELS: Record<string, string> = {
-  "application.max_per_day": "Daily application limit",
-  "application.workers": "Max workers",
-  "application.per_domain_concurrency": "Per-domain concurrency",
-  "application.min_seconds_between": "Seconds between application starts",
-  "application.max_retries": "Max retries",
-  "application.retry_base_minutes": "Retry backoff (minutes)",
-  "application.human_wait_minutes": "Wait for you (minutes)",
-  "matching.auto_apply_threshold": "Auto-apply minimum score",
-  "matching.review_threshold": "Review minimum score",
-  "matching.priority_threshold": "Priority score",
-  "llm.daily_budget_usd": "Daily API spend limit (USD)",
-  "llm.model": "LLM model",
-  "llm.fast_model": "Fast model",
-  "discovery.interval_minutes": "Discovery interval (minutes)",
-  "discovery.max_age_days": "Ignore postings older than (days)",
-  "targets.preferred_locations": "Locations",
-  "targets.excluded_companies": "Excluded companies",
-  "targets.interests": "Target categories",
-};
-// Live-submission switches live in their own panel with the operating-rule gate.
-const GATED = new Set(["application.dry_run", "application.auto_submit"]);
-
-function Field({ path, value, onChange }: { path: string; value: unknown; onChange: (v: unknown) => void }) {
-  const label = LABELS[path] ?? humanize(path.split(".")[1]);
-  const [text, setText] = useState(() => (Array.isArray(value) ? value.join(", ") : typeof value === "object" && value !== null ? JSON.stringify(value) : String(value ?? "")));
-  let input: React.ReactNode;
-  if (typeof value === "boolean") {
-    input = <input type="checkbox" aria-label={label} checked={value} onChange={(e) => onChange(e.target.checked)} className="accent-[#338ced]" />;
-  } else if (typeof value === "number") {
-    input = <Input type="number" aria-label={label} value={text} className="w-28" step="any"
-      onChange={(e) => { setText(e.target.value); if (e.target.value !== "" && !Number.isNaN(Number(e.target.value))) onChange(Number(e.target.value)); }} />;
-  } else if (Array.isArray(value)) {
-    input = <Input aria-label={label} value={text} className="w-full"
-      onChange={(e) => { setText(e.target.value); onChange(e.target.value.split(",").map((s) => s.trim()).filter(Boolean)); }} />;
-  } else if (typeof value === "object" && value !== null) {
-    input = <Input aria-label={label} value={text} className="w-full font-mono"
-      onChange={(e) => { setText(e.target.value); try { onChange(JSON.parse(e.target.value)); } catch { /* keep typing */ } }} />;
-  } else {
-    input = <Input aria-label={label} value={text} className="w-full" onChange={(e) => { setText(e.target.value); onChange(e.target.value); }} />;
-  }
+function Row({ label, help, children }: { label: string; help?: ReactNode; children: ReactNode }) {
   return (
-    <label className="grid grid-cols-[220px_1fr] items-center gap-3 py-1 text-[12px]">
-      <span className="text-ink-2">{label}</span>
-      <span className="min-w-0">{input}</span>
-    </label>
+    <div className="grid grid-cols-[minmax(0,1fr)_260px] items-center gap-6 px-4 py-3">
+      <div className="min-w-0">
+        <div className="text-[12.5px] text-ink">{label}</div>
+        {help && <div className="mt-0.5 text-[11.5px] leading-relaxed text-ink-3">{help}</div>}
+      </div>
+      <div className="flex justify-end">{children}</div>
+    </div>
   );
 }
 
-function Controls() {
-  const ov = useOverview();
-  const control = useControl();
-  const mode = ov.data?.mode ?? "…";
+function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <Card title="Agent controls">
-      <div className="mb-2 flex items-center gap-2 text-[12px]">
-        Mode <Badge tone={mode === "running" ? "good" : mode === "paused" ? "warn" : "serious"}>{mode}</Badge>
-        {!ov.data?.agent_alive && <span className="text-ink-3">No agent heartbeat: start the agent with <code className="text-ink-2">python main.py run</code>.</span>}
-      </div>
-      <div className="flex flex-wrap gap-2">
-        <Button onClick={() => control.mutate("start")} disabled={control.isPending || mode === "running"}>Start / resume</Button>
-        <Button onClick={() => control.mutate("pause")} disabled={control.isPending || mode !== "running"}>Pause</Button>
-        <Button onClick={() => control.mutate("stop")} disabled={control.isPending || mode === "stopped"}>Stop</Button>
-        <Button onClick={() => control.mutate("run_now")} disabled={control.isPending}>Run a cycle now</Button>
-        <Button variant="danger" onClick={() => window.confirm("Emergency stop: in-flight applications stop before their next step (never between Submit and its verification). Continue?") && control.mutate("emergency_stop")} disabled={control.isPending}>Emergency stop</Button>
-      </div>
-      <p className="mt-2 text-[11px] text-ink-3">Pause and stop finish the current step and idle the agent; the process keeps running so the dashboard stays connected. Closing this page never affects the agent.</p>
-      {control.error && <ErrorState error={control.error} />}
-    </Card>
+    <section className="mb-6">
+      <h2 className="mb-1.5 px-1 text-[11.5px] font-medium uppercase tracking-wide text-ink-3">{title}</h2>
+      <div className="divide-y divide-line rounded-md border border-line bg-panel">{children}</div>
+    </section>
   );
 }
 
-function LiveGate({ live, gate, phrase, dry, auto }: { live: boolean; gate: string[]; phrase: string; dry: boolean; auto: boolean }) {
-  const save = useSaveConfig();
-  const [confirm, setConfirm] = useState("");
+const field = "h-7 rounded-[5px] border border-line-strong bg-canvas px-2 text-[12.5px] text-ink outline-none transition-colors placeholder:text-ink-3 hover:border-[#38383d] focus:border-accent/60";
+
+function NumberField({ label, value, onChange, min, max, step = 1, suffix }: {
+  label: string; value: number; onChange: (v: number) => void; min: number; max: number; step?: number; suffix?: string;
+}) {
+  const [t, setT] = useState(String(value));
   return (
-    <Card title="Submission mode" className={cx(live && "border-bad/50")}>
-      <div className="mb-2 flex items-center gap-2 text-[12px]">
-        {live ? <Badge tone="bad">◆ LIVE: real applications are submitted</Badge> : <Badge tone="info">◌ Dry run: forms are filled, never submitted</Badge>}
-        <span className="text-ink-3">dry_run={String(dry)} · auto_submit={String(auto)}</span>
-      </div>
-      {live ? (
-        <Button onClick={() => save.mutate({ patch: { application: { dry_run: true } } })} disabled={save.isPending}>Return to dry run</Button>
-      ) : (
-        <div className="space-y-2">
-          {gate.length > 0 ? (
-            <div className="rounded-md border border-line p-2 text-[12px]">
-              <div className="mb-1 text-ink-2">Live submissions stay off until these operating rules are met:</div>
-              <ul className="list-disc space-y-0.5 pl-4 text-ink-3">{gate.map((g) => <li key={g}>{g}</li>)}</ul>
-            </div>
-          ) : <p className="text-[12px] text-ink-2">All operating rules are met. Type the phrase below to enable live submissions.</p>}
-          <div className="flex gap-2">
-            <Input aria-label="Confirmation phrase" placeholder={phrase} value={confirm} onChange={(e) => setConfirm(e.target.value)} className="w-72" disabled={gate.length > 0} />
-            <Button variant="danger" disabled={gate.length > 0 || confirm !== phrase || save.isPending}
-              onClick={() => save.mutate({ patch: { application: { dry_run: false, auto_submit: true } }, confirm })}>Enable live submissions</Button>
-          </div>
-        </div>
-      )}
-      {save.error && <div className="mt-2"><ErrorState error={save.error} /></div>}
-    </Card>
+    <span className="flex items-center gap-2">
+      <input type="number" aria-label={label} value={t} min={min} max={max} step={step} className={cx(field, "num w-20 text-right")}
+        onChange={(e) => { setT(e.target.value); const n = Number(e.target.value); if (e.target.value !== "" && !Number.isNaN(n)) onChange(n); }} />
+      {suffix && <span className="w-14 text-[12px] text-ink-3">{suffix}</span>}
+    </span>
   );
 }
 
-export default function Settings() {
+function ListField({ label, value, onChange, placeholder }: { label: string; value: string[]; onChange: (v: string[]) => void; placeholder: string }) {
+  const [t, setT] = useState(value.join(", "));
+  return <input aria-label={label} value={t} placeholder={placeholder} className={cx(field, "w-full")}
+    onChange={(e) => { setT(e.target.value); onChange(e.target.value.split(",").map((s) => s.trim()).filter(Boolean)); }} />;
+}
+
+function General() {
   const q = useConfig();
   const save = useSaveConfig();
   const [patch, setPatch] = useState<Patch>({});
-  const [formKey, setFormKey] = useState(0);
+  const [k, setK] = useState(0);
   const dirty = useMemo(() => Object.values(patch).reduce((n, s) => n + Object.keys(s).length, 0), [patch]);
   if (q.isLoading) return <Loading rows={10} />;
   if (q.error) return <ErrorState error={q.error} />;
   const cfg = q.data!;
-  const set = (sec: string, key: string, v: unknown) => setPatch((p) => ({ ...p, [sec]: { ...p[sec], [key]: v } }));
+  const get = (sec: string, key: string): unknown => (patch[sec] && key in patch[sec]! ? patch[sec]![key] : cfg.settings[sec]?.[key]);
+  const set = (sec: string, key: string) => (v: unknown) => setPatch((p) => ({ ...p, [sec]: { ...p[sec], [key]: v } }));
+  const num = (sec: string, key: string) => Number(get(sec, key) ?? 0);
+  const list = (sec: string, key: string) => (get(sec, key) as string[] | undefined) ?? [];
   const app = cfg.settings.application ?? {};
   return (
-    <>
-      <PageHeader title="System configuration" sub={`Writes ${cfg.readonly.config_path ?? "config.yaml"} (a backup is kept). The agent picks changes up at its next cycle.`}
-        actions={<>
-          {dirty > 0 && <span className="text-[11px] text-ink-3">{dirty} unsaved change{dirty > 1 ? "s" : ""}</span>}
-          <Button variant="ghost" disabled={!dirty} onClick={() => { setPatch({}); setFormKey((k) => k + 1); }}>Discard</Button>
-          <Button variant="primary" disabled={!dirty || save.isPending} onClick={() => save.mutate({ patch }, { onSuccess: () => { setPatch({}); setFormKey((k) => k + 1); } })}>Save changes</Button>
-        </>} />
-      {save.error && <div className="mb-3"><ErrorState error={save.error} /></div>}
-      <div className="grid gap-3 xl:grid-cols-2">
-        <div className="space-y-3">
-          <Controls />
-          <LiveGate live={cfg.live} gate={cfg.live_gate} phrase={cfg.live_phrase} dry={Boolean(app.dry_run)} auto={Boolean(app.auto_submit)} />
-          <Card title="Fixed at startup">
-            <KV items={[
-              ["LLM provider", cfg.readonly.llm_provider],
-              ["Dashboard bound to", cfg.readonly.dashboard_host],
-              ["Forced by CLI/env", Object.keys(cfg.readonly.forced).length ? Object.entries(cfg.readonly.forced).map(([k, v]) => `${k}=${String(v)}`).join(", ") : "nothing"],
-            ]} />
-          </Card>
+    <div key={k}>
+      <div className="mb-5 flex items-end justify-between gap-4">
+        <div>
+          <h1 className="text-[14px] font-semibold tracking-[-0.01em]">General</h1>
+          <p className="mt-0.5 text-[12.5px] text-ink-3">Sensible defaults are already set. Changes apply at the agent's next cycle.</p>
         </div>
-        <div key={formKey} className="space-y-3">
-          {Object.entries(cfg.settings).map(([sec, fields]) => (
-            <Card key={sec} title={humanize(sec)}>
-              {Object.entries(fields).filter(([k]) => !GATED.has(`${sec}.${k}`)).map(([k, v]) => (
-                <Field key={k} path={`${sec}.${k}`} value={v} onChange={(nv) => set(sec, k, nv)} />
-              ))}
-            </Card>
-          ))}
+        <div className="flex items-center gap-2">
+          {dirty > 0 && <span className="text-[11.5px] text-ink-3">{dirty} unsaved</span>}
+          <Button variant="ghost" disabled={!dirty} onClick={() => { setPatch({}); setK((x) => x + 1); }}>Discard</Button>
+          <Button variant="primary" disabled={!dirty || save.isPending} onClick={() => save.mutate({ patch }, { onSuccess: () => { setPatch({}); setK((x) => x + 1); } })}>Save</Button>
         </div>
       </div>
-    </>
+      {save.error && <div className="mb-4"><ErrorState error={save.error} /></div>}
+
+      <div className="mb-6"><LiveGate live={cfg.live} gate={cfg.live_gate} phrase={cfg.live_phrase} dry={Boolean(app.dry_run)} auto={Boolean(app.auto_submit)} /></div>
+
+      <Group title="Matching">
+        <Row label="Minimum match score" help="Postings below this are hidden as low matches.">
+          <NumberField label="Minimum match score" value={num("matching", "review_threshold")} onChange={set("matching", "review_threshold")} min={0} max={100} />
+        </Row>
+        <Row label="Apply automatically from" help="The agent queues postings at or above this score on its own. Everything else waits for you in Explore.">
+          <NumberField label="Auto-apply score" value={num("matching", "auto_apply_threshold")} onChange={set("matching", "auto_apply_threshold")} min={0} max={100} />
+        </Row>
+        <Row label="Target roles" help="Comma-separated categories, e.g. embedded, firmware, software.">
+          <ListField label="Target roles" value={list("targets", "interests")} onChange={set("targets", "interests")} placeholder="embedded, firmware, software" />
+        </Row>
+        <Row label="Locations" help="Preferred locations. Leave empty for anywhere.">
+          <ListField label="Locations" value={list("targets", "preferred_locations")} onChange={set("targets", "preferred_locations")} placeholder="Atlanta, Remote" />
+        </Row>
+      </Group>
+
+      <Group title="Applying">
+        <Row label="Daily application limit" help="The most applications submitted in a day.">
+          <NumberField label="Daily application limit" value={num("application", "max_per_day")} onChange={set("application", "max_per_day")} min={0} max={100} suffix="per day" />
+        </Row>
+        <Row label="Browser concurrency" help="Applications filled at the same time. About 120 MB of memory each.">
+          <NumberField label="Browser concurrency" value={num("application", "workers")} onChange={set("application", "workers")} min={1} max={8} suffix="at once" />
+        </Row>
+      </Group>
+
+      <Group title="AI">
+        <Row label="Daily API budget" help="The agent stops making model calls for the day once this is reached.">
+          <NumberField label="Daily API budget" value={num("llm", "daily_budget_usd")} onChange={set("llm", "daily_budget_usd")} min={0} max={50} step={0.5} suffix="USD" />
+        </Row>
+        <Row label="Writing model" help="Writes answers to open-ended questions.">
+          <input aria-label="Writing model" defaultValue={String(get("llm", "model") ?? "")} onChange={(e) => set("llm", "model")(e.target.value)} className={cx(field, "w-full font-mono text-[12px]")} />
+        </Row>
+        <Row label="Fast model" help="Eligibility checks and classification.">
+          <input aria-label="Fast model" defaultValue={String(get("llm", "fast_model") ?? "")} onChange={(e) => set("llm", "fast_model")(e.target.value)} className={cx(field, "w-full font-mono text-[12px]")} />
+        </Row>
+      </Group>
+    </div>
+  );
+}
+
+function Diagnostics() {
+  const tab = (to: string, label: string) => (
+    <NavLink to={to} end className={({ isActive }) => cx("-mb-px border-b-2 px-2.5 pb-2 text-[12.5px] transition-colors", isActive ? "border-ink text-ink" : "border-transparent text-ink-3 hover:text-ink-2")}>{label}</NavLink>
+  );
+  return (
+    <div>
+      <div className="mb-1">
+        <h1 className="text-[14px] font-semibold tracking-[-0.01em]">Diagnostics</h1>
+        <p className="mt-0.5 text-[12.5px] text-ink-3">Technical detail for troubleshooting: the live log, workers and resources, the full lifecycle, and analytics.</p>
+      </div>
+      <div className="mb-4 mt-3 flex gap-1 border-b border-line">
+        {tab("/settings/diagnostics", "Activity")}
+        {tab("/settings/diagnostics/pipeline", "Pipeline")}
+        {tab("/settings/diagnostics/analytics", "Analytics")}
+      </div>
+      <Routes>
+        <Route index element={<Monitor />} />
+        <Route path="pipeline" element={<Pipeline />} />
+        <Route path="analytics" element={<Analytics />} />
+      </Routes>
+    </div>
+  );
+}
+
+const SECTIONS = [
+  { to: "/settings", label: "General" },
+  { to: "/settings/profile", label: "Profile & resume" },
+  { to: "/settings/advanced", label: "All settings" },
+  { to: "/settings/diagnostics", label: "Diagnostics" },
+];
+
+export default function Settings() {
+  return (
+    <div className="flex min-h-full">
+      <aside className="w-48 shrink-0 border-r border-line px-2 py-4">
+        <div className="mb-2 px-2 text-[11.5px] font-medium uppercase tracking-wide text-ink-3">Settings</div>
+        <nav aria-label="Settings" className="space-y-px">
+          {SECTIONS.map((s) => (
+            <NavLink key={s.to} to={s.to} end={s.to === "/settings"}
+              className={({ isActive }) => cx("flex h-7 items-center rounded-[5px] px-2 text-[12.5px] transition-colors", isActive ? "bg-hover text-ink" : "text-ink-2 hover:text-ink")}>
+              {s.label}
+            </NavLink>
+          ))}
+        </nav>
+      </aside>
+      <div className="min-w-0 flex-1 px-8 py-6">
+        <div className="mx-auto max-w-5xl">
+          <Suspense fallback={<Loading rows={8} />}>
+            <Routes>
+              <Route index element={<div className="max-w-3xl"><General /></div>} />
+              <Route path="profile" element={<Profile />} />
+              <Route path="advanced" element={<Advanced />} />
+              <Route path="diagnostics/*" element={<Diagnostics />} />
+            </Routes>
+          </Suspense>
+        </div>
+      </div>
+    </div>
   );
 }

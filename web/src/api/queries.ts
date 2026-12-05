@@ -1,7 +1,8 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, del, post, put } from "./client";
 import type {
-  Analytics, AppRow, Attention, ConfigView, EventRow, JobDetail, JobRow, Overview, Page, PipelineData, Profile,
+  Analytics, ApplyResult, AppRow, Attention, Batch, ConfigView, EventRow, JobDetail, JobRow, Overview, Page, PipelineData,
+  Profile,
 } from "./types";
 
 export const useOverview = () => useQuery({ queryKey: ["overview"], queryFn: () => api<Overview>("/api/overview") });
@@ -97,3 +98,34 @@ export const useSaveKb = () =>
 
 export const useDeleteKb = () =>
   useInvalidating((qkey: string) => del<{ ok: boolean }>(`/api/kb/${encodeURIComponent(qkey)}`), [["profile"]]);
+
+// ------------------------------------------------------------------ applying
+
+export interface ApplyTarget {
+  ids?: string[];
+  q?: string;
+  status?: string[];
+  ats?: string[];
+  min_score?: number | null;
+}
+
+/** How many jobs an Apply All would queue right now (no side effects). */
+export const useApplyPreview = (t: ApplyTarget, enabled = true) =>
+  useQuery({
+    queryKey: ["apply-preview", t],
+    queryFn: () => post<ApplyResult>("/api/apply", { ...t, preview: true }),
+    enabled,
+    staleTime: 5_000,
+  });
+
+export const useApply = () =>
+  useInvalidating((t: ApplyTarget) => post<ApplyResult>("/api/apply", t),
+    [["explorer"], ["batch"], ["apply-preview"], ["applications"], ["overview"]]);
+
+/** Progress of the current Apply batch. Live events refresh it; while work is active it also re-checks every 4 s. */
+export const useBatch = () =>
+  useQuery({
+    queryKey: ["batch"],
+    queryFn: () => api<Batch>("/api/batch"),
+    refetchInterval: (q) => (q.state.data && q.state.data.active > 0 ? 4_000 : false),
+  });

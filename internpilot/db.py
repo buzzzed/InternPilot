@@ -403,7 +403,7 @@ class Database:
             finished_at=_dt(r["finished_at"]), attempt=r["attempt"], ats=r["ats"], confirmation=r["confirmation"],
             receipt_path=r["receipt_path"], screenshots=json.loads(r["screenshots"] or "[]"),
             answers=json.loads(r["answers"] or "{}"), error=r["error"], dry_run=bool(r["dry_run"]),
-            checkpoint=r["checkpoint"],
+            checkpoint=r["checkpoint"], answer_sources=json.loads(r.get("answer_sources") or "{}"),
         )
 
     def save_application(self, a: Application) -> Application:
@@ -411,7 +411,7 @@ class Database:
             job_id=a.job_id, status=a.status.value, started_at=_iso(a.started_at), finished_at=_iso(a.finished_at),
             attempt=a.attempt, ats=a.ats, confirmation=a.confirmation, receipt_path=a.receipt_path,
             screenshots=json.dumps(a.screenshots), answers=json.dumps(a.answers), error=a.error,
-            dry_run=int(a.dry_run),
+            dry_run=int(a.dry_run), answer_sources=json.dumps(a.answer_sources),
         )
         with self._tx() as conn:
             if a.id is None:

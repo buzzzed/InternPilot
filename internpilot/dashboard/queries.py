@@ -157,18 +157,9 @@ def jobs_page(db, q: str | None = None, status: list[str] | None = None, lifecyc
               ats: list[str] | None = None, min_score: float | None = None, max_score: float | None = None,
               sort: str = "score", desc: bool = True, offset: int = 0, limit: int = 50) -> dict[str, Any]:
     J = jobs.c
-    cond = []
-    if q:
-        pat = f"%{q.lower()}%"
-        cond.append(or_(func.lower(J.company).like(pat), func.lower(J.title).like(pat), func.lower(J.location).like(pat)))
-    if status:
-        cond.append(J.status.in_(status))
+    cond = _job_filters(q, status, ats, min_score)
     if lifecycle:
         cond.append(J.lifecycle.in_(lifecycle))
-    if ats:
-        cond.append(J.ats.in_(ats))
-    if min_score is not None:
-        cond.append(J.score >= min_score)
     if max_score is not None:
         cond.append(J.score <= max_score)
     where = and_(*cond) if cond else None
@@ -194,6 +185,62 @@ def jobs_page(db, q: str | None = None, status: list[str] | None = None, lifecyc
         "ats": {r["ats"] or "unknown": r["n"] for r in db._all(select(J.ats, func.count().label("n")).group_by(J.ats))},
     }
     return {"total": db._one(count_q)["n"], "offset": offset, "limit": limit, "items": items, "facets": facets}
+
+
+def _job_filters(q: str | None = None, status: list[str] | None = None, ats: list[str] | None = None,
+                 min_score: float | None = None) -> list:
+    J = jobs.c
+    cond: list = []
+    if q:
+        pat = f"%{q.lower()}%"
+        cond.append(or_(func.lower(J.company).like(pat), func.lower(J.title).like(pat), func.lower(J.location).like(pat)))
+    if status:
+        cond.append(J.status.in_(status))
+    if ats:
+        cond.append(J.ats.in_(ats))
+    if min_score is not None:
+        cond.append(J.score >= min_score)
+    return cond
+
+
+def apply_candidates(db, allowed: set[str], ids: list[str] | None = None, q: str | None = None,  # noqa: ANN001
+                     status: list[str] | None = None, ats: list[str] | None = None,
+                     min_score: float | None = None, cap: int = 2000) -> tuple[list[str], dict[str, int]]:
+    """Jobs an Apply action would queue: the given ids, or everything matching the filters, limited to the statuses
+    in `allowed`. Returns (ids to queue, counts of the rest by status) so the caller can say what was left out."""
+    J = jobs.c
+    cond = [J.id.in_(ids)] if ids is not None else _job_filters(q, status, ats, min_score)
+    rows = db._all(select(J.id, J.status).where(and_(*cond)).order_by(J.score.desc().nulls_last(), J.id)
+                   if cond else select(J.id, J.status).order_by(J.score.desc().nulls_last(), J.id))
+    take = [r["id"] for r in rows if r["status"] in allowed][:cap]
+    rest: dict[str, int] = {}
+    for r in rows:
+        if r["status"] not in allowed:
+            rest[r["status"]] = rest.get(r["status"], 0) + 1
+    return take, rest
+
+
+BATCH_ACTIVE = {JobStatus.QUEUED_AUTO.value, JobStatus.APPLYING.value, JobStatus.RETRY_SCHEDULED.value}
+NEEDS_YOU = {JobStatus.NEEDS_INPUT.value, JobStatus.NEEDS_HUMAN.value, JobStatus.NEEDS_LOGIN.value,
+             JobStatus.SUBMIT_UNCERTAIN.value}
+
+
+def batch_progress(db, ids: list[str]) -> dict[str, Any]:  # noqa: ANN001
+    """How far the current Apply batch has got: done = no longer queued or being applied."""
+    if not ids:
+        return {"total": 0, "done": 0, "active": 0, "submitted": 0, "filled": 0, "needs_you": 0, "failed": 0, "other": 0}
+    J = jobs.c
+    st: dict[str, int] = {}
+    for i in range(0, len(ids), 500):
+        for r in db._all(select(J.status, func.count().label("n")).where(J.id.in_(ids[i:i + 500])).group_by(J.status)):
+            st[r["status"]] = st.get(r["status"], 0) + r["n"]
+    active = sum(n for k, n in st.items() if k in BATCH_ACTIVE)
+    total = sum(st.values())
+    out = {"total": total, "done": total - active, "active": active,
+           "submitted": st.get(JobStatus.SUBMITTED.value, 0), "filled": st.get(JobStatus.DRY_RUN_OK.value, 0),
+           "needs_you": sum(n for k, n in st.items() if k in NEEDS_YOU), "failed": st.get(JobStatus.FAILED.value, 0)}
+    out["other"] = out["done"] - out["submitted"] - out["filled"] - out["needs_you"] - out["failed"]
+    return out
 
 
 def usage_for_job(db, job_id: str) -> dict[str, Any]:  # noqa: ANN001

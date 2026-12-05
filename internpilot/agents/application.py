@@ -200,11 +200,14 @@ class ApplicationAgent:
                 seen |= {f["id"] for f in extra}
                 more = await filler.fill(page, job, extra)
                 rep.filled.update(more.filled)
+                rep.sources.update(more.sources)
                 rep.errors += more.errors
                 rep.pending += more.pending
             total.filled.update(rep.filled)
+            total.sources.update(rep.sources)
             total.errors += rep.errors
             app.answers = total.filled
+            app.answer_sources = total.sources
             self.db.save_application(app)
             self.db.checkpoint(job.id, app.id, Lifecycle.FORM_COMPLETION,
                                f"step {steps}: {len(total.filled)} filled, {len(rep.pending)} open")

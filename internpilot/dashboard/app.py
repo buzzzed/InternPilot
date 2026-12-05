@@ -8,6 +8,7 @@ manage.py.
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
@@ -48,6 +49,16 @@ class ActionIn(BaseModel):
     action: str
 
 
+class ApplyIn(BaseModel):
+    """Apply to these ids (Apply / Apply Selected), or to every eligible job matching the filters (Apply All)."""
+    ids: list[str] | None = Field(None, max_length=2000)
+    q: str | None = Field(None, max_length=200)
+    status: list[str] | None = None
+    ats: list[str] | None = None
+    min_score: float | None = None
+    preview: bool = False
+
+
 class ConfigIn(BaseModel):
     patch: dict[str, dict[str, Any]]
     confirm: str | None = None
@@ -59,6 +70,11 @@ class KBIn(BaseModel):
 
 
 RESUME_ACTIONS = {"approve", "retry", "not_submitted"}
+# Apply / Apply Selected: what you picked, unless it is applied, being applied, or waiting on you.
+APPLY_PICKED = {s.value for s in (JobStatus.QUEUED_REVIEW, JobStatus.QUEUED_AUTO, JobStatus.SKIPPED,
+                                  JobStatus.REJECTED, JobStatus.FAILED, JobStatus.DRY_RUN_OK, JobStatus.NEW)}
+# Apply All: eligible jobs not yet applied to. A filled-in dry run counts as unapplied only once submissions are live.
+APPLY_ALL = {JobStatus.QUEUED_REVIEW.value, JobStatus.QUEUED_AUTO.value}
 
 
 def create_app(container, poll_s: float = 1.0) -> FastAPI:  # noqa: ANN001
@@ -250,6 +266,59 @@ def create_app(container, poll_s: float = 1.0) -> FastAPI:  # noqa: ANN001
         if done and body.action == "approve":
             resume_work()
         return {"ok": True, "changed": done}
+
+    # ------------------------------------------------------------ apply batches
+    def is_live() -> bool:
+        a = c.settings.application
+        return bool(a.auto_submit and not a.dry_run)
+
+    def batch_ids() -> list[str]:
+        raw = db.get_state("apply_batch")
+        return list(json.loads(raw).get("ids", [])) if raw else []
+
+    @app.post("/api/apply")
+    def apply(body: ApplyIn):
+        """Queue applications. Jobs go to the same auto-apply queue as the agent's own picks, through the same
+        lifecycle rules, so dry run, the live gate, daily limits, the duplicate check and the submit-intent log all
+        still apply. Nothing is submitted from here."""
+        live = is_live()
+        if body.ids is not None:
+            allowed = APPLY_PICKED
+            ids, rest = queries.apply_candidates(db, allowed, ids=body.ids[:2000])
+        else:
+            allowed = APPLY_ALL | ({JobStatus.DRY_RUN_OK.value} if live else set())
+            ids, rest = queries.apply_candidates(db, allowed, q=body.q, status=body.status, ats=body.ats,
+                                                 min_score=body.min_score)
+        already = sum(1 for i in ids if (j := db.get_job(i)) and j.status == JobStatus.QUEUED_AUTO)
+        out = {"count": len(ids), "already_queued": already, "excluded": rest, "live": live,
+               "mode": c.supervisor.mode, "agent_alive": _alive()}
+        if body.preview:
+            return out
+        for jid in ids:
+            j = db.get_job(jid)
+            if j and j.status != JobStatus.QUEUED_AUTO:
+                set_status(jid, JobStatus.QUEUED_AUTO, "dashboard: apply")
+        prev = batch_ids()
+        prog = queries.batch_progress(db, prev)
+        keep = prev if prog["active"] else []  # a finished batch is replaced; a running one grows
+        merged = keep + [i for i in ids if i not in set(keep)]
+        db.set_state("apply_batch", json.dumps({"ids": merged, "started": datetime.now(timezone.utc).isoformat()}))
+        db.log(f"User queued {len(ids)} application(s)", "dashboard", data={"count": len(ids)})
+        if ids:
+            resume_work()
+        return out
+
+    @app.get("/api/batch")
+    def batch():
+        raw = db.get_state("apply_batch")
+        out = queries.batch_progress(db, batch_ids())
+        out.update(live=is_live(), mode=c.supervisor.mode, agent_alive=_alive(),
+                   started=json.loads(raw).get("started") if raw else None)
+        return out
+
+    def _alive() -> bool:
+        hb = heartbeat()
+        return hb is not None and time.time() - hb < 45
 
     # ------------------------------------------------------------ pipeline & applications
     @app.get("/api/pipeline")
@@ -464,6 +533,9 @@ def create_app(container, poll_s: float = 1.0) -> FastAPI:  # noqa: ANN001
     # Client-side routes (/explorer, /pipeline, ...) all load the single-page app.
     @app.get("/{path:path}", include_in_schema=False)
     def spa_routes(path: str):
+        if path == "favicon.svg" and (DIST / "favicon.svg").exists():
+            return FileResponse(DIST / "favicon.svg", media_type="image/svg+xml",
+                                headers={"Cache-Control": "public, max-age=86400"})
         if path.startswith(("api/", "receipts/", "assets/")):
             raise HTTPException(404)
         return spa()

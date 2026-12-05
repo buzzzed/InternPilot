@@ -310,3 +310,78 @@ def test_action_center_is_one_query_per_section_not_per_job(db):
     rows = out["authentication"] + out["failed"]
     assert len(rows) == 30
     assert all(r["last_application"]["error"] == f"latest {ids.index(r['id'])}" for r in rows)
+
+
+# ------------------------------------------------------------------ apply batches (Explore)
+
+def test_apply_selected_queues_exactly_the_picked_jobs(scored):
+    c = scored
+    api = dashboard_client(c)
+    jobs = c.db.list_jobs(limit=50)
+    picked = [j.id for j in jobs if j.status == JobStatus.QUEUED_REVIEW][:2]
+    if len(picked) < 2:  # scoring put everything in auto; move two back to review for the scenario
+        picked = [j.id for j in jobs[:2]]
+        for jid in picked:
+            _force(c, jid, JobStatus.QUEUED_REVIEW)
+    done = next(j for j in jobs if j.id not in picked)
+    _force(c, done.id, JobStatus.SUBMITTED)
+    c.supervisor.set_mode("paused")  # nothing gets applied while we look
+
+    before = {j.id: j.status for j in c.db.list_jobs(limit=50)}
+    r = api.post("/api/apply", json={"ids": [*picked, done.id]}).json()
+    assert r["count"] == 2 and r["excluded"] == {"submitted": 1}  # never re-applies to a submitted job
+    after = {j.id: j.status for j in c.db.list_jobs(limit=50)}
+    assert all(after[i] == JobStatus.QUEUED_AUTO for i in picked)
+    assert after[done.id] == JobStatus.SUBMITTED
+    assert {i for i in after if after[i] != before[i]} <= set(picked)  # nothing else moved
+
+    b = api.get("/api/batch").json()
+    assert b["total"] == 2 and b["active"] == 2 and b["done"] == 0
+    assert b["live"] is False and b["mode"] == "paused"
+
+
+def test_apply_all_counts_first_and_respects_filters_and_safeguards(scored):
+    c = scored
+    api = dashboard_client(c)
+    c.supervisor.set_mode("paused")
+    jobs = c.db.list_jobs(limit=50)
+    for j in jobs:
+        _force(c, j.id, JobStatus.QUEUED_REVIEW)
+    _force(c, jobs[0].id, JobStatus.SUBMIT_UNCERTAIN)  # locked until the user says what happened
+    _force(c, jobs[1].id, JobStatus.DRY_RUN_OK)        # filled already; only re-run once submissions are live
+    _force(c, jobs[2].id, JobStatus.REJECTED)          # ineligible: Apply All leaves it alone
+
+    preview = api.post("/api/apply", json={"preview": True}).json()
+    assert preview["count"] == len(jobs) - 3
+    assert preview["excluded"] == {"submit_uncertain": 1, "dry_run_ok": 1, "rejected": 1}
+    assert all(j.status != JobStatus.QUEUED_AUTO for j in c.db.list_jobs(limit=50))  # preview changes nothing
+
+    company = jobs[5].company
+    some = api.post("/api/apply", json={"q": company, "preview": True}).json()
+    expected = sum(1 for j in jobs[3:] if company.lower() in f"{j.company} {j.title} {j.location}".lower())
+    assert some["count"] == expected
+
+    r = api.post("/api/apply", json={}).json()
+    assert r["count"] == len(jobs) - 3
+    st = {j.id: j.status for j in c.db.list_jobs(limit=50)}
+    assert st[jobs[0].id] == JobStatus.SUBMIT_UNCERTAIN and st[jobs[1].id] == JobStatus.DRY_RUN_OK
+    assert st[jobs[2].id] == JobStatus.REJECTED
+    assert api.get("/api/batch").json()["total"] == len(jobs) - 3
+
+
+def test_apply_batch_runs_to_completion_in_dry_run(scored, submissions):
+    c = scored
+    api = dashboard_client(c)
+    assert c.settings.application.dry_run
+    before = len(submissions())
+    target = [j.id for j in c.db.list_jobs(limit=50) if "/gh/" in j.apply_url][:2]
+    for jid in target:
+        _force(c, jid, JobStatus.QUEUED_REVIEW)
+    assert api.post("/api/apply", json={"ids": target}).json()["count"] == 2
+    c.supervisor.run_cycle(discover=False)  # what the running agent does when woken
+    b = api.get("/api/batch").json()
+    assert b["total"] == 2 and b["done"] == 2 and b["filled"] == 2 and b["submitted"] == 0
+    assert len(submissions()) == before  # dry run: filled, never submitted
+    app = c.db.list_applications(target[0])[0]
+    assert app.answer_sources and set(app.answer_sources) == set(app.answers)  # every entered value has a source
+    assert set(app.answer_sources.values()) <= {"profile", "kb", "rule", "llm"}

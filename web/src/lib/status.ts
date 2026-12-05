@@ -1,0 +1,54 @@
+// How statuses read in the app. The backend keeps its 16 job statuses; people see a handful of plain words, and
+// "filled" (a dry run that stopped at Submit) is never confused with "submitted".
+import type { JobStatus } from "../api/types";
+
+export type Tone = "neutral" | "accent" | "good" | "info" | "warn" | "bad" | "muted";
+
+export interface StatusView {
+  label: string;
+  tone: Tone;
+}
+
+const VIEW: Record<string, StatusView> = {
+  new: { label: "New", tone: "neutral" },
+  queued_review: { label: "Not applied", tone: "neutral" },
+  queued_auto: { label: "Queued", tone: "accent" },
+  applying: { label: "Applying", tone: "accent" },
+  retry_scheduled: { label: "Retrying", tone: "accent" },
+  running: { label: "Applying", tone: "accent" },
+  dry_run_ok: { label: "Filled · not submitted", tone: "info" },
+  submitted: { label: "Submitted", tone: "good" },
+  needs_input: { label: "Needs you", tone: "warn" },
+  needs_human: { label: "Needs you", tone: "warn" },
+  needs_login: { label: "Sign-in needed", tone: "warn" },
+  submit_uncertain: { label: "Unconfirmed", tone: "warn" },
+  failed: { label: "Failed", tone: "bad" },
+  skipped: { label: "Low match", tone: "muted" },
+  rejected: { label: "Ineligible", tone: "muted" },
+  expired: { label: "Closed", tone: "muted" },
+  duplicate: { label: "Duplicate", tone: "muted" },
+};
+
+export const statusView = (s: string | null | undefined): StatusView =>
+  (s && VIEW[s]) || { label: s ? s.replace(/_/g, " ") : "—", tone: "muted" };
+
+// Explore's status filter: a few groups, not 16 states.
+export const STATUS_GROUPS: Array<{ value: string; label: string; statuses: JobStatus[] }> = [
+  { value: "eligible", label: "All eligible", statuses: ["queued_review", "queued_auto", "applying", "retry_scheduled", "dry_run_ok", "submitted", "needs_input", "needs_human", "needs_login", "submit_uncertain", "failed"] },
+  { value: "open", label: "Not applied", statuses: ["queued_review"] },
+  { value: "active", label: "Queued or applying", statuses: ["queued_auto", "applying", "retry_scheduled"] },
+  { value: "filled", label: "Filled, not submitted", statuses: ["dry_run_ok"] },
+  { value: "submitted", label: "Submitted", statuses: ["submitted"] },
+  { value: "attention", label: "Needs you", statuses: ["needs_input", "needs_human", "needs_login", "submit_uncertain", "failed"] },
+  { value: "low", label: "Low match or ineligible", statuses: ["skipped", "rejected"] },
+  { value: "all", label: "Everything", statuses: [] },
+];
+
+// What a single Apply button can act on (mirrors APPLY_PICKED in the dashboard API; the server decides).
+export const APPLYABLE = new Set<string>(["queued_review", "skipped", "rejected", "failed", "dry_run_ok", "new"]);
+
+/** Items waiting on the person: sign-ins, verifications, open questions, unconfirmed submissions, failures. */
+export function attentionCount(c: Record<string, number> | undefined): number {
+  if (!c) return 0;
+  return (c.authentication ?? 0) + (c.verification ?? 0) + (c.questions ?? 0) + (c.uncertain ?? 0) + (c.failed ?? 0);
+}

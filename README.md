@@ -1,4 +1,10 @@
-# InternPilot
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/mark.svg">
+    <img src="docs/brand/mark-dark.svg" width="28" height="28" alt="">
+  </picture>
+  InternPilot
+</h1>
 
 An autonomous agent that finds internships, scores them against your verified profile, and fills out and
 submits applications on the employers' own portals (Greenhouse, Lever, Ashby, SmartRecruiters, Workday).
@@ -9,7 +15,7 @@ already on file.
 ./run.sh            # first run sets everything up; then: agent + dashboard at http://127.0.0.1:8765
 ```
 
-![Overview](docs/screenshots/01-overview.png)
+![Explore](docs/screenshots/01-explore.png)
 
 > Screenshots come from the built-in demo (`./run.sh demo`), which uses a synthetic profile and
 > simulated employer portals. No real person or company data is shown.
@@ -25,7 +31,7 @@ already on file.
 | **Recover** | Bounded retries with exponential backoff and jitter, a per-source circuit breaker, and saved browser sessions. On a CAPTCHA, login wall, unknown question or attestation it pauses that application, notifies you, and moves on to the next. |
 | **Supervise** | Daily cap, minimum score, preferred and excluded companies, locations, search interval, LLM budget, auto-submit switch, dry run, pause/resume, and an emergency stop. |
 
-![Job detail](docs/screenshots/02b-job-detail.png)
+![What InternPilot entered on an application](docs/screenshots/06-application-detail.png)
 
 ## Architecture
 
@@ -41,7 +47,9 @@ flowchart LR
     M --> S{Supervisor<br/>policy · caps · pause/stop<br/>restart recovery}
     S -->|≥ auto threshold| W[Worker pool<br/>async · N browser contexts<br/>per-domain limits · memory cap]
     W --> A[Application Agent<br/>Playwright state machine]
-    S -->|review band| H[Dashboard: Action center]
+    S -->|review band| X[Dashboard: Explore<br/>Apply · Apply selected · Apply all]
+    X -->|queued| W
+    S -->|needs a person| H[Dashboard: Needs Attention]
     A --> F[Form engine<br/>scan · decide · fill]
     F --> R[Response Agent<br/>Opus · grounded answers<br/>exact + semantic caches]
     A --> V[Verification Agent<br/>confirmation · receipts]
@@ -106,16 +114,23 @@ python -m internpilot start
 
 `start`, `demo` and `dashboard` serve it at http://127.0.0.1:8765 (localhost only by default).
 
-| Page | What it shows |
+Three sections, a batch indicator and a settings icon. Everything technical lives under Settings → Diagnostics.
+
+| Section | What it does |
 |---|---|
-| Overview | Discovered, eligible, verified, in progress, awaiting verification, failed; average score, applications per hour, average duration, API spend, cost per verified submission, uptime, daily activity |
-| Internships | Every posting, searched, filtered, sorted and paged on the server, with matching and missing qualifications and the full score breakdown |
-| Pipeline | The 17-state lifecycle with counts, the transitions between states, live transitions, and every application attempt: step reached, fields filled, open questions, retries, failure, evidence, generated answers, duration, API use |
-| Action center | Sign-ins, CAPTCHAs, unanswered questions (attestations flagged), uncertain submissions, failures, scheduled retries. Acting here resumes the work without restarting the agent |
-| Live monitor | Workers and their assignments, utilization, queue depth, per-domain concurrency, CPU, memory, browser processes, errors, retries, and the structured log as it happens |
-| Analytics | Applications over time, by role, by company; score distribution; outcomes; completion times; API spend and tokens; cache hits; per platform; measured sequential vs concurrent throughput. Only recorded data, nothing estimated |
-| Profile | Resume, skills, education, experience, projects, preferences, verified answers. Edits clear generated answers and re-score queued jobs. Identity, work authorization and demographic answers are read-only here |
-| Settings | Mode, limits, workers, thresholds, models, schedule, targets; start, pause, resume, stop, emergency stop. Live submissions need the operating rules met and a typed confirmation |
+| **Explore** (home) | Every eligible internship in one compact table: company, position, location, match score, posting date and status. Search, filter (status, minimum match, platform), sort, and open a posting for its score breakdown. **Apply** acts on one posting, **Apply selected** queues exactly the checked ones, and **Apply all** queues every eligible posting you haven't applied to that matches the current filters, showing the count before you confirm. After that the agent works through the batch on its own. Submit happens only where automation is allowed and live mode is on. Duplicates, daily caps, eligibility and submit locks still apply. The header shows progress as *done / total* |
+| **Needs Attention** | Only things a person has to do: sign in, a CAPTCHA or human check, questions only you can answer (attestations and sensitive disclosures flagged), unconfirmed submissions, and failures. Each item says what is needed and has one direct action: open the browser on that application, answer inline, retry, or say whether it was submitted. Resolving an item resumes that application while the others keep running. The count sits next to the nav label. With nothing waiting it reads "You're all caught up." |
+| **Applications** | Every application, queued, in progress, filled, submitted or failed, with date, match and status. Opening one shows the confirmation or error, the application URL, the resume used, the cover letter, open questions, and **every field exactly as entered**, each tagged with where the answer came from (profile, saved answer, rule, or written by AI). *Filled, not submitted* (dry run) is never shown as *Submitted* |
+| **Settings** | Minimum match, auto-apply score, target roles and locations, daily limit, browser concurrency, API budget and models, and the live-submission gate. Also: profile & resume, every other setting, and **Diagnostics** (live log, workers and resources, the 17-state pipeline, analytics) |
+
+The agent menu in the header shows whether the agent is running and holds pause, resume and the emergency stop.
+The interface is dark, compact and keyboard-friendly (`/` or ⌘K to search, `esc` to close a panel). It uses Geist.
+The logo is in `docs/brand/`.
+
+| | |
+|---|---|
+| ![Needs Attention](docs/screenshots/04-needs-attention.png) | ![Batch progress](docs/screenshots/03-batch.png) |
+| ![Applications](docs/screenshots/05-applications.png) | ![Settings](docs/screenshots/07-settings.png) |
 
 **Live updates.** The agent writes events and state transitions to the database, which stays the source of
 truth. The dashboard tails both tables and pushes them to the browser over Server-Sent Events with resumable
@@ -230,9 +245,9 @@ pytest -q                                     # backend, simulated portals, live
 INTERNPILOT_TEST_PG=postgresql+psycopg://user@host/postgres pytest -q   # the same suite on PostgreSQL
 ```
 
-The backend suite (197 tests) plus 22 dashboard unit tests covers matching and eligibility, form filling, duplicates, verification, recovery,
+The backend suite (201 tests) plus 28 dashboard unit and component tests covers matching and eligibility, form filling, duplicates, verification, recovery,
 persistence and migrations, the lifecycle state machine, policy limits, concurrency, and the dashboard: API
-security, live stream, emergency stop during a run, and a browser test that drives a dry run end to end.
+security, live stream, emergency stop during a run, and a browser test that drives a dry run end to end through Explore, Apply selected, Needs Attention, Applications and Settings.
 Resilience tests kill or stop a real agent process mid-run and restart it, take the portal down or make it hang
 mid-application, expire a portal session, and drop PostgreSQL connections under a running agent; they check that
 nothing is submitted twice and nothing is left stuck. `scripts/soak.py` runs the whole system for an extended

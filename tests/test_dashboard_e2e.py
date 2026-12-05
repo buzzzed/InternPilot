@@ -1,13 +1,21 @@
-"""Phase 4: the built React dashboard in a real browser, driving a real (dry-run) agent.
+"""The built React dashboard in a real browser, driving a real (dry-run) agent.
 
-The agent runs `run_forever` in a background thread against the simulated portal. The test starts it from the
-dashboard, watches results arrive over the live stream without reloading, answers the agent's question in the
-action center (which resumes that application), visits every page, checks the live-submission gate holds, and
-presses emergency stop. Refreshing and closing the page must never interrupt the agent.
+The agent runs `run_forever` in a background thread against the simulated portal. The test resumes it from the
+agent menu and watches results arrive over the live stream without reloading. It then:
+
+- searches Explore, opens a posting, and queues one internship with Apply selected;
+- follows the batch to completion;
+- answers the agent's question in Needs Attention, which resumes that application;
+- reads exactly what was entered in Applications;
+- checks that the live-submission gate holds in Settings and visits the diagnostics pages;
+- presses emergency stop.
+
+Refreshing and closing the page must never interrupt the agent.
 
 Needs the production bundle (cd web && npm run build). Set INTERNPILOT_SCREENSHOTS=<dir> to save a screenshot of
 each page (synthetic example profile only)."""
 import os
+import re
 import threading
 import time
 from pathlib import Path
@@ -28,6 +36,7 @@ if not (DIST / "index.html").exists():
 from playwright.sync_api import Page, expect, sync_playwright  # noqa: E402
 
 SHOTS = os.environ.get("INTERNPILOT_SCREENSHOTS")
+TERMINAL = {JobStatus.DRY_RUN_OK, JobStatus.NEEDS_INPUT, JobStatus.NEEDS_HUMAN, JobStatus.FAILED}
 
 
 def wait_for(pred, timeout=90.0, what="condition"):
@@ -42,7 +51,7 @@ def wait_for(pred, timeout=90.0, what="condition"):
 def shot(page: Page, name: str) -> None:
     if SHOTS:
         Path(SHOTS).mkdir(parents=True, exist_ok=True)
-        page.wait_for_timeout(400)  # let charts finish their first layout
+        page.wait_for_timeout(400)  # let animations and charts settle
         page.screenshot(path=str(Path(SHOTS) / f"{name}.png"), full_page=False)
 
 
@@ -50,8 +59,13 @@ def nav(page: Page):
     return page.get_by_role("navigation", name="Main")
 
 
-def stat(page: Page, label: str):
-    return page.get_by_role("group", name=label, exact=True).locator(".num").first
+def agent_menu(page: Page):
+    page.get_by_role("button", name="Agent", exact=True).click()
+    return page.get_by_role("dialog", name="Agent")
+
+
+def rows(page: Page):
+    return page.get_by_role("table", name="Internships").get_by_role("row")
 
 
 def test_dashboard_drives_a_dry_run_end_to_end(container):
@@ -72,31 +86,63 @@ def test_dashboard_drives_a_dry_run_end_to_end(container):
             page.on("console", lambda m: m.type == "error" and errors.append(m.text))
             page.goto(dash.base + "/")
 
-            # Connected, dry run, agent paused, nothing discovered yet.
-            expect(page.get_by_test_id("connection")).to_have_text("Live", timeout=15_000)
-            expect(page.get_by_text("◌ DRY RUN")).to_be_visible()
-            expect(page.get_by_text("Agent paused")).to_be_visible(timeout=15_000)
-            expect(stat(page, "Discovered")).to_have_text("0")
+            # Explore is the home page. Dry run, agent paused, the event stream connected.
+            expect(page.get_by_role("table", name="Internships")).to_be_visible()
+            expect(page.get_by_role("link", name="Dry run")).to_be_visible()
+            expect(page.get_by_test_id("agent-state")).to_have_text("Paused", timeout=15_000)
+            menu = agent_menu(page)
+            expect(menu.get_by_test_id("connection")).to_have_text("Live", timeout=15_000)
 
-            # Start the agent from the dashboard, then refresh mid-cycle: the agent must not notice.
-            page.get_by_role("button", name="Resume").click()
-            expect(page.get_by_text("Agent running")).to_be_visible(timeout=15_000)
+            # Resume from the agent menu, then refresh mid-cycle: the agent must not notice.
+            menu.get_by_role("button", name="Resume").click()
+            expect(page.get_by_test_id("agent-state")).to_have_text("Running", timeout=15_000)
             page.reload()
-            expect(page.get_by_test_id("connection")).to_have_text("Live", timeout=15_000)
+            expect(page.get_by_test_id("agent-state")).to_have_text("Running", timeout=15_000)
 
             # Results arrive over the stream: no reload from here on.
-            expect(stat(page, "Discovered")).to_have_text("12", timeout=90_000)
             wait_for(lambda: c.db.get_job(_id(c, "Acme Robotics")).status == JobStatus.DRY_RUN_OK, what="Acme dry run")
             wait_for(lambda: c.db.get_job(_id(c, "Siliconix")).status == JobStatus.NEEDS_INPUT, what="Siliconix question")
-            expect(stat(page, "Verified submissions")).to_have_text("0")  # dry run: nothing is ever submitted
-            shot(page, "01-overview")
+            acme = rows(page).filter(has_text="Acme Robotics")
+            expect(acme.filter(has_text="Filled · not submitted").first).to_be_visible(timeout=15_000)
+            table = page.get_by_role("table", name="Internships")
+            expect(table.get_by_text("Submitted", exact=True)).to_have_count(0)  # dry run: nothing is ever submitted
+            expect(nav(page).get_by_role("link", name=re.compile(r"Needs Attention\s*\d+"))).to_be_visible()
+            expect(page.get_by_test_id("apply-all")).to_have_text(re.compile(r"Apply all \d+"))
+            shot(page, "01-explore")
 
-            # Human action center: answer the agent's question; that application resumes by itself.
-            nav(page).get_by_role("link", name="Action center").click()
-            expect(page.get_by_role("tab").filter(has_text="Questions")).to_be_visible()
-            q = page.locator("input[placeholder='Your answer'], select").first
-            expect(q).to_be_visible(timeout=15_000)
-            shot(page, "04-action-center")
+            # Server-side search, then the posting with its score explanation.
+            search = page.get_by_role("textbox", name="Search")
+            search.fill("Acme")
+            wait_for(lambda: len(rows(page).all_inner_texts()) > 1
+                     and all("Acme" in t for t in rows(page).all_inner_texts()[1:]), what="search limited to Acme")
+            acme.first.get_by_role("cell").nth(2).click()
+            expect(page.get_by_role("dialog")).to_be_visible()
+            expect(page.get_by_role("dialog").get_by_text("Why it matches")).to_be_visible()
+            shot(page, "02-posting")
+            page.keyboard.press("Escape")
+
+            # Apply selected queues exactly the picked internship; the batch indicator follows it to the end.
+            pick = _pick_unapplied(c)
+            job = c.db.get_job(pick)
+            search.fill(job.title)
+            row = rows(page).filter(has_text=job.title).filter(has_text=job.company).first
+            expect(row).to_be_visible(timeout=10_000)
+            row.get_by_role("checkbox").check()
+            page.get_by_role("button", name=re.compile(r"Apply selected\s*1")).click()
+            expect(page.get_by_role("status")).to_contain_text("Queued 1 application", timeout=10_000)
+            wait_for(lambda: c.db.get_job(pick).status in TERMINAL, what="the selected application to finish")
+            expect(page.get_by_test_id("batch-progress")).to_have_text(re.compile(r"1\s*/\s*1"), timeout=20_000)
+            page.get_by_role("button", name="Application progress").click()
+            expect(page.get_by_role("dialog", name="Application progress")).to_contain_text("Batch complete")
+            expect(page.get_by_role("dialog", name="Application progress")).to_contain_text("never submitted")
+            shot(page, "03-batch")
+            page.keyboard.press("Escape")
+
+            # Needs Attention: answer the agent's questions; that application resumes by itself.
+            nav(page).get_by_role("link", name=re.compile("Needs Attention")).click()
+            expect(page.get_by_role("heading", name="Needs Attention")).to_be_visible()
+            expect(page.get_by_text("Siliconix").first).to_be_visible(timeout=15_000)
+            shot(page, "04-needs-attention")
             for _ in range(10):  # answer every open question for Siliconix
                 field = page.locator("input[placeholder='Your answer'], select").first
                 if not field.count():
@@ -108,63 +154,50 @@ def test_dashboard_drives_a_dry_run_end_to_end(container):
                 page.get_by_role("button", name="Save").first.click()
                 page.wait_for_timeout(400)
             wait_for(lambda: c.db.get_job(_id(c, "Siliconix")).status == JobStatus.DRY_RUN_OK, what="resumed dry run")
-            page.get_by_role("tab").filter(has_text="Uncertain submissions").click()
-            expect(page.get_by_text("Nothing here")).to_be_visible()
 
-            # Explorer: server-side search, then the score explanation.
-            nav(page).get_by_role("link", name="Internships").click()
-            expect(page.get_by_role("table", name="Internships")).to_be_visible()
-            shot(page, "02-internships")
-            page.get_by_label("Search").fill("Acme")
-            expect(page.get_by_role("row").filter(has_text="Maple Tech")).to_have_count(0, timeout=10_000)
-            acme = page.get_by_role("row").filter(has_text="Acme Robotics")
-            expect(acme.first).to_be_visible()  # the posting and its cross-listed duplicate
-            # The debounced search re-renders in steps: wait until every data row matches, not just one.
-            wait_for(lambda: all("Acme" in t for t in page.get_by_role("row").all_inner_texts()[1:]),
-                     what="search results limited to Acme")
-            acme.first.click()
-            expect(page.get_by_role("dialog")).to_be_visible()
-            expect(page.get_by_role("dialog").get_by_text("Skills", exact=False).first).to_be_visible()
-            shot(page, "02b-job-detail")
+            # Applications: exactly what was entered, and "filled" is never shown as "submitted".
+            nav(page).get_by_role("link", name="Applications").click()
+            app_row = page.get_by_role("row").filter(has_text="Acme Robotics").first
+            expect(app_row).to_be_visible(timeout=15_000)
+            shot(page, "05-applications")
+            app_row.click()
+            sheet = page.get_by_role("dialog")
+            expect(sheet.get_by_text("Filled, not submitted")).to_be_visible()
+            expect(sheet.get_by_text(re.compile("What InternPilot entered"))).to_be_visible()
+            shot(page, "06-application-detail")
             page.keyboard.press("Escape")
-
-            # Pipeline: all 17 states and the application attempts.
-            nav(page).get_by_role("link", name="Pipeline").click()
-            expect(page.get_by_role("list", name="Lifecycle states").get_by_role("listitem")).to_have_count(17)
-            expect(page.get_by_role("table", name="Applications").get_by_role("row").nth(1)).to_be_visible()
-            shot(page, "03-pipeline")
-            page.get_by_role("table", name="Applications").get_by_role("row").nth(1).click()
-            expect(page.get_by_text("Fields completed")).to_be_visible()
-            page.keyboard.press("Escape")
-
-            nav(page).get_by_role("link", name="Live monitor").click()
-            expect(page.get_by_test_id("log")).to_contain_text("DRY_RUN_OK: Firmware Engineering Intern", timeout=15_000)
-            shot(page, "05-monitor")
-
-            nav(page).get_by_role("link", name="Analytics").click()
-            expect(page.get_by_text("Applications over time · 60 days")).to_be_visible()
-            expect(page.locator(".recharts-surface").first).to_be_visible()
-            shot(page, "06-analytics")
-
-            nav(page).get_by_role("link", name="Profile").click()
-            expect(page.get_by_text("Identity (read-only)")).to_be_visible()
-            shot(page, "07-profile")
 
             # Settings: the live-submission gate cannot be passed without the typed phrase.
-            nav(page).get_by_role("link", name="Settings").click()
+            page.get_by_role("link", name="Settings").click()
+            expect(page.get_by_role("heading", name="General")).to_be_visible()
             enable = page.get_by_role("button", name="Enable live submissions")
             expect(enable).to_be_disabled()
-            shot(page, "08-settings")
+            shot(page, "07-settings")
             box = page.get_by_label("Confirmation phrase")
             if box.is_enabled():
                 box.fill("enable live submissions please")
                 expect(enable).to_be_disabled()
             assert c.settings.application.dry_run is True
 
-            # Emergency stop from the header; the dashboard (and the agent process) stay up.
-            page.get_by_role("button", name="Emergency stop").first.click()
-            page.get_by_role("button", name="Confirm stop").click()
-            expect(page.get_by_text("Agent stopped")).to_be_visible(timeout=15_000)
+            settings_nav = page.get_by_role("navigation", name="Settings")
+            settings_nav.get_by_role("link", name="Profile & resume").click()
+            expect(page.get_by_text("Identity (read-only)")).to_be_visible()
+
+            # Diagnostics keep the technical views out of the main app.
+            settings_nav.get_by_role("link", name="Diagnostics").click()
+            expect(page.get_by_test_id("log")).to_contain_text("DRY_RUN_OK: Firmware Engineering Intern", timeout=15_000)
+            shot(page, "08-diagnostics")
+            page.get_by_role("link", name="Pipeline", exact=True).click()
+            expect(page.get_by_role("list", name="Lifecycle states").get_by_role("listitem")).to_have_count(17)
+            page.get_by_role("link", name="Analytics", exact=True).click()
+            expect(page.get_by_text("Applications over time · 60 days")).to_be_visible()
+            expect(page.locator(".recharts-surface").first).to_be_visible()
+
+            # Emergency stop from the agent menu; the dashboard (and the agent process) stay up.
+            menu = agent_menu(page)
+            menu.get_by_role("button", name="Emergency stop").click()
+            menu.get_by_role("button", name="Confirm stop").click()
+            expect(page.get_by_test_id("agent-state")).to_have_text("Stopped", timeout=15_000)
             assert c.db.get_state("halt_inflight") == "1"
 
             # Closing the dashboard never stops the agent.
@@ -184,3 +217,12 @@ def test_dashboard_drives_a_dry_run_end_to_end(container):
 
 def _id(c, company: str) -> str:
     return next(j.id for j in c.db.list_jobs(limit=100) if j.company == company)
+
+
+def _pick_unapplied(c) -> str:
+    """An eligible internship the agent left for the person (below the auto-apply score) on a fillable portal."""
+    jobs = c.db.list_jobs(limit=100)
+    for j in jobs:
+        if j.status == JobStatus.QUEUED_REVIEW and "/gh/" in (j.apply_url or ""):
+            return j.id
+    raise AssertionError(f"no unapplied Greenhouse posting: {[(j.company, j.status.value) for j in jobs]}")

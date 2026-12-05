@@ -25,6 +25,7 @@ This file lets any session resume the architectural migration accurately. Update
 | 5. Ruff, Mypy, structured logging, CLI, Compose, CI | done | `phase5` tag (CI run 47433742397, all 4 jobs green) |
 | 6. Profiling, optimization, resilience | done | `phase6` tag (CI run 47446385011, all 4 jobs green) |
 | 7. Final validation and docs | done | `phase7` tag (CI run 47455465212, all 4 jobs green) |
+| Frontend redesign | done | `redesign` tag (CI: see the section below) |
 
 ## Phase 0 audit (2026-12-04)
 
@@ -673,6 +674,57 @@ Phase 0, measured from its tag: 93 tests, **82.4%** of 2,640 statements. Final: 
 - Ruff and Mypy clean.
 - Live submission still disabled (`dry_run: true`).
 
+## Frontend redesign (2026-12-04)
+
+The dashboard went from eight pages of monitoring to three task-focused sections: **Explore**, **Needs
+Attention** and **Applications**. Settings sits behind a gear icon. The backend, browser automation, database,
+lifecycle, safeguards and orchestration are unchanged apart from the additions listed here.
+
+### What changed
+- **Explore (home):** one virtualized table with checkbox, company, position, location, match, posted and status.
+  It has server-side search, filters and sort. **Apply**, **Apply selected** and **Apply all** go through a new
+  `POST /api/apply`. Apply all always previews its count first (`preview: true`) and asks for one confirmation.
+  `GET /api/batch` drives a small *done / total* indicator in the header.
+- **Needs Attention:** only items that need a person: sign-in, verification, questions, unconfirmed submissions
+  and failures. Scheduled retries are excluded because the agent handles them. Each item has one direct action,
+  and the nav label shows the count.
+- **Applications:** history, deduplicated per job with an attempt count. The detail panel shows every field as
+  entered, the answer's source, the resume, the cover letter, the URL, the confirmation and errors. Filled
+  (dry run) and submitted look different everywhere.
+- **Settings:**
+  - General: the requested controls, with the defaults from `config.example.yaml`.
+  - Profile & resume.
+  - All settings: the old settings page, unchanged.
+  - Diagnostics: the old Monitor, Pipeline and Analytics pages, unchanged.
+- **Removed:** the Overview page with its metrics, the old Internships explorer and the old action center. Their
+  endpoints remain, and Diagnostics still uses them.
+- **Look:**
+  - Near-black canvas, off-white text, one blue accent, 1 px borders, 3–6 px radii.
+  - Geist via `@fontsource-variable` (no CDN), a stroke icon set, and custom checkboxes and selects.
+  - Fade, slide and pop animations that respect `prefers-reduced-motion`.
+  - A compact top bar instead of the sidebar.
+- **Logo:** an original folded dart (two triangles on a 32-unit grid) in `docs/brand/`. It serves as the favicon
+  (`web/public/favicon.svg`, served at `/favicon.svg`), sits next to the wordmark in the app, and heads the README.
+- **Backend additions:**
+  - `POST /api/apply`, `GET /api/batch`, and `queries.apply_candidates` / `batch_progress`.
+  - Migration `0004_answer_sources` (a nullable column).
+  - `FillReport.sources`.
+
+### Bugs found while checking screenshots (all fixed)
+- The batch popover rendered under Explore's sticky table header. The header's `backdrop-filter` created a stacking
+  context below `main`. The header is now `relative z-30` without the blur.
+- The native checkboxes sat 2–3 px high in table rows. They are now restyled and centered with flex.
+- Score meters looked nearly full for every row because real scores cluster at 75–93. The meter now spans 40–100.
+
+### Verification
+- Backend on SQLite: 199 passed, 2 skipped. On PostgreSQL: 200 passed, 1 skipped. Ruff and Mypy are clean, and generated TS types are in sync.
+- Dashboard: 28 Vitest tests pass, including Apply all's preview-then-confirm flow, the Needs Attention empty
+  state and the answer POST, and the filled/submitted labels. `npm audit` reports 0 vulnerabilities.
+- The browser end-to-end test was rewritten for the new UI and passes: resume from the agent menu, Explore search,
+  posting detail, Apply selected to a finished 1 / 1 batch, Needs Attention answer and resume, the Applications
+  detail, the live gate holding, Diagnostics, and emergency stop. Its screenshots are in `docs/screenshots/`.
+- The real database was backed up before migration 0004 was applied (`data/backups/`, git-ignored).
+
 ## Decisions (ADR log)
 - **ADR-001 Async migration over threads.** The synchronous Playwright API is bound to one thread, so
   thread-based concurrency needs one Chromium per worker. The async API shares one browser process across
@@ -730,6 +782,17 @@ Phase 0, measured from its tag: 93 tests, **82.4%** of 2,640 statements. Final: 
 - **ADR-020 Adaptive post-upload wait, capped at the old fixed wait.** The wait ends after 500 ms with no request in
   flight and no DOM change, and never takes longer than the 1.5 s it replaced, so no portal gets less time than
   before after its last activity. The Phase 1 relocation fallback stays in place for re-renders that start later.
+- **ADR-021 Apply batches reuse the existing queue.** Apply, Apply selected and Apply all move jobs to `queued_auto`
+  through the lifecycle state machine (actor `user`) and wake the supervisor. They add no new execution path. Dry
+  run, the live gate, daily caps, submit intents, the duplicate preflight and the uncertain-submission lock all
+  apply exactly as before. Apply all never includes submitted, uncertain, in-progress or low-match jobs. It
+  includes filled dry runs only when live mode is on. The batch is a list of ids in `state.apply_batch`, so
+  progress survives restarts.
+- **ADR-022 Record where each answer came from.** "Show exactly what the agent entered" needs provenance, so
+  `applications.answer_sources` (label → profile | kb | rule | llm) is stored next to `answers`. It is a nullable
+  column (migration 0004), and older rows read as empty.
+- **ADR-023 Diagnostics are moved, not deleted.** Monitoring, the pipeline and analytics leave the primary UI and
+  keep working unchanged under Settings → Diagnostics. Their endpoints and tests stay.
 - **ADR-014 Attestations stay out of the editor.** Identity, work authorization and demographic answers can
   be changed only in `data/profile.yaml`, by the person, never by a dashboard form.
 
@@ -745,7 +808,7 @@ Phase 0, measured from its tag: 93 tests, **82.4%** of 2,640 statements. Final: 
 
 ## Next steps
 **Resume point (2026-12-04):** All phases 0–7 are done and tagged (`phase7`: CI run 47455465212, all four jobs
-green). Live submission stays off until the user reviews the dry runs, answers the open questions, sets the
+green). The frontend redesign is done (`redesign` tag). Live submission stays off until the user reviews the dry runs, answers the open questions, sets the
 operating rules and turns off `dry_run` (see "Going live" in `docs/FINAL_REPORT.md`).
 
 (Older plans below, kept for history.)

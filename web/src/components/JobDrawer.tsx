@@ -56,9 +56,9 @@ export function ScoreBreakdown({ e, score }: { e: Explain; score: number | null 
         <div className="space-y-1.5">
           {e.components.map((c) => (
             <div key={c.name} className="grid grid-cols-[130px_1fr_56px] items-center gap-2 text-[11px]">
-              <span className="text-ink-2">{c.name}</span>
-              <span className="h-1.5 overflow-hidden rounded-sm bg-raised">
-                <span className="block h-full rounded-sm bg-accent" style={{ width: `${c.max ? (100 * c.points) / c.max : 0}%` }} />
+              <span className="capitalize text-ink-2">{c.name}</span>
+              <span className="h-1 overflow-hidden rounded-full bg-line">
+                <span className="block h-full rounded-full bg-ink-3" style={{ width: `${c.max ? (100 * c.points) / c.max : 0}%` }} />
               </span>
               <span className="num text-right text-ink-2">{num(c.points, c.points % 1 ? 1 : 0)} / {c.max}</span>
             </div>

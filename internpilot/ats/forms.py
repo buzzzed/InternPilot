@@ -196,6 +196,7 @@ class Pending:
 @dataclass
 class FillReport:
     filled: dict[str, str] = field(default_factory=dict)
+    sources: dict[str, str] = field(default_factory=dict)  # label -> where the answer came from
     pending: list[Pending] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
@@ -375,6 +376,7 @@ class FormFiller:
                         rep.skipped.append(label)
                 else:
                     rep.filled[label] = entered
+                    rep.sources[label] = ans.source
             except Exception as e:  # noqa: BLE001
                 rep.errors.append(f"{label}: {type(e).__name__}: {str(e)[:150]}")
                 if f.get("required"):

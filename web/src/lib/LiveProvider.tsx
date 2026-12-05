@@ -5,7 +5,7 @@ import { Debouncer, LiveStore, type LiveState } from "./live";
 const Ctx = createContext<LiveStore | null>(null);
 
 // Which cached queries an event makes stale. Everything else stays cached until its own staleTime.
-const ON_TRANSITION = ["overview", "explorer", "pipeline", "attention", "applications", "monitor", "analytics"];
+const ON_TRANSITION = ["overview", "explorer", "pipeline", "attention", "applications", "monitor", "analytics", "batch", "apply-preview"];
 
 export function LiveProvider({ children, url = "/api/stream" }: { children: ReactNode; url?: string }) {
   const qc = useQueryClient();

@@ -1,142 +1,204 @@
 import { lazy, Suspense, useState } from "react";
-import { NavLink, Route, Routes } from "react-router-dom";
-import { useAttention, useControl, useOverview } from "./api/queries";
-import { Badge, Button, cx, ErrorState, Loading } from "./components/ui";
+import { Link, NavLink, Route, Routes } from "react-router-dom";
+import { useAttention, useBatch, useControl, useOverview } from "./api/queries";
+import type { Batch } from "./api/types";
+import * as Icon from "./components/icons";
+import { Dot, MenuItem, Popover } from "./components/kit";
+import { Wordmark } from "./components/Logo";
+import { cx, ErrorState, Loading } from "./components/ui";
 import { useLive } from "./lib/LiveProvider";
 import type { ConnectionStatus } from "./lib/live";
+import { attentionCount } from "./lib/status";
 
-// Each page is its own chunk: the overview loads without the charting or table code of the other pages.
-const Overview = lazy(() => import("./pages/Overview"));
-const Explorer = lazy(() => import("./pages/Explorer"));
-const Pipeline = lazy(() => import("./pages/Pipeline"));
-const Actions = lazy(() => import("./pages/Actions"));
-const Monitor = lazy(() => import("./pages/Monitor"));
-const Analytics = lazy(() => import("./pages/Analytics"));
-const Profile = lazy(() => import("./pages/Profile"));
+const Explore = lazy(() => import("./pages/Explore"));
+const Attention = lazy(() => import("./pages/Attention"));
+const Applications = lazy(() => import("./pages/Applications"));
 const Settings = lazy(() => import("./pages/Settings"));
 
-const NAV = [
-  { to: "/", label: "Overview" },
-  { to: "/explorer", label: "Internships" },
-  { to: "/pipeline", label: "Pipeline" },
-  { to: "/actions", label: "Action center", badge: true },
-  { to: "/monitor", label: "Live monitor" },
-  { to: "/analytics", label: "Analytics" },
-  { to: "/profile", label: "Profile" },
-  { to: "/settings", label: "Settings" },
-];
+function NavItem({ to, label, count }: { to: string; label: string; count?: number }) {
+  return (
+    <NavLink to={to} end={to === "/"}
+      className={({ isActive }) => cx(
+        "flex h-7 items-center gap-1.5 rounded-[5px] px-2.5 text-[12.5px] transition-colors",
+        isActive ? "bg-hover text-ink" : "text-ink-3 hover:text-ink",
+      )}>
+      {label}
+      {count ? <span className="num rounded-[4px] bg-warn/15 px-1 text-[10.5px] font-medium leading-4 text-warn">{count}</span> : null}
+    </NavLink>
+  );
+}
 
-const CONN: Record<ConnectionStatus, { label: string; dot: string; hint: string }> = {
-  live: { label: "Live", dot: "bg-good", hint: "Receiving events" },
-  connecting: { label: "Connecting", dot: "bg-ink-3", hint: "Opening the event stream" },
-  reconnecting: { label: "Reconnecting", dot: "bg-warn", hint: "Stream dropped; resuming from the last event" },
-  stale: { label: "Stale", dot: "bg-serious", hint: "No events for 20 s; data may be out of date" },
-  offline: { label: "Offline", dot: "bg-bad", hint: "Dashboard server unreachable" },
+const CONN: Record<ConnectionStatus, { label: string; tone: "good" | "muted" | "warn" | "bad" }> = {
+  live: { label: "Live", tone: "good" },
+  connecting: { label: "Connecting", tone: "muted" },
+  reconnecting: { label: "Reconnecting", tone: "warn" },
+  stale: { label: "Stale", tone: "warn" },
+  offline: { label: "Offline", tone: "bad" },
 };
 
 export function ConnectionIndicator() {
   const status = useLive((s) => s.status);
-  const reconnects = useLive((s) => s.reconnects);
   const c = CONN[status];
+  return <span className="text-[11px] text-ink-3" data-testid="connection" title="Dashboard event stream">{c.label}</span>;
+}
+
+/** Agent state in one chip; pause, resume and the emergency stop live in its menu. */
+function AgentMenu() {
+  const ov = useOverview();
+  const control = useControl();
+  const conn = useLive((s) => s.status);
+  const metricsMode = useLive((s) => s.metrics?.mode);
+  const alive = useLive((s) => s.metrics?.agent_alive) ?? ov.data?.agent_alive ?? false;
+  const mode = metricsMode ?? ov.data?.mode ?? "…";
+  const [confirm, setConfirm] = useState(false);
+  const label = !alive ? "Agent offline" : mode === "running" ? "Running" : mode === "paused" ? "Paused" : "Stopped";
+  const tone = !alive ? "muted" : mode === "running" ? "good" : mode === "paused" ? "warn" : "bad";
   return (
-    <span className="flex items-center gap-1.5 text-[11px] text-ink-2" title={`${c.hint}${reconnects ? ` · ${reconnects} reconnects` : ""}`} data-testid="connection">
-      <span className={cx("size-1.5 rounded-full", c.dot)} />
-      {c.label}
-    </span>
+    <Popover label="Agent" trigger={(open) => (
+      <span className={cx("flex h-7 items-center gap-1.5 rounded-[5px] px-2 text-[12px] transition-colors", open ? "bg-hover text-ink" : "text-ink-2 hover:bg-hover hover:text-ink")}>
+        <Dot tone={tone} />
+        <span data-testid="agent-state">{label}</span>
+        <Icon.ChevronDown size={12} className="text-ink-3" />
+      </span>
+    )}>
+      {(close) => (
+        <div className="w-64">
+          <div className="px-2 pb-1.5 pt-1 text-[11.5px] text-ink-3">
+            {alive ? "The agent applies to queued internships in the background." : "No agent heartbeat. Start InternPilot with ./run.sh to process the queue."}
+            <div className="mt-1 flex items-center gap-1.5"><Dot tone={CONN[conn].tone} /> Dashboard <ConnectionIndicator /></div>
+          </div>
+          <div className="my-1 h-px bg-line" />
+          {mode === "running"
+            ? <MenuItem onClick={() => { control.mutate("pause"); close(); }} disabled={control.isPending}><Icon.Pause /> Pause</MenuItem>
+            : <MenuItem onClick={() => { control.mutate("resume"); close(); }} disabled={control.isPending}><Icon.Play /> Resume</MenuItem>}
+          {confirm ? (
+            <div className="flex items-center gap-1 px-1 py-1">
+              <button className="h-7 flex-1 rounded-[4px] bg-bad/15 text-[12px] font-medium text-bad-ink hover:bg-bad/25"
+                onClick={() => { control.mutate("emergency_stop"); setConfirm(false); close(); }}>Confirm stop</button>
+              <button className="h-7 rounded-[4px] px-2 text-[12px] text-ink-2 hover:bg-hover" onClick={() => setConfirm(false)}>Cancel</button>
+            </div>
+          ) : (
+            <MenuItem danger onClick={() => setConfirm(true)}><Icon.Stop /> Emergency stop</MenuItem>
+          )}
+        </div>
+      )}
+    </Popover>
   );
 }
 
-function AgentControls() {
-  const ov = useOverview();
-  const control = useControl();
-  const metricsMode = useLive((s) => s.metrics?.mode);
-  const alive = useLive((s) => s.metrics?.agent_alive);
-  const mode = metricsMode ?? ov.data?.mode ?? "…";
-  const agentAlive = alive ?? ov.data?.agent_alive ?? false;
-  const [confirmStop, setConfirmStop] = useState(false);
-  const running = mode === "running";
+function Ring({ value, total }: { value: number; total: number }) {
+  const r = 6, c = 2 * Math.PI * r, p = total ? value / total : 0;
   return (
-    <div className="flex items-center gap-2">
-      {ov.data && (
-        ov.data.live_submissions
-          ? <Badge tone="bad" title="Real applications will be submitted">◆ LIVE SUBMISSIONS</Badge>
-          : <Badge tone="info" title="Applications are filled but never submitted">◌ DRY RUN</Badge>
-      )}
-      <Badge tone={!agentAlive ? "neutral" : running ? "good" : mode === "paused" ? "warn" : "serious"} title={agentAlive ? "Agent process heartbeat is current" : "No agent heartbeat in the last 45 s"}>
-        {agentAlive ? `Agent ${mode}` : "Agent not running"}
-      </Badge>
-      {running
-        ? <Button size="sm" onClick={() => control.mutate("pause")} disabled={control.isPending}>Pause</Button>
-        : <Button size="sm" onClick={() => control.mutate("resume")} disabled={control.isPending}>Resume</Button>}
-      {confirmStop ? (
-        <span className="flex items-center gap-1">
-          <Button size="sm" variant="danger" onClick={() => { control.mutate("emergency_stop"); setConfirmStop(false); }}>Confirm stop</Button>
-          <Button size="sm" variant="ghost" onClick={() => setConfirmStop(false)}>Cancel</Button>
-        </span>
-      ) : (
-        <Button size="sm" variant="danger" onClick={() => setConfirmStop(true)} title="Halt in-flight applications before their next step and stop the queue">
-          Emergency stop
-        </Button>
-      )}
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden className="-rotate-90">
+      <circle cx="8" cy="8" r={r} fill="none" stroke="var(--color-line-strong)" strokeWidth="2" />
+      <circle cx="8" cy="8" r={r} fill="none" stroke="var(--color-accent)" strokeWidth="2" strokeLinecap="round"
+        strokeDasharray={c} strokeDashoffset={c * (1 - p)} style={{ transition: "stroke-dashoffset 400ms ease" }} />
+    </svg>
+  );
+}
+
+function BatchRow({ label, n, tone }: { label: string; n: number; tone: Parameters<typeof Dot>[0]["tone"] }) {
+  return (
+    <div className="flex h-6 items-center justify-between px-2 text-[12px]">
+      <span className="flex items-center gap-2 text-ink-2"><Dot tone={tone} />{label}</span>
+      <span className="num text-ink">{n}</span>
     </div>
   );
 }
 
-function NavCount() {
-  const a = useAttention();
-  const c = a.data?.counts;
-  if (!c) return null;
-  const n = (c.authentication ?? 0) + (c.verification ?? 0) + (c.questions ?? 0) + (c.uncertain ?? 0);
-  return n ? <span className="num ml-auto rounded bg-serious/15 px-1.5 text-[10px] text-serious">{n}</span> : null;
+const DISMISS_KEY = "internpilot.batch.dismissed";
+
+/** Small, unobtrusive: "3 / 12" with a ring while a batch runs; a check when it is done (dismissable). */
+function BatchProgress() {
+  const q = useBatch();
+  const [dismissed, setDismissed] = useState(() => localStorage.getItem(DISMISS_KEY));
+  const b: Batch | undefined = q.data;
+  if (!b || b.total === 0) return null;
+  const done = b.active === 0;
+  if (done && dismissed && dismissed === b.started) return null;
+  const waiting = !done && (!b.agent_alive || b.mode !== "running");
+  return (
+    <Popover label="Application progress" trigger={(open) => (
+      <span data-testid="batch-progress" className={cx("flex h-7 items-center gap-1.5 rounded-[5px] px-2 text-[12px] transition-colors", open ? "bg-hover" : "hover:bg-hover")}>
+        {done ? <Icon.Check size={13} className="text-good-ink" /> : waiting ? <Icon.Pause size={13} className="text-warn" /> : <Ring value={b.done} total={b.total} />}
+        <span className="num text-ink-2"><span className="text-ink">{b.done}</span> / {b.total}</span>
+      </span>
+    )}>
+      {(close) => (
+        <div className="w-60 py-0.5">
+          <div className="px-2 pb-1 pt-1 text-[12px] font-medium text-ink">
+            {done ? "Batch complete" : waiting ? (b.agent_alive ? "Agent paused" : "Waiting for the agent") : "Applying…"}
+          </div>
+          <div className="px-2 pb-1.5 text-[11.5px] text-ink-3">
+            {b.live ? "Applications are submitted where automation is allowed." : "Dry run: forms are filled and saved, never submitted."}
+          </div>
+          <BatchRow label="Submitted" n={b.submitted} tone="good" />
+          <BatchRow label="Filled, not submitted" n={b.filled} tone="info" />
+          <BatchRow label="Needs you" n={b.needs_you} tone="warn" />
+          <BatchRow label="Failed" n={b.failed} tone="bad" />
+          {b.active > 0 && <BatchRow label="Still to go" n={b.active} tone="accent" />}
+          {b.other > 0 && <BatchRow label="Skipped (closed or duplicate)" n={b.other} tone="muted" />}
+          <div className="my-1 h-px bg-line" />
+          <div className="flex gap-1">
+            {b.needs_you > 0 && <Link to="/attention" onClick={close} className="flex h-7 flex-1 items-center justify-center rounded-[4px] text-[12px] text-ink hover:bg-hover">Resolve</Link>}
+            <Link to="/applications" onClick={close} className="flex h-7 flex-1 items-center justify-center rounded-[4px] text-[12px] text-ink hover:bg-hover">View applications</Link>
+            {done && (
+              <button className="flex h-7 items-center rounded-[4px] px-2 text-[12px] text-ink-3 hover:bg-hover hover:text-ink"
+                onClick={() => { const k = b.started ?? ""; localStorage.setItem(DISMISS_KEY, k); setDismissed(k); close(); }}>Dismiss</button>
+            )}
+          </div>
+        </div>
+      )}
+    </Popover>
+  );
+}
+
+function ModeChip() {
+  const ov = useOverview();
+  if (!ov.data) return null;
+  return ov.data.live_submissions ? (
+    <span className="flex h-6 items-center gap-1.5 rounded-[4px] border border-bad/40 px-1.5 text-[11px] font-medium text-bad-ink" title="Real applications are submitted">
+      <Dot tone="bad" /> Live
+    </span>
+  ) : (
+    <Link to="/settings" className="flex h-6 items-center gap-1.5 rounded-[4px] border border-line-strong px-1.5 text-[11px] text-ink-2 hover:text-ink" title="Forms are filled but never submitted. Change in Settings.">
+      Dry run
+    </Link>
+  );
 }
 
 export function App() {
+  const a = useAttention();
   return (
-    <div className="flex h-full">
-      <nav className="flex w-48 shrink-0 flex-col border-r border-line bg-panel" aria-label="Main">
-        <div className="flex h-11 items-center gap-2 border-b border-line px-3">
-          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden><path d="M2 13 8 3l6 10H2Z" fill="none" stroke="#338ced" strokeWidth="1.6" strokeLinejoin="round" /></svg>
-          <span className="text-[13px] font-semibold tracking-tight">InternPilot</span>
+    <div className="flex h-full flex-col">
+      <header className="relative z-30 flex h-12 shrink-0 items-center gap-6 border-b border-line bg-canvas px-4">
+        <Link to="/" className="shrink-0 rounded-[4px]"><Wordmark /></Link>
+        <nav aria-label="Main" className="flex items-center gap-0.5">
+          <NavItem to="/" label="Explore" />
+          <NavItem to="/attention" label="Needs Attention" count={attentionCount(a.data?.counts)} />
+          <NavItem to="/applications" label="Applications" />
+        </nav>
+        <div className="ml-auto flex items-center gap-1.5">
+          <BatchProgress />
+          <ModeChip />
+          <AgentMenu />
+          <NavLink to="/settings" aria-label="Settings" title="Settings"
+            className={({ isActive }) => cx("flex size-7 items-center justify-center rounded-[5px] transition-colors", isActive ? "bg-hover text-ink" : "text-ink-3 hover:bg-hover hover:text-ink")}>
+            <Icon.Gear size={15} />
+          </NavLink>
         </div>
-        <ul className="flex-1 space-y-px p-2">
-          {NAV.map((n) => (
-            <li key={n.to}>
-              <NavLink
-                to={n.to}
-                end={n.to === "/"}
-                className={({ isActive }) => cx(
-                  "flex h-7 items-center rounded-md px-2 text-[12px]",
-                  isActive ? "bg-raised text-ink" : "text-ink-2 hover:bg-hover hover:text-ink",
-                )}
-              >
-                {n.label}
-                {n.badge && <NavCount />}
-              </NavLink>
-            </li>
-          ))}
-        </ul>
-        <div className="border-t border-line p-3"><ConnectionIndicator /></div>
-      </nav>
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-11 shrink-0 items-center justify-end gap-3 border-b border-line px-4">
-          <AgentControls />
-        </header>
-        <main className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-          <Suspense fallback={<Loading rows={6} />}>
-            <Routes>
-              <Route path="/" element={<Overview />} />
-              <Route path="/explorer" element={<Explorer />} />
-              <Route path="/pipeline" element={<Pipeline />} />
-              <Route path="/actions" element={<Actions />} />
-              <Route path="/monitor" element={<Monitor />} />
-              <Route path="/analytics" element={<Analytics />} />
-              <Route path="/profile" element={<Profile />} />
-              <Route path="/settings" element={<Settings />} />
-              <Route path="*" element={<ErrorState error="Page not found" />} />
-            </Routes>
-          </Suspense>
-        </main>
-      </div>
+      </header>
+      <main className="min-h-0 flex-1 overflow-y-auto">
+        <Suspense fallback={<div className="p-6"><Loading rows={6} /></div>}>
+          <Routes>
+            <Route path="/" element={<Explore />} />
+            <Route path="/attention" element={<Attention />} />
+            <Route path="/applications" element={<Applications />} />
+            <Route path="/settings/*" element={<Settings />} />
+            <Route path="*" element={<div className="p-6"><ErrorState error="Page not found" /></div>} />
+          </Routes>
+        </Suspense>
+      </main>
     </div>
   );
 }

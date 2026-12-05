@@ -1,0 +1,167 @@
+import { useState, type ReactNode } from "react";
+import { ApiError } from "../api/client";
+import { useAnswer, useAttention, useJobAction } from "../api/queries";
+import type { AttentionJob, QuestionGroup } from "../api/types";
+import * as Icon from "../components/icons";
+import { EmptyState } from "../components/kit";
+import { Button, cx, ErrorState, Loading } from "../components/ui";
+import { attentionCount } from "../lib/status";
+
+type Q = QuestionGroup["questions"][number];
+
+const REASON: Record<string, { tag: string; help: string }> = {
+  attestation: { tag: "Attestation", help: "A personal declaration. Answer only if it is true for you; InternPilot never guesses these." },
+  sensitive: { tag: "Personal", help: "A sensitive disclosure. Answer only with what is true for you; InternPilot never infers it." },
+  unknown: { tag: "Missing info", help: "Not in your profile yet. Your answer is saved and reused for similar questions." },
+  no_matching_option: { tag: "No matching option", help: "None of your saved answers fit the choices this form offers." },
+  fill_error: { tag: "Couldn't fill", help: "This field couldn't be filled automatically. Give the exact answer to use." },
+  upload: { tag: "File needed", help: "This form asks for a file InternPilot doesn't have." },
+};
+
+function Section({ title, count, children }: { title: string; count: number; children: ReactNode }) {
+  if (!count) return null;
+  return (
+    <section className="mb-6">
+      <h2 className="mb-1 flex items-center gap-2 px-1 text-[11.5px] font-medium uppercase tracking-wide text-ink-3">
+        {title}<span className="num normal-case tracking-normal">{count}</span>
+      </h2>
+      <div className="divide-y divide-line overflow-hidden rounded-md border border-line bg-panel">{children}</div>
+    </section>
+  );
+}
+
+function Item({ icon, title, sub, help, children, error }: {
+  icon: ReactNode; title: string; sub?: string; help: ReactNode; children: ReactNode; error?: unknown;
+}) {
+  return (
+    <div className="flex gap-3 px-3 py-3">
+      <div className="mt-0.5 text-ink-3">{icon}</div>
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-baseline gap-x-2">
+          <span className="text-[13px] font-medium text-ink">{title}</span>
+          {sub && <span className="truncate text-[12px] text-ink-3">{sub}</span>}
+        </div>
+        <div className="mt-0.5 text-[12.5px] leading-relaxed text-ink-2">{help}</div>
+        {error ? <div className="mt-2"><ErrorState error={error instanceof ApiError ? error.message : error} /></div> : null}
+      </div>
+      <div className="flex shrink-0 items-start gap-1.5">{children}</div>
+    </div>
+  );
+}
+
+function JobItem({ j, kind }: { j: AttentionJob; kind: "authentication" | "verification" | "uncertain" | "failed" }) {
+  const act = useJobAction();
+  const [opened, setOpened] = useState(false);
+  const go = (action: string) => act.mutate({ id: j.id, action }, { onSuccess: () => action === "human" && setOpened(true) });
+  const portal = j.ats && j.ats !== "unknown" ? j.ats[0]!.toUpperCase() + j.ats.slice(1) : "The portal";
+  const err = j.last_application?.error;
+  const shots = j.last_application?.screenshot_urls ?? [];
+  const browser = (
+    <Button variant={opened ? "default" : "primary"} disabled={act.isPending} onClick={() => go("human")}>
+      <Icon.Window size={13} /> {opened ? "Opening…" : "Open browser"}
+    </Button>
+  );
+  const help: Record<typeof kind, ReactNode> = {
+    authentication: <>{portal} needs you to sign in. Open the browser, sign in yourself, and the application continues from where it stopped. InternPilot never types passwords.</>,
+    verification: <>A CAPTCHA or human check stopped this form. Complete it in the browser window and the agent finishes the rest. It never bypasses these checks.</>,
+    uncertain: <>Submit was clicked, but no confirmation appeared. Check your email or the portal, then say what happened. Until you do, this role is locked against resubmission.</>,
+    failed: <>{err ? <span className="text-ink">{err}. </span> : null}Retry it, or open the browser to finish it yourself.</>,
+  };
+  const icon = { authentication: <Icon.Key />, verification: <Icon.Shield />, uncertain: <Icon.Help />, failed: <Icon.Alert /> }[kind];
+  return (
+    <Item icon={icon} title={j.company} sub={j.title} error={act.error}
+      help={<>{help[kind]}{opened && kind !== "uncertain" && <span className="mt-1 block text-[12px] text-accent-ink">A browser window opens on this Mac within a few seconds.</span>}
+        {shots.length > 0 && <span className="mt-1 flex gap-3 text-[12px]">{shots.map((u, i) => <a key={u} href={u} target="_blank" rel="noreferrer" className="text-ink-3 underline-offset-2 hover:text-ink hover:underline">Screenshot {i + 1}</a>)}</span>}</>}>
+      {kind === "uncertain" ? (
+        <>
+          <Button variant="primary" disabled={act.isPending} onClick={() => go("mark_submitted")}>It was submitted</Button>
+          <Button disabled={act.isPending} onClick={() => go("not_submitted")}>It wasn't</Button>
+        </>
+      ) : kind === "failed" ? (
+        <>
+          <Button variant="primary" disabled={act.isPending} onClick={() => go("retry")}><Icon.Retry size={13} /> Retry</Button>
+          <Button disabled={act.isPending} onClick={() => go("human")}><Icon.Window size={13} /> Browser</Button>
+          <Button variant="ghost" disabled={act.isPending} onClick={() => go("skip")}>Skip</Button>
+        </>
+      ) : (
+        <>
+          {browser}
+          <Button variant="ghost" disabled={act.isPending} onClick={() => go("skip")}>Skip</Button>
+        </>
+      )}
+    </Item>
+  );
+}
+
+function QuestionField({ q }: { q: Q }) {
+  const [v, setV] = useState("");
+  const answer = useAnswer();
+  const r = REASON[q.reason] ?? REASON.unknown!;
+  const submit = () => v.trim() && answer.mutate({ id: q.id, answer: v.trim() });
+  const field = "h-7 min-w-0 flex-1 rounded-[5px] border border-line-strong bg-canvas px-2 text-[12.5px] text-ink outline-none transition-colors placeholder:text-ink-3 hover:border-[#38383d] focus:border-accent/60";
+  return (
+    <div className="py-2.5 first:pt-1 last:pb-0">
+      <div className="flex items-start justify-between gap-3">
+        <label htmlFor={`q${q.id}`} className="text-[12.5px] text-ink">{q.question}</label>
+        <span className={cx("shrink-0 rounded-[4px] border px-1.5 text-[10.5px] leading-[18px]",
+          q.sensitive ? "border-warn/40 text-warn" : "border-line-strong text-ink-3")}>{r.tag}</span>
+      </div>
+      <p className="mb-1.5 mt-0.5 text-[11.5px] text-ink-3">{r.help}</p>
+      <div className="flex gap-2">
+        {q.options.length ? (
+          <select id={`q${q.id}`} aria-label={q.question} value={v} onChange={(e) => setV(e.target.value)} className={field}>
+            <option value="">Choose…</option>
+            {q.options.map((o) => <option key={o} value={o}>{o}</option>)}
+          </select>
+        ) : (
+          <input id={`q${q.id}`} aria-label={q.question} value={v} onChange={(e) => setV(e.target.value)} onKeyDown={(e) => e.key === "Enter" && submit()}
+            placeholder="Your answer" className={field} />
+        )}
+        <Button variant="primary" disabled={!v.trim() || answer.isPending} onClick={submit}>Save</Button>
+      </div>
+      {answer.error && <div className="mt-1.5"><ErrorState error={answer.error} /></div>}
+    </div>
+  );
+}
+
+function QuestionItem({ g }: { g: QuestionGroup }) {
+  return (
+    <div className="flex gap-3 px-3 py-3">
+      <div className="mt-0.5 text-ink-3"><Icon.Message /></div>
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-baseline gap-x-2">
+          <span className="text-[13px] font-medium text-ink">{g.company}</span>
+          <span className="truncate text-[12px] text-ink-3">{g.title}</span>
+        </div>
+        <div className="mt-0.5 text-[12.5px] text-ink-2">
+          {g.questions.length === 1 ? "One question" : `${g.questions.length} questions`} only you can answer. The application resumes by itself once the last one is saved.
+        </div>
+        <div className="mt-1 divide-y divide-line/70">{g.questions.map((q) => <QuestionField key={q.id} q={q} />)}</div>
+      </div>
+    </div>
+  );
+}
+
+export default function Attention() {
+  const a = useAttention();
+  if (a.isLoading) return <div className="mx-auto max-w-3xl p-6"><Loading rows={6} /></div>;
+  if (a.error) return <div className="mx-auto max-w-3xl p-6"><ErrorState error={a.error} /></div>;
+  const d = a.data!;
+  const total = attentionCount(d.counts);
+  if (!total) {
+    return <EmptyState title="You're all caught up." icon={<Icon.Check size={20} />}>Nothing needs you right now. Applications keep running in the background.</EmptyState>;
+  }
+  return (
+    <div className="mx-auto max-w-3xl px-6 py-6">
+      <div className="mb-5">
+        <h1 className="text-[14px] font-semibold tracking-[-0.01em]">Needs Attention</h1>
+        <p className="mt-0.5 text-[12.5px] text-ink-3">{total} item{total === 1 ? "" : "s"} waiting on you. Everything else keeps running.</p>
+      </div>
+      <Section title="Sign in" count={d.authentication.length}>{d.authentication.map((j) => <JobItem key={j.id} j={j} kind="authentication" />)}</Section>
+      <Section title="Verification" count={d.verification.length}>{d.verification.map((j) => <JobItem key={j.id} j={j} kind="verification" />)}</Section>
+      <Section title="Questions" count={d.questions.length}>{d.questions.map((g) => <QuestionItem key={g.job_id} g={g} />)}</Section>
+      <Section title="Unconfirmed submissions" count={d.uncertain.length}>{d.uncertain.map((j) => <JobItem key={j.id} j={j} kind="uncertain" />)}</Section>
+      <Section title="Failed" count={d.failed.length}>{d.failed.map((j) => <JobItem key={j.id} j={j} kind="failed" />)}</Section>
+    </div>
+  );
+}

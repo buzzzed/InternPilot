@@ -133,7 +133,7 @@ function Answers({ p }: { p: ProfileT }) {
               </li>
             ))}
           </ul>
-        ) : <Empty>No saved answers yet. Answers you give in the action center appear here.</Empty>}
+        ) : <Empty>No saved answers yet. Answers you give in Needs Attention appear here.</Empty>}
         <div className="flex gap-2 border-t border-line p-2">
           <Input aria-label="New question" placeholder="Question" value={q} onChange={(e) => setQ(e.target.value)} className="flex-1" />
           <Input aria-label="New answer" placeholder="Answer" value={a} onChange={(e) => setA(e.target.value)} className="flex-1" />
