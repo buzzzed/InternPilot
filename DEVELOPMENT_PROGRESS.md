@@ -25,7 +25,7 @@ This file lets any session resume the architectural migration accurately. Update
 | 5. Ruff, Mypy, structured logging, CLI, Compose, CI | done | `phase5` tag (CI run 47433742397, all 4 jobs green) |
 | 6. Profiling, optimization, resilience | done | `phase6` tag (CI run 47446385011, all 4 jobs green) |
 | 7. Final validation and docs | done | `phase7` tag (CI run 47455465212, all 4 jobs green) |
-| Frontend redesign | done | `redesign` tag (CI: see the section below) |
+| Frontend redesign | done | `redesign` tag (CI run 47470683635, all 4 jobs green) |
 
 ## Phase 0 audit (2026-12-04)
 
