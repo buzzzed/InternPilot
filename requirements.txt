@@ -4,6 +4,7 @@ uvicorn[standard]>=0.30
 pydantic>=2.7
 pyyaml>=6.0
 httpx>=0.27
+pillow>=10.0   # company logos are decoded and re-encoded as PNG (never served as fetched)
 playwright>=1.48
 keyring>=25.0
 python-multipart>=0.0.9

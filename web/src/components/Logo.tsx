@@ -13,8 +13,8 @@ export function Mark({ size = 18, className }: { size?: number; className?: stri
 export function Wordmark() {
   return (
     <span className="flex items-center gap-2 text-ink" aria-label="InternPilot">
-      <Mark size={17} />
-      <span className="text-[14px] font-semibold tracking-[-0.03em]">
+      <Mark size={18} />
+      <span className="text-[15px] font-medium tracking-[-0.035em]">
         Intern<span className="text-ink-2">Pilot</span>
       </span>
     </span>

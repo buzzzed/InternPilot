@@ -26,7 +26,7 @@ scripts/install.sh  # background service (starts at login) + Chrome extension he
 
 | Stage | How |
 |---|---|
-| **Discover** | Official public job-board APIs (Greenhouse, Lever, Ashby), JSON imports, and an opt-in reader for your own Runway session. Postings are de-duplicated across sources (normalized company, title and city) and marked expired when they disappear or return 404. |
+| **Discover** | Official public job-board APIs (Greenhouse, Lever, Ashby), JSON imports, and the Chrome side panel's **Add to InternPilot** for an employer posting you have open. Postings are de-duplicated across sources (normalized company, title and city) and marked expired when they disappear or return 404. |
 | **Match** | A 0–100 score using your rubric: skills 30, projects/experience 25, education 20, interests 15, location 5, recency 5. Retrieval runs over profile chunks with local embeddings. Claude reviews borderline scores (adjustment bounded to ±10) and checks eligibility. Postings that fail a mandatory requirement are rejected outright: PhD/Master's only, new grad, graduation window, minimum GPA, active clearance, outside the US, wrong term, other-university only. |
 | **Decide** | Eligible postings scoring ≥ 60 wait in Explore for you to pick (≥ 85 marked priority); < 60 skip. Nothing is applied to until you press Apply. An opt-in autonomous mode (`matching.auto_queue`) queues postings ≥ 75 by itself. All thresholds are configurable. |
 | **Apply** | Playwright drives the real form. It fills the form from your profile and a growing knowledge base of answers you've verified, attaches your resume, and writes open-ended answers with Claude from verified facts only. It then confirms the submission and saves a screenshot and an HTML receipt. |
@@ -40,7 +40,7 @@ scripts/install.sh  # background service (starts at login) + Chrome extension he
 ```mermaid
 flowchart LR
     subgraph Sources
-      GH[Greenhouse API]; LV[Lever API]; AB[Ashby API]; RW[Runway, opt-in]; JS[JSON import]
+      GH[Greenhouse API]; LV[Lever API]; AB[Ashby API]; RW[Side panel: add posting]; JS[JSON import]
     end
     Sources --> D[Discovery Agent<br/>sanitize · dedupe · expire · breaker]
     D --> DB[(SQLite WAL / PostgreSQL<br/>SQLAlchemy · Alembic<br/>17-state lifecycle · submit intents)]
@@ -87,7 +87,7 @@ Code map:
 | `internpilot/events.py` | Typed live events, redaction, SSE dispatcher |
 | `web/` | React dashboard (TypeScript, Vite, Tailwind, TanStack Query, Recharts) |
 | `sim_portal/` | Simulated employer portals used by the tests and the demo |
-| `extension/` | Chrome extension (TypeScript, Manifest V3): popup, badge, notifications |
+| `extension/` | Chrome extension (TypeScript, Manifest V3): side panel, popup, badge, notifications |
 | `scripts/` | `install.sh`, `update.sh`, `uninstall.sh` (launchd service and Chrome native messaging host) |
 
 ## Install
@@ -160,8 +160,21 @@ Three sections, a batch indicator and a settings icon. Everything technical live
 | **Settings** | Minimum match, target roles and locations, daily limit, browser concurrency, API budget and models, and the live-submission gate. Also: profile & resume, every other setting, and **Diagnostics** (live log, workers and resources, the 17-state pipeline, analytics) |
 
 The agent menu in the header shows whether the agent is running and holds pause, resume and the emergency stop.
-The interface is dark, compact and keyboard-friendly (`/` or ⌘K to search, `esc` to close a panel). It uses Geist.
-The logo is in `docs/brand/`.
+The interface is dark (#0C0C0C, off-white type, hairline borders, monochrome buttons) and keyboard-friendly
+(`/` or ⌘K to search, `esc` to close a panel). It uses Geist. The InternPilot mark is in `docs/brand/`.
+
+**Company logos.** Every internship, in every section and in the Chrome side panel, carries its company's logo
+in a 40–48 px rounded tile (one `CompanyLogo` component). Logos come only from sources the employer controls,
+so they are correct by construction: the employer's own job board (Lever and Ashby posting pages carry the
+uploaded company logo and full name; Greenhouse boards sometimes carry one), or the square app icon of a
+website the employer itself named (Ashby's public website field, a Greenhouse board's logo link, or a link in
+the posting whose domain is the company's name). Domains are never guessed from a name. Each image is fetched
+over HTTPS from a public address, size-capped, decoded and re-encoded as PNG (never served as fetched, never
+SVG), and cached under `data/logos` with its source; failures are cached too and retried after a week. Wide
+wordmarks sit on a neutral tile so their colours and proportions are kept. Until a logo has loaded, or when the
+employer publishes none, the tile shows the company's initials: never a broken or wrong image. Boards also give
+the employer's display name, used where a company is stored as a board slug ("acme" reads "Acme Robotics"). On the real data, 21 of 25 companies got a logo on the first pass (13.7 s); the rest show
+initials.
 
 | | |
 |---|---|
@@ -191,9 +204,26 @@ proxies the API).
 <img src="docs/screenshots/09-extension-popup.png" width="320" align="right" alt="InternPilot popup">
 
 The toolbar popup shows the agent's status, how many internships are available, how many applications need
-you, and the current batch's progress. Its buttons are **Open InternPilot**, **Discover Internships** and
-**Pause/Resume** (or **Start agent** when the service is down). The badge counts the applications waiting on
-you.
+you, and the current batch's progress. Its buttons are **Open side panel**, **Open dashboard**, **Discover
+Internships** and **Pause/Resume** (or **Start agent** when the service is down). The badge counts the
+applications waiting on you.
+
+**Side panel.** Stays open next to whatever you're browsing. It lists your matched internships with company
+logos, match scores and statuses (*Not applied* or *All eligible*, with search). Tick some and press **Apply
+selected**, or **Apply all** to queue every eligible internship you haven't applied to (it shows the count and
+asks first). Both use the dashboard's rules: dry run, the live gate, daily limits and the duplicate check.
+
+When the active tab is an employer posting on Greenhouse, Lever or Ashby, for example one you reached with a
+job site's own Apply button, the panel offers **Add to InternPilot**. The backend then reads that posting
+from the employer's public board API, scores it and adds it to Explore. It never applies on its own. Workday
+postings are recognised but can't be added yet: they need a candidate account and have no public posting API.
+
+*Runway.* Runway's Terms of Service (§2.3) forbid accessing the service by any means other than its own
+interface, and forbid robots, scrapers or other automated means; Runway publishes no API or extension
+program. So the extension never reads, scripts or scrapes Runway pages, never touches your Runway cookies or
+password, and the old opt-in Runway reader (`RunwaySource`) stays disabled. You browse Runway yourself, signed
+in as usual; when you click a role's Apply link you land on the employer's posting, which the side panel can
+add from the employer's public data.
 
 Chrome notifications are raised for human verification, unanswered questions, a required sign-in, an
 unconfirmed submission, a failed application and a finished batch. Each one appears once. Clicking it opens
@@ -203,10 +233,14 @@ and sleeps in between.
 **How it connects.** The extension (TypeScript, Manifest V3, `extension/`) has a fixed ID, set by the public key
 in its manifest. It asks a native messaging host for the backend address and a token. Chrome starts that host
 only for this extension ID. The token lives in `data/.extension_token` (mode 0600), and the extension keeps it
-in memory only. The backend accepts the token on exactly two endpoints, `GET /api/summary` and
-`POST /api/ext/control` (pause, resume, discover). Any request that names another origin is refused. The
-extension's permissions are `alarms`, `notifications`, `nativeMessaging` and `storage`, plus host access to
-`http://127.0.0.1:8765` only: no content scripts, no tabs permission, no access to the sites you visit.
+in memory only. The backend accepts the token only on the extension's endpoints: `GET /api/summary`,
+`POST /api/ext/control` (pause, resume, discover), `GET /api/ext/jobs` (no descriptions or application data),
+`POST /api/ext/apply`, `POST /api/ext/import` and the company logos. It never reaches settings, the profile,
+answers or application records. Any request that names another origin is refused. The extension's permissions
+are `alarms`, `notifications`, `nativeMessaging`, `sidePanel` and `storage`, plus host access to
+`http://127.0.0.1:8765` and to the Greenhouse, Lever and Ashby job-board hosts. The job-board access only lets
+the side panel see that the active tab is a posting: there are no content scripts and no `scripting`, `tabs` or
+`cookies` permission, so it cannot read or change any page or see any other site's address.
 
 <br clear="right">
 
@@ -307,9 +341,9 @@ application:
 - **Bounded.** There's a daily application cap, a daily LLM budget, retry limits, and an emergency stop.
 - **Your data stays local.** Secrets come from environment variables or the OS keychain. Nothing personal
   is committed.
-- **Terms of service.** Discovery uses the official public job-board APIs. The Runway reader is off by
-  default; it reads your own logged-in session, so check Runway's terms before you enable it. The agent
-  never bypasses CAPTCHAs or bot detection.
+- **Terms of service.** Discovery uses the official public job-board APIs. The Runway reader stays off:
+  Runway's terms forbid automated access, so InternPilot works next to Runway (see the side panel) instead of
+  reading it. The agent never bypasses CAPTCHAs or bot detection.
 
 ## Tests
 

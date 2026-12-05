@@ -47,7 +47,7 @@ const TONES: Record<Tone, string> = {
 
 export function Badge({ tone = "neutral", children, title }: { tone?: Tone; children: ReactNode; title?: string }) {
   return (
-    <span title={title} className={cx("inline-flex h-5 items-center gap-1 whitespace-nowrap rounded-[4px] border px-1.5 text-[11px] leading-none", TONES[tone])}>
+    <span title={title} className={cx("inline-flex h-5 items-center gap-1 whitespace-nowrap rounded-[6px] border px-1.5 text-[11px] leading-none", TONES[tone])}>
       {children}
     </span>
   );
@@ -80,18 +80,18 @@ export function Button({ variant = "default", size = "md", className, ...rest }:
   variant?: "default" | "primary" | "danger" | "ghost"; size?: "sm" | "md";
 }) {
   const v = {
-    default: "border-line-strong bg-raised text-ink hover:border-[#38383d] hover:bg-hover",
+    default: "border-transparent bg-white/[0.08] text-ink hover:bg-white/[0.13]",
     primary: "border-transparent bg-ink text-canvas hover:bg-white",
     danger: "border-bad/50 bg-bad/10 text-bad-ink hover:bg-bad/20",
-    ghost: "border-transparent text-ink-2 hover:bg-hover hover:text-ink",
+    ghost: "border-transparent text-ink-2 hover:bg-white/[0.06] hover:text-ink",
   }[variant];
   return (
     <button
       type="button"
       {...rest}
       className={cx(
-        "inline-flex select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-[5px] border font-medium transition-[background-color,border-color,color,transform] duration-100 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-40",
-        size === "sm" ? "h-6 px-2 text-[11.5px]" : "h-7 px-2.5 text-[12.5px]", v, className,
+        "inline-flex select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-[8px] border font-medium transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-40",
+        size === "sm" ? "h-7 px-2.5 text-[12px]" : "h-8 px-3 text-[13px]", v, className,
       )}
     />
   );
@@ -139,13 +139,13 @@ export function Drawer({ open, onClose, title, children, width = 640 }: {
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-40 flex justify-end" role="dialog" aria-modal="true" aria-label={typeof title === "string" ? title : "Details"}>
-      <button aria-label="Close" className="absolute inset-0 animate-fade-in bg-black/40" onClick={onClose} />
-      <aside style={{ width }} className="relative flex h-full max-w-full animate-slide-in flex-col border-l border-line bg-panel shadow-[0_0_40px_rgba(0,0,0,0.45)]">
-        <header className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-line px-4">
+      <button aria-label="Close" className="absolute inset-0 animate-fade-in bg-black/50 backdrop-blur-[1px]" onClick={onClose} />
+      <aside style={{ width }} className="relative flex h-full max-w-full animate-slide-in flex-col border-l border-line bg-[#101010] shadow-[0_0_60px_rgba(0,0,0,0.6)]">
+        <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-line px-5">
           <div className="min-w-0 truncate text-[13px] font-medium">{title}</div>
           <Button variant="ghost" size="sm" onClick={onClose} aria-label="Close panel"><kbd className="font-sans text-[11px] text-ink-3">esc</kbd></Button>
         </header>
-        <div className="min-h-0 flex-1 overflow-y-auto p-4">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto p-5">{children}</div>
       </aside>
     </div>
   );
@@ -192,7 +192,7 @@ export function Input(props: React.InputHTMLAttributes<HTMLInputElement>) {
     <input
       {...props}
       className={cx(
-        "h-7 rounded-[5px] border border-line-strong bg-canvas px-2 text-[12.5px] text-ink transition-colors placeholder:text-ink-3 hover:border-[#38383d] focus:border-accent/70 focus:outline-none",
+        "h-7 rounded-[8px] border border-line-strong bg-canvas px-2 text-[12.5px] text-ink transition-colors placeholder:text-ink-3 hover:border-[#38383d] focus:border-accent/70 focus:outline-none",
         props.className,
       )}
     />
@@ -207,7 +207,7 @@ export function Select({ value, onChange, options, label }: {
       aria-label={label}
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      className="h-7 rounded-[5px] border border-line-strong bg-canvas px-1.5 text-[12.5px] text-ink transition-colors hover:border-[#38383d] focus:border-accent/70 focus:outline-none"
+      className="h-7 rounded-[8px] border border-line-strong bg-canvas px-1.5 text-[12.5px] text-ink transition-colors hover:border-[#38383d] focus:border-accent/70 focus:outline-none"
     >
       {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
     </select>

@@ -32,7 +32,7 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-const field = "h-7 rounded-[5px] border border-line-strong bg-canvas px-2 text-[12.5px] text-ink outline-none transition-colors placeholder:text-ink-3 hover:border-[#38383d] focus:border-accent/60";
+const field = "h-7 rounded-[8px] border border-line-strong bg-canvas px-2 text-[12.5px] text-ink outline-none transition-colors placeholder:text-ink-3 hover:border-[#38383d] focus:border-accent/60";
 
 function NumberField({ label, value, onChange, min, max, step = 1, suffix }: {
   label: string; value: number; onChange: (v: number) => void; min: number; max: number; step?: number; suffix?: string;
@@ -159,7 +159,7 @@ export default function Settings() {
         <nav aria-label="Settings" className="space-y-px">
           {SECTIONS.map((s) => (
             <NavLink key={s.to} to={s.to} end={s.to === "/settings"}
-              className={({ isActive }) => cx("flex h-7 items-center rounded-[5px] px-2 text-[12.5px] transition-colors", isActive ? "bg-hover text-ink" : "text-ink-2 hover:text-ink")}>
+              className={({ isActive }) => cx("flex h-7 items-center rounded-[8px] px-2 text-[12.5px] transition-colors", isActive ? "bg-hover text-ink" : "text-ink-2 hover:text-ink")}>
               {s.label}
             </NavLink>
           ))}

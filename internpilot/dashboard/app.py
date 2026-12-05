@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
 import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
@@ -23,6 +24,7 @@ from pydantic import BaseModel, Field
 from ..core import lifecycle
 from ..core.lifecycle import InvalidTransition
 from ..events import EventDispatcher, Redactor, profile_secrets, sse
+from ..logos import LogoStore, company_key, display_name
 from ..models import JobStatus
 from . import manage, queries
 from .metrics import MetricsSampler
@@ -59,6 +61,17 @@ class ApplyIn(BaseModel):
     preview: bool = False
 
 
+class ExtApplyIn(BaseModel):
+    """The side panel's Apply Selected (ids) and Apply All (all=True: every eligible internship not applied to)."""
+    ids: list[str] | None = Field(None, max_length=2000)
+    all: bool = False
+    preview: bool = False
+
+
+class ImportIn(BaseModel):
+    url: str = Field(min_length=8, max_length=2000)
+
+
 class ConfigIn(BaseModel):
     patch: dict[str, dict[str, Any]]
     confirm: str | None = None
@@ -75,9 +88,14 @@ APPLY_PICKED = {s.value for s in (JobStatus.QUEUED_REVIEW, JobStatus.QUEUED_AUTO
                                   JobStatus.REJECTED, JobStatus.FAILED, JobStatus.DRY_RUN_OK, JobStatus.NEW)}
 # Apply All: eligible jobs not yet applied to. A filled-in dry run counts as unapplied only once submissions are live.
 APPLY_ALL = {JobStatus.QUEUED_REVIEW.value, JobStatus.QUEUED_AUTO.value}
+# Explore's default view ("All eligible"): everything that passed matching, whatever happened since.
+ELIGIBLE = {s.value for s in (JobStatus.QUEUED_REVIEW, JobStatus.QUEUED_AUTO, JobStatus.APPLYING,
+                              JobStatus.RETRY_SCHEDULED, JobStatus.DRY_RUN_OK, JobStatus.SUBMITTED,
+                              JobStatus.NEEDS_INPUT, JobStatus.NEEDS_HUMAN, JobStatus.NEEDS_LOGIN,
+                              JobStatus.SUBMIT_UNCERTAIN, JobStatus.FAILED)}
 
 
-def create_app(container, poll_s: float = 1.0) -> FastAPI:  # noqa: ANN001
+def create_app(container, poll_s: float = 1.0, logo_fetch=None) -> FastAPI:  # noqa: ANN001
     c = container
     db = c.db
     secret = load_secret(c.settings.data_path)
@@ -539,6 +557,104 @@ def create_app(container, poll_s: float = 1.0) -> FastAPI:  # noqa: ANN001
         out = control(body)
         db.log(f"{body.action.capitalize()} from the Chrome extension", "dashboard")
         return out
+
+    # ------------------------------------------------------------ company logos
+    logos = LogoStore(c.settings.data_path / "logos", fetch=logo_fetch)
+    warming = threading.Lock()
+
+    def companies() -> dict[str, list[dict[str, Any]]]:
+        by: dict[str, list[dict[str, Any]]] = {}
+        for j in db.list_jobs(limit=5000):
+            if j.status != JobStatus.DUPLICATE:
+                by.setdefault(j.company, []).append(
+                    {"apply_url": j.apply_url, "url": j.url, "description": j.description})
+        return by
+
+    def warm(by: dict[str, list[dict[str, Any]]]) -> None:
+        if not warming.acquire(blocking=False):
+            return  # a warm-up is already running
+        try:
+            logos.warm(by)
+        except Exception as e:  # noqa: BLE001 - logos are cosmetic; never take the dashboard down
+            db.log(f"Logo fetch error: {type(e).__name__}", "dashboard", "warn")
+        finally:
+            warming.release()
+
+    @app.get("/api/logos")
+    def logo_index():
+        """Each company's logo (when its employer publishes one) and display name. Companies not looked up yet
+        are fetched in the background; `pending` says how many, so the page can ask again."""
+        by = companies()
+        pending = logos.pending(by)
+        if pending:
+            threading.Thread(target=warm, args=(by,), name="logo-warm", daemon=True).start()
+        out = {}
+        for name in by:
+            info = logos.cached(name)
+            ok = bool(info and logos.path(info))
+            out[name] = {"key": company_key(name), "name": display_name(name, info),
+                         "logo": f"/api/logos/{info.key}.png?v={int(info.fetched)}" if ok and info else None,
+                         "tile": info.tile if ok and info else None}
+        return {"companies": out, "pending": len(pending)}
+
+    @app.get("/api/logos/{key}.png")
+    def logo_file(key: str):
+        info = logos.index.get(key)
+        p = logos.path(info) if info else None
+        if p is None:
+            raise HTTPException(404)
+        return FileResponse(p, media_type="image/png", headers={"Cache-Control": "private, max-age=604800"})
+
+    # ------------------------------------------------------------ Chrome side panel
+    @app.get("/api/ext/jobs")
+    def ext_jobs(q: str | None = Query(None, max_length=200), view: str = "open",
+                 limit: int = Query(200, ge=1, le=200)):
+        """Internships for the side panel: `open` = not applied yet (what Apply All takes), `eligible` = every
+        eligible one, including those filled, submitted or waiting on you."""
+        sts = {"open": sorted(APPLY_ALL | ({JobStatus.DRY_RUN_OK.value} if is_live() else set())),
+               "eligible": sorted(ELIGIBLE)}.get(view)
+        if sts is None:
+            raise HTTPException(400, "view must be open or eligible")
+        page = queries.jobs_page(db, q=q, status=sts, sort="score", desc=True, limit=limit)
+        keep = ("id", "company", "title", "location", "score", "status", "ats", "posted_at", "priority")
+        return {"total": page["total"], "items": [{k: r.get(k) for k in keep} for r in page["items"]],
+                "live": is_live(), "mode": c.supervisor.mode, "agent_alive": _alive()}
+
+    @app.post("/api/ext/apply")
+    def ext_apply(body: ExtApplyIn):
+        """Same rules as the dashboard's Apply (dry run, live gate, limits, duplicate check): nothing new here."""
+        if body.all == (body.ids is not None):
+            raise HTTPException(400, "send ids or all, not both")
+        out = apply(ApplyIn(ids=body.ids, q=None, status=None, ats=None, min_score=None, preview=body.preview))
+        if not body.preview:
+            db.log(f"Apply from the Chrome side panel ({out['count']})", "dashboard", data={"count": out["count"]})
+        return out
+
+    @app.post("/api/ext/import")
+    def ext_import(body: ImportIn):
+        """Add the employer posting open in the active tab (reached, for example, from a job site's Apply link)
+        and score it. Nothing is applied to: it shows up in Explore like any discovered posting."""
+        from . import imports
+
+        try:
+            found = imports.fetch_posting(body.url)
+        except imports.ImportError_ as e:
+            raise HTTPException(422, str(e)) from e
+        existing = db.get_job(found.id) or db.find_duplicate(found)
+        if existing is None:
+            job = imports.as_import(found)
+            c.discovery.ingest(job)
+            j = db.get_job(job.id)
+            if j is not None and j.status == JobStatus.NEW:
+                c.matching.apply_result(j, c.matching.score(j))
+            existing = db.get_job(job.id)
+            db.log(f"Added from the Chrome side panel: {found.company}", "dashboard", job_id=job.id)
+            added = True
+        else:
+            added = False
+        assert existing is not None
+        return {"added": added, "job": {"id": existing.id, "company": existing.company, "title": existing.title,
+                                        "status": existing.status.value, "score": existing.score}}
 
     # ------------------------------------------------------------ candidate profile
     @app.get("/api/profile")

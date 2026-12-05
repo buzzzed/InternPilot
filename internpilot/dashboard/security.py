@@ -12,8 +12,9 @@ The dashboard binds to 127.0.0.1, but a web page open in the same browser can st
 
 The Chrome extension has no cookie. It sends `Authorization: Bearer <token>` (data/.extension_token, mode 0600,
 handed to it by the native messaging host, which Chrome lets only this extension start). A request carrying the
-token is refused if it names any other origin, and the token opens only EXTENSION_PATHS: the toolbar summary and
-pause/resume/discover. A web page cannot attach the header without a CORS preflight, which is never answered.
+token is refused if it names any other origin, and the token opens only EXTENSION_PATHS: the toolbar summary,
+pause/resume/discover, and the side panel's job list, Apply, posting import and company logos. It never reaches
+settings, the profile, answers, or application records. A web page cannot attach the header without a CORS preflight, which is never answered.
 """
 from __future__ import annotations
 
@@ -34,7 +35,9 @@ MUTATING = {"POST", "PUT", "PATCH", "DELETE"}
 # Fixed by the public key in extension/manifest.json ("key"); tests check the two agree.
 EXTENSION_ID = "amjjnamlgpmgmliiafjojgdlaobcagdo"
 EXTENSION_ORIGIN = f"chrome-extension://{EXTENSION_ID}"
-EXTENSION_PATHS = {("GET", "/api/summary"), ("POST", "/api/ext/control")}
+EXTENSION_PATHS = {("GET", "/api/summary"), ("POST", "/api/ext/control"), ("GET", "/api/ext/jobs"),
+                   ("POST", "/api/ext/apply"), ("POST", "/api/ext/import"), ("GET", "/api/logos")}
+EXTENSION_PREFIXES = {("GET", "/api/logos/")}  # the logo images themselves
 
 
 def load_secret(data_dir: Path, name: str = ".dashboard_secret") -> str:
@@ -87,7 +90,9 @@ class DashboardGuard:
         origin = request.headers.get("origin")
         if origin is not None and origin != EXTENSION_ORIGIN:
             return JSONResponse({"detail": "token accepted only from the InternPilot extension"}, status_code=403)
-        if (request.method, request.url.path) not in EXTENSION_PATHS:
+        m, path = request.method, request.url.path
+        if (m, path) not in EXTENSION_PATHS and not any(m == pm and path.startswith(pp) and ".." not in path
+                                                        for pm, pp in EXTENSION_PREFIXES):
             return JSONResponse({"detail": "not available to the extension"}, status_code=403)
         return None
 

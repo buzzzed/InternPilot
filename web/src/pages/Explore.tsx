@@ -5,14 +5,15 @@ import { api } from "../api/client";
 import { useApply, useApplyPreview, useControl, useExplorer, useJob, type ApplyTarget, type ExplorerParams } from "../api/queries";
 import type { ApplyResult, JobRow, Overview } from "../api/types";
 import * as Icon from "../components/icons";
-import { EmptyState, Popover, Score, Status } from "../components/kit";
+import { CompanyLogo, useCompanyName } from "../components/CompanyLogo";
+import { EmptyState, PageHeader, Popover, Score, Status } from "../components/kit";
 import { ScoreBreakdown } from "../components/JobDrawer";
 import { Button, cx, Drawer, ErrorState, Loading } from "../components/ui";
 import { date } from "../lib/format";
 import { APPLYABLE, STATUS_GROUPS, statusView } from "../lib/status";
 
 const LIMIT = 200;
-const ROW = 36;
+const ROW = 64;
 
 export function useDebounced<T>(value: T, ms = 220): T {
   const [v, setV] = useState(value);
@@ -55,16 +56,16 @@ function Toolbar({ text, setText, group, setGroup, minScore, setMinScore, ats, s
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
   }, []);
-  const sel = "h-7 rounded-[5px] border border-line bg-panel px-2 text-[12.5px] text-ink-2 outline-none transition-colors hover:border-line-strong hover:text-ink focus:border-accent/60";
+  const sel = "h-8 rounded-[8px] border border-transparent bg-white/[0.05] px-2.5 text-[12.5px] text-ink-2 outline-none transition-colors hover:bg-white/[0.08] hover:text-ink focus:border-line-strong";
   return (
     <div className="flex min-w-0 flex-1 items-center gap-2">
-      <label className="relative flex h-7 w-72 items-center">
-        <Icon.Search size={13} className="pointer-events-none absolute left-2 text-ink-3" />
+      <label className="relative flex h-8 w-80 items-center">
+        <Icon.Search size={14} className="pointer-events-none absolute left-2.5 text-ink-3" />
         <input ref={ref} aria-label="Search" placeholder="Search company, role, location" value={text} onChange={(e) => setText(e.target.value)}
-          className="h-full w-full rounded-[5px] border border-line bg-panel pl-7 pr-7 text-[12.5px] text-ink outline-none transition-colors placeholder:text-ink-3 hover:border-line-strong focus:border-accent/60" />
+          className="h-full w-full rounded-[8px] border border-transparent bg-white/[0.05] pl-8 pr-7 text-[13px] text-ink outline-none transition-colors placeholder:text-ink-3 hover:bg-white/[0.08] focus:border-line-strong focus:bg-white/[0.06]" />
         {text
-          ? <button aria-label="Clear search" onClick={() => setText("")} className="absolute right-1.5 text-ink-3 hover:text-ink"><Icon.X size={12} /></button>
-          : <kbd className="pointer-events-none absolute right-2 font-sans text-[10.5px] text-ink-3">/</kbd>}
+          ? <button aria-label="Clear search" onClick={() => setText("")} className="absolute right-2 text-ink-3 hover:text-ink"><Icon.X size={12} /></button>
+          : <kbd className="pointer-events-none absolute right-2.5 font-mono text-[10.5px] text-ink-3">/</kbd>}
       </label>
       <select aria-label="Status" value={group} onChange={(e) => setGroup(e.target.value)} className={sel}>
         {STATUS_GROUPS.map((g) => <option key={g.value} value={g.value}>{g.label}</option>)}
@@ -85,26 +86,25 @@ function Toolbar({ text, setText, group, setGroup, minScore, setMinScore, ats, s
   );
 }
 
-const COLS = "28px minmax(130px,1.1fr) minmax(200px,2.2fr) minmax(120px,1.1fr) 92px 82px 160px 76px";
+const COLS = "28px minmax(260px,3fr) minmax(140px,1.2fr) 112px 84px 180px 84px";
 
 function Header({ sort, onSort, allChecked, someChecked, onAll }: {
   sort: { key: string; desc: boolean }; onSort: (k: string) => void; allChecked: boolean; someChecked: boolean; onAll: () => void;
 }) {
-  const h = (key: string, label: string, right = false) => (
-    <div role="columnheader" aria-sort={sort.key === key ? (sort.desc ? "descending" : "ascending") : undefined} className={cx("min-w-0", right && "text-right")}>
-      <button onClick={() => onSort(key)} className={cx("inline-flex items-center gap-1 transition-colors hover:text-ink", sort.key === key && "text-ink-2")}>
-        {label}{sort.key === key && <Icon.Sort desc={sort.desc} />}
-      </button>
-    </div>
+  const b = (key: string, label: string) => (
+    <button onClick={() => onSort(key)} aria-sort={sort.key === key ? (sort.desc ? "descending" : "ascending") : undefined}
+      className={cx("label inline-flex items-center gap-1 transition-colors hover:text-ink", sort.key === key && "!text-ink-2")}>
+      {label}{sort.key === key && <Icon.Sort desc={sort.desc} />}
+    </button>
   );
+  const h = (key: string, label: string) => <div role="columnheader" className="min-w-0">{b(key, label)}</div>;
   return (
-    <div role="row" className="sticky top-0 z-10 grid h-8 items-center border-b border-line bg-canvas px-4 text-[11.5px] text-ink-3" style={{ gridTemplateColumns: COLS }}>
+    <div role="row" className="sticky top-0 z-10 grid h-9 items-center border-b border-line bg-canvas px-8" style={{ gridTemplateColumns: COLS }}>
       <div role="columnheader" className="flex items-center">
         <input type="checkbox" aria-label="Select all on this page" checked={allChecked}
           ref={(el) => { if (el) el.indeterminate = someChecked && !allChecked; }} onChange={onAll} />
       </div>
-      {h("company", "Company")}
-      {h("title", "Position")}
+      <div role="columnheader" className="flex min-w-0 items-center gap-3 pl-[52px]">{b("company", "Company")}<span className="label">/</span>{b("title", "Role")}</div>
       {h("location", "Location")}
       {h("score", "Match")}
       {h("posted_at", "Posted")}
@@ -118,18 +118,24 @@ function Row({ r, checked, onCheck, onOpen, onApply, pending }: {
   r: JobRow; checked: boolean; onCheck: () => void; onOpen: () => void; onApply: () => void; pending: boolean;
 }) {
   const canApply = APPLYABLE.has(r.status);
+  const name = useCompanyName(r.company);
   return (
     <div role="row" onClick={onOpen}
-      className={cx("group grid h-full cursor-default items-center border-b border-line/70 px-4 text-[12.5px] transition-colors",
-        checked ? "bg-accent/[0.07]" : "hover:bg-panel")}
+      className={cx("group grid h-full cursor-default items-center border-b border-line px-8 text-[13px] transition-colors duration-150",
+        checked ? "bg-white/[0.045]" : "hover:bg-white/[0.025]")}
       style={{ gridTemplateColumns: COLS }}>
       <div role="cell" className="flex items-center" onClick={(e) => e.stopPropagation()}>
-        <input type="checkbox" aria-label={`Select ${r.company} ${r.title}`} checked={checked} onChange={onCheck} />
+        <input type="checkbox" aria-label={`Select ${name} ${r.title}`} checked={checked} onChange={onCheck} />
       </div>
-      <div role="cell" className="min-w-0 truncate pr-3 font-medium text-ink">{r.company}</div>
-      <div role="cell" className="min-w-0 truncate pr-3 text-ink" title={r.title}>
-        {r.title}
-        {r.priority && <span className="ml-1.5 align-middle text-[10px] font-medium uppercase tracking-wide text-accent-ink">Top</span>}
+      <div role="cell" className="flex min-w-0 items-center gap-3 pr-4">
+        <CompanyLogo company={r.company} size={40} />
+        <div className="min-w-0">
+          <div className="truncate font-medium tracking-[-0.01em] text-ink" title={r.title}>{r.title}</div>
+          <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[12.5px] text-ink-2">
+            <span className="truncate">{name}</span>
+            {r.priority && <span className="shrink-0 rounded-full bg-white/[0.08] px-1.5 text-[10px] font-medium leading-4 text-ink">Top match</span>}
+          </div>
+        </div>
       </div>
       <div role="cell" className="min-w-0 truncate pr-3 text-ink-2">{r.location || (r.remote ? "Remote" : "—")}</div>
       <div role="cell"><Score v={r.score} /></div>
@@ -138,7 +144,7 @@ function Row({ r, checked, onCheck, onOpen, onApply, pending }: {
       <div role="cell" className="flex justify-end" onClick={(e) => e.stopPropagation()}>
         {canApply && (
           <button onClick={onApply} disabled={pending}
-            className="h-6 rounded-[4px] border border-line-strong px-2 text-[11.5px] font-medium text-ink opacity-0 transition-[opacity,background-color] hover:bg-hover focus:opacity-100 group-hover:opacity-100 disabled:opacity-40">
+            className="h-7 rounded-[8px] bg-white/[0.08] px-3 text-[12px] font-medium text-ink opacity-0 transition-[opacity,background-color] duration-150 hover:bg-white/[0.14] focus:opacity-100 group-hover:opacity-100 disabled:opacity-40">
             Apply
           </button>
         )}
@@ -147,18 +153,28 @@ function Row({ r, checked, onCheck, onOpen, onApply, pending }: {
   );
 }
 
+function SheetCompany({ company }: { company: string }) {
+  return <div className="mt-0.5 text-[13px] text-ink-2">{useCompanyName(company)}</div>;
+}
+
 function JobSheet({ id, onClose, onApply, applying }: { id: string | null; onClose: () => void; onApply: (id: string) => void; applying: boolean }) {
   const q = useJob(id);
   const j = q.data?.job;
   return (
-    <Drawer open={id !== null} onClose={onClose} width={560} title={j ? j.company : "Loading…"}>
+    <Drawer open={id !== null} onClose={onClose} width={580} title={j ? <SheetCompany company={j.company} /> : "Loading…"}>
       {q.isLoading && <Loading rows={8} />}
       {q.error && <ErrorState error={q.error} />}
       {q.data && j && (
         <div className="space-y-5">
           <div>
-            <h2 className="text-[15px] font-semibold leading-snug tracking-[-0.01em]">{j.title}</h2>
-            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-ink-3">
+            <div className="flex items-start gap-3.5">
+              <CompanyLogo company={j.company} size={48} />
+              <div className="min-w-0">
+                <h2 className="text-[18px] font-medium leading-snug tracking-[-0.025em]">{j.title}</h2>
+                <SheetCompany company={j.company} />
+              </div>
+            </div>
+            <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-ink-3">
               <span>{j.location || "Location not listed"}</span>
               <span>Posted {posted(j.posted_at ?? j.discovered_at)}</span>
               <span className="capitalize">{j.ats}</span>
@@ -167,18 +183,18 @@ function JobSheet({ id, onClose, onApply, applying }: { id: string | null; onClo
             <div className="mt-3 flex gap-2">
               {APPLYABLE.has(j.status) && <Button variant="primary" disabled={applying} onClick={() => onApply(j.id)}>Apply</Button>}
               <a href={j.apply_url || j.url} target="_blank" rel="noreferrer"
-                className="inline-flex h-7 items-center gap-1 rounded-[5px] border border-line-strong px-2.5 text-[12.5px] text-ink-2 hover:bg-hover hover:text-ink">
+                className="inline-flex h-8 items-center gap-1 rounded-[8px] bg-white/[0.08] px-3 text-[13px] font-medium text-ink transition-colors hover:bg-white/[0.13]">
                 Open posting <Icon.ArrowUpRight size={12} />
               </a>
             </div>
           </div>
           <section>
-            <h3 className="mb-2 text-[11.5px] font-medium uppercase tracking-wide text-ink-3">Why it matches</h3>
+            <h3 className="label mb-2.5">Why it matches</h3>
             <ScoreBreakdown e={q.data.explain} score={j.score} />
           </section>
           <section>
-            <h3 className="mb-2 text-[11.5px] font-medium uppercase tracking-wide text-ink-3">Description</h3>
-            <p className="whitespace-pre-wrap text-[12.5px] leading-relaxed text-ink-2">{j.description || "No description stored."}</p>
+            <h3 className="label mb-2.5">Description</h3>
+            <p className="whitespace-pre-wrap text-[13px] leading-relaxed text-ink-2">{j.description || "No description stored."}</p>
           </section>
         </div>
       )}
@@ -278,29 +294,26 @@ export default function Explore() {
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex h-12 shrink-0 items-center gap-3 border-b border-line px-4">
-        <Toolbar text={text} setText={setText} group={group} setGroup={setGroup} minScore={minScore} setMinScore={setMinScore}
-          ats={ats} setAts={setAts} platforms={platforms} />
-        <div className="flex shrink-0 items-center gap-2">
+      <PageHeader title="Explore" sub={res.data ? `${total.toLocaleString()} internship${total === 1 ? "" : "s"} matched to your profile` : "Internships matched to your profile"}>
           <RefreshButton onDone={setNotice} />
           {selected.size > 0 && (
             <>
-              <button className="text-[12px] text-ink-3 hover:text-ink" onClick={() => setSelected(new Set())}>Clear</button>
+              <button className="px-1 text-[12.5px] text-ink-3 transition-colors hover:text-ink" onClick={() => setSelected(new Set())}>Clear</button>
               <Button disabled={apply.isPending} onClick={() => run({ ids: [...selected] }, () => setSelected(new Set()))}>
                 Apply selected <span className="num text-ink-3">{selected.size}</span>
               </Button>
             </>
           )}
           <Popover label="Apply all" trigger={() => (
-            <span className={cx("inline-flex h-7 items-center gap-1.5 rounded-[5px] bg-ink px-2.5 text-[12.5px] font-medium text-canvas transition-colors hover:bg-white",
+            <span className={cx("inline-flex h-8 items-center gap-1.5 rounded-[8px] bg-ink px-3 text-[13px] font-medium text-canvas transition-colors duration-150 hover:bg-white",
               (!allCount || apply.isPending) && "pointer-events-none opacity-40")} data-testid="apply-all">
               Apply all <span className="num opacity-60">{preview.isLoading ? "…" : allCount}</span>
             </span>
           )}>
             {(close) => (
-              <div className="w-72 p-2">
-                <div className="text-[13px] font-medium">Queue {allCount} internship{allCount === 1 ? "" : "s"}?</div>
-                <p className="mt-1 text-[12px] leading-relaxed text-ink-3">
+              <div className="w-80 p-3">
+                <div className="text-[14px] font-medium tracking-[-0.01em]">Queue {allCount} internship{allCount === 1 ? "" : "s"}?</div>
+                <p className="mt-1.5 text-[12.5px] leading-relaxed text-ink-2">
                   Every eligible internship you haven't applied to that matches the current filters.
                   {preview.data?.live
                     ? " The agent submits each one where automation is allowed and sends anything it can't finish to Needs Attention."
@@ -313,22 +326,25 @@ export default function Explore() {
               </div>
             )}
           </Popover>
-        </div>
+      </PageHeader>
+      <div className="flex shrink-0 items-center px-8 pb-4">
+        <Toolbar text={text} setText={setText} group={group} setGroup={setGroup} minScore={minScore} setMinScore={setMinScore}
+          ats={ats} setAts={setAts} platforms={platforms} />
       </div>
 
       {notice && (
-        <div role="status" className="flex h-8 shrink-0 animate-fade-in items-center gap-2 border-b border-line bg-panel px-4 text-[12px] text-ink-2">
+        <div role="status" className="mx-8 mb-3 flex h-9 shrink-0 animate-rise items-center gap-2 rounded-[8px] bg-white/[0.05] px-3 text-[12.5px] text-ink">
           <Icon.Check size={13} className="text-good-ink" /> {notice}
           <button aria-label="Dismiss" className="ml-auto text-ink-3 hover:text-ink" onClick={() => setNotice(null)}><Icon.X size={12} /></button>
         </div>
       )}
-      {res.error && <div className="p-4"><ErrorState error={res.error} /></div>}
+      {res.error && <div className="px-8 pb-4"><ErrorState error={res.error} /></div>}
 
       <div role="table" aria-label="Internships" aria-rowcount={rows.length} className="flex min-h-0 flex-1 flex-col">
         <Header sort={sort} allChecked={allChecked} someChecked={pageIds.some((id) => selected.has(id))}
           onAll={() => setSelected((s) => { const n = new Set(s); if (allChecked) pageIds.forEach((id) => n.delete(id)); else pageIds.forEach((id) => n.add(id)); return n; })}
           onSort={(k) => setSort((s) => ({ key: k, desc: s.key === k ? !s.desc : k === "score" || k === "posted_at" }))} />
-        {res.isLoading ? <div className="p-4"><Loading rows={10} /></div> : rows.length === 0 ? (
+        {res.isLoading ? <div className="px-8 py-4"><Loading rows={10} /></div> : rows.length === 0 ? (
           <EmptyState title={q || minScore || ats ? "No internships match these filters" : "No internships yet"}>
             {q || minScore || ats ? "Try a broader search or a lower minimum match." : "Press Refresh internships to look for new postings."}
           </EmptyState>
@@ -349,12 +365,12 @@ export default function Explore() {
         )}
       </div>
 
-      <div className="flex h-8 shrink-0 items-center justify-between border-t border-line px-4 text-[11.5px] text-ink-3">
+      <div className="flex h-10 shrink-0 items-center justify-between border-t border-line px-8 text-[12px] text-ink-3">
         <span className="num">{total ? `${(offset + 1).toLocaleString()}–${end.toLocaleString()} of ${total.toLocaleString()} internships` : "0 internships"}{selected.size ? ` · ${selected.size} selected` : ""}</span>
         {total > LIMIT && (
           <span className="flex gap-1">
-            <button className="rounded-[4px] px-2 py-0.5 hover:bg-hover hover:text-ink disabled:opacity-30" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - LIMIT))}>Previous</button>
-            <button className="rounded-[4px] px-2 py-0.5 hover:bg-hover hover:text-ink disabled:opacity-30" disabled={end >= total} onClick={() => setOffset(offset + LIMIT)}>Next</button>
+            <button className="rounded-[6px] px-2 py-1 transition-colors hover:bg-white/[0.06] hover:text-ink disabled:opacity-30" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - LIMIT))}>Previous</button>
+            <button className="rounded-[6px] px-2 py-1 transition-colors hover:bg-white/[0.06] hover:text-ink disabled:opacity-30" disabled={end >= total} onClick={() => setOffset(offset + LIMIT)}>Next</button>
           </span>
         )}
       </div>

@@ -55,6 +55,33 @@ def shot(page: Page, name: str) -> None:
         page.screenshot(path=str(Path(SHOTS) / f"{name}.png"), full_page=False)
 
 
+def seed_synthetic_logos(c) -> None:
+    """For documentation screenshots only: simple generated marks for the simulated companies (the simulated portal
+    publishes none, so the app would show initials), stored the way the logo cache stores real ones."""
+    from PIL import Image, ImageDraw
+
+    from internpilot.logos import LogoInfo, LogoStore, company_key
+    st = LogoStore(c.settings.data_path / "logos")
+    marks = {"Acme Robotics": ("#ff5a1f", "tri"), "Nimbus AI": ("#5b5bf0", "dot"), "Guarded Systems": ("#0f766e", "bar"),
+             "Megacorp": ("#111111", "ring"), "Siliconix": ("#e11d48", "tri"), "Wobbly Cloud": ("#0ea5e9", "dot")}
+    for name, (color, kind) in marks.items():
+        im = Image.new("RGBA", (128, 128), color)
+        d = ImageDraw.Draw(im)
+        if kind == "tri":
+            d.polygon([(64, 30), (100, 96), (28, 96)], fill="white")
+        elif kind == "dot":
+            d.ellipse([36, 36, 92, 92], fill="white")
+        elif kind == "bar":
+            d.rectangle([30, 54, 98, 74], fill="white")
+        else:
+            d.ellipse([34, 34, 94, 94], outline="white", width=10)
+        key = company_key(name)
+        im.save(st.root / f"{key}.png")
+        st.index[key] = LogoInfo(key=key, ok=True, name=name, file=f"{key}.png", source="synthetic", width=128,
+                                 height=128, tile="none")
+    st._save()
+
+
 def nav(page: Page):
     return page.get_by_role("navigation", name="Main")
 
@@ -75,6 +102,8 @@ def test_dashboard_drives_a_dry_run_end_to_end(container):
     c.supervisor.set_mode("paused")
     agent = threading.Thread(target=c.supervisor.run_forever, name="agent", daemon=True)
     agent.start()
+    if SHOTS:
+        seed_synthetic_logos(c)
     dash = LiveDashboard(c, poll_s=0.25)
     errors: list[str] = []
     try:

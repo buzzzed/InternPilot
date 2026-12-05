@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>InternPilot</title>
+  <link rel="stylesheet" href="panel.css" />
+</head>
+<body>
+  <header class="top">
+    <span class="wordmark" aria-label="InternPilot">
+      <svg width="18" height="18" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M28 4 4 15.6l11.2 3Z" fill="currentColor" />
+        <path d="M28 4 17.2 20.4 14.6 28Z" fill="currentColor" opacity="0.62" />
+      </svg>
+      <span>Intern<span class="dim">Pilot</span></span>
+    </span>
+    <span class="top-right">
+      <span id="status" class="status off" role="status"><i></i><span>Connecting…</span></span>
+      <button id="open-dashboard" class="icon" title="Open the dashboard" aria-label="Open the dashboard">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg>
+      </button>
+    </span>
+  </header>
+
+  <section id="posting" class="posting" hidden aria-live="polite">
+    <div class="posting-text">
+      <div class="posting-title" id="posting-title">Employer posting</div>
+      <div class="posting-sub" id="posting-sub"></div>
+    </div>
+    <button id="posting-add" class="secondary">Add to InternPilot</button>
+  </section>
+
+  <section class="intro">
+    <h1>Explore</h1>
+    <p id="count" class="dim">Internships matched to your profile</p>
+  </section>
+
+  <section class="controls">
+    <div class="seg" role="tablist" aria-label="Which internships">
+      <button role="tab" id="view-open" aria-selected="true">Not applied</button>
+      <button role="tab" id="view-eligible" aria-selected="false">All eligible</button>
+    </div>
+    <label class="search">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="q" type="search" placeholder="Search company or role" aria-label="Search" autocomplete="off" />
+    </label>
+  </section>
+
+  <div class="list-head">
+    <label class="check-all"><input type="checkbox" id="select-all" aria-label="Select all shown" /><span class="label">Internship</span></label>
+    <span class="label">Match</span>
+  </div>
+  <main id="list" class="list" aria-label="Internships"></main>
+
+  <p id="notice" class="notice" role="status" hidden></p>
+
+  <footer class="bottom">
+    <div id="progress" class="progress" hidden>
+      <div class="progress-row"><span id="progress-text"></span><span id="progress-n" class="dim"></span></div>
+      <div class="bar"><div id="progress-bar"></div></div>
+    </div>
+    <div id="actions" class="actions">
+      <button id="apply-selected" class="secondary" disabled>Apply selected</button>
+      <button id="apply-all" class="primary" disabled>Apply all</button>
+    </div>
+    <div id="confirm" class="confirm" hidden>
+      <div class="confirm-text"><strong id="confirm-title"></strong><span id="confirm-sub" class="dim"></span></div>
+      <div class="actions">
+        <button id="confirm-cancel" class="secondary">Cancel</button>
+        <button id="confirm-go" class="primary">Queue</button>
+      </div>
+    </div>
+  </footer>
+  <script type="module" src="panel.js"></script>
+</body>
+</html>

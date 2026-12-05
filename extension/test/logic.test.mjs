@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { badge, diff, pathFor, progressText, statusText } from "../dist/logic.js";
+import { badge, diff, initials, pathFor, PICKABLE, postingFromUrl, progressText, queuedText, statusLabel, statusText } from "../dist/logic.js";
 
 const base = () => ({
   agent_alive: true, mode: "running", activity: "idle", live: false, dry_run: true, available: 12,
@@ -62,4 +62,31 @@ test("status and progress read plainly", () => {
   assert.equal(progressText({ ...base(), batch: { ...base().batch, total: 5, done: 2, active: 3 } }), "Applying · 2 of 5 done");
   assert.equal(progressText({ ...base(), activity: "discovering" }), "Looking for internships…");
   assert.equal(progressText(base()), "Idle");
+});
+
+test("side panel offers Add only on employer postings the backend can import", () => {
+  assert.deepEqual(postingFromUrl("https://job-boards.greenhouse.io/acme/jobs/4242?gh_src=runway"), { ats: "greenhouse", supported: true });
+  assert.deepEqual(postingFromUrl("https://boards.greenhouse.io/embed/job_app?for=acme&token=4242"), { ats: "greenhouse", supported: true });
+  assert.deepEqual(postingFromUrl("https://jobs.lever.co/acme/0f1e-22/apply"), { ats: "lever", supported: true });
+  assert.deepEqual(postingFromUrl("https://jobs.ashbyhq.com/acme/9a8b-77"), { ats: "ashby", supported: true });
+  assert.deepEqual(postingFromUrl("https://acme.wd5.myworkdayjobs.com/careers/job/x"), { ats: "workday", supported: false });
+  for (const u of [undefined, "", "not a url", "https://app.joinrunway.io/jobs/1", "https://job-boards.greenhouse.io/acme",
+    "https://jobs.lever.co/acme", "javascript:alert(1)", "chrome://extensions"]) {
+    assert.equal(postingFromUrl(u), null, String(u));
+  }
+});
+
+test("initials, status words and the queued message", () => {
+  assert.equal(initials("Palantir Technologies"), "PT");
+  assert.equal(initials("anduril"), "An");
+  assert.equal(initials(""), "?");
+  assert.equal(statusLabel("dry_run_ok").label, "Filled · not submitted");
+  assert.notEqual(statusLabel("dry_run_ok").tone, statusLabel("submitted").tone);
+  assert.equal(statusLabel("something_new").label, "something new");
+  assert.ok(PICKABLE.has("queued_review") && !PICKABLE.has("submitted") && !PICKABLE.has("needs_input"));
+  assert.equal(queuedText({ count: 3, excluded: {}, agent_alive: true, live: false }), "Queued 3 applications · dry run: forms are filled, never submitted");
+  assert.equal(queuedText({ count: 1, excluded: {}, agent_alive: false, live: true }), "Queued 1 application · start the agent to begin");
+  assert.equal(queuedText({ count: 0, excluded: { submitted: 2 }, agent_alive: true, live: false }), "Nothing to queue: 2 already applied to or waiting on you");
+  assert.equal(queuedText({ count: 7, already_queued: 2, excluded: {}, agent_alive: true, live: true }), "Queued 5 applications");
+  assert.equal(queuedText({ count: 2, already_queued: 2, excluded: {}, agent_alive: true, live: true }), "Already queued");
 });

@@ -132,3 +132,79 @@ export function statusText(s: Summary | null): { label: string; tone: "good" | "
   if (s.mode === "paused") return { label: "Paused", tone: "warn" };
   return { label: s.live ? "Running · live" : "Running · dry run", tone: "good" };
 }
+
+// ------------------------------------------------------------------ side panel
+
+export interface PanelJob {
+  id: string;
+  company: string;
+  title: string;
+  location: string | null;
+  score: number | null;
+  status: string;
+  ats: string | null;
+  posted_at: string | null;
+  priority: boolean | null;
+}
+
+export interface CompanyInfo { key: string; name: string; logo: string | null; tile: "none" | "light" | "dark" | null }
+
+export type Posting = { ats: "greenhouse" | "lever" | "ashby"; supported: true } | { ats: "workday"; supported: false };
+
+/** Is this tab an employer posting the backend can add from its public board? Mirrors parse_posting on the server
+ * (internpilot/dashboard/imports.py), which has the final say. */
+export function postingFromUrl(raw: string | undefined): Posting | null {
+  if (!raw) return null;
+  let u: URL;
+  try { u = new URL(raw); } catch { return null; }
+  if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+  const host = u.hostname.toLowerCase();
+  const parts = u.pathname.split("/").filter(Boolean);
+  if (host.endsWith("greenhouse.io")) {
+    if (parts.length >= 3 && parts[1] === "jobs" && /^\d+$/.test(parts[2]!)) return { ats: "greenhouse", supported: true };
+    if (u.searchParams.get("for") && (u.searchParams.get("token") || u.searchParams.get("gh_jid"))) return { ats: "greenhouse", supported: true };
+    return null;
+  }
+  if (/^jobs(\.eu)?\.lever\.co$/.test(host) && parts.length >= 2) return { ats: "lever", supported: true };
+  if (host === "jobs.ashbyhq.com" && parts.length >= 2) return { ats: "ashby", supported: true };
+  if (/myworkday(jobs|site)\.com$/.test(host)) return { ats: "workday", supported: false };
+  return null;
+}
+
+export const ATS_NAME: Record<string, string> = { greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby", workday: "Workday" };
+
+export function initials(name: string): string {
+  const words = name.replace(/[,(].*$/, "").split(/[\s\-_.]+/).filter((w) => /[a-z0-9]/i.test(w));
+  if (!words.length) return "?";
+  if (words.length === 1) return words[0]!.slice(0, 2).replace(/^./, (c) => c.toUpperCase());
+  return (words[0]![0]! + words[1]![0]!).toUpperCase();
+}
+
+const STATUS: Record<string, { label: string; tone: "neutral" | "accent" | "good" | "info" | "warn" | "bad" | "muted" }> = {
+  queued_review: { label: "Not applied", tone: "neutral" },
+  queued_auto: { label: "Queued", tone: "accent" },
+  applying: { label: "Applying", tone: "accent" },
+  retry_scheduled: { label: "Retrying", tone: "accent" },
+  dry_run_ok: { label: "Filled · not submitted", tone: "info" },
+  submitted: { label: "Submitted", tone: "good" },
+  needs_input: { label: "Needs you", tone: "warn" },
+  needs_human: { label: "Needs you", tone: "warn" },
+  needs_login: { label: "Sign-in needed", tone: "warn" },
+  submit_uncertain: { label: "Unconfirmed", tone: "warn" },
+  failed: { label: "Failed", tone: "bad" },
+};
+
+/** Same words as the dashboard (web/src/lib/status.ts): "filled" never reads as "submitted". */
+export const statusLabel = (s: string) => STATUS[s] ?? { label: s.replace(/_/g, " "), tone: "muted" as const };
+
+/** What Apply Selected can act on (mirrors APPLY_PICKED on the server, which decides). */
+export const PICKABLE = new Set(["queued_review", "skipped", "rejected", "failed", "dry_run_ok", "new"]);
+
+export function queuedText(r: { count: number; already_queued?: number; excluded: Record<string, number>; agent_alive: boolean; live: boolean }): string {
+  const left = Object.values(r.excluded).reduce((a, b) => a + b, 0);
+  const count = r.count - (r.already_queued ?? 0); // ones queued earlier are not news
+  if (!count) return r.count ? "Already queued" : left ? `Nothing to queue: ${left} already applied to or waiting on you` : "Nothing to queue";
+  const s = `Queued ${count} application${count === 1 ? "" : "s"}`;
+  const how = r.live ? "" : " · dry run: forms are filled, never submitted";
+  return s + how + (r.agent_alive ? "" : " · start the agent to begin");
+}

@@ -19,11 +19,11 @@ function NavItem({ to, label, count }: { to: string; label: string; count?: numb
   return (
     <NavLink to={to} end={to === "/"}
       className={({ isActive }) => cx(
-        "flex h-7 items-center gap-1.5 rounded-[5px] px-2.5 text-[12.5px] transition-colors",
-        isActive ? "bg-hover text-ink" : "text-ink-3 hover:text-ink",
+        "flex h-8 items-center gap-1.5 rounded-[8px] px-3 text-[13px] transition-colors duration-150",
+        isActive ? "bg-white/[0.08] text-ink" : "text-ink-2 hover:text-ink",
       )}>
       {label}
-      {count ? <span className="num rounded-[4px] bg-warn/15 px-1 text-[10.5px] font-medium leading-4 text-warn">{count}</span> : null}
+      {count ? <span className="num rounded-full bg-warn/15 px-1.5 text-[10.5px] font-medium leading-4 text-warn">{count}</span> : null}
     </NavLink>
   );
 }
@@ -55,7 +55,7 @@ function AgentMenu() {
   const tone = !alive ? "muted" : mode === "running" ? "good" : mode === "paused" ? "warn" : "bad";
   return (
     <Popover label="Agent" trigger={(open) => (
-      <span className={cx("flex h-7 items-center gap-1.5 rounded-[5px] px-2 text-[12px] transition-colors", open ? "bg-hover text-ink" : "text-ink-2 hover:bg-hover hover:text-ink")}>
+      <span className={cx("flex h-8 items-center gap-1.5 rounded-[8px] px-2.5 text-[12.5px] transition-colors", open ? "bg-white/[0.08] text-ink" : "text-ink-2 hover:bg-white/[0.06] hover:text-ink")}>
         <Dot tone={tone} />
         <span data-testid="agent-state">{label}</span>
         <Icon.ChevronDown size={12} className="text-ink-3" />
@@ -73,9 +73,9 @@ function AgentMenu() {
             : <MenuItem onClick={() => { control.mutate("resume"); close(); }} disabled={control.isPending}><Icon.Play /> Resume</MenuItem>}
           {confirm ? (
             <div className="flex items-center gap-1 px-1 py-1">
-              <button className="h-7 flex-1 rounded-[4px] bg-bad/15 text-[12px] font-medium text-bad-ink hover:bg-bad/25"
+              <button className="h-7 flex-1 rounded-[6px] bg-bad/15 text-[12px] font-medium text-bad-ink hover:bg-bad/25"
                 onClick={() => { control.mutate("emergency_stop"); setConfirm(false); close(); }}>Confirm stop</button>
-              <button className="h-7 rounded-[4px] px-2 text-[12px] text-ink-2 hover:bg-hover" onClick={() => setConfirm(false)}>Cancel</button>
+              <button className="h-7 rounded-[6px] px-2 text-[12px] text-ink-2 hover:bg-hover" onClick={() => setConfirm(false)}>Cancel</button>
             </div>
           ) : (
             <MenuItem danger onClick={() => setConfirm(true)}><Icon.Stop /> Emergency stop</MenuItem>
@@ -119,7 +119,7 @@ function BatchProgress() {
   const waiting = !done && (!b.agent_alive || b.mode !== "running");
   return (
     <Popover label="Application progress" trigger={(open) => (
-      <span data-testid="batch-progress" className={cx("flex h-7 items-center gap-1.5 rounded-[5px] px-2 text-[12px] transition-colors", open ? "bg-hover" : "hover:bg-hover")}>
+      <span data-testid="batch-progress" className={cx("flex h-8 items-center gap-1.5 rounded-[8px] px-2.5 text-[12.5px] transition-colors", open ? "bg-white/[0.08]" : "hover:bg-white/[0.06]")}>
         {done ? <Icon.Check size={13} className="text-good-ink" /> : waiting ? <Icon.Pause size={13} className="text-warn" /> : <Ring value={b.done} total={b.total} />}
         <span className="num text-ink-2"><span className="text-ink">{b.done}</span> / {b.total}</span>
       </span>
@@ -140,10 +140,10 @@ function BatchProgress() {
           {b.other > 0 && <BatchRow label="Skipped (closed or duplicate)" n={b.other} tone="muted" />}
           <div className="my-1 h-px bg-line" />
           <div className="flex gap-1">
-            {b.needs_you > 0 && <Link to="/attention" onClick={close} className="flex h-7 flex-1 items-center justify-center rounded-[4px] text-[12px] text-ink hover:bg-hover">Resolve</Link>}
-            <Link to="/applications" onClick={close} className="flex h-7 flex-1 items-center justify-center rounded-[4px] text-[12px] text-ink hover:bg-hover">View applications</Link>
+            {b.needs_you > 0 && <Link to="/attention" onClick={close} className="flex h-7 flex-1 items-center justify-center rounded-[6px] text-[12px] text-ink hover:bg-hover">Resolve</Link>}
+            <Link to="/applications" onClick={close} className="flex h-7 flex-1 items-center justify-center rounded-[6px] text-[12px] text-ink hover:bg-hover">View applications</Link>
             {done && (
-              <button className="flex h-7 items-center rounded-[4px] px-2 text-[12px] text-ink-3 hover:bg-hover hover:text-ink"
+              <button className="flex h-7 items-center rounded-[6px] px-2 text-[12px] text-ink-3 hover:bg-hover hover:text-ink"
                 onClick={() => { const k = b.started ?? ""; localStorage.setItem(DISMISS_KEY, k); setDismissed(k); close(); }}>Dismiss</button>
             )}
           </div>
@@ -157,11 +157,11 @@ function ModeChip() {
   const ov = useOverview();
   if (!ov.data) return null;
   return ov.data.live_submissions ? (
-    <span className="flex h-6 items-center gap-1.5 rounded-[4px] border border-bad/40 px-1.5 text-[11px] font-medium text-bad-ink" title="Real applications are submitted">
+    <span className="flex h-7 items-center gap-1.5 rounded-full border border-bad/40 px-2.5 text-[11.5px] font-medium text-bad-ink" title="Real applications are submitted">
       <Dot tone="bad" /> Live
     </span>
   ) : (
-    <Link to="/settings" className="flex h-6 items-center gap-1.5 rounded-[4px] border border-line-strong px-1.5 text-[11px] text-ink-2 hover:text-ink" title="Forms are filled but never submitted. Change in Settings.">
+    <Link to="/settings" className="flex h-7 items-center gap-1.5 rounded-full border border-line-strong px-2.5 text-[11.5px] text-ink-2 transition-colors hover:text-ink" title="Forms are filled but never submitted. Change in Settings.">
       Dry run
     </Link>
   );
@@ -171,8 +171,8 @@ export function App() {
   const a = useAttention();
   return (
     <div className="flex h-full flex-col">
-      <header className="relative z-30 flex h-12 shrink-0 items-center gap-6 border-b border-line bg-canvas px-4">
-        <Link to="/" className="shrink-0 rounded-[4px]"><Wordmark /></Link>
+      <header className="relative z-30 flex h-14 shrink-0 items-center gap-8 border-b border-line bg-canvas/90 px-6 backdrop-blur">
+        <Link to="/" className="shrink-0 rounded-[6px]"><Wordmark /></Link>
         <nav aria-label="Main" className="flex items-center gap-0.5">
           <NavItem to="/" label="Explore" />
           <NavItem to="/attention" label="Needs Attention" count={attentionCount(a.data?.counts)} />
@@ -183,7 +183,7 @@ export function App() {
           <ModeChip />
           <AgentMenu />
           <NavLink to="/settings" aria-label="Settings" title="Settings"
-            className={({ isActive }) => cx("flex size-7 items-center justify-center rounded-[5px] transition-colors", isActive ? "bg-hover text-ink" : "text-ink-3 hover:bg-hover hover:text-ink")}>
+            className={({ isActive }) => cx("flex size-8 items-center justify-center rounded-[8px] transition-colors", isActive ? "bg-white/[0.08] text-ink" : "text-ink-2 hover:bg-white/[0.06] hover:text-ink")}>
             <Icon.Gear size={15} />
           </NavLink>
         </div>

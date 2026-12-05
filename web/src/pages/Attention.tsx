@@ -4,7 +4,8 @@ import { ApiError } from "../api/client";
 import { useAnswer, useAttention, useJobAction } from "../api/queries";
 import type { AttentionJob, QuestionGroup } from "../api/types";
 import * as Icon from "../components/icons";
-import { EmptyState } from "../components/kit";
+import { CompanyLogo, useCompanyName } from "../components/CompanyLogo";
+import { EmptyState, PageHeader } from "../components/kit";
 import { Button, cx, ErrorState, Loading } from "../components/ui";
 import { attentionCount } from "../lib/status";
 
@@ -22,30 +23,43 @@ const REASON: Record<string, { tag: string; help: string }> = {
 function Section({ title, count, children }: { title: string; count: number; children: ReactNode }) {
   if (!count) return null;
   return (
-    <section className="mb-6">
-      <h2 className="mb-1 flex items-center gap-2 px-1 text-[11.5px] font-medium uppercase tracking-wide text-ink-3">
-        {title}<span className="num normal-case tracking-normal">{count}</span>
-      </h2>
-      <div className="divide-y divide-line overflow-hidden rounded-md border border-line bg-panel">{children}</div>
+    <section className="mb-8 animate-rise">
+      <h2 className="label mb-2 flex items-center gap-2">{title}<span className="num">{count}</span></h2>
+      <div className="divide-y divide-line overflow-hidden rounded-[12px] border border-line bg-white/[0.015]">{children}</div>
     </section>
   );
 }
 
-function Item({ id, icon, title, sub, help, children, error }: {
-  id: string; icon: ReactNode; title: string; sub?: string; help: ReactNode; children: ReactNode; error?: unknown;
+/** Logo, role and company, with the kind of problem as a small glyph on the logo's corner. */
+function Who({ company, title, icon }: { company: string; title: string; icon: ReactNode }) {
+  const name = useCompanyName(company);
+  return (
+    <div className="flex min-w-0 items-center gap-3">
+      <span className="relative shrink-0">
+        <CompanyLogo company={company} size={40} />
+        <span className="absolute -bottom-1 -right-1 flex size-[18px] items-center justify-center rounded-full bg-[#1a1a1a] text-ink-2 shadow-[0_0_0_2px_var(--color-canvas)] [&_svg]:size-[11px]">{icon}</span>
+      </span>
+      <div className="min-w-0">
+        <div className="truncate text-[13.5px] font-medium tracking-[-0.01em] text-ink">{title}</div>
+        <div className="truncate text-[12.5px] text-ink-2">{name}</div>
+      </div>
+    </div>
+  );
+}
+
+function Item({ id, icon, company, title, help, children, error }: {
+  id: string; icon: ReactNode; company: string; title: string; help: ReactNode; children: ReactNode; error?: unknown;
 }) {
   return (
-    <div data-job={id} className="flex gap-3 px-3 py-3">
-      <div className="mt-0.5 text-ink-3">{icon}</div>
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-baseline gap-x-2">
-          <span className="text-[13px] font-medium text-ink">{title}</span>
-          {sub && <span className="truncate text-[12px] text-ink-3">{sub}</span>}
-        </div>
-        <div className="mt-0.5 text-[12.5px] leading-relaxed text-ink-2">{help}</div>
+    <div data-job={id} className="px-4 py-4 transition-colors duration-500">
+      <div className="flex items-center justify-between gap-4">
+        <Who company={company} title={title} icon={icon} />
+        <div className="flex shrink-0 items-center gap-1.5">{children}</div>
+      </div>
+      <div className="min-w-0 pl-[52px]">
+        <div className="mt-2 text-[13px] leading-relaxed text-ink-2">{help}</div>
         {error ? <div className="mt-2"><ErrorState error={error instanceof ApiError ? error.message : error} /></div> : null}
       </div>
-      <div className="flex shrink-0 items-start gap-1.5">{children}</div>
     </div>
   );
 }
@@ -70,8 +84,8 @@ function JobItem({ j, kind }: { j: AttentionJob; kind: "authentication" | "verif
   };
   const icon = { authentication: <Icon.Key />, verification: <Icon.Shield />, uncertain: <Icon.Help />, failed: <Icon.Alert /> }[kind];
   return (
-    <Item id={j.id} icon={icon} title={j.company} sub={j.title} error={act.error}
-      help={<>{help[kind]}{opened && kind !== "uncertain" && <span className="mt-1 block text-[12px] text-accent-ink">A browser window opens on this Mac within a few seconds.</span>}
+    <Item id={j.id} icon={icon} company={j.company} title={j.title} error={act.error}
+      help={<>{help[kind]}{opened && kind !== "uncertain" && <span className="mt-1 block text-[12.5px] text-ink">A browser window opens on this Mac within a few seconds.</span>}
         {shots.length > 0 && <span className="mt-1 flex gap-3 text-[12px]">{shots.map((u, i) => <a key={u} href={u} target="_blank" rel="noreferrer" className="text-ink-3 underline-offset-2 hover:text-ink hover:underline">Screenshot {i + 1}</a>)}</span>}</>}>
       {kind === "uncertain" ? (
         <>
@@ -99,15 +113,15 @@ function QuestionField({ q }: { q: Q }) {
   const answer = useAnswer();
   const r = REASON[q.reason] ?? REASON.unknown!;
   const submit = () => v.trim() && answer.mutate({ id: q.id, answer: v.trim() });
-  const field = "h-7 min-w-0 flex-1 rounded-[5px] border border-line-strong bg-canvas px-2 text-[12.5px] text-ink outline-none transition-colors placeholder:text-ink-3 hover:border-[#38383d] focus:border-accent/60";
+  const field = "h-8 min-w-0 flex-1 rounded-[8px] border border-transparent bg-white/[0.05] px-2.5 text-[13px] text-ink outline-none transition-colors placeholder:text-ink-3 hover:bg-white/[0.08] focus:border-line-strong";
   return (
-    <div className="py-2.5 first:pt-1 last:pb-0">
+    <div className="py-3 first:pt-2 last:pb-0">
       <div className="flex items-start justify-between gap-3">
-        <label htmlFor={`q${q.id}`} className="text-[12.5px] text-ink">{q.question}</label>
-        <span className={cx("shrink-0 rounded-[4px] border px-1.5 text-[10.5px] leading-[18px]",
+        <label htmlFor={`q${q.id}`} className="text-[13px] text-ink">{q.question}</label>
+        <span className={cx("shrink-0 rounded-full border px-2 text-[10.5px] leading-[18px]",
           q.sensitive ? "border-warn/40 text-warn" : "border-line-strong text-ink-3")}>{r.tag}</span>
       </div>
-      <p className="mb-1.5 mt-0.5 text-[11.5px] text-ink-3">{r.help}</p>
+      <p className="mb-2 mt-0.5 text-[12px] text-ink-3">{r.help}</p>
       <div className="flex gap-2">
         {q.options.length ? (
           <select id={`q${q.id}`} aria-label={q.question} value={v} onChange={(e) => setV(e.target.value)} className={field}>
@@ -127,17 +141,13 @@ function QuestionField({ q }: { q: Q }) {
 
 function QuestionItem({ g }: { g: QuestionGroup }) {
   return (
-    <div data-job={g.job_id} className="flex gap-3 px-3 py-3">
-      <div className="mt-0.5 text-ink-3"><Icon.Message /></div>
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-baseline gap-x-2">
-          <span className="text-[13px] font-medium text-ink">{g.company}</span>
-          <span className="truncate text-[12px] text-ink-3">{g.title}</span>
-        </div>
-        <div className="mt-0.5 text-[12.5px] text-ink-2">
+    <div data-job={g.job_id} className="px-4 py-4 transition-colors duration-500">
+      <Who company={g.company} title={g.title} icon={<Icon.Message />} />
+      <div className="min-w-0 pl-[52px]">
+        <div className="mt-2 text-[13px] text-ink-2">
           {g.questions.length === 1 ? "One question" : `${g.questions.length} questions`} only you can answer. The application resumes by itself once the last one is saved.
         </div>
-        <div className="mt-1 divide-y divide-line/70">{g.questions.map((q) => <QuestionField key={q.id} q={q} />)}</div>
+        <div className="mt-1 divide-y divide-line">{g.questions.map((q) => <QuestionField key={q.id} q={q} />)}</div>
       </div>
     </div>
   );
@@ -152,8 +162,8 @@ function useFocusJob(ready: boolean) {
     const el = document.querySelector<HTMLElement>(`[data-job="${CSS.escape(job)}"]`);
     if (!el) return;
     el.scrollIntoView?.({ block: "center" });
-    el.classList.add("bg-accent/10");
-    const t = setTimeout(() => el.classList.remove("bg-accent/10"), 2500);
+    el.classList.add("bg-white/[0.06]");
+    const t = setTimeout(() => el.classList.remove("bg-white/[0.06]"), 2500);
     return () => clearTimeout(t);
   }, [ready, job]);
 }
@@ -161,24 +171,23 @@ function useFocusJob(ready: boolean) {
 export default function Attention() {
   const a = useAttention();
   useFocusJob(Boolean(a.data));
-  if (a.isLoading) return <div className="mx-auto max-w-3xl p-6"><Loading rows={6} /></div>;
-  if (a.error) return <div className="mx-auto max-w-3xl p-6"><ErrorState error={a.error} /></div>;
+  if (a.isLoading) return <div className="mx-auto max-w-3xl p-8"><Loading rows={6} /></div>;
+  if (a.error) return <div className="mx-auto max-w-3xl p-8"><ErrorState error={a.error} /></div>;
   const d = a.data!;
   const total = attentionCount(d.counts);
   if (!total) {
     return <EmptyState title="You're all caught up." icon={<Icon.Check size={20} />}>Nothing needs you right now. Applications keep running in the background.</EmptyState>;
   }
   return (
-    <div className="mx-auto max-w-3xl px-6 py-6">
-      <div className="mb-5">
-        <h1 className="text-[14px] font-semibold tracking-[-0.01em]">Needs Attention</h1>
-        <p className="mt-0.5 text-[12.5px] text-ink-3">{total} item{total === 1 ? "" : "s"} waiting on you. Everything else keeps running.</p>
-      </div>
+    <div className="mx-auto max-w-3xl pb-10">
+      <PageHeader title="Needs Attention" sub={`${total} item${total === 1 ? "" : "s"} waiting on you. Everything else keeps running.`} />
+      <div className="px-8">
       <Section title="Sign in" count={d.authentication.length}>{d.authentication.map((j) => <JobItem key={j.id} j={j} kind="authentication" />)}</Section>
       <Section title="Verification" count={d.verification.length}>{d.verification.map((j) => <JobItem key={j.id} j={j} kind="verification" />)}</Section>
       <Section title="Questions" count={d.questions.length}>{d.questions.map((g) => <QuestionItem key={g.job_id} g={g} />)}</Section>
       <Section title="Unconfirmed submissions" count={d.uncertain.length}>{d.uncertain.map((j) => <JobItem key={j.id} j={j} kind="uncertain" />)}</Section>
       <Section title="Failed" count={d.failed.length}>{d.failed.map((j) => <JobItem key={j.id} j={j} kind="failed" />)}</Section>
+      </div>
     </div>
   );
 }

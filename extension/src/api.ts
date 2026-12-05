@@ -1,7 +1,7 @@
 // The connection to the local backend. The native messaging host (registered by scripts/install.sh) tells the
 // extension where the backend listens and the token to send; Chrome lets only this extension start that host.
 // The token is kept in chrome.storage.session: memory only, never written to disk by the extension.
-import type { Summary } from "./logic.js";
+import type { CompanyInfo, PanelJob, Summary } from "./logic.js";
 
 export const HOST = "com.internpilot.host";
 
@@ -80,4 +80,42 @@ export async function openDashboard(path = "/"): Promise<void> {
   } else {
     await chrome.tabs.create({ url });
   }
+}
+
+// ------------------------------------------------------------------ side panel
+
+export interface JobsPage { total: number; items: PanelJob[]; live: boolean; mode: string; agent_alive: boolean }
+export interface ApplyResult { count: number; already_queued: number; excluded: Record<string, number>; live: boolean; mode: string; agent_alive: boolean }
+
+export const getJobs = (view: "open" | "eligible", q = "") =>
+  call<JobsPage>(`/api/ext/jobs?view=${view}${q ? `&q=${encodeURIComponent(q)}` : ""}`);
+
+export const applyJobs = (body: { ids: string[] } | { all: true }, preview = false) =>
+  call<ApplyResult>("/api/ext/apply", { method: "POST", body: JSON.stringify({ ...body, preview }) });
+
+export const importPosting = (url: string) =>
+  call<{ added: boolean; job: { id: string; company: string; title: string; status: string; score: number | null } }>(
+    "/api/ext/import", { method: "POST", body: JSON.stringify({ url }) });
+
+export const getLogos = () => call<{ companies: Record<string, CompanyInfo>; pending: number }>("/api/logos");
+
+/** A logo image as an object URL. It is fetched with the token (an <img> could not send it) and kept for the
+ * panel's lifetime; null when it cannot be loaded, so the caller shows initials. */
+const logoCache = new Map<string, Promise<string | null>>();
+export function logoUrl(path: string): Promise<string | null> {
+  let p = logoCache.get(path);
+  if (!p) {
+    p = (async () => {
+      try {
+        const c = await conn();
+        const res = await fetch(c.base + path, { headers: { Authorization: `Bearer ${c.token}` } });
+        if (!res.ok || res.headers.get("content-type") !== "image/png") return null;
+        return URL.createObjectURL(await res.blob());
+      } catch {
+        return null;
+      }
+    })();
+    logoCache.set(path, p);
+  }
+  return p;
 }

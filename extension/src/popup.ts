@@ -76,6 +76,12 @@ async function act(fn: () => Promise<unknown>): Promise<void> {
 }
 
 $("open").addEventListener("click", () => void openDashboard("/").then(() => window.close()));
+// Must run inside the click (a user gesture), so no await before it.
+$("panel").addEventListener("click", () => {
+  chrome.sidePanel.open({ windowId: chrome.windows.WINDOW_ID_CURRENT })
+    .then(() => window.close())
+    .catch((e: unknown) => message(e instanceof Error ? e.message : String(e)));
+});
 $("available").addEventListener("click", () => void openDashboard("/").then(() => window.close()));
 $("attention").addEventListener("click", () => void openDashboard("/attention").then(() => window.close()));
 $("discover").addEventListener("click", () => void act(() => control("discover")));

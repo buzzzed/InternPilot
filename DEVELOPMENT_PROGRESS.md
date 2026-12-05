@@ -818,6 +818,62 @@ host pointed at that instance:
 $2.34 in total: written answers $1.44 (56 calls, Opus), evaluation runs $0.52, eligibility review $0.37 (an early
 burst on Opus before routing; now Haiku) plus $0.01 on Haiku.
 
+## Premium redesign, company logos and Chrome side panel (2026-12-05)
+
+Spec: a Framer-inspired (not copied) look with InternPilot's own identity, authentic company logos everywhere,
+a Chrome side panel that works next to a logged-in job site, and still only three sections.
+
+### What changed
+- **Look.** Canvas #0C0C0C, off-white ink (#F2F1EE) with 60 % / 40 % secondary inks, hairline borders, 8 px
+  monochrome buttons (solid off-white primary, 8 % white secondary), uppercase mono column labels, large tight
+  page headings (28 px, −0.04 em), 64 px list rows, softer transitions. The blue accent is gone: "accent" is now
+  off-white; colour is left to company logos and status dots. Three sections are unchanged; technical pages stay
+  under Settings.
+- **Company logos** (`internpilot/logos.py`, `GET /api/logos`, `GET /api/logos/<key>.png`, one `CompanyLogo`
+  component). Employer-controlled sources only: the job board the posting came from (Lever and Ashby posting
+  pages, Greenhouse board logos) or the square icon of a website the employer named. Never a guessed domain.
+  HTTPS and public addresses only (each redirect hop checked), 2 MB cap, decoded and re-encoded as PNG, ≥ 48 px,
+  cached with failures (retried after 7 days, refreshed after 30). Wide or transparent marks get a light or dark
+  tile. Initials until a logo has loaded or when there is none. Postings without an https board link (local
+  fixtures, simulated portals) never trigger a fetch. Board display names replace slug-style company names.
+- **Side panel** (`extension/static/panel.html`, `src/panel.ts`): matched internships with logos, scores and
+  statuses, *Not applied* / *All eligible*, search, select, **Apply selected**, **Apply all** (count shown and
+  confirmed; already-queued ones are not counted again). New narrow endpoints: `GET /api/ext/jobs`,
+  `POST /api/ext/apply` (calls the dashboard's own apply path), `POST /api/ext/import`.
+- **Add to InternPilot** (`internpilot/dashboard/imports.py`): when the active tab is a Greenhouse, Lever or
+  Ashby posting, the backend reads it from the employer's public board API, sanitises, de-duplicates and scores
+  it. Nothing is applied. Workday is recognised and refused with a reason (account required, no public API).
+- **Runway.** Its Terms (§2.3) forbid access other than through its interface and any robot, scraper or other
+  automated means, and there is no API or extension program. So nothing reads Runway pages or cookies, and
+  `RunwaySource` stays disabled. The panel works beside it: the user clicks Runway's own Apply link and adds the
+  employer posting from public data.
+- **Permissions.** Added `sidePanel` and host access to the Greenhouse, Lever and Ashby job-board hosts (only so
+  the panel can see the active tab is a posting). Still no content scripts, `scripting`, `tabs` or `cookies`.
+  `test_manifest_asks_only_for_what_it_uses` pins this.
+
+### Measured
+- Logo resolution on the real database (read-only copy): 21 of 25 companies resolved in 13.7 s; 2 publish no
+  logo (initials), 2 failed to fetch (initials).
+- Side panel flow on a copy of the real data (dry run, no agent running): selecting 2 rows and Apply selected
+  moved exactly those 2 jobs to `queued_auto`; Apply all showed "Queue 5", queued the 5 not-yet-queued jobs and
+  dropped the count to 0; search with no match shows the empty state. Add to InternPilot on a real Greenhouse
+  posting already in the database answered "already in InternPilot" (no second copy); a job-site URL was refused.
+
+### Verification
+- New tests: `tests/test_logos.py` (7: sources, tiles, refusals of tiny, SVG and non-image files, no guessed
+  domains, failure caching, private-host refusal, endpoints for dashboard and extension), 6 more in
+  `tests/test_extension.py` (side-panel list/apply rules, import, link parsing), `web/src/test/logo.test.tsx`
+  (initials, load, error fallback), 2 extension `node --test` cases (posting detection, status words, messages).
+- Full suite on exactly this commit's files (a clean checkout of the previous commit plus these changes):
+  **246 passed, 2 skipped** (SQLite; the headed assist test is deselected locally and runs in CI). Dashboard
+  33 Vitest tests, extension 8 `node --test` tests, Ruff and Mypy clean, generated event types current.
+- Screenshots reviewed at 2880×1800 on a copy of the real data (kept out of the repo: they show personal
+  details); `docs/screenshots/01–08` regenerated from the synthetic e2e run, with generated marks for the
+  simulated companies (the simulated portal publishes no logos).
+- Fixed while reviewing screenshots: the side panel's hidden posting card and confirm bar were shown because
+  `display` rules overrode `hidden`; dark logos vanished on the canvas (hairline ring added); Apply all counted
+  jobs that were already queued.
+
 ## Decisions (ADR log)
 - **ADR-024 Nothing is applied to unless the person chose it.** Scoring never queues by default
   (`matching.auto_queue: false`). Starting, restarting and Discover never create a batch. Autonomous queuing stays
