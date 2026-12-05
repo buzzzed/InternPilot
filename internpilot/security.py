@@ -87,7 +87,8 @@ def validate_generated_answer(answer: str, allowed_urls: list[str], allowed_emai
         digits = re.sub(r"\D", "", p)
         if len(digits) >= 10 and digits not in allowed_p:
             return False, "unexpected phone number"
-    if re.search(r"(?i)\b(as an ai|language model|i cannot|i can't help)\b", a):
+    # "No, I cannot complete a 6-month co-op" is an honest answer; refusals to help are not.
+    if re.search(r"(?i)\b(as an ai|language model|i (cannot|can't|am unable to) (help|assist|answer|provide|comply))\b", a):
         return False, "meta/AI language"
     if re.search(r"\[(redacted|insert|your)[^\]]*\]|\{\{|lorem ipsum", a, re.I):
         return False, "placeholder text"

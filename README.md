@@ -67,6 +67,8 @@ Code map:
 |---|---|
 | `internpilot/agents/discovery.py` | Discovery Agent |
 | `internpilot/agents/profile.py` | Profile Agent: profile schema, deterministic answers, KB, option matching |
+| `internpilot/agents/candidate.py` | Candidate knowledge base: every fact the agent may state, each with its source |
+| `internpilot/agents/resolver.py` | Question resolver: verified memory, GPA rules, validated LLM reasoning, reuse of your answers |
 | `internpilot/agents/matching.py` | Matching Agent: rubric, eligibility rules, LLM review |
 | `internpilot/agents/application.py` | Application Agent: per-portal state machine |
 | `internpilot/agents/responses.py` | Response Generation Agent |
@@ -271,6 +273,38 @@ current rates.
 `config.yaml`, `.env` and everything under `data/` (profile, resume, database, receipts, browser sessions)
 are git-ignored.
 
+### What the agent knows about you
+
+Every fact the agent may state is assembled into one knowledge base, each entry tagged with where it came
+from: `resume` (education, experience, projects and skills in `data/profile.yaml`, which mirror the resume),
+`profile` (contact details, work authorization, preferences), `user` (facts you stated that the resume does not
+cover) or `inferred` (a plain consequence of the others, such as "not currently employed" when every position
+has ended). Facts you state go in `data/candidate.yaml`:
+
+```yaml
+facts:
+  - topic: education.current.gpa
+    text: No GPA established yet at my current university (first semester).
+    source: user (2026-12-05)
+  - topic: languages.spoken
+    text: Speaks English only.
+    source: user (2026-12-05)
+hobbies: [Tennis, Soccer]
+```
+
+Each school is its own record, so a previous school's GPA is never reported as the current one. A readable copy
+of everything the agent believes is written to `data/candidate_kb.json` at startup.
+
+Form questions are resolved in this order, and the first truthful answer wins: an answer you verified (exact,
+then the same question in other words), profile rules, the GPA rules, your resume for skill questions, and
+finally Claude reasoning over the facts. Claude's answer is used only if it cites facts that exist, matches an
+option exactly, and contains no number that is not in your facts; salary, relatives, legal agreements,
+background checks, referrals and GPA are never given to it. Anything left goes to you once: when you answer,
+the same question on every other paused application is answered too, and the answer is reused later unless it
+is about one employer (an arbitration agreement, why you want to work there). Saved answers are listed, edited
+and removed under Profile → Verified answers. `GET /api/questionnaire` lists every open question merged across
+applications, and `python -m internpilot metrics` shows how each question was resolved.
+
 ### Database
 
 SQLite (`data/internpilot.db`) by default. For PostgreSQL, set `db_path` in `config.yaml` to a URL, or
@@ -332,6 +366,9 @@ application:
   writing *only* from a retrieved `<candidate>` block. Generated text is rejected if it contains URLs,
   emails or phone numbers that aren't yours, placeholders, or a refusal. If the facts aren't there,
   the question goes to you.
+- **GPA is never invented.** A current-GPA question takes a "not applicable" option, is left blank if
+  optional, or gets a short explanation in a text field; a required numeric GPA with no truthful option comes to
+  you, along with a one-time choice of whether your previous school's GPA may be used.
 - **Sensitive questions are never guessed.** Demographics, disability and veteran status come straight
   from your profile; if a value is missing, the agent picks the decline option. Attestations,
   assessments, CAPTCHAs and logins pause the application for you.

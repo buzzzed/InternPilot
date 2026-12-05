@@ -488,3 +488,110 @@ def concurrency_benchmarks() -> list[dict]:
                     "apps_per_hour": d.get("apps_per_hour"), "peak_rss_mb": d.get("peak_rss_mb")})
     return out
 
+
+
+# ------------------------------------------------------------------ autonomy metrics (internal)
+
+def autonomy(db, since: str | None = None) -> dict[str, Any]:  # noqa: ANN001
+    """How application questions were resolved, from the question log. One row per field per attempt; a field
+    seen again on a re-attempt of the same application counts once (its latest resolution)."""
+    from ..agents.resolver import COMPANY_SCOPED
+
+    rows = db.question_log_rows(since)
+    latest: dict[tuple, dict] = {}
+    for r in rows:
+        latest[(r["application_id"], r["qkey"], r["field_type"])] = r
+    items = sorted(latest.values(), key=lambda r: r["id"])
+    stages = ("memory", "profile", "rag", "llm", "blank", "human")
+    by_stage = {s: 0 for s in stages}
+    for r in items:
+        by_stage[r["stage"]] = by_stage.get(r["stage"], 0) + 1
+    # Sent to you although you had already answered it (a verified answer saved before this question was met):
+    # something the agent should have remembered. Separately, questions sent to you on several applications,
+    # which the questionnaire merges into one ask.
+    from ..db import qkey as _qkey
+
+    verified: dict[str, str] = {}
+    for k in db.kb_all():
+        if k.get("verified_at"):
+            key = _qkey(k["question"]) if (k.get("scope") or "general") == "general" else k["qkey"]
+            verified[key] = min(verified.get(key, k["verified_at"]), k["verified_at"])
+    repeated = []
+    seen_jobs: dict[str, set] = {}
+    for r in items:
+        if r["stage"] != "human":
+            continue
+        seen_jobs.setdefault(r["qkey"], set()).add(r["job_id"])
+        when = verified.get(r["qkey"])
+        if when is not None and when <= r["ts"] and (r["category"] or "") not in COMPANY_SCOPED:
+            repeated.append(r["question"][:120])
+    multi = sum(1 for js in seen_jobs.values() if len(js) > 1)
+    apps: dict[int, dict] = {}
+    for r in items:
+        a = apps.setdefault(r["application_id"], {"job_id": r["job_id"], "human": 0, "fields": 0})
+        a["fields"] += 1
+        a["human"] += r["stage"] == "human"
+    status = {}
+    if apps:
+        A = applications.c
+        for row in db._all(select(A.id, A.status).where(A.id.in_(list(apps)))):
+            status[row["id"]] = row["status"]
+    done = {"dry_run_ok", "submitted"}
+    completed_clean = sum(1 for i, a in apps.items() if status.get(i) in done and a["human"] == 0)
+    blocked_external = sum(1 for i in apps if status.get(i) in {"needs_human", "needs_login"})
+    top: dict[tuple, dict] = {}
+    for r in items:
+        if r["stage"] == "human":
+            t = top.setdefault((r["category"], r["qkey"]), {"category": r["category"], "question": r["question"][:160],
+                                                            "count": 0, "detail": r["detail"]})
+            t["count"] += 1
+    total = len(items)
+    answered = total - by_stage.get("human", 0) - by_stage.get("blank", 0)
+    return {
+        "since": since,
+        "questions_total": total,
+        "resolved": {"deterministic": by_stage["profile"], "memory": by_stage["memory"], "rag": by_stage["rag"],
+                     "llm": by_stage["llm"]},
+        "answered": answered,
+        "left_blank_optional": by_stage["blank"],
+        "needed_human": by_stage["human"],
+        "human_rate": round(by_stage["human"] / total, 4) if total else None,
+        "repeated_should_have_remembered": len(repeated),
+        "repeated_examples": repeated[:10],
+        "asked_on_several_applications": multi,
+        "applications_seen": len(apps),
+        "applications_completed_without_human": completed_clean,
+        "applications_blocked_by_external_verification": blocked_external,
+        "top_escalations": sorted(top.values(), key=lambda t: -t["count"])[:15],
+    }
+
+
+def questionnaire(db, resolver) -> list[dict[str, Any]]:  # noqa: ANN001
+    """Open questions across every paused application, merged into one list where the same question (any
+    wording, same category, same reuse scope) appears once. Answering any item answers its whole group."""
+    from ..agents.resolver import Question, scope_for
+
+    P, J = pending_questions.c, jobs.c
+    rows = db._all(select(P.id, P.job_id, P.question, P.field_type, P.options, P.reason, J.company)
+                   .select_from(pending_questions.join(jobs, J.id == P.job_id))
+                   .where(P.status == "open", J.status == JobStatus.NEEDS_INPUT.value).order_by(P.id))
+    groups: list[dict[str, Any]] = []
+    for r in rows:
+        q = Question(r["question"], r["field_type"], json.loads(r["options"] or "[]"))
+        scope = scope_for(q.category, r["company"] or "", question=r["question"])
+        home = next((g for g in groups if g["category"] == q.category and g["scope"] == scope
+                     and resolver.equivalent(q, g["_q"])), None)
+        if home is None:
+            home = {"_q": q, "id": r["id"], "question": r["question"], "field_type": r["field_type"],
+                    "options": q.options, "reason": r["reason"], "category": q.category, "scope": scope,
+                    "count": 0, "companies": [], "job_ids": [], "question_ids": []}
+            groups.append(home)
+        home["count"] += 1
+        home["question_ids"].append(r["id"])
+        if r["job_id"] not in home["job_ids"]:
+            home["job_ids"].append(r["job_id"])
+        if r["company"] not in home["companies"]:
+            home["companies"].append(r["company"])
+    for g in groups:
+        g.pop("_q")
+    return sorted(groups, key=lambda g: (-len(g["job_ids"]), g["category"]))

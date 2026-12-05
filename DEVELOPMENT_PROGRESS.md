@@ -874,7 +874,130 @@ a Chrome side panel that works next to a logged-in job site, and still only thre
   `display` rules overrode `hidden`; dark logos vanished on the canvas (hairline ring added); Apply all counted
   jobs that were already queued.
 
+## Candidate intelligence and fewer interruptions (2026-12-05)
+
+Goal: understand the applicant well enough to answer routine form questions truthfully without asking, ask once
+for what only the applicant knows, and never invent anything. A focused change to the existing agents, not a
+rewrite: the form engine, selectors, portals, extension, UI and logos are unchanged.
+
+### Root causes (from the 145 questions that had paused 45 real applications)
+- **Keyword rules answered the wrong question, or answered nothing.** "Are you a current college student…?"
+  matched the school rule; "returning to school" or "6-month co-op starting January" had no rule at all.
+- **Dropdown options were unknown when the answer was chosen** (react-select loads them on click), so a correct
+  answer was rejected as "no matching option".
+- **Optional fields were escalated**, and every employer's copy of the same question (salary, relatives, offer
+  deadlines) was a separate ask.
+- **Short factual questions never reached the model**: only essays did.
+
+### What changed
+- **Candidate knowledge base** (`agents/candidate.py`): every fact the agent may state, one per line, each with a
+  source (`resume`, `profile`, `user`, or `inferred`). Separate records for the current and previous school, each
+  GPA attached to its own school. Facts the applicant states go in the git-ignored `data/candidate.yaml`; a
+  readable copy is written to `data/candidate_kb.json` at startup.
+- **Hierarchical resolver** (`agents/resolver.py`, used by `ats/forms.py`). In order: an answer you verified (exact,
+  then the same question in other words within the same category), profile rules (now checked for plausibility,
+  so a school name can't answer a yes/no question), GPA rules, resume skills, and then the fast model reasoning
+  over the facts, the posting, the options and the neighbouring labels.
+  - A model answer is used only if it cites fact ids that exist, copies an option exactly, respects the field's
+    length limit and contains no number missing from the facts.
+  - Salary, relatives, legal agreements, privacy notices, background checks, criminal history, referrals,
+    accommodations and GPA are never given to the model.
+  - The model is also never asked about clearance willingness, the last available summer date, high-school
+    details or a context-free date part.
+- **GPA by institution.** For the current GPA: a "not applicable" option if one exists, blank if optional, a short
+  explanation in a text field. A required range with no truthful option goes to the person, along with a
+  one-time choice of whether the previous school's GPA may be used. A previous school's GPA is entered only when
+  that school (or "previous") is asked about.
+- **Remember once, reuse safely.** Answers you give are stored with a category, a scope and a verified date.
+  - Saving one answers every equivalent open question on other paused applications.
+  - Employer-specific answers (arbitration, privacy notices, why this company, a "Yes" about relatives) stay with
+    that employer.
+  - Offer-deadline answers expire after 30 days.
+  - A yes/no answer never answers an open question, and a background-check "Yes" never answers criminal history.
+  - Answers saved before categories existed match only their exact question.
+- **Repairs at fill time.** A dropdown whose options were unknown is read, then re-reasoned with the real
+  options. "If you selected Other, please specify" gets what Other stood for. Dated-entry fields take their
+  school or employer from neighbouring labels.
+- **Written answers.** Undergraduate voice, no buzzwords, the field's word and character limits and bullet format,
+  every number grounded in the facts, NO_ANSWER for personal stories the facts do not contain.
+- **Matching broadened** to software, hardware, embedded, firmware, FPGA, architecture, test and validation,
+  networking, cloud, infrastructure, robotics, AI automation and research. Only required qualifications count
+  toward skill coverage; preferred ones add a bonus of up to 0.15. Non-technical and other-discipline titles are
+  capped below review. On a copy of the real data (deterministic part): reviewable 79 → 107, skipped 88 → 46,
+  rejected 155 → 169 (the extra rejections are existing mandatory rules: co-op terms, graduate-only, non-US,
+  graduation year).
+- **Metrics** (`python -m internpilot metrics`, `GET /api/metrics/autonomy`), kept off the main dashboard.
+  - Every field's resolution is logged to `question_log` (migration 0005).
+  - Reported: questions by stage, optional fields left blank, fields that needed you, applications completed
+    without help or blocked by verification, and the most common escalations.
+  - Two repeat counts: "asked again after you answered" (a memory failure) and "asked on several applications"
+    (one questionnaire item each).
+- **One questionnaire**: `GET /api/questionnaire` merges every open question across applications by meaning and
+  reuse scope. Saved answers are edited and removed under Profile → Verified answers.
+
+### Measured
+All runs in dry run on copies of the real database; nothing was submitted.
+- **Offline replay of the 129 real escalated questions** (`FormFiller.decide`, no browser, answer cache cleared):
+
+  | | needed you | profile rules | model (validated) | resume |
+  |---|---|---|---|---|
+  | before (all were escalated) | 129 | – | – | – |
+  | rules only, after | 93 | 34 | 1 | 1 |
+  | rules + model, after | 48 | 34 | 46 | 1 |
+
+  The 48 that remain collapse into 23 distinct asks (19 general, 4 employer-specific). All are information only
+  the applicant has (salary, SAT/ACT, high school, pronouns, last available summer date, willingness to obtain a
+  clearance, offer deadlines), legal or privacy acknowledgements, or GPA ranges with no truthful option. Model
+  cost of the replay: $0.23.
+- **Real portals, 10 paused applications** (Greenhouse, Lever, Ashby; submit=False):
+
+  | | open questions | finished with no question |
+  |---|---|---|
+  | before | 57 | 0 |
+  | after | 16 | 1 |
+
+  Of 307 fields in the final run, 205 came from profile rules, 4 from verified answers, 1 from the resume, 27 from
+  the model, 54 were optional and left blank, and 16 needed the applicant (5.2%). None was a question already
+  answered.
+- **Silent wrong answers found by auditing every entered value** (not visible in escalation counts), all fixed
+  with regression tests:
+  - degree start and end dates entered as "Bachelor of Science";
+  - a values essay given the phone number ("excellence" contains "cell");
+  - an optional hiring-accommodation question answered "Yes" (read as an on-site question);
+  - "already live in the city" chosen for a relocation question, now resolved by reasoning over the options.
+- **Errors caught in replays and fixed before the numbers above**: "able to obtain a clearance" answered from
+  current status; "start immediately or by January" answered Yes; ROS exposure inferred from "across"; an end-date
+  question answered without an end date; a high-school name answered with the university; a verified internship
+  term copied into a location field.
+
+### Not measured
+- **Reuse after answering the questionnaire once.** This is covered by tests on synthetic data, not by real
+  answers: the applicant has not answered yet.
+- **Paused applications still show their old questions.** The 45 applications paused before this change keep
+  their open questions until they are answered or retried.
+
+### Verification
+- **308 passed, 2 skipped** (the headed assist test is deselected locally and runs in CI).
+- `tests/test_candidate_intelligence.py` has 62 regression tests built from the real question patterns, with a
+  synthetic transfer-student profile.
+- Ruff and Mypy clean.
+- The service was restarted on the new code: the database migrated to 0005 (backup kept locally), and no batch
+  was started.
+
 ## Decisions (ADR log)
+- **ADR-031 Facts carry their source; the model may only cite them.** Every statement the agent can make is a
+  numbered fact with a source. A model answer must name the facts it relies on, and is discarded if a cited id
+  does not exist or a number is not in the facts. This makes "do not invent" checkable rather than a prompt plea.
+- **ADR-030 Some questions never go to the model.** Salary, relatives, legal and privacy acknowledgements,
+  background and criminal history, referrals, accommodations and GPA are answered from verified memory or by the
+  person. Model reasoning is cheap and usually right, but a plausible guess here is a false statement.
+- **ADR-029 Reuse scope follows the question.** A general fact about the applicant is reused everywhere; an answer
+  about one employer (an agreement, a motivation, a named relative) stays with that employer; a "No" about
+  relatives or referrals is general. Loose matching happens only inside a category, and only between answers of
+  the same shape.
+- **ADR-028 Measure silent errors, not just escalations.** Every entered value of the real dry runs was audited.
+  Fewer escalations is not an improvement if a rule fills the wrong thing, and four such fills were found that no
+  escalation count could show.
 - **ADR-024 Nothing is applied to unless the person chose it.** Scoring never queues by default
   (`matching.auto_queue: false`). Starting, restarting and Discover never create a batch. Autonomous queuing stays
   available as an explicit setting.
@@ -965,7 +1088,8 @@ a Chrome side panel that works next to a logged-in job site, and still only thre
   suites now run under `xvfb-run`. Local runs were never affected.
 - Docker isn't installed on the development machine; the image is built and smoke-tested only in CI (`docker`
   job, from Phase 5 on).
-- 7 real jobs are needs_input, waiting on the user's answers (SAT/ACT, essays, GPA range, offer deadlines…).
+- 45 real jobs paused before the candidate-intelligence change still carry their old open questions; answering
+  one answers its equivalents, and a retry re-runs the form with the new resolver.
 - `test_assist_mode_clicks_submit_itself` needs a display: a headed Chromium cannot start in the agent's shell
   on the development Mac (the window closes immediately), so it was deselected locally; CI runs it under xvfb.
 - Workday forms remain untested past the Cloudflare check (account creation is required and never automated).

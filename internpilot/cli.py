@@ -25,6 +25,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import getpass
+import json
 import logging
 import os
 import shutil
@@ -312,6 +313,40 @@ def cmd_status(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_metrics(args: argparse.Namespace) -> int:
+    """Internal autonomy metrics: how application questions were resolved."""
+    from .dashboard.queries import autonomy
+
+    s = _settings(args)
+    m = autonomy(_db(s), args.since)
+    if args.json:
+        print(json.dumps(m, indent=2))
+        return 0
+    t = m["questions_total"]
+
+    def pct(n: int) -> str:
+        return f"{n} ({100 * n / t:.0f}%)" if t else str(n)
+
+    r = m["resolved"]
+    print(f"Questions encountered:        {t}" + (f" since {m['since']}" if m["since"] else ""))
+    print(f"  deterministic (profile):    {pct(r['deterministic'])}")
+    print(f"  verified memory:            {pct(r['memory'])}")
+    print(f"  retrieval (resume):         {pct(r['rag'])}")
+    print(f"  LLM reasoning / writing:    {pct(r['llm'])}")
+    print(f"  optional, left blank:       {pct(m['left_blank_optional'])}")
+    print(f"  needed you:                 {pct(m['needed_human'])}")
+    print(f"Asked again after you answered (should have been remembered): {m['repeated_should_have_remembered']}")
+    print(f"Asked on several applications (one questionnaire item each):  {m['asked_on_several_applications']}")
+    print(f"Applications seen:            {m['applications_seen']}")
+    print(f"  completed with no help:     {m['applications_completed_without_human']}")
+    print(f"  blocked by verification:    {m['applications_blocked_by_external_verification']}")
+    if m["top_escalations"]:
+        print("Most common questions sent to you:")
+        for e in m["top_escalations"][:10]:
+            print(f"  {e['count']:3d}  [{e['category']}] {e['question'][:90]}")
+    return 0
+
+
 def _set_mode(args: argparse.Namespace, mode: str) -> int:
     s = _settings(args)
     db = _db(s)
@@ -553,6 +588,9 @@ def parser() -> argparse.ArgumentParser:
         "--from-env", action="store_true", help="copy ANTHROPIC_API_KEY from this shell instead of prompting")
     add("import-json", cmd_import_json, "import postings from a JSON list").add_argument("file")
     add("recheck", cmd_recheck, "re-apply eligibility rules to queued jobs")
+    p = add("metrics", cmd_metrics, "how application questions were resolved (autonomy metrics)")
+    p.add_argument("--since", default=None, help="ISO timestamp, e.g. 2026-12-05T00:00")
+    p.add_argument("--json", action="store_true")
     return ap
 
 

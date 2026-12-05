@@ -36,6 +36,7 @@ from ..models import Application, AppStatus, Job, JobStatus, PendingQuestion, ut
 from ..sources.base import ACCOUNT_REQUIRED, detect_ats
 from .profile import ProfileAgent
 from .recovery import TransientError, classify, with_retries_async
+from .resolver import QuestionResolver
 from .responses import ResponseAgent
 from .verification import CONF_RX, EXPIRED_RX, SUCCESS_RX, VerificationAgent
 
@@ -63,11 +64,12 @@ class Outcome(Exception):
 
 class ApplicationAgent:
     def __init__(self, settings: Settings, db: Database, profile: ProfileAgent, responses: ResponseAgent,
-                 browser: AsyncBrowserManager | None = None):
+                 browser: AsyncBrowserManager | None = None, resolver: QuestionResolver | None = None):
         self.s = settings
         self.db = db
         self.pa = profile
         self.ra = responses
+        self.resolver = resolver or QuestionResolver(profile, responses, db, getattr(responses, "llm", None))
         self.browser = browser
         self.verifier = VerificationAgent(settings.receipts_dir)
         self.inflight: set[str] = set()  # job ids being worked on in this process (restart recovery skips them)
@@ -168,7 +170,8 @@ class ApplicationAgent:
             raise Outcome(AppStatus.EXPIRED, m.group(0))
 
         filler = FormFiller(self.pa, self.ra, self.s.application.resume_path, self.s.application.attestations,
-                            cover_letter_factory=lambda: self.ra.cover_letter(job, self.s.data_path / "generated"))
+                            cover_letter_factory=lambda: self.ra.cover_letter(job, self.s.data_path / "generated"),
+                            resolver=self.resolver)
         total = FillReport()
         steps = 0
         while steps < self.s.application.max_form_steps:
@@ -216,6 +219,8 @@ class ApplicationAgent:
                 rep.sources.update(more.sources)
                 rep.errors += more.errors
                 rep.pending += more.pending
+                rep.trace += more.trace
+            self._log_trace(job, app, rep)
             total.filled.update(rep.filled)
             total.sources.update(rep.sources)
             total.errors += rep.errors
@@ -449,6 +454,14 @@ class ApplicationAgent:
         if self.halted():
             raise Outcome(AppStatus.FAILED, "stopped by the user before Submit; back in the queue",
                           JobStatus.QUEUED_AUTO)
+
+    def _log_trace(self, job: Job, app: Application, rep: FillReport) -> None:
+        """How each field of this step was resolved, for the internal autonomy metrics."""
+        try:
+            self.db.log_questions([{"job_id": job.id, "application_id": app.id, "company": job.company, **t}
+                                   for t in rep.trace])
+        except Exception as e:  # noqa: BLE001 - metrics must never fail an application
+            self.db.log(f"Could not record question metrics: {e}", "application", "warn", job.id)
 
     def _record_pending(self, job: Job, app: Application, rep: FillReport) -> None:
         # This attempt saw the form as it is now: questions left open by an earlier attempt that this one could

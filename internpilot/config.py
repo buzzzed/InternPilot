@@ -45,7 +45,10 @@ class TargetsConfig(BaseModel):
     preferred_companies: list[str] = Field(default_factory=list)
     excluded_companies: list[str] = Field(default_factory=list)
     # Ordered interest categories; earlier = stronger preference.
-    interests: list[str] = Field(default_factory=lambda: ["swe", "ai_ml", "embedded", "hardware"])
+    interests: list[str] = Field(default_factory=lambda: [
+        "swe", "hardware", "computer_engineering", "electrical", "embedded", "firmware", "ai_ml", "ai_automation",
+        "robotics", "semiconductor", "computer_architecture", "systems", "backend", "full_stack", "cloud",
+        "infrastructure", "test_validation", "networking", "fpga", "research"])
 
 
 class MatchingConfig(BaseModel):
@@ -91,7 +94,8 @@ class LLMConfig(BaseModel):
     fast_model: str = "claude-haiku-5-5"  # inexpensive tier: classification, extraction, eligibility review
     # purpose -> "fast" | "capable" | an explicit model id
     routes: dict[str, str] = Field(default_factory=lambda: {
-        "matching": "fast", "extract": "fast", "classify": "fast", "response": "capable", "cover_letter": "capable"})
+        "matching": "fast", "extract": "fast", "classify": "fast", "resolve": "fast", "response": "capable",
+        "cover_letter": "capable"})
     # USD per million tokens [input, output]; unknown models fall back to input_per_mtok/output_per_mtok
     prices: dict[str, list[float]] = Field(default_factory=lambda: {
         "claude-opus-5-5": [4.0, 20.0], "claude-sonnet-5-5": [2.0, 10.0], "claude-haiku-5-5": [0.10, 0.50]})
@@ -107,6 +111,7 @@ class LLMConfig(BaseModel):
 class Settings(BaseModel):
     data_dir: str = "data"
     profile_path: str = "data/profile.yaml"
+    candidate_facts_path: str = "data/candidate.yaml"   # facts you stated that the resume does not cover
     db_path: str = "data/internpilot.db"   # a file path (SQLite) or a SQLAlchemy URL (PostgreSQL)
     dashboard_host: str = "127.0.0.1"
     dashboard_port: int = 8765

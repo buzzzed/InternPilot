@@ -58,6 +58,7 @@ from .schema import (
     llm_cache,
     llm_usage,
     pending_questions,
+    question_log,
     state,
     state_transitions,
     submit_intents,
@@ -577,7 +578,8 @@ class Database:
                          .order_by(pending_questions.c.id))
         return [self._row_to_question(r) for r in rows]
 
-    def answer_question(self, qid: int, answer: str) -> PendingQuestion | None:
+    def answer_question(self, qid: int, answer: str, category: str | None = None, scope: str = "general",
+                        reusable: bool = True) -> PendingQuestion | None:
         rows = self._all(select(pending_questions).where(pending_questions.c.id == qid))
         if not rows:
             return None
@@ -589,8 +591,8 @@ class Database:
             conn.execute(update(pending_questions)
                          .where(pending_questions.c.status == "open", pending_questions.c.question == question)
                          .values(answer=answer, status="answered"))
-        # Every answer a human gives becomes reusable knowledge.
-        self.kb_put(question, answer, source="user")
+        # Every answer a human gives becomes verified knowledge (reusable where its category allows).
+        self.kb_put(question, answer, source="user", category=category, scope=scope, reusable=reusable)
         rows = self._all(select(pending_questions).where(pending_questions.c.id == qid))
         return self._row_to_question(rows[0]) if rows else None
 
@@ -606,10 +608,22 @@ class Database:
             pending_questions.c.job_id == job_id, pending_questions.c.status == "open")
         return self._one(q)["n"]
 
-    # ------------------------------------------------------------ knowledge base
-    def kb_put(self, question: str, answer: str, source: str = "user") -> None:
-        self._exec(self._upsert(kb_answers, ("qkey",), ("answer", "source", "updated_at")),
-                   dict(qkey=qkey(question), question=question, answer=answer, source=source, updated_at=_iso(utcnow())))
+    # ------------------------------------------------------------ knowledge base (verified answers)
+    @staticmethod
+    def kb_key(question: str, scope: str = "general") -> str:
+        """General answers are keyed by the normalized question; employer-specific ones also by the employer, so
+        two companies' arbitration agreements never overwrite each other."""
+        k = qkey(question)
+        return k if scope == "general" else f"{scope}|{k}"
+
+    def kb_put(self, question: str, answer: str, source: str = "user", category: str | None = None,
+               scope: str = "general", reusable: bool = True, context: str = "") -> None:
+        now = _iso(utcnow())
+        self._exec(self._upsert(kb_answers, ("qkey",), ("question", "answer", "source", "updated_at", "category",
+                                                         "scope", "reusable", "context", "verified_at")),
+                   dict(qkey=self.kb_key(question, scope), question=question, answer=answer, source=source,
+                        updated_at=now, category=category, scope=scope or "general", reusable=int(reusable),
+                        context=context, verified_at=now))
 
     def kb_all(self) -> list[dict]:
         return self._all(select(kb_answers))
@@ -617,9 +631,35 @@ class Database:
     def kb_delete(self, key: str) -> int:
         return self._exec(kb_answers.delete().where(kb_answers.c.qkey == key)).rowcount
 
-    def kb_get(self, question: str) -> str | None:
-        rows = self._all(select(kb_answers.c.answer).where(kb_answers.c.qkey == qkey(question)))
+    def kb_get(self, question: str, scope: str = "general") -> str | None:
+        rows = self._all(select(kb_answers.c.answer).where(kb_answers.c.qkey == self.kb_key(question, scope)))
         return rows[0]["answer"] if rows else None
+
+    # ------------------------------------------------------------ question resolution log
+    def log_questions(self, rows: list[dict]) -> None:
+        if not rows:
+            return
+        now = _iso(utcnow())
+        with self._tx() as conn:
+            conn.execute(question_log.insert(), [{"ts": now, **r} for r in rows])
+
+    def question_log_rows(self, since: str | None = None) -> list[dict]:
+        q = select(question_log)
+        if since:
+            q = q.where(question_log.c.ts >= since)
+        return self._all(q.order_by(question_log.c.id))
+
+    def open_questions_like(self, exclude_id: int) -> list[dict]:
+        """Open questions on paused jobs, with their employer: candidates for reusing an answer just given."""
+        P, J = pending_questions.c, jobs.c
+        return self._all(select(P.id, P.job_id, P.question, P.field_type, P.options, P.reason, J.company)
+                         .select_from(pending_questions.join(jobs, J.id == P.job_id))
+                         .where(P.status == "open", P.id != exclude_id))
+
+    def answer_questions(self, ids: list[int], answer: str) -> None:
+        if ids:
+            self._exec(update(pending_questions).where(pending_questions.c.id.in_(ids), pending_questions.c.status == "open")
+                       .values(answer=answer, status="answered"))
 
     # ------------------------------------------------------------ events / usage / state
     def log(self, message: str, agent: str = "system", level: str = "info", job_id: str | None = None,

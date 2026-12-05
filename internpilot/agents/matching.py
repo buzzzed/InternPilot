@@ -75,7 +75,68 @@ INTEREST_KEYWORDS: dict[str, list[str]] = {
     "mobile": ["ios", "android", "mobile"],
     "data": ["data engineer", "data engineering", "analytics", "etl", "data platform"],
     "security": ["security", "cyber", "infosec"],
+    "cloud": ["cloud", "aws", "gcp", "azure", "kubernetes", "serverless"],
+    "infrastructure": ["infrastructure", "site reliability", " sre ", "devops", "platform engineer", "hpc",
+                       "production engineering"],
+    "test_validation": ["validation", "verification", "test engineer", "testing engineer", "hardware test",
+                        "test automation", "qa engineer", "quality assurance engineer", "bring-up", "bringup"],
+    "networking": ["networking", "network engineer", "network software", "tcp/ip", "routing", "switching"],
+    "fpga": ["fpga", "rtl", "verilog", "vhdl", "systemverilog", "hls"],
+    "computer_architecture": ["computer architecture", "microarchitecture", "cpu", "gpu", "accelerator",
+                              "compiler", "performance modeling", "soc architecture"],
+    "research": ["research", "r&d", "research and development"],
+    "ai_automation": ["automation", "agentic", "ai agent", "llm agent", "workflow automation"],
+    "electrical": ["electrical engineer", "electrical engineering", "electronics", "power electronics", "controls",
+                   "avionics", "signal integrity", "analog", "mixed-signal"],
+    "full_stack": ["full stack", "full-stack", "frontend", "front-end", "web application"],
 }
+TECH_TITLE = re.compile(r"engineer|developer|software|hardware|firmware|embedded|robotic|\bai\b|machine learning|\bml\b|"
+                        r"scientist|research|computer|electrical|electronics|cloud|devops|\bsre\b|infrastructure|"
+                        r"network|fpga|asic|silicon|semiconductor|\btest|validation|verification|technical|"
+                        r"technology|systems|programmer|coding|avionics|architect|inference|\bdft\b|\bdv\b|memory|"
+                        r"performance|layout|photonic|automation|\bit\b|security|tool(s|ing)\b|\bllm|\bhbm\b|chip|"
+                        r"\bsoc\b|\bgpu|\bcpu|\brf\b|analog|digital|mission|machine|autonomy|quantum|optic", re.I)
+# Business-side titles, unless they also say engineer/developer ("Data Analyst" vs "Data Engineer").
+BUSINESS_TITLE = re.compile(r"\b(analyst|strategist|associate|coordinator|specialist|consultant|operations?)\b", re.I)
+# Headers that open a posting's preferred / required qualification sections.
+PREFERRED_HDR = re.compile(r"^\W*(preferred|desired|bonus|nice[- ]to[- ]have|pluses|a plus|extra credit|"
+                           r"what would make you stand out|ideal(ly)?|great to have)", re.I)
+REQUIRED_HDR = re.compile(r"^\W*(minimum|basic|required|requirements|qualifications|what you('ll)? (need|bring)|"
+                          r"you (have|should have|must have)|must[- ]haves?|who you are)", re.I)
+DUTIES_HDR = re.compile(r"^\W*(what you('ll| will) do|responsibilities|about (the|this) (role|team|job)|the role|"
+                        r"benefits|compensation|about us|who we are|our team)", re.I)
+PREFERRED_LINE = re.compile(r"\b(preferred|a plus|nice to have|bonus|is a plus|are a plus|ideally|desired)\b", re.I)
+
+
+def split_requirements(text: str) -> tuple[str, str]:
+    """(required text, preferred text). When the posting has qualification headers, only lines under a
+    "Required / Minimum / Basic qualifications" header are required and lines under "Preferred / Nice to have"
+    are preferred; the company intro and duties are neither (an intro's "computer vision, sensor fusion" is not
+    a requirement). Without headers, everything except lines saying "preferred" / "a plus" counts as required.
+    A student is not expected to hold preferred qualifications, so only the required part drives the score."""
+    lines = re.split(r"\n|(?<=[.;])\s+(?=[A-Z])|•", text or "")
+    req: list[str] = []
+    pref: list[str] = []
+    other: list[str] = []
+    mode = "other"
+    headed = False
+    for line in lines:
+        head = line.strip()[:80]
+        if PREFERRED_HDR.search(head) and len(head) < 80:
+            mode, headed = "pref", True
+        elif REQUIRED_HDR.search(head) and len(head) < 80:
+            mode, headed = "req", True
+        elif DUTIES_HDR.search(head) and len(head) < 80:
+            mode = "other"
+        if mode == "pref" or PREFERRED_LINE.search(line):
+            pref.append(line)
+        elif mode == "req":
+            req.append(line)
+        else:
+            other.append(line)
+    if not headed:
+        req = other
+    return "\n".join(req), "\n".join(pref)
 NON_ENGINEERING = re.compile(
     r"\b(marketing|gtm|go-to-market|sales|account (manager|executive)|recruit(ing|er)|human resources|\bhr\b|"
     r"finance(?! ai)|accounting|legal|paralegal|communications|social media|content (writer|creator)|"
@@ -83,9 +144,11 @@ NON_ENGINEERING = re.compile(
     r"competitive intelligence|customer success|support specialist|operations|strategy|strategic|people|growth|"
     r"product manag\w*|program manag\w*|project manag\w*|talent|business analyst|community)\b", re.I)
 # Engineering disciplines outside the candidate's targets (still engineering, so not rejected).
+OFF_FIELD_REASON = "engineering field outside your targets"
 OFF_TARGET = re.compile(r"\b(mechanical|thermal|industrial|civil|chemical|manufacturing|process engineer|materials|"
                         r"supply chain|facilities|quality|reliability|structural|propulsion|optical|packaging|"
-                        r"test technician|lab technician|environmental|biomedical)\b", re.I)
+                        r"test technician|lab technician|environmental|biomedical|welding|logistics|inventory|"
+                        r"tooling|structures|aerospace structures|hvac|construction|sourcing|procurement)\b", re.I)
 
 NON_US = re.compile(
     r"\b(canada|ontario|quebec|british columbia|alberta|manitoba|nova scotia|toronto|vancouver, bc|montreal|"
@@ -348,6 +411,16 @@ class MatchingAgent:
                 b[k] *= 0.8
             reasons.append("thin posting: fit estimated conservatively")
         total = sum(b.values())
+        engineerish = re.search(r"engineer|developer|scientist|programmer", job.title, re.I)
+        non_technical = (not TECH_TITLE.search(job.title)
+                         or bool(re.search(r"user experience|\bux\b", job.title, re.I))
+                         or bool(BUSINESS_TITLE.search(job.title) and not engineerish))
+        if non_technical and "non-engineering role" not in rejections:
+            reasons.append("not an engineering or technical title")
+        if OFF_FIELD_REASON in reasons or non_technical:
+            # Mechanical, thermal, manufacturing..., or not an engineering title at all (analyst, strategist):
+            # not rejected (you can still find and choose it), but never above the review line on its own.
+            total = min(total, self.s.matching.review_threshold - 1)
         res = ScoreResult(total, b, reasons, rejections)
 
         use_llm = self.s.matching.use_llm if use_llm is None else use_llm
@@ -364,9 +437,16 @@ class MatchingAgent:
     # ------------------------------------------------------------ components
     def _skills(self, text: str, reasons: list[str]) -> float:
         w = WEIGHTS["skills"]
-        req = _skills_in(text) - FUNDAMENTALS
+        req_text, pref_text = split_requirements(text)
+        req = _skills_in(req_text) - FUNDAMENTALS
+        pref = _skills_in(pref_text) - FUNDAMENTALS - req
         sem = similarity(text, self._skill_text)
         sem_scaled = max(0.0, min(1.0, (sem - 0.02) / 0.20))
+        have_pref = pref & self._profile_skills
+        # Preferred qualifications only ever add: a student is not expected to have them.
+        bonus = 0.15 * len(have_pref) / len(pref) if pref else 0.0
+        if have_pref:
+            reasons.append("preferred skills you have: " + ", ".join(sorted(have_pref)[:6]))
         if req:
             have = req & self._profile_skills
             # Postings list many nice-to-haves: covering ~60% of named skills counts as full coverage.
@@ -376,8 +456,9 @@ class MatchingAgent:
             missing = sorted(req - self._profile_skills)
             if missing:
                 reasons.append("not on resume: " + ", ".join(missing[:6]))
-            return w * (0.7 * overlap + 0.3 * sem_scaled)
-        return w * (0.5 + 0.5 * sem_scaled) * 0.8  # thin posting: neutral-ish
+            return w * min(1.0, 0.7 * overlap + 0.3 * sem_scaled + bonus)
+        # No required skills named (or only preferred ones): judge on overall similarity, never on gaps.
+        return w * min(1.0, (0.55 + 0.45 * sem_scaled) * 0.85 + bonus)
 
     def _experience(self, text: str, reasons: list[str], job: Job | None = None) -> float:
         base = 0.35  # has real SWE internship + shipped projects
@@ -451,13 +532,13 @@ class MatchingAgent:
             else:
                 yrs = [int(y) for y in re.findall(r"graduat\w*[^.]{0,60}?\b(20\d\d)\b", t)]
                 if yrs and max(yrs) < gy - 1:
-                    score -= 8
+                    score -= 4  # a preference, not a requirement (requirements are rejections above)
                     reasons.append(f"prefers {max(yrs)} grads (you: {gy})")
         standing = self.pa.class_standing()
         if re.search(r"rising seniors?|final[- ]year|junior or senior|seniors? only|senior standing|"
                      r"final internship before graduat", t):
             if standing in {"freshman", "sophomore"}:
-                score -= 7
+                score -= 4  # a preference, not a requirement
                 reasons.append(f"prefers upperclassmen (you: {standing})")
         elif re.search(r"\b(freshm[ae]n|sophomores?|first[- ]year|second[- ]year)\b", t):
             reasons.append("open to underclassmen")
@@ -494,25 +575,33 @@ class MatchingAgent:
         if NON_ENGINEERING.search(job.title) and not re.search(r"engineer|developer|software", job.title, re.I):
             rejections.append("non-engineering role")
             return 0.0
-        if OFF_TARGET.search(job.title) and not re.search(r"software|firmware|embedded|\bai\b|machine learning|"
-                                                          r"automation|data|electrical|computer", job.title, re.I):
-            reasons.append("engineering field outside your targets")
+        named_other = re.search(r"\b(mechanical|thermal|industrial|civil|chemical|structures?|propulsion)\b", job.title, re.I)
+        if OFF_TARGET.search(job.title) and (named_other or not re.search(
+                r"software|firmware|embedded|\bai\b|machine learning|automation|data|electrical|computer|\btest|"
+                r"validation|verification|hardware|electronics", job.title, re.I)):
+            reasons.append(OFF_FIELD_REASON)
             return w * 0.1
         body = f" {text.lower()} "
         prefs = self.s.targets.interests
         best = 0.0
         hit = None
-        for i, cat in enumerate(prefs):
+        for cat in prefs:
             kws = INTEREST_KEYWORDS.get(cat, [cat.replace("_", " ")])
             in_title = any(k in title for k in kws)
             in_body = sum(body.count(k) for k in kws)
             if not in_title and in_body < 2:
                 continue
-            rank_w = 1.0 if i < 4 else 0.85 if i < 8 else 0.7
+            # Every listed interest counts fully: the list is a set of fields you want, not a ranking.
+            rank_w = 1.0
             strength = 1.0 if in_title else 0.75
             if rank_w * strength > best:
                 best, hit = rank_w * strength, cat
         if hit is None:
+            # "General technology and engineering" is a stated interest: a technical title that matches no specific
+            # field still scores as engineering. Anything else (analyst, logistics, library...) stays off-target.
+            if TECH_TITLE.search(job.title):
+                reasons.append("general engineering (no specific interest match)")
+                return w * 0.5
             reasons.append("outside target interests")
             return w * 0.2
         reasons.append(f"interest: {hit}")

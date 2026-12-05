@@ -1,6 +1,7 @@
 # Copy to config.yaml (git-ignored) and edit.
 data_dir: data
 profile_path: data/profile.yaml
+candidate_facts_path: data/candidate.yaml   # facts you state that the resume does not cover (see README)
 db_path: data/internpilot.db
 dashboard_port: 8765
 
@@ -24,7 +25,10 @@ targets:
                         Seattle, Redmond, New York, Boston, Austin]
   preferred_companies: []
   excluded_companies: []
-  interests: [swe, ai_ml, embedded, firmware, computer_engineering, hardware, robotics, semiconductor, systems, backend]
+  # Fields you want (a set, not a ranking). A technical title outside the list still counts as technical.
+  interests: [swe, hardware, computer_engineering, electrical, embedded, firmware, ai_ml, ai_automation, robotics,
+              semiconductor, computer_architecture, systems, backend, full_stack, cloud, infrastructure,
+              test_validation, networking, fpga, research]
 
 matching:
   priority_threshold: 85     # applied first

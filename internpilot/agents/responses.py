@@ -17,7 +17,7 @@ from ..llm import SESSION_ID, LLMUnavailable
 from ..models import Job, norm_company, norm_title
 from ..rag.compress import relevant_excerpt
 from ..security import sanitize_untrusted, validate_generated_answer, wrap_untrusted
-from .matching import _skills_in
+from .matching import _SKILL_RX, _skills_in
 from .profile import ProfileAgent
 
 OPEN_ENDED = re.compile(
@@ -30,7 +30,7 @@ ATTESTATION = re.compile(
     r"(i (hereby )?(certify|attest|acknowledge|affirm|agree|understand|consent)|electronic signature|"
     r"signature|terms (and|&) conditions|privacy (policy|notice)|accurate (and|&) complete)", re.I)
 EXPERIENCE_YN = re.compile(r"(do you have|have you|are you (familiar|proficient|comfortable)).{0,40}"
-                           r"(experience|worked|familiar|proficien|knowledge|used)", re.I)
+                           r"(experience|worked|familiar|proficien|knowledge|used|exposure)", re.I)
 
 
 NON_ANSWER_RX = re.compile(
@@ -72,7 +72,9 @@ class ResponseAgent:
         skills = _skills_in(question)
         if not skills:
             return None
-        have = {s for s in skills if s in self.pa.skills_flat() or any(s in c.text.lower() for c in self.pa.chunks)}
+        # Whole words only: "ros" must not match inside "across".
+        have = {s for s in skills if s in self.pa.skills_flat()
+                or any(_SKILL_RX[s].search(c.text) if s in _SKILL_RX else s in c.text.lower() for c in self.pa.chunks)}
         if not have:
             return "No"
         any_of = re.search(r"\bor\b|/|any of|either", question, re.I)
@@ -80,7 +82,8 @@ class ResponseAgent:
             return "Yes"
         return None  # partial match on an "and" question: ask the user
 
-    def answer_open(self, question: str, job: Job, max_words: int = 150) -> str | None:
+    def answer_open(self, question: str, job: Job, max_words: int = 150, max_chars: int | None = None,
+                    bullets: bool = False) -> str | None:
         kb = self.pa.kb_lookup(question)
         if kb:
             return kb
@@ -101,13 +104,17 @@ class ResponseAgent:
             self.db.record_usage("response", "answer-cache", 0, 0, 0.0, job_id=job.id, session_id=SESSION_ID,
                                  cached=True)
             return cached
-        prompt = self.answer_prompt(q_clean, job, max_words)
+        prompt = self.answer_prompt(q_clean, job, max_words, max_chars=max_chars, bullets=bullets)
         try:
             ans = self.llm.text("response", prompt, max_tokens=4000)
         except LLMUnavailable as e:
             self.db.log(f"LLM unavailable for question; using template ({e})", "responses", "warn", job.id)
             return self._template(question, job)
         out = self._accept(ans, question, job)
+        if out and max_chars and len(out) > max_chars:
+            self.db.log(f"Generated answer exceeded the {max_chars}-character limit; not used", "responses", "info",
+                        job.id)
+            out = None
         if out:
             self.db.answer_cache_put(scope, q_clean, out, getattr(self.llm, "model_for", lambda p: "")("response"))
         return out
@@ -140,7 +147,8 @@ class ResponseAgent:
             return best["answer"]
         return None
 
-    def answer_prompt(self, q_clean: str, job: Job, max_words: int = 150, compress: bool | None = None) -> str:
+    def answer_prompt(self, q_clean: str, job: Job, max_words: int = 150, compress: bool | None = None,
+                      max_chars: int | None = None, bullets: bool = False) -> str:
         if compress is None:
             cfg = getattr(self.llm, "cfg", None)
             compress = bool(cfg and cfg.compress_context)
@@ -152,17 +160,35 @@ class ResponseAgent:
             f"Company: {job.company}\nRole: {job.title}\n"
             f"{wrap_untrusted(posting)}\n"
             f"{wrap_untrusted(q_clean, 'form_question')}\n\n"
-            f"Write the candidate's answer to the form question in at most {max_words} words. Use only facts "
-            "from the <candidate> block; mention one or two specific projects or experiences that genuinely "
-            "relate to this role; refer to the company's work only as described in the posting. No greeting, "
-            "no sign-off, no placeholders, no bullet lists. Output only the answer text. If the <candidate> block "
-            "does not contain the facts this question needs (or the question only applies to a different earlier "
-            "answer), output exactly NO_ANSWER."
+            f"Write the candidate's answer to the form question in at most {max_words} words"
+            + (f" and {max_chars} characters" if max_chars else "") + ".\n"
+            "- Use only facts from the <candidate> block (the <most_relevant> lines are the best evidence for this "
+            "question). Pick one or two real projects or experiences that genuinely relate to this role and say "
+            "concretely what was built and how; refer to the company's work only as the posting describes it.\n"
+            "- Voice: a motivated undergraduate engineering student writing in their own words. Plain, specific, "
+            "first person. No exaggerated enthusiasm, buzzwords, cliches ('passionate', 'leverage', 'cutting-edge', "
+            "'I am excited to'), or repeated sentence openings. Vary sentence length.\n"
+            "- Never invent experience, results, numbers, dates, employers, courses or feelings about events the "
+            "facts do not describe. Every number you write must appear in the facts.\n"
+            "- Keep schools straight: the current school is the one marked Current; never attribute the previous "
+            "school's GPA or degree to it.\n"
+            "- Hobbies or activities questions: use the personal interests fact.\n"
+            + ("- Format: 2-3 short bullet points, each starting with '- '.\n" if bullets else
+               "- Format: prose; no greeting, no sign-off, no bullet lists, no placeholders.\n") +
+            "Output only the answer text. If the question asks for a personal experience the facts do not "
+            "describe (a failure, a conflict, something not on the resume, a personal story), or the facts do "
+            "not contain what it needs, or it only applies to a different earlier answer, output exactly NO_ANSWER."
         )
 
     def _accept(self, ans: str, question: str, job: Job) -> str | None:
         if is_non_answer(ans):
             self.db.log(f"No grounded answer for: {question[:80]}", "responses", "info", job.id)
+            return None
+        from .resolver import numbers_grounded  # local: resolver imports this module's package siblings
+
+        if not numbers_grounded(ans, self.pa.facts.block(), question, job.title, job.description or ""):
+            self.db.log(f"Rejected a generated answer with a number not in your facts: {question[:70]}",
+                        "responses", "warn", job.id)
             return None
         urls, emails, phones = self.pa.contact_allowlists()
         ok, why = validate_generated_answer(ans, urls, emails, phones)

@@ -92,6 +92,7 @@ class Project(BaseModel):
     dates: str = ""
     url: str = ""
     bullets: list[str] = Field(default_factory=list)
+    source: str = ""  # where the project's facts come from when not the resume (e.g. its GitHub repository)
 
 
 class Preferences(BaseModel):
@@ -152,6 +153,8 @@ DECLINE = ["Decline to self-identify", "I don't wish to answer", "Prefer not to 
 
 
 ALL_US_LOCATIONS = "__ALL_US_LOCATIONS__"
+# "Are you a current college student majoring in…?" is a yes/no question, never "which school?".
+YES_NO_START = re.compile(r"^\W*(are|is|do|does|did|will|would|can|could|have|has|were|was)\b")
 NON_US_LOCATION = re.compile(r"international|remote|canada|london|uk\b|europe|india|toronto|other|outside", re.I)
 
 
@@ -162,11 +165,25 @@ def _yn(b: bool | None) -> Answer | None:
 
 
 class ProfileAgent:
-    def __init__(self, profile: CandidateProfile, db: Database | None = None):
+    def __init__(self, profile: CandidateProfile, db: Database | None = None, facts_path: str | Path | None = None):
         self.p = profile
         self.db = db
+        self.facts_path = facts_path
         self.chunks = self._build_chunks()
         self._kb_cache: list[tuple[str, str, Any]] | None = None
+        self._facts: Any = None
+
+    @property
+    def facts(self):  # -> CandidateKB (imported lazily: candidate.py imports this module)
+        """The sourced candidate knowledge base, built once and shared by every worker."""
+        if self._facts is None:
+            from .candidate import CandidateFacts, CandidateKB
+
+            self._facts = CandidateKB(self.p, CandidateFacts.load(self.facts_path))
+        return self._facts
+
+    def reload_facts(self) -> None:
+        self._facts = None
 
     # ------------------------------------------------------------ facts
     @property
@@ -231,31 +248,13 @@ class ProfileAgent:
         return scored[:k]
 
     def candidate_block(self, query: str | None = None, k: int = 8) -> str:
-        """Verified-facts block for LLM prompts (RAG-selected when a query is given)."""
-        p = self.p
-        e = self.current_edu
-        lines = [
-            f"Name: {p.personal.first_name} {p.personal.last_name}",
-            f"Education: {e.degree} in {e.major}, {e.school}, expected graduation {e.grad_month} {e.grad_year}"
-            f" (currently a {self.class_standing()})",
-        ]
-        for other in p.education:
-            if other is not e:
-                gpa = f", GPA {other.gpa}" if other.gpa else ""
-                lines.append(f"Previously: {other.degree} in {other.major}, {other.school}{gpa}")
-        lines.append("Skills: " + "; ".join(f"{k}: {', '.join(v)}" for k, v in p.skills.items()))
-        if p.summary:
-            lines.append("Summary: " + p.summary)
-        if query:
-            lines.append("Most relevant verified experience:")
-            for _, c in self.retrieve(query, k=k, kinds={"experience", "project"}):
-                lines.append("- " + c.text)
-        else:
-            for x in p.experience:
-                lines.append(f"Experience: {x.title} at {x.company} ({x.start}-{x.end}): " + " ".join(x.bullets))
-            for pr in p.projects:
-                lines.append(f"Project {pr.name}: " + " ".join(pr.bullets))
-        return "<candidate>\n" + "\n".join(lines) + "\n</candidate>"
+        """Verified-facts block for LLM prompts: every sourced fact (education kept per institution, GPA status,
+        languages, availability...), plus the resume bullets most relevant to `query` when one is given."""
+        block = self.facts.block()
+        if not query:
+            return block
+        rel = [c.text for _, c in self.retrieve(query, k=k, kinds={"experience", "project"})]
+        return block + "\n<most_relevant>\n" + "\n".join("- " + t for t in rel) + "\n</most_relevant>"
 
     # ------------------------------------------------------------ knowledge base
     def _kb(self) -> list[tuple[str, str, list[float]]]:
@@ -303,10 +302,47 @@ class ProfileAgent:
         full = next((x for x in self.MONTHS if x.lower().startswith(mm.group(1).lower()[:3])), mm.group(1))
         return Answer(full, "profile", [full, full[:3], str(self.MONTHS.index(full) + 1) if full in self.MONTHS else full])
 
+    def _earliest_start(self) -> tuple[int, int] | None:
+        m = re.search(r"(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(20\d\d)",
+                      self.p.preferences.start_date or "", re.I)
+        if not m:
+            return None
+        return int(m.group(2)), [x[:3].lower() for x in self.MONTHS].index(m.group(1).lower()[:3]) + 1
+
+    def _off_cycle(self, lab: str) -> Answer | None:
+        """Yes/no questions about working outside the summer: a 6-month co-op, starting immediately or before
+        the earliest start date, full-time during the fall, or spring plus summer. A student enrolled until a
+        later graduation cannot, so the truthful answer is No."""
+        if not YES_NO_START.match(lab) and not re.search(r"\?\s*$", lab):
+            return None
+        e = self.current_edu
+        years = [int(y) for t in self.p.preferences.target_terms for y in re.findall(r"\b(20\d\d)\b", t)]
+        enrolled = bool(e.grad_year and years and int(e.grad_year) > max(years))
+        earliest = self._earliest_start()
+        if not enrolled or earliest is None:
+            return None
+        if re.search(r"\b(6|six|5|five|7|seven|8|eight)[- ]month", lab) or re.search(r"\bco-?op\b", lab) and \
+                not re.search(r"summer", lab):
+            return _yn(False)
+        if re.search(r"start(ing)? (immediately|right away|asap|now)\b", lab):
+            return _yn(False)
+        if re.search(r"full[- ]time\b.{0,40}\b(fall|autumn|spring|winter|school year|academic year)", lab) or \
+                re.search(r"\b(fall|spring)\b.{0,25}\bfull[- ]time", lab):
+            return _yn(False)
+        if re.search(r"\bspring\b.{0,20}\b(and|&|plus)\b.{0,20}\bsummer\b", lab):
+            return _yn(False)
+        mons = [x[:3].lower() for x in self.MONTHS]
+        for m in re.finditer(r"\b(by|before|in|starting|from|start(ing)? (in|by))\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|"
+                             r"oct|nov|dec)[a-z]*\.?,?\s+(20\d\d)", lab):
+            ym = (int(m.group(5)), mons.index(m.group(4)) + 1)
+            if ym < earliest and re.search(r"start|begin|available", lab):
+                return _yn(False)
+        return None
+
     def answer(self, label: str, field_type: str = "text", company: str = "", section: str = "",
-               source: str = "") -> Answer | None:
+               source: str = "", use_kb: bool = True) -> Answer | None:
         """Deterministic answer for a form field label, or None if unknown."""
-        lab = " ".join((label or "").lower().replace("*", " ").split())
+        lab = " ".join((label or "").lower().replace("*", " ").replace("✱", " ").split())
         p, wa, eeo = self.p, self.p.work_authorization, self.p.eeo
         e = self.current_edu
         addr = p.personal.address
@@ -315,10 +351,17 @@ class ProfileAgent:
         def has(*pats: str) -> bool:
             return any(re.search(pt, lab) for pt in pats)
 
-        # --- knowledge base first: user-verified answers override rules
-        kb = self.kb_lookup(label)
-        if kb is not None:
-            return Answer(kb, "kb")
+        # --- knowledge base first: user-verified answers override rules (the resolver does this itself, with
+        # category and employer scoping, and passes use_kb=False)
+        if use_kb:
+            kb = self.kb_lookup(label)
+            if kb is not None:
+                return Answer(kb, "kb")
+
+        # GPA is per institution and may not exist yet at the current school: the resolver's academic step
+        # decides it with the field's options in view. No keyword rule below may answer it.
+        if has(r"\bgpa\b", r"grade point"):
+            return None
 
         # --- structured history blocks (Greenhouse "Employment" / "Education" sections)
         if section == "employment" and p.experience:
@@ -337,12 +380,15 @@ class ProfileAgent:
             got = self._dated_part(lab, e.start, e.end)
             if got is not None:
                 return got
+        if not section and has(r"\b(start|end|from|to) date\b.*\b(month|year)\b"):
+            return None  # "Start date year" belongs to an education or employment entry we could not identify
 
         # Open-ended prompts ("Technical accomplishments - school/internships", "describe a challenge") are
         # written answers, never a single profile fact: let the response agent or the user handle them.
         # Choice fields are never open-ended, even when phrased "Please tell us how you heard…".
         if field_type in {"text", "textarea", "input", "email", "url"} and has(r"accomplishment", r"\bdescribe\b", r"tell us", r"\bexplain\b", r"elaborate", r"\bwhy\b",
-               r"challenge", r"\bproud\b", r"\bexample\b", r"what (kind|type) of (company|work|team)"):
+               r"challenge", r"\bproud\b", r"\bexample\b", r"what (kind|type) of (company|work|team)",
+               r"resonat", r"how (has|have|did) (it|this|that|they) ", r"in your own words", r"\bshare\b"):
             return None
 
         # --- identity & contact
@@ -356,7 +402,7 @@ class ProfileAgent:
             return Answer(f"{p.personal.first_name} {p.personal.last_name}", "profile")
         if has(r"e-?mail"):
             return Answer(p.personal.email, "profile")
-        if has(r"phone", r"mobile", r"cell"):
+        if has(r"\bphone\b", r"\bmobile\b", r"\bcell(phone)?\b") and len(lab) <= 90:  # "excellence" is not "cell"
             return Answer(p.personal.phone, "profile") if p.personal.phone else None
         if has(r"linkedin"):
             return Answer(links.get("linkedin", ""), "profile") if links.get("linkedin") else None
@@ -405,7 +451,8 @@ class ProfileAgent:
             return Answer("Yes, I have a disability", "profile", ["Yes, I have a disability", "Yes"])
 
         # --- work authorization
-        if has(r"work authori[sz]ation status", r"citizenship status", r"immigration status", r"residency status"):
+        if has(r"work authori[sz]ation status", r"citizenship status", r"immigration status", r"residency status") \
+                and not has(r"sponsor", r"petition", r"on your behalf", r"\brequire"):
             if wa.us_citizen:
                 return Answer("U.S. Citizen", "profile", ["US Citizen or Permanent Resident", "U.S. Citizen",
                                                           "US Citizen", "United States Citizen", "Citizen"])
@@ -425,6 +472,9 @@ class ProfileAgent:
             return _yn(wa.authorized_us)
         if has(r"u\.?s\.? citizen", r"citizenship", r"us person", r"u\.s\. person"):
             return _yn(wa.us_citizen)
+        if has(r"clearance (status|level)", r"(current|most recent).{0,20}clearance") and not wa.has_clearance:
+            return Answer("None", "profile", ["None", "No clearance", "No Clearance", "N/A", "Not applicable",
+                                              "I do not have a clearance", "No"])
         if has(r"(active|current).*clearance", r"hold.*clearance", r"possess.*clearance"):
             return _yn(wa.has_clearance)
         if has(r"(obtain|eligible for).*clearance", r"clearance"):
@@ -444,8 +494,11 @@ class ProfileAgent:
                 and has(r"(preferred )?work location", r"office\(s\)", r"which (of our )?offices?",
                         r"locations? (would|are) you (willing|open|interested)", r"(relocate|work from) .*select all"):
             return Answer(ALL_US_LOCATIONS, "profile")
+        # A hiring-process accommodation is a personal (disability-related) matter, never a location question.
+        if has(r"\baccommodations?\b") and not has(r"housing", r"relocation"):
+            return None
         if has(r"in[- ]person", r"on[- ]?site", r"in the office", r"office locations?", r"(days|times) (a|per) week",
-               r"commute", r"hybrid"):
+               r"commute", r"hybrid") and not has(r"interviews?\b"):
             if wa.willing_onsite is not None:
                 return _yn(wa.willing_onsite)
         if has(r"relocat"):
@@ -461,6 +514,21 @@ class ProfileAgent:
             if has(r"city", r"location"):
                 return Answer(hs.city, "profile") if hs.city else None
             return Answer(hs.name, "profile") if hs.name else None
+        # "When did you begin / expect to complete your current degree program? (MM/YYYY)": a date, not the degree.
+        began = has(r"when did you (begin|start)", r"\b(start|begin)(ning)? date\b", r"date (you )?(began|started)")
+        ends = has(r"when do you expect to (complete|finish)", r"expected (completion|end) date", r"completion date")
+        if (began or ends) and has(r"degree", r"program", r"school", r"universit", r"college", r"studies") \
+                and not has(r"internship", r"employ", r"job\b", r"work"):
+            mm = re.match(r"\s*([A-Za-z]{3})[a-z]*\.?\s+(\d{4})", (e.start if began else e.end) or "")
+            if not mm or has(r"dd"):
+                return None  # no day on file
+            n = [x[:3].lower() for x in self.MONTHS].index(mm.group(1).lower()) + 1
+            full = self.MONTHS[n - 1]
+            if has(r"mm/yyyy", r"mm/yy\b"):
+                return Answer(f"{n:02d}/{mm.group(2)}", "profile")
+            if has(r"\byear\b") and not has(r"month"):
+                return Answer(mm.group(2), "profile")
+            return Answer(f"{full} {mm.group(2)}", "profile", [f"{full} {mm.group(2)}", f"{n:02d}/{mm.group(2)}"])
         if has(r"graduation (date|year|month)", r"expected graduation", r"when (do|will) you graduate",
                r"grad(uation)? date", r"anticipated graduation", r"\b(month|year|date)s?\b.{0,20}\bof graduation"):
             season = {"december": "Winter", "january": "Winter", "february": "Winter", "march": "Spring",
@@ -484,9 +552,16 @@ class ProfileAgent:
         if has(r"embargoed countr") and not has(r"if you answered"):
             # A U.S. citizen is not a "foreign person" for deemed-export purposes.
             return _yn(False) if wa.us_citizen else None
-        if has(r"\btext (me|message)", r"\bsms\b", r"opt[- ]in to (text|sms)"):
+        if has(r"\btext (me|message)", r"\bsms\b", r"opt[- ]in to (text|sms)", r"newsletter",
+               r"marketing (emails?|communications)", r"talent community"):
             return Answer("No", "rule", ["No"])  # a messaging preference: off unless you save a different answer
-        if has(r"school", r"university", r"college", r"institution"):
+        if has(r"return(ing)? to (school|university|college|campus|your studies)", r"continue (your )?(academic )?studies",
+               r"(go|going) back to school"):
+            years = [int(y) for t in p.preferences.target_terms for y in re.findall(r"\b(20\d\d)\b", t)]
+            if e.grad_year and years and int(e.grad_year) > max(years):
+                return _yn(True)
+            return None
+        if has(r"school", r"university", r"college", r"institution") and not YES_NO_START.match(lab):
             return Answer(e.school, "profile", [e.school, e.school.replace("Institute of Technology", "Tech")])
         if has(r"\bdegree\b", r"level of education", r"highest education"):
             if has(r"discipline", r"field", r"major"):
@@ -519,17 +594,24 @@ class ProfileAgent:
             st = self.class_standing().capitalize()
             return Answer(st, "profile", [st, f"{st} year", st[:2]])
 
+        # --- availability outside the stated internship window (a full-time student until graduation)
+        off = self._off_cycle(lab)
+        if off is not None:
+            return off
+
         # --- logistics
         if has(r"start date", r"available to start", r"earliest start", r"when can you start", r"availability"):
             return Answer(p.preferences.start_date, "profile") if p.preferences.start_date else None
         if has(r"^(were|are|have|did) you\b.*\breferr") or has(r"referred by (a|an) (current )?.*employee"):
             return None  # whether someone referred you is a fact only you know
-        if has(r"how (did )?you (hear|heard|find|found|learn)", r"where did you (hear|find|learn)", r"source", r"referr(ed|al) (by|source)"):
-            if source in {"greenhouse", "lever", "ashby", "smartrecruiters", "workday"} and company:
-                # Found on the employer's own careers board.
+        if has(r"how (did )?you (first )?(hear|heard|find|found|learn)", r"where did you (first )?(hear|find|learn|see)",
+               r"source", r"referr(ed|al) (by|source)"):
+            if (source or "").split(":")[0] in {"greenhouse", "lever", "ashby", "smartrecruiters", "workday"} and company:
+                # Found on the employer's own careers board (sources are stored as "lever:<board>").
+                company = company.title() if company.islower() else company
                 return Answer(f"{company} Website", "profile",
                               [f"{company} Website", f"{company.title()} Website", "Company Website",
-                               "Company Careers Page", "Careers Page", "Career Site", "Website"])
+                               "Company Careers Page", "Careers Page", "Career Site", "Website", "Other"])
             return Answer(p.preferences.hear_about, "profile",
                           [p.preferences.hear_about, "Job Board", "Online Job Board", "Other", "Internet"])
         if has(r"(previously|ever) (been )?(employed|worked)", r"former employee", r"worked (for|at) .* before"):
@@ -585,9 +667,13 @@ def choose_option(options: list[str], answer: Answer | str) -> str | None:
     for w in wanted:  # yes/no prefix
         nw = n(w)
         if nw in {"yes", "no"}:
-            for o in opts:
-                if n(o).split()[:1] == [nw]:
-                    return o
+            hits = [o for o in opts if n(o).split()[:1] == [nw]]
+            if len(hits) == 1:
+                return hits[0]
+            if hits:
+                # Several qualified answers ("Yes, I already live nearby" / "Yes, I will relocate"): a bare Yes
+                # cannot choose between them truthfully, so the caller reasons over the options instead.
+                return None
     for w in wanted:  # containment
         nw = n(w)
         if len(nw) < 3:

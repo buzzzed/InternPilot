@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import asyncio
 import re
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..agents.profile import ALL_US_LOCATIONS, NON_US_LOCATION, Answer, ProfileAgent, choose_option
+from ..agents.resolver import CHOICE_KINDS, NEVER_LLM, Question, QuestionResolver, _real_options
 from ..agents.responses import ResponseAgent
+from ..db import qkey
 from ..models import Job
 
 SCAN_JS = r"""
@@ -130,7 +132,8 @@ SCAN_JS = r"""
     const secOf = el => el.closest('[class*="employment"], [id*="employment"], [class*="work-history"], [class*="experience--"]')
                           ? 'employment' : (el.closest('[class*="education"], [id*="education"]') ? 'education' : '');
     const f = {id: tag(el), kind: type, label, section: secOf(el), required: isReq(el, label), options: [], option_ids: [],
-               value: type === 'checkbox' ? el.checked : (el.value || '')};
+               value: type === 'checkbox' ? el.checked : (el.value || ''),
+               maxlength: (el.maxLength > 0 && el.maxLength < 100000) ? el.maxLength : null};
     if (el.tagName === 'SELECT') { f.kind = 'select'; f.options = [...el.options].map(o => clean(o.text)); }
     if (el.getAttribute('role') === 'combobox' && el.tagName === 'INPUT') {
       f.kind = 'combobox';
@@ -208,6 +211,7 @@ class FillReport:
     pending: list[Pending] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
+    trace: list[dict] = field(default_factory=list)  # how each field was resolved (autonomy metrics)
 
     @property
     def blocked(self) -> bool:
@@ -270,20 +274,31 @@ async def settle(page, quiet_ms: int = 500, max_ms: int = 1500) -> None:
 
 class FormFiller:
     def __init__(self, profile: ProfileAgent, responses: ResponseAgent, resume_path: str,
-                 attestation_policy: str = "use_kb", cover_letter_factory: Callable[[], Path | None] | None = None):
+                 attestation_policy: str = "use_kb", cover_letter_factory: Callable[[], Path | None] | None = None,
+                 resolver: QuestionResolver | None = None):
         self.pa = profile
         self.ra = responses
         self.resume = resume_path
         self.attest = attestation_policy
         self.cover_factory = cover_letter_factory
         self._cover: Path | None = None
+        self.resolver = resolver or QuestionResolver(profile, responses, responses.db, getattr(responses, "llm", None))
+        self._last: dict = {}  # stage/category/detail of the latest decision, for the trace
+        self._other_value: str | None = None  # what "Other" stood for in the latest choice we answered with it
+
+    def _mark(self, stage: str, q: Question | None = None, detail: str = "") -> None:
+        self._last = {"stage": stage, "category": q.category if q else "file", "detail": detail[:300]}
 
     # ------------------------------------------------------------ decisions
-    async def decide(self, f: dict, job: Job) -> tuple[Answer | None, Pending | None]:
+    async def decide(self, f: dict, job: Job, context: list[str] | None = None,
+                     peek: Callable[[], Awaitable[list[str]]] | None = None) -> tuple[Answer | None, Pending | None]:
+        """Resolve one field through the hierarchy in agents/resolver.py: verified memory, profile rules,
+        academic rules, retrieval, LLM reasoning, and only then the person."""
         label = f.get("label") or ""
         kind = f["kind"]
         req = bool(f.get("required"))
         lab = label.lower()
+        self._mark("blank")
 
         # Optional follow-ups ("If yes, what type of sponsorship?", "If you selected Other…") only apply to
         # answers we did not give; leaving them blank is the truthful choice.
@@ -291,7 +306,13 @@ class FormFiller:
                                 r"|if \"[^\"]+\" or)", lab):
             return None, None
 
+        # "If you selected Other, please specify": say what Other stood for in the question just answered.
+        if self._other_value and re.search(r"(selected|chose|answered|picked) [\"']?other|please specify|if other", lab):
+            self._mark("profile", None, "explains the Other option chosen above")
+            return Answer(self._other_value, "profile"), None
+
         if kind == "file":
+            self._mark("profile")
             if re.search(r"resume|cv\b|curriculum", lab) or (req and not re.search(r"cover|transcript|portfolio", lab)):
                 return Answer(self.resume, "profile"), None
             if re.search(r"cover", lab):
@@ -299,58 +320,121 @@ class FormFiller:
                     # LLM-backed: run off the event loop so other browser workers keep moving.
                     self._cover = self._cover or await asyncio.to_thread(self.cover_factory)
                     if self._cover:
+                        self._mark("llm", None, "cover letter")
                         return Answer(str(self._cover), "llm"), None
+                self._mark("human" if req else "blank")
                 return None, (Pending(label, kind, [], "upload") if req else None)
             if re.search(r"transcript", lab):
                 kb = self.pa.kb_lookup("transcript file path")
                 if kb and Path(kb).exists():
+                    self._mark("memory")
                     return Answer(kb, "kb"), None
+            self._mark("human" if req else "blank")
             return None, (Pending(label, kind, [], "upload") if req else None)
 
+        q = Question(label, kind, list(f.get("options") or []), req, f.get("section", ""), list(context or []),
+                     f.get("maxlength"))
+        res = self.resolver
         cls = self.ra.classify(label)
+        legal = cls == "attestation" or q.category in {"legal_attestation", "privacy_ack"}
+
         if kind == "checkbox":  # single checkbox
-            if cls == "attestation":
-                kb = self.pa.kb_lookup(label)
-                if kb and self.attest == "use_kb":
-                    return Answer("true" if kb.lower().startswith(("y", "i agree", "agree", "true")) else "false", "kb"), None
+            mem = res.memory(q, job.company)
+            if legal:
+                if mem and self.attest == "use_kb":
+                    self._mark("memory", q)
+                    v = str(mem[0].value).lower()
+                    return Answer("true" if v.startswith(("y", "i agree", "agree", "true", "i acknowledge",
+                                                          "acknowledge", "accept")) else "false", "kb"), None
+                self._mark("human" if req else "blank", q, "attestation")
                 return None, (Pending(label, kind, ["Yes", "No"], "attestation") if req else None)
-            ans = self.pa.answer(label, kind, job.company, section=f.get("section", ""), source=job.source)
+            if mem:
+                self._mark("memory", q)
+                return Answer("true" if str(mem[0].value).lower().startswith("y") else "false", "kb"), None
+            ans = self.pa.answer(label, kind, job.company, section=f.get("section", ""), source=job.source,
+                                 use_kb=False)
             if ans:
+                self._mark("profile", q)
                 return Answer("true" if str(ans.value).lower().startswith("y") else "false", ans.source), None
+            self._mark("human" if req else "blank", q)
             return None, (Pending(label, kind, ["Yes", "No"], "unknown") if req else None)
 
-        # Long open-ended prompts must not be hijacked by a keyword rule
-        # (e.g. "...and what is your availability?" is not a start-date field).
+        # 1-2. verified memory (exact, then the same question worded differently)
+        mem = res.memory(q, job.company)
+        if mem and not (legal and self.attest != "use_kb"):
+            self._mark("memory", q, f"verified answer: {mem[1]['question'][:120]}")
+            return mem[0], None
+
+        # 3. profile rules, only when the answer is plausible for this field
+        # (long open-ended prompts must not be hijacked by a keyword rule either)
+        hint: Answer | None = None
         if not (kind == "textarea" and cls == "open"):
-            ans = self.pa.answer(label, kind, job.company, section=f.get("section", ""), source=job.source)
+            ans = self.pa.answer(label, kind, job.company, section=f.get("section", ""), source=job.source,
+                                 use_kb=False)
             if ans is not None and ans.value not in ("", None):
-                return ans, None
-        if cls == "sensitive":
-            return None, (Pending(label, kind, f.get("options", []), "sensitive") if req else None)
-        if cls == "attestation":
-            kb = self.pa.kb_lookup(label)
-            if kb:
-                return Answer(kb, "kb"), None
-            return None, (Pending(label, kind, f.get("options", []), "attestation") if req else None)
+                if res.plausible(q, ans):
+                    self._mark("profile", q)
+                    return ans, None
+                hint = ans
+
+        # 4. academic rules (GPA per institution)
+        acad = res.academic(q)
+        if acad is not None:
+            self._mark(acad.stage, q, acad.note)
+            if acad.stage == "human":
+                return None, Pending(label, kind, q.options, acad.reason or "unknown")
+            return acad.answer, None
+
+        # Sensitive disclosures and legal statements: verified memory (above) or the person, never the model.
+        if cls == "sensitive" or (q.category in NEVER_LLM and not legal):
+            self._mark("human" if req else "blank", q, "sensitive")
+            return None, (Pending(label, kind, q.options, "sensitive") if req else None)
+        if legal:
+            self._mark("human" if req else "blank", q, "attestation")
+            return None, (Pending(label, kind, q.options, "attestation") if req else None)
+
+        # 5. retrieval over the resume's skills and project bullets
         if cls == "experience_yn":
             yn = self.ra.experience_yes_no(label)
             if yn:
+                self._mark("rag", q, "skills on the resume")
                 return Answer(yn, "rule", [yn]), None
-        if cls == "open" and kind in {"textarea", "text"}:
-            if not req and kind == "text":
-                return None, None
+
+        if not req:
+            return None, None  # optional and not settled by verified facts: leave it blank
+
+        # 6. written answers (essays) and LLM reasoning for everything else
+        # Paragraph fields get written answers unless they ask for a plain fact; one-line "why" fields too.
+        fact_like = {"education", "contact", "availability", "work_auth", "location", "languages", "clearance",
+                     "credentials", "eeo", "employment_history", "heard_about", "referral"}
+        if (kind == "textarea" and q.category not in fact_like) or (kind == "text" and q.category == "motivation"):
             if re.search(r"cover letter", lab) and not req:
                 return None, None
-            txt = await asyncio.to_thread(self.ra.answer_open, label, job)
+            max_words, max_chars, bullets = _limits(label, f.get("maxlength"))
+            txt = await asyncio.to_thread(self.ra.answer_open, label, job, max_words, max_chars, bullets)
             if txt:
+                self._mark("llm", q, "written answer")
                 return Answer(txt, "llm"), None
-        if not req:
-            return None, None
-        return None, Pending(label, kind, f.get("options", []), "unknown")
+            self._mark("human", q, "no grounded written answer")
+            return None, Pending(label, kind, q.options, "unknown")
+
+        if kind in CHOICE_KINDS and not _real_options(q.options) and peek is not None:
+            q.options = await peek()
+        ans2, why = await asyncio.to_thread(res.reason, q, job, hint)
+        if ans2 is not None:
+            self._mark("llm", q, why)
+            return ans2, None
+        self._mark("human", q, why)
+        return None, Pending(label, kind, q.options, "no_matching_option" if hint is not None else "unknown")
 
     # ------------------------------------------------------------ entering values
     async def fill(self, page, job: Job, fields: list[dict]) -> FillReport:
         rep = FillReport()
+        labels = [f.get("label") or "" for f in fields]
+        contexts = {f["id"]: [x for x in labels[max(0, i - 3):i] + labels[i + 1:i + 3] if x]
+                    for i, f in enumerate(fields)}
+        for i, f in enumerate(fields):
+            _infer_section(f, labels[max(0, i - 5):i])
         # Files first: some portals (Ashby) parse the resume and re-render the whole form afterwards.
         fields = sorted(fields, key=lambda f: f["kind"] != "file")
         for f in fields:
@@ -361,35 +445,112 @@ class FormFiller:
             if live is None:
                 rep.skipped.append(label)  # gone after a re-render; the rescan pass picks up its replacement
                 continue
-            f = live
+            ctx = contexts.get(f["id"], [])
+            f = {**live, "section": live.get("section") or f.get("section", "")}
             if self._already_filled(f):
                 continue
+            peek = self._peeker(page, f)
             try:
-                ans, pend = await self.decide(f, job)
+                ans, pend = await self.decide(f, job, ctx, peek)
             except Exception as e:  # noqa: BLE001
                 rep.errors.append(f"{label}: {e}")
                 continue
             if pend:
                 rep.pending.append(pend)
+                self._trace(rep, f, "pending")
                 continue
             if ans is None:
                 rep.skipped.append(label)
+                self._trace(rep, f, "blank")
                 continue
             try:
                 entered = await self._enter(page, f, ans)
+                if entered is None and f["kind"] in CHOICE_KINDS:
+                    # The answer matched none of the options: read the real options and reason about them
+                    # (e.g. Computer Engineering -> "Electrical and Computer Engineering") before asking.
+                    fixed = await self._repair(page, f, job, ans, ctx, peek)
+                    if fixed is not None:
+                        entered, ans = fixed
                 if entered is None:
                     if f.get("required"):
                         rep.pending.append(Pending(label, f["kind"], f.get("options", []), "no_matching_option"))
+                        self._mark("human", Question(label, f["kind"]), self._last.get("detail", "no option fits"))
+                        self._trace(rep, f, "pending")
                     else:
                         rep.skipped.append(label)
+                        self._trace(rep, f, "blank")
                 else:
                     rep.filled[label] = entered
                     rep.sources[label] = ans.source
+                    self._trace(rep, f, "filled")
+                    if f["kind"] in CHOICE_KINDS and isinstance(ans.value, str):
+                        chose_other = re.match(r"(?i)\s*other\b", entered) and not re.match(r"(?i)\s*other\b", ans.value)
+                        if chose_other:  # kept until the next "Other": the follow-up may be scanned later
+                            self._other_value = ans.value
             except Exception as e:  # noqa: BLE001
                 rep.errors.append(f"{label}: {type(e).__name__}: {str(e)[:150]}")
                 if f.get("required"):
                     rep.pending.append(Pending(label, f["kind"], f.get("options", []), "fill_error"))
+                    self._trace(rep, f, "pending")
         return rep
+
+    def _trace(self, rep: FillReport, f: dict, outcome: str) -> None:
+        label = f.get("label") or ""
+        stage = self._last.get("stage", "blank")
+        if outcome == "pending":
+            stage = "human"
+        rep.trace.append({"question": label[:500], "qkey": qkey(label), "field_type": f["kind"],
+                          "required": int(bool(f.get("required"))), "category": self._last.get("category", ""),
+                          "stage": stage if outcome != "blank" else "blank", "outcome": outcome,
+                          "detail": self._last.get("detail", "")})
+
+    def _peeker(self, page, f: dict) -> Callable[[], Awaitable[list[str]]]:
+        """Reads a field's options on demand: custom dropdowns only render them once opened."""
+        cache: list[list[str]] = []
+
+        async def peek() -> list[str]:
+            if cache:
+                return cache[0]
+            opts = _real_options(f.get("options") or [])
+            if not opts and f["kind"] == "combobox":
+                opts = await self._read_combobox(page, page.locator(sel(f["id"])))
+            cache.append(opts)
+            return opts
+        return peek
+
+    async def _read_combobox(self, page, loc) -> list[str]:
+        try:
+            await loc.click()
+            texts: list[str] = []
+            for _ in range(8):
+                await page.wait_for_timeout(200)
+                opts = await self._options_for(page, loc)
+                texts = [t.strip() for t in await opts.all_inner_texts()] if await opts.count() else []
+                if texts:
+                    break
+            await page.keyboard.press("Escape")
+            return [t for t in texts if t][:150]
+        except Exception:  # noqa: BLE001 - reading options is best effort
+            return []
+
+    async def _repair(self, page, f: dict, job: Job, ans: Answer, ctx: list[str],
+                      peek: Callable[[], Awaitable[list[str]]]) -> tuple[str, Answer] | None:
+        opts = await peek()
+        if not opts:
+            return None
+        q = Question(f.get("label") or "", f["kind"], opts, bool(f.get("required")), f.get("section", ""), ctx,
+                     f.get("maxlength"))
+        if q.category in NEVER_LLM:
+            return None
+        better, why = await asyncio.to_thread(self.resolver.reason, q, job, ans)
+        if better is None:
+            self._last = {**self._last, "detail": why[:300]}
+            return None
+        entered = await self._enter(page, {**f, "options": f.get("options") or opts}, better)
+        if entered is None:
+            return None
+        self._mark("llm", q, why)
+        return entered, better
 
     @staticmethod
     async def _relocate(page, f: dict) -> dict | None:
@@ -526,3 +687,29 @@ class FormFiller:
             if await scoped.count():
                 return scoped
         return page.locator("[role=option]:visible")
+
+
+def _infer_section(f: dict, before: list[str]) -> None:
+    """Greenhouse education/employment blocks do not always carry a class we recognise; a "Start date year"
+    right after "School" / "Degree" belongs to education, after "Company" / "Title" to employment."""
+    if f.get("section") or not re.search(r"\b(start|end|from|to) date\b|\b(month|year)\b", f.get("label") or "", re.I):
+        return
+    for lab in reversed(before):
+        if re.search(r"school|degree|discipline|major|university", lab, re.I):
+            f["section"] = "education"
+            return
+        if re.search(r"company|employer|title", lab, re.I):
+            f["section"] = "employment"
+            return
+
+
+def _limits(label: str, maxlength: int | None) -> tuple[int, int | None, bool]:
+    """Word/character limits stated in the question ("150 words max", "Approx. 200 words") or by the field."""
+    words = 150
+    if m := re.search(r"(\d{2,4})\s*(?:words?|-word)", label, re.I):
+        words = int(m.group(1))
+    chars = maxlength
+    if m := re.search(r"(\d{2,5})\s*char", label, re.I):
+        chars = min(int(m.group(1)), chars or 10**6)
+    bullets = bool(re.search(r"bullet", label, re.I))
+    return words, chars, bullets

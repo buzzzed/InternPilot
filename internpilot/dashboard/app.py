@@ -393,13 +393,23 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None) -> FastAPI:  # n
         text = body.answer.strip()
         if not text:
             raise HTTPException(400, "empty answer")
-        pq = db.answer_question(qid, text)
-        if pq is None:
-            raise HTTPException(404)
+        orig = next((q for q in db.list_questions("open") if q.id == qid), None)
+        if orig is None:
+            pq = db.answer_question(qid, text)
+            if pq is None:
+                raise HTTPException(404)
+            touched = {pq.job_id}
+        else:
+            # Stored with the scope its category allows, then reused for every equivalent open question
+            # (same meaning, any wording) so you are asked once.
+            j0 = db.get_job(orig.job_id)
+            touched = set(c.application.resolver.remember(qid, text, j0.company if j0 else "", orig.question,
+                                                          orig.field_type, orig.options))
+            pq = orig
         c.profile.invalidate_kb()
         resumed = []
         # Every job whose last open question this answered goes straight back into the queue.
-        for jid in {pq.job_id} | {q.job_id for q in db.list_questions("answered") if q.question == pq.question}:
+        for jid in touched | {q.job_id for q in db.list_questions("answered") if q.question == pq.question}:
             j = db.get_job(jid)
             if j and j.status == JobStatus.NEEDS_INPUT and db.open_question_count(jid) == 0:
                 set_status(jid, JobStatus.QUEUED_AUTO, "all questions answered")
@@ -413,9 +423,20 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None) -> FastAPI:  # n
     def kb():
         return db.kb_all()
 
+    @app.get("/api/questionnaire")
+    def questionnaire():
+        """Every open question across paused applications, merged so each is asked once."""
+        return queries.questionnaire(db, c.application.resolver)
+
+    @app.get("/api/metrics/autonomy")
+    def autonomy(since: str | None = None):
+        return queries.autonomy(db, since)
+
     @app.put("/api/kb")
     def kb_put(body: KBIn):
-        db.kb_put(body.question, body.answer, source="user")
+        from ..agents.resolver import categorize
+
+        db.kb_put(body.question, body.answer, source="user", category=categorize(body.question))
         c.profile.invalidate_kb()
         manage.invalidate_after_profile_change(c, rescore=False)
         return {"ok": True}

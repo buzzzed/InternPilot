@@ -61,7 +61,23 @@ kb_answers = Table(
     "kb_answers", metadata,
     Column("qkey", Text, primary_key=True),
     Column("question", Text), Column("answer", Text), Column("source", Text), Column("updated_at", Text),
+    # 0005_candidate_memory: what kind of question this answers, where it may be reused, and when it was verified.
+    # scope is "general" (any employer) or "company:<normalized name>" (only that employer).
+    Column("category", Text), Column("scope", Text, server_default=text("'general'")),
+    Column("reusable", Integer, server_default=text("1")), Column("context", Text), Column("verified_at", Text),
 )
+
+# 0005_candidate_memory: how every form field was resolved (verified memory, profile rule, retrieval, LLM
+# reasoning, left blank, or sent to the person). Powers the internal autonomy metrics.
+question_log = Table(
+    "question_log", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("ts", Text), Column("job_id", Text), Column("application_id", Integer), Column("company", Text),
+    Column("question", Text), Column("qkey", Text), Column("field_type", Text), Column("required", Integer),
+    Column("category", Text), Column("stage", Text), Column("outcome", Text), Column("detail", Text),
+    **_AUTO,
+)
+Index("ix_question_log_stage", question_log.c.stage, question_log.c.qkey)
 
 events = Table(
     "events", metadata,
