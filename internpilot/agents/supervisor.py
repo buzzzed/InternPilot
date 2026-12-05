@@ -184,6 +184,12 @@ class Supervisor:
         self.db.log("Autonomous mode started", "supervisor")
         self.db.set_state("agent_started_at", f"{time.time():.0f}")
         self.db.set_state("agent_pid", str(os.getpid()))
+        if stale := self.db.get_state("human_request"):
+            # "Open browser" pressed while no agent was running: acting on it hours later would open a window
+            # nobody is waiting at. The item stays in Needs Attention; press Open browser again.
+            self.db.set_state("human_request", "")
+            self.db.log("Dropped an Open browser request made while the agent was not running", "supervisor", "warn",
+                        job_id=stale)
         self.heartbeat(force=True)
         beating = threading.Event()
 

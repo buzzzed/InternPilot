@@ -173,3 +173,29 @@ def test_discover_while_paused_runs_even_mid_sleep(container, submissions):
         c.settings.stop_file.write_text("stop")
         c.supervisor._wake.set()
         t.join(20)
+
+
+def test_open_browser_request_left_while_agent_was_down_is_dropped(container):
+    """Before: an Open browser click made while no agent ran was carried out at the next start, hours later."""
+    import threading
+
+    c = container
+    ran: list[str] = []
+    c.supervisor.human_runner = ran.append
+    c.supervisor.set_mode("paused")
+    c.db.set_state("human_request", "job-from-yesterday")
+    t = threading.Thread(target=c.supervisor.run_forever, daemon=True)
+    t.start()
+    try:
+        import time
+        time.sleep(3)  # the human-requests thread polls every 2 s
+        assert ran == [] and c.db.get_state("human_request") == ""
+        c.db.set_state("human_request", "job-now")  # a request made while it runs is still honoured
+        end = time.time() + 10
+        while not ran and time.time() < end:
+            time.sleep(0.1)
+        assert ran == ["job-now"]
+    finally:
+        c.settings.stop_file.write_text("stop")
+        c.supervisor._wake.set()
+        t.join(20)

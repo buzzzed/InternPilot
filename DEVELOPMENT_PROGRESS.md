@@ -747,6 +747,7 @@ notifications → acceptance → install and docs.
 | A Cloudflare interstitial (HTTP 403/429, "Just a moment…") was reported as "no application form found" (FAILED) or retried as transient | Workday postings failed instead of asking for a person | `Verifier.challenge_page`; without a person → NEEDS_HUMAN, with a person → wait for the check to clear, then continue |
 | Missing deterministic rules seen on real forms | Questions sent to the person or the LLM unnecessarily, or answered wrongly | Graduation month + year, enrollment, embargoed countries, SMS consent (No), visa type for citizens, internship timeframe, final internship, referral yes/no (never answered as a source), and the export-control "U.S. person" definition, which had been answered **No** by the sponsorship rule because its fine print mentions visas |
 | A country only in the title ("Internship - France", "(Munich)") | Non-US postings stayed eligible | Title-place check against the non-US list |
+| An Open browser click made while no agent was running stayed pending | Found on the first real service start: the agent opened a window and dry-ran that application 13 hours later | Pending requests are dropped at startup (logged); the item stays in Needs Attention |
 | Sign-in walls without a saved credential | Ambiguous error | NEEDS_LOGIN with "sign in once; InternPilot never creates accounts or types passwords"; with a person, it waits for them |
 
 ### Real-site dry runs (submit=False, copy of the real database)
