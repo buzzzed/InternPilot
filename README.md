@@ -331,10 +331,12 @@ The Chrome extension's badge counts the Needs Attention emails too, and notifies
   the email, the email is shown as "not linked for certain" and nothing changes.
 
 Setup needs a Microsoft app registration you own (about five minutes, once): Entra › App registrations › New
-registration, "Accounts in any organizational directory", no redirect URI; Authentication › Allow public client
-flows; API permissions › Microsoft Graph › Delegated › `Mail.Read`. Paste its Application (client) ID in
-Settings › Email (it goes to `config.yaml` under `mail.client_id`, or set `INTERNPILOT_OUTLOOK_CLIENT_ID`). For a
-school or work account the tenant is `organizations`. Many universities don't let students register apps (use a
+registration, no redirect URI; Authentication › Allow public client flows; API permissions › Microsoft Graph ›
+Delegated › `Mail.Read`. Paste its Application (client) ID in Settings › Email (it goes to `config.yaml` under
+`mail.client_id`, or set `INTERNPILOT_OUTLOOK_CLIENT_ID`). The tenant (`mail.tenant` or
+`INTERNPILOT_OUTLOOK_TENANT`) depends on who the registration accepts: "Accounts in this organizational directory
+only" (registered inside your school's directory, the usual case) needs your school's domain or tenant ID;
+"Accounts in any organizational directory" works with `organizations`. Many universities don't let students register apps (use a
 free personal Azure account for the registration) and require an administrator to approve `Mail.Read` for a new
 app; Microsoft's page then shows a request form, and InternPilot explains the AADSTS error it gets back.
 

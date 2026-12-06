@@ -116,8 +116,9 @@ class MailConfig(BaseModel):
     """Read-only Outlook (Microsoft Graph, delegated Mail.Read). Off until you connect from Settings.
 
     client_id is the Application (client) ID of an app registration you own (public client flows on); it is not a
-    secret, but it stays in config.yaml or INTERNPILOT_OUTLOOK_CLIENT_ID, never in the repository. tenant is
-    "organizations" for school/work accounts, "consumers" for outlook.com, or your organization's domain."""
+    secret, but it stays in config.yaml or INTERNPILOT_OUTLOOK_CLIENT_ID, never in the repository. tenant
+    (INTERNPILOT_OUTLOOK_TENANT) is "organizations" for school/work accounts, "consumers" for outlook.com, or your
+    organization's domain or tenant ID, which a single-tenant registration requires."""
 
     client_id: str = ""
     tenant: str = "organizations"
@@ -212,6 +213,8 @@ def load_settings(path: str | os.PathLike | None = None) -> Settings:
         s.db_path = os.environ["INTERNPILOT_DATABASE_URL"]
     if os.environ.get("INTERNPILOT_OUTLOOK_CLIENT_ID"):
         s.mail.client_id = os.environ["INTERNPILOT_OUTLOOK_CLIENT_ID"]
+    if os.environ.get("INTERNPILOT_OUTLOOK_TENANT"):
+        s.mail = MailConfig.model_validate({**s.mail.model_dump(), "tenant": os.environ["INTERNPILOT_OUTLOOK_TENANT"]})
     if os.environ.get("INTERNPILOT_DASHBOARD_HOST"):
         s.dashboard_host = os.environ["INTERNPILOT_DASHBOARD_HOST"]
     return s

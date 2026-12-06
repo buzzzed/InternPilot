@@ -27,8 +27,10 @@ AADSTS_HELP = {
     "90094": "your organization requires an administrator to approve apps that read mail. Use the request form on "
              "Microsoft's sign-in page, or ask your IT help desk",
     "90095": "your organization requires an administrator to approve apps that read mail",
-    "700016": "the client ID was not found. Check it, and that the app registration allows accounts in any "
-              "organizational directory",
+    "700016": "the client ID was not found in this tenant. Check it, and that the tenant setting is the directory "
+              "the app was registered in (or organizations, if it allows any organizational directory)",
+    "50194": "the app registration only accepts accounts in its own organization, so the tenant setting must be "
+             "that organization's domain or tenant ID (for example yourschool.edu), not organizations",
     "7000218": "the app registration must allow public client flows (Authentication > Allow public client flows)",
     "50020": "this account type is not accepted by the app registration or tenant setting",
     "500200": "a personal Microsoft account was used with a school/work tenant setting",

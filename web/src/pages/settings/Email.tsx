@@ -41,7 +41,7 @@ function Setup({ tenant }: { tenant: string }) {
       </p>
       <div className="flex flex-wrap items-center gap-2">
         <input aria-label="Application (client) ID" value={id} onChange={(e) => setId(e.target.value.trim())} placeholder="00000000-0000-0000-0000-000000000000" className={cx(field, "w-[330px] font-mono text-[12px]")} />
-        <input aria-label="Tenant" value={t} onChange={(e) => setT(e.target.value.trim())} title="organizations for school/work accounts" className={cx(field, "w-40 font-mono text-[12px]")} />
+        <input aria-label="Tenant" value={t} onChange={(e) => setT(e.target.value.trim())} title="organizations, or your school's domain or tenant ID if the registration accepts only your organization" className={cx(field, "w-40 font-mono text-[12px]")} />
         <Button variant="primary" disabled={!id || save.isPending} onClick={() => save.mutate({ patch: { mail: { client_id: id, tenant: t || "organizations" } } }, { onSuccess: () => void qc.invalidateQueries({ queryKey: ["mail"] }) })}>Save</Button>
       </div>
       {save.error && <ErrorState error={save.error} />}

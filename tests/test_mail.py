@@ -344,3 +344,14 @@ def test_settings_endpoints(settings, ms):
     assert client.post("/api/mail/cancel").json()["sign_in"] is None
     assert client.post("/api/mail/disconnect").json()["connected"] is False
     c.db.close()
+
+
+def test_tenant_from_environment_and_single_tenant_help(monkeypatch, tmp_path):
+    from internpilot.config import load_settings
+    from internpilot.mail.graph import AADSTS_HELP
+    monkeypatch.setenv("INTERNPILOT_OUTLOOK_TENANT", "school.example.edu")
+    assert load_settings(tmp_path / "none.yaml").mail.tenant == "school.example.edu"
+    monkeypatch.setenv("INTERNPILOT_OUTLOOK_TENANT", "bad tenant/..")
+    with pytest.raises(ValueError):
+        load_settings(tmp_path / "none.yaml")
+    assert "not organizations" in AADSTS_HELP["50194"]
