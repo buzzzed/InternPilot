@@ -1111,6 +1111,38 @@ All against the simulated portals (`tests/test_auto_submit.py`, `tests/test_dash
   queue is never submitted. Three test jobs had a title or employer that did not match the simulated posting at
   that URL; the new posting check caught them, and they were corrected.
 
+## Final candidate profile and resume handling (2026-12-06)
+
+Spec: treat the latest resume as authoritative, answer intelligently from it, write like the applicant, never
+reuse answers that conflict with the current resume, and make replacing the resume safe.
+
+### Findings
+- The resume named in the request was not on disk; the configured `data/resume.pdf` is byte-identical to the
+  latest download and matches every detail in the request. `data/profile.yaml` agreed with it on all 54 checked
+  items once one skill that is not on the resume was removed from the skills list (that skill's GitHub project stays).
+- **Answers given for one company leaked to others.** The profile's fuzzy answer lookup searched every saved
+  answer regardless of scope, so a "why do you want to join <company>?" answer could be offered for another
+  company's similar question. It now searches only answers that hold for any employer (the resolver already did).
+- Saved answers tied to one posting were stored as general (an office choice, a relocation pitch for one city,
+  one company's "why us", and a bare "Date" label). They were removed from the local database (backup kept).
+- **Relocating for an off-cycle stint was answered Yes.** "Relocate to NYC for 6-12 months starting October
+  2026?" matched the relocation rule before the date check; the dates now decide it (No while enrolled).
+- Older audit items: a graduation dropdown answered "Future Graduation Date" is deliberate (only offered when
+  every listed term ends before the applicant's); a textarea once filled with the school name no longer happens.
+
+### What changed
+- `ProfileAgent.fingerprint`: hash of the facts block and the resume file. Generated answers are cached under it,
+  so a profile edit or resume replacement retires every answer written from the old version.
+- Writing prompt: prefers resume-sourced facts; GitHub-sourced projects only when nothing on the resume fits or
+  the question asks for something not on it; the applicant's own per-role "evidence" notes as a hint; no em
+  dashes, no restating the question, follows the question's own word limits.
+- `internpilot/resume_check.py` and the Settings résumé card: SHA-256 of the uploaded file and a profile-vs-PDF
+  check (`pypdf` reads the text).
+
+### Measured
+- Profile vs resume: 54 items checked, 0 missing.
+- Tests: `tests/test_final_profile.py` (8 new); full suite in a clean worktree with only these changes: 331 passed, 2 skipped (12 min).
+
 ## Decisions (ADR log)
 - **ADR-031 Facts carry their source; the model may only cite them.** Every statement the agent can make is a
   numbered fact with a source. A model answer must name the facts it relies on, and is discarded if a cited id

@@ -10,6 +10,7 @@ user gave and the knowledge base stored. Provides:
 """
 from __future__ import annotations
 
+import hashlib
 import re
 from dataclasses import dataclass
 from datetime import date
@@ -165,13 +166,16 @@ def _yn(b: bool | None) -> Answer | None:
 
 
 class ProfileAgent:
-    def __init__(self, profile: CandidateProfile, db: Database | None = None, facts_path: str | Path | None = None):
+    def __init__(self, profile: CandidateProfile, db: Database | None = None, facts_path: str | Path | None = None,
+                 resume_path: str | Path | None = None):
         self.p = profile
         self.db = db
         self.facts_path = facts_path
+        self.resume_path = resume_path
         self.chunks = self._build_chunks()
         self._kb_cache: list[tuple[str, str, Any]] | None = None
         self._facts: Any = None
+        self._resume_hash: tuple[tuple[str, float, int], str] | None = None
 
     @property
     def facts(self):  # -> CandidateKB (imported lazily: candidate.py imports this module)
@@ -184,6 +188,29 @@ class ProfileAgent:
 
     def reload_facts(self) -> None:
         self._facts = None
+
+    def resume_sha256(self) -> str | None:
+        """SHA-256 of the resume file the agent uploads (re-hashed only when the file changes)."""
+        if not self.resume_path:
+            return None
+        path = Path(self.resume_path)
+        try:
+            st = path.stat()
+        except OSError:
+            return None
+        key = (str(path.resolve()), st.st_mtime, st.st_size)
+        if self._resume_hash is None or self._resume_hash[0] != key:
+            self._resume_hash = (key, hashlib.sha256(path.read_bytes()).hexdigest())
+        return self._resume_hash[1]
+
+    @property
+    def fingerprint(self) -> str:
+        """Short hash of everything the agent knows about the candidate: the facts block (profile.yaml and
+        candidate.yaml) and the resume file. Generated answers are cached under it, so editing the profile or
+        replacing the resume, by any route, retires answers written from the old version."""
+        h = hashlib.sha256(self.facts.block().encode())
+        h.update((self.resume_sha256() or "").encode())
+        return h.hexdigest()[:12]
 
     # ------------------------------------------------------------ facts
     @property
@@ -261,7 +288,10 @@ class ProfileAgent:
         if self._kb_cache is None:
             entries = [(e.q, e.a) for e in self.p.answers]
             if self.db:
-                entries += [(r["question"], r["answer"]) for r in self.db.kb_all()]
+                # Only answers that hold for any employer: an answer given for one company ("why us?", "which of
+                # our offices?") must never be offered to another one by a fuzzy match.
+                entries += [(r["question"], r["answer"]) for r in self.db.kb_all()
+                            if (r.get("scope") or "general") == "general" and r.get("reusable", 1)]
             self._kb_cache = [(q, a, embed(q)) for q, a in entries]
         return self._kb_cache
 
@@ -321,7 +351,7 @@ class ProfileAgent:
         earliest = self._earliest_start()
         if not enrolled or earliest is None:
             return None
-        if re.search(r"\b(6|six|5|five|7|seven|8|eight)[- ]month", lab) or re.search(r"\bco-?op\b", lab) and \
+        if re.search(r"\b(6|six|5|five|7|seven|8|eight)(\s*[-–]\s*\d+)?[- ]months?", lab) or re.search(r"\bco-?op\b", lab) and \
                 not re.search(r"summer", lab):
             return _yn(False)
         if re.search(r"start(ing)? (immediately|right away|asap|now)\b", lab):
@@ -497,6 +527,9 @@ class ProfileAgent:
         # A hiring-process accommodation is a personal (disability-related) matter, never a location question.
         if has(r"\baccommodations?\b") and not has(r"housing", r"relocation"):
             return None
+        # "Relocate to NYC for 6-12 months starting October 2026?": the dates decide it, not willingness to move.
+        if has(r"relocat", r"in[- ]person", r"on[- ]?site", r"in the office") and (off := self._off_cycle(lab)):
+            return off
         if has(r"in[- ]person", r"on[- ]?site", r"in the office", r"office locations?", r"(days|times) (a|per) week",
                r"commute", r"hybrid") and not has(r"interviews?\b"):
             if wa.willing_onsite is not None:

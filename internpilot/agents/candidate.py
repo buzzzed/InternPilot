@@ -50,6 +50,9 @@ class CandidateFacts(BaseModel):
     facts: list[StatedFact] = Field(default_factory=list)
     hobbies: list[str] = Field(default_factory=list)
     hobbies_source: str = "resume"
+    # Which experience to lead with in written answers, by kind of role (hardware, ai, data, software, default)
+    # plus `teamwork`. A writing hint only: every claim must still come from the facts above.
+    evidence: dict[str, str] = Field(default_factory=dict)
 
     @classmethod
     def load(cls, path: str | Path | None) -> CandidateFacts:

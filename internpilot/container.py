@@ -63,6 +63,7 @@ class Container:
         """Re-read profile.yaml: rebuild retrieval chunks and the matcher's view of the candidate."""
         self.profile.p = CandidateProfile.load(self.settings.profile_path)
         self.profile.facts_path = self.settings.candidate_facts_path
+        self.profile.resume_path = self.settings.application.resume_path
         self.profile.chunks = self.profile._build_chunks()
         self.profile.invalidate_kb()
         self.profile.reload_facts()
@@ -103,7 +104,8 @@ class Container:
 
 def build(settings: Settings, llm=None, sources=None) -> Container:
     db = Database(settings.db_path)
-    profile = ProfileAgent(CandidateProfile.load(settings.profile_path), db, settings.candidate_facts_path)
+    profile = ProfileAgent(CandidateProfile.load(settings.profile_path), db, settings.candidate_facts_path,
+                           settings.application.resume_path)
     if llm is None:
         llm = LLM(settings.llm, db) if settings.llm.provider != "none" else None
     browser = BrowserManager(settings.storage_state_path, headless=settings.application.headless,

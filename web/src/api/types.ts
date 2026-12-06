@@ -280,7 +280,10 @@ export interface Profile {
     answers: Array<{ q: string; a: string }>;
   };
   editable: string[];
-  resume: { exists: boolean; name: string; bytes: number; modified: number | null };
+  resume: {
+    exists: boolean; name: string; bytes: number; modified: number | null; sha256?: string | null;
+    check?: { readable: boolean; checked: number; missing: Array<{ kind: string; item: string }> } | null;
+  };
   kb: Array<{ qkey: string; question: string; answer: string; source: string; updated_at: string }>;
   invalidated?: Record<string, number>;
 }

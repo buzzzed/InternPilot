@@ -85,6 +85,19 @@ function Skills({ skills, interests, summary }: { skills: Record<string, string[
   );
 }
 
+/** Whether profile.yaml (what the agent answers from) still says what the PDF (what it uploads) says. */
+function ResumeCheck({ c }: { c: NonNullable<ProfileT["resume"]["check"]> }) {
+  if (!c.readable) return <p data-testid="resume-check" className="mt-2 text-[12.5px] text-warn">The PDF has no readable text, so it can't be compared with your profile.</p>;
+  if (c.missing.length === 0) return <p data-testid="resume-check" className="mt-2 text-[12.5px] text-good-ink">Your profile matches this resume ({c.checked} items checked).</p>;
+  return (
+    <div data-testid="resume-check" className="mt-2 rounded-[10px] bg-warn/10 px-3 py-2.5 text-[12.5px]">
+      <div className="font-medium text-warn">{c.missing.length} profile item{c.missing.length === 1 ? "" : "s"} not found on this resume</div>
+      <ul className="mt-1 space-y-0.5 text-ink-2">{c.missing.slice(0, 12).map((m) => <li key={m.kind + m.item}><span className="text-ink-3">{m.kind}:</span> {m.item}</li>)}</ul>
+      <p className="mt-1.5 text-ink-3">Applications answer from your profile. Update it below (or in data/profile.yaml) so it says what the resume says.</p>
+    </div>
+  );
+}
+
 function Resume({ r }: { r: ProfileT["resume"] }) {
   const qc = useQueryClient();
   const input = useRef<HTMLInputElement>(null);
@@ -106,10 +119,12 @@ function Resume({ r }: { r: ProfileT["resume"] }) {
   };
   return (
     <Card title="Resume" actions={r.exists && <a className="text-[11px] text-accent-ink hover:underline" href="/api/profile/resume" target="_blank" rel="noreferrer">Open PDF ↗</a>}>
-      {r.exists ? <div className="text-[12px]">{r.name} · <span className="num">{num(r.bytes / 1024)} KB</span> · updated {ago(r.modified)}</div> : <Empty>No resume on file</Empty>}
+      {r.exists ? <div className="text-[13px]">{r.name} · <span className="num">{num(r.bytes / 1024)} KB</span> · updated {ago(r.modified)}
+        {r.sha256 && <span className="num ml-2 text-ink-3" title={`SHA-256 ${r.sha256}: the exact file every application uploads`}>#{r.sha256.slice(0, 8)}</span>}</div> : <Empty>No resume on file</Empty>}
+      {r.exists && r.check && <ResumeCheck c={r.check} />}
       <input ref={input} type="file" accept="application/pdf" hidden onChange={(e) => e.target.files?.[0] && void upload(e.target.files[0])} />
       <Button className="mt-2" size="sm" disabled={busy} onClick={() => input.current?.click()}>{busy ? "Uploading…" : "Replace resume (PDF)"}</Button>
-      <p className="mt-1 text-[11px] text-ink-3">The previous file is kept in data/backups. The resume is never uploaded anywhere except the applications you approve.</p>
+      <p className="mt-1 text-[12px] text-ink-3">The previous file is kept in data/backups. Replacing it retires every answer written from the old one. The resume is only uploaded to applications you approve.</p>
       {err !== null && <ErrorState error={err} />}
     </Card>
   );

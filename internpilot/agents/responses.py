@@ -127,10 +127,12 @@ class ResponseAgent:
 
     def cache_scope(self, question: str, job: Job) -> str:
         """General questions about the candidate are reusable anywhere; company/role questions only for the
-        same company and role (e.g. the same role posted for another city)."""
-        if self.COMPANY_SPECIFIC.search(question) or job.company.lower() in question.lower():
-            return f"job:{norm_company(job.company)}|{norm_title(job.title)}"
-        return "general"
+        same company and role (e.g. the same role posted for another city). Either way the scope carries the
+        profile fingerprint, so answers written from an older profile or resume are never reused."""
+        fp = getattr(self.pa, "fingerprint", "")
+        base = f"job:{norm_company(job.company)}|{norm_title(job.title)}" \
+            if self.COMPANY_SPECIFIC.search(question) or job.company.lower() in question.lower() else "general"
+        return f"{base}@{fp}" if fp else base
 
     def cached_answer(self, question: str, scope: str) -> str | None:
         rows = self.db.answers_in_scope(scope)
@@ -164,10 +166,19 @@ class ResponseAgent:
             + (f" and {max_chars} characters" if max_chars else "") + ".\n"
             "- Use only facts from the <candidate> block (the <most_relevant> lines are the best evidence for this "
             "question). Pick one or two real projects or experiences that genuinely relate to this role and say "
-            "concretely what was built and how; refer to the company's work only as the posting describes it.\n"
-            "- Voice: a motivated undergraduate engineering student writing in their own words. Plain, specific, "
-            "first person. No exaggerated enthusiasm, buzzwords, cliches ('passionate', 'leverage', 'cutting-edge', "
-            "'I am excited to'), or repeated sentence openings. Vary sentence length.\n"
+            "concretely what was built and how; refer to the company's work only as the posting describes it. "
+            "Don't squeeze every project in.\n"
+            + (f"- What the applicant says usually fits this kind of role best (a hint, not a script; every claim "
+               f"must still come from the facts): {hint}\n" if (hint := self.evidence_hint(job)) else "") +
+            "- Prefer facts whose source is the resume. A project sourced from a GitHub repository is real but not "
+            "on the resume: use it only when nothing on the resume fits, or when the question asks about something "
+            "that is not on the resume.\n"
+            "- Voice: a motivated undergraduate engineering student writing in their own words, the way they would "
+            "explain it to an engineer they respect. Plain, specific, first person, conversational but professional. "
+            "No exaggerated enthusiasm, buzzwords or cliches ('passionate', 'leverage', 'cutting-edge', 'thrilled', "
+            "'I am excited to', 'aligns perfectly', 'deeply'), no em dashes, and no repeated sentence openings. Don't "
+            "open by restating the question or the company's name ('I want to join X because...'); start with the "
+            "substance. Vary sentence length.\n"
             "- Never invent experience, results, numbers, dates, employers, courses or feelings about events the "
             "facts do not describe. Every number you write must appear in the facts.\n"
             "- Keep schools straight: the current school is the one marked Current; never attribute the previous "
@@ -175,10 +186,33 @@ class ResponseAgent:
             "- Hobbies or activities questions: use the personal interests fact.\n"
             + ("- Format: 2-3 short bullet points, each starting with '- '.\n" if bullets else
                "- Format: prose; no greeting, no sign-off, no bullet lists, no placeholders.\n") +
+            "- Follow any word limit or format the question itself states, if it is tighter than the one above.\n"
             "Output only the answer text. If the question asks for a personal experience the facts do not "
-            "describe (a failure, a conflict, something not on the resume, a personal story), or the facts do "
-            "not contain what it needs, or it only applies to a different earlier answer, output exactly NO_ANSWER."
+            "describe (a failure, a conflict, a personal story), or the facts do not contain what it needs, or it "
+            "only applies to a different earlier answer, output exactly NO_ANSWER. (Something not on the resume: "
+            "a GitHub-sourced project counts, if there is one.)"
         )
+
+    # Kinds of role, so the applicant's own "which experience to lead with" notes (data/candidate.yaml,
+    # `evidence:`) can be matched to a posting. The notes themselves stay local; only the role families live here.
+    ROLE_FAMILIES = [
+        ("hardware", re.compile(r"firmware|embedded|hardware|fpga|asic|rtl|verilog|silicon|semiconductor|chip|"
+                                r"electrical|circuit|robot|sensor|iot|architecture|dft|validation|verification|\bdv\b",
+                                re.I)),
+        ("ai", re.compile(r"\bai\b|machine learning|\bml\b|llm|agent|nlp|deep learning|research|inference|model",
+                          re.I)),
+        ("data", re.compile(r"data|analytics|pipeline|etl|database", re.I)),
+        ("software", re.compile(r"software|backend|full[- ]?stack|frontend|web|mobile|platform|infrastructure|cloud|"
+                                r"devops|developer|swe|systems|network", re.I)),
+    ]
+
+    def evidence_hint(self, job: Job) -> str:
+        """The applicant's own note on which experience to lead with for this kind of role, plus their teamwork
+        note. Empty when they wrote none."""
+        notes: dict[str, str] = getattr(self.pa.facts.stated, "evidence", {}) or {}
+        family = next((k for k, rx in self.ROLE_FAMILIES if rx.search(job.title)), "default")
+        parts = [notes.get(family) or notes.get("default") or "", notes.get("teamwork", "")]
+        return " ".join(p.strip() for p in parts if p and p.strip())
 
     def _accept(self, ans: str, question: str, job: Job) -> str | None:
         if is_non_answer(ans):

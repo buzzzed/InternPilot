@@ -22,6 +22,7 @@ import yaml
 from pydantic import ValidationError
 from sqlalchemy import delete, func, select
 
+from .. import resume_check
 from ..agents.profile import CandidateProfile
 from ..config import Settings
 from ..models import JobStatus, utcnow
@@ -177,6 +178,19 @@ def update_config(c, patch: dict[str, dict[str, Any]], confirm: str | None = Non
 
 # ------------------------------------------------------------------ candidate profile
 
+_CHECK_CACHE: dict[tuple, dict[str, Any]] = {}
+
+
+def _resume_check(c, resume: Path) -> dict[str, Any] | None:  # noqa: ANN001
+    if not resume.exists():
+        return None
+    key = (str(resume), resume.stat().st_mtime, resume.stat().st_size, c.profile.fingerprint)
+    if key not in _CHECK_CACHE:
+        _CHECK_CACHE.clear()
+        _CHECK_CACHE[key] = resume_check.check(c.profile.p, resume_check.resume_text(resume))
+    return _CHECK_CACHE[key]
+
+
 def profile_view(c) -> dict[str, Any]:  # noqa: ANN001
     p = c.profile.p
     resume = Path(c.settings.application.resume_path)
@@ -185,7 +199,10 @@ def profile_view(c) -> dict[str, Any]:  # noqa: ANN001
         "editable": sorted(PROFILE_EDITABLE),
         "resume": {"exists": resume.exists(), "name": resume.name,
                    "bytes": resume.stat().st_size if resume.exists() else 0,
-                   "modified": resume.stat().st_mtime if resume.exists() else None},
+                   "modified": resume.stat().st_mtime if resume.exists() else None,
+                   # The exact file every application uploads, and whether profile.yaml still matches it.
+                   "sha256": c.profile.resume_sha256() if resume.exists() else None,
+                   "check": _resume_check(c, resume)},
         "kb": c.db.kb_all(),
     }
 

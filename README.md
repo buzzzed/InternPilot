@@ -298,6 +298,19 @@ hobbies: [Tennis, Soccer]
 Each school is its own record, so a previous school's GPA is never reported as the current one. A readable copy
 of everything the agent believes is written to `data/candidate_kb.json` at startup.
 
+`data/candidate.yaml` can also hold short notes on which experience to lead with for each kind of role
+(`evidence:` with `software`, `hardware`, `ai`, `data`, `default` and `teamwork`). The writer treats them as a
+hint, never as facts: every claim in a written answer must still come from the knowledge base. Projects sourced
+from somewhere other than the resume (a GitHub repository, `source:` in the profile) are used only when nothing
+on the resume fits, or when a question asks about something that is not on the resume.
+
+**Replacing your resume.** Settings → Profile & resume → *Replace resume (PDF)*. The old file goes to
+`data/backups`. Generated answers are cached under a fingerprint of the profile, the stated facts and the resume
+file, so answers written from an older version are never reused, however the file was replaced. The résumé card
+shows the file's SHA-256 (the exact file every application uploads) and checks `data/profile.yaml` against the
+PDF's text: any school, major, GPA, employer, title, project, skill or number in the profile that the PDF does
+not contain is listed, so you can update the profile to match. It never edits the profile itself.
+
 Form questions are resolved in this order, and the first truthful answer wins: an answer you verified (exact,
 then the same question in other words), profile rules, the GPA rules, your resume for skill questions, and
 finally Claude reasoning over the facts. Claude's answer is used only if it cites facts that exist, matches an
