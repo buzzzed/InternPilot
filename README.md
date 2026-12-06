@@ -343,10 +343,10 @@ app; Microsoft's page then shows a request form, and InternPilot explains the AA
 From a terminal (the same database and Keychain as the service, so no restart is needed):
 
 ```bash
-internpilot mail connect   # shows the sign-in code; you sign in on Microsoft's page
-internpilot mail sync      # one check now
-internpilot mail recent    # the latest matched emails (no bodies)
-internpilot mail status
+python -m internpilot mail connect   # shows the sign-in code; you sign in on Microsoft's page
+python -m internpilot mail sync      # one check now
+python -m internpilot mail recent    # the latest matched emails (no bodies)
+python -m internpilot mail status
 ```
 
 Reliability: the refresh token is renewed on every check (Microsoft rotates it) and only a revoked or expired one

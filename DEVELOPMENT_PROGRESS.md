@@ -1394,8 +1394,11 @@ Needs Attention and the extension. Built on af59af6.
 - Full suite: 380 passed, 2 skipped, 1 failed in 18 min. The failure is an application-agent CAPTCHA test
   (`test_portals.py`, not touched here) that passed when re-run alone: a timing flake under load. Web typecheck
   clean; extension 18/18.
-- Real mailbox: not yet run. The app registration exists (single tenant, public client flows on) but still needs
-  the Mail.Read delegated permission before the device-code sign-in.
+- Real mailbox: not yet run. The registration (single tenant, public client flows on, delegated Mail.Read) works
+  up to Microsoft's sign-in, where the school tenant shows "Approval required": an administrator must consent to
+  Mail.Read. The request was sent; until it is approved the device-code poll only sees authorization_pending and
+  the code expires. That attempt also found the single-tenant `organizations` problem fixed in de2d3cd. Rerun with
+  `python -m internpilot mail connect` once approved.
 
 ## Recruiter discovery and the side panel Outreach section (2026-12-06)
 
