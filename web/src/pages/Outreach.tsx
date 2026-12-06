@@ -338,12 +338,12 @@ function PresetEditor({ p, onDone }: { p?: Preset; onDone?: () => void }) {
   const [guidance, setGuidance] = useState(p?.guidance ?? "");
   const [channel, setChannel] = useState<Channel>(p?.channel ?? "linkedin_note");
   const dirty = !p || name !== p.name || guidance !== p.guidance || channel !== p.channel;
-  const field = "w-full rounded-[8px] border border-transparent bg-white/[0.06] px-2.5 text-[13px] text-ink outline-none placeholder:text-ink-3 focus:border-white/25";
+  const field = "rounded-[8px] border border-transparent bg-white/[0.06] px-2.5 text-[13px] text-ink outline-none placeholder:text-ink-3 focus:border-white/25";
   return (
     <div className="rounded-[14px] bg-white/[0.03] p-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <input aria-label="Preset name" placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} className={cx(field, "h-8 max-w-xs font-medium")} />
-        <select aria-label="Kind of message" value={channel} onChange={(e) => setChannel(e.target.value as Channel)} className={cx(field, "h-8 w-auto")}>
+      <div className="flex items-center gap-2">
+        <input aria-label="Preset name" placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} className={cx(field, "h-8 min-w-0 flex-1 font-medium")} />
+        <select aria-label="Kind of message" value={channel} onChange={(e) => setChannel(e.target.value as Channel)} className={cx(field, "h-8 shrink-0")}>
           <option value="linkedin_note">Connection note (300 characters)</option>
           <option value="linkedin_message">LinkedIn message</option>
           <option value="email">Email (when an address is known)</option>
@@ -353,7 +353,7 @@ function PresetEditor({ p, onDone }: { p?: Preset; onDone?: () => void }) {
       </div>
       <textarea aria-label="Guidance" rows={3} value={guidance} onChange={(e) => setGuidance(e.target.value)}
         placeholder="What should the message do? For example: mention the role I applied to and one project that fits, then ask if they'd be open to connecting."
-        className={cx(field, "mt-2 resize-y py-2 leading-relaxed")} />
+        className={cx(field, "mt-2 w-full resize-y py-2 leading-relaxed")} />
       <div className="mt-2 flex items-center gap-1.5">
         <Button variant="primary" size="sm" disabled={!dirty || !name.trim() || guidance.trim().length < 10 || save.isPending}
           onClick={() => save.mutate({ id: p?.id, name: name.trim(), guidance: guidance.trim(), channel, is_default: !!p?.is_default }, { onSuccess: onDone })}>
