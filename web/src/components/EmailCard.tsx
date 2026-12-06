@@ -5,8 +5,9 @@ import { ago } from "../lib/format";
 import * as Icon from "./icons";
 import { Badge, Button, cx } from "./ui";
 
-const TONE: Record<string, "good" | "bad" | "accent" | "warn" | "serious" | "neutral"> = {
-  confirmation: "good", rejection: "bad", interview: "accent", assessment: "warn", security_code: "serious", other: "neutral",
+const TONE: Record<string, "good" | "bad" | "accent" | "warn" | "serious" | "neutral" | "info"> = {
+  confirmation: "good", rejection: "bad", interview: "accent", recruiter_response: "accent", assessment: "warn",
+  status_update: "info", needs_attention: "serious",
 };
 
 /** A verification code from an email, shown for you to copy and type yourself. InternPilot never types it. */
@@ -22,8 +23,8 @@ export function CodeChip({ code }: { code: string }) {
   );
 }
 
-export function KindBadge({ kind }: { kind: string }) {
-  return <Badge tone={TONE[kind] ?? "neutral"}>{KIND_LABEL[kind] ?? kind}</Badge>;
+export function KindBadge({ kind, code }: { kind: string; code?: boolean }) {
+  return <Badge tone={TONE[kind] ?? "neutral"}>{code ? "Verification code" : KIND_LABEL[kind] ?? kind}</Badge>;
 }
 
 const outlookLink = (u: string | null) => (u && /^https:\/\/(outlook\.(office|office365|live)\.com)\//.test(u) ? u : null);
@@ -34,7 +35,7 @@ export function EmailRow({ e, showJob = true, className }: { e: MailEmail; showJ
   return (
     <div className={cx("min-w-0 py-2.5", className)}>
       <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
-        <KindBadge kind={e.kind} />
+        <KindBadge kind={e.kind} code={!!e.code} />
         <span className="text-ink">{who}</span>
         {showJob && e.title && <span className="truncate text-ink-3">· {e.title}</span>}
         <span className="ml-auto shrink-0 text-ink-3" title={e.received_at}>{ago(e.received_at)}</span>
@@ -46,6 +47,7 @@ export function EmailRow({ e, showJob = true, className }: { e: MailEmail; showJ
         {e.match === "ambiguous" && <span>Several applications at this company; not linked for certain</span>}
         {e.match === "none" && <span>Not linked to an application</span>}
         {e.classified_by === "llm" && <span>Labelled by the model</span>}
+        {e.classified_by === "default" && <span>An email about this application</span>}
         {link && <a href={link} target="_blank" rel="noreferrer" className="underline-offset-2 hover:text-ink hover:underline">Open in Outlook ↗</a>}
       </div>
     </div>

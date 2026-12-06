@@ -531,6 +531,57 @@ def cmd_set_api_key(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_mail(args: argparse.Namespace) -> int:
+    """Outlook from the terminal (works while the service runs: same database and Keychain, no restart needed).
+
+    status: connection and last sync. connect: device-code sign-in; you open the link and type the code yourself.
+    sync: one check now. recent: the latest matched emails (no bodies)."""
+    from .db import Database
+    from .mail import Mail, MailError
+
+    s = _settings(args)
+    db = Database(s.db_path)
+    m = Mail(s, db, None)
+    try:
+        if args.action == "connect":
+            st = m.connect()
+            si = st["sign_in"] or {}
+            print(f"Open {si.get('verification_uri')} in your browser and enter the code {si.get('user_code')}.")
+            print("Sign in there with your school account (InternPilot never sees your password). Waiting…", flush=True)
+            while True:
+                time.sleep(2)
+                st = m.status()
+                if st["connected"] and not st["sign_in"]:
+                    print(f"Connected{' as ' + st['account'] if st['account'] else ''}. First sync:", flush=True)
+                    print(json.dumps(m.sync()))
+                    return 0
+                if st["sign_in"] and st["sign_in"].get("state") == "error":
+                    print(st["sign_in"]["message"])
+                    return 1
+        if args.action == "sync":
+            print(json.dumps(m.sync()))
+            return 0
+        if args.action == "recent":
+            for e in m.recent(args.limit):
+                print(f"{e['received_at'][:16]}  {e['kind']:<18} {e['match']:<9} {(e['company'] or '-')[:24]:<24} "
+                      f"{(e['title'] or '-')[:34]:<34} {e['action'] or ''}")
+            return 0
+        st = m.status()
+        last = st["last_sync"]
+        print(f"Configured: {'yes' if st['configured'] else 'no (set mail.client_id in config.yaml)'}  tenant {st['tenant']}")
+        print(f"Connected:  {'yes' if st['connected'] else 'no'}{' as ' + st['account'] if st['account'] else ''}")
+        print(f"Last sync:  {time.strftime('%Y-%m-%d %H:%M', time.localtime(last)) if last else 'never'}"
+              f"{'  ' + json.dumps(st['last_result']) if st['last_result'] else ''}")
+        if st["last_error"]:
+            print(f"Last error: {st['last_error']}")
+        return 0
+    except MailError as e:
+        print(e.detail)
+        return 1
+    finally:
+        db.close()
+
+
 def cmd_import_json(args: argparse.Namespace) -> int:
     from .sources.other import JSONImportSource
 
@@ -599,6 +650,9 @@ def parser() -> argparse.ArgumentParser:
     add("set-api-key", cmd_set_api_key, "store the Anthropic API key in the Keychain").add_argument(
         "--from-env", action="store_true", help="copy ANTHROPIC_API_KEY from this shell instead of prompting")
     add("import-json", cmd_import_json, "import postings from a JSON list").add_argument("file")
+    p = add("mail", cmd_mail, "read-only Outlook: status, connect, sync, recent")
+    p.add_argument("action", nargs="?", default="status", choices=["status", "connect", "sync", "recent"])
+    p.add_argument("--limit", type=int, default=20)
     add("recheck", cmd_recheck, "re-apply eligibility rules to queued jobs")
     p = add("metrics", cmd_metrics, "how application questions were resolved (autonomy metrics)")
     p.add_argument("--since", default=None, help="ISO timestamp, e.g. 2026-12-05T00:00")

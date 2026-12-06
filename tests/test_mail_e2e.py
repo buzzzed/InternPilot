@@ -85,6 +85,14 @@ def test_connect_outlook_and_see_matched_emails(settings):
             shot(page, "email-connected")
             assert c.db.get_job(confirmed.id).status == JobStatus.SUBMITTED
 
+            page.goto(f"{dash.base}/applications")
+            row = page.get_by_role("row").filter(has_text="Firmware Engineering Intern")
+            expect(row.get_by_text("Interview invitation")).to_be_visible()  # the latest email on that application
+            shot(page, "applications-email")
+            row.click()
+            expect(page.get_by_text("From your email · 2")).to_be_visible()
+            shot(page, "application-emails")
+
             page.goto(f"{dash.base}/attention")
             expect(page.get_by_text("From your email")).to_be_visible()
             item = page.locator(f'[data-job="{paused.id}"]').filter(has_text="emailed a verification code")

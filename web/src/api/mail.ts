@@ -62,6 +62,6 @@ export function useDismissEmail() {
 }
 
 export const KIND_LABEL: Record<string, string> = {
-  confirmation: "Confirmation", rejection: "Rejection", interview: "Interview", assessment: "Assessment",
-  security_code: "Verification code", other: "Other",
+  confirmation: "Application received", interview: "Interview invitation", recruiter_response: "Recruiter reply",
+  assessment: "Assessment", rejection: "Rejection", status_update: "Status update", needs_attention: "Needs you",
 };

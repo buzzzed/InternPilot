@@ -144,6 +144,8 @@ class KBIn(BaseModel):
 
 
 RESUME_ACTIONS = {"approve", "retry", "not_submitted"}
+EMAIL_LABEL = {"needs_attention": "Needs your attention", "interview": "Interview invitation",
+               "assessment": "Assessment invitation", "recruiter_response": "Recruiter reply"}
 # Apply / Apply Selected: what you picked, unless it is applied, being applied, or waiting on you.
 APPLY_PICKED = {s.value for s in (JobStatus.QUEUED_REVIEW, JobStatus.QUEUED_AUTO, JobStatus.SKIPPED,
                                   JobStatus.REJECTED, JobStatus.FAILED, JobStatus.DRY_RUN_OK, JobStatus.NEW)}
@@ -463,6 +465,9 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
                                         job_status.split(",") if job_status else None)
         for r in out["items"]:
             r["error"] = redactor().text(r.get("error"))
+        latest = mail.latest_by_job(list({r["job_id"] for r in out["items"] if r.get("job_id")}))
+        for r in out["items"]:
+            r["email"] = latest.get(r["job_id"])
         return out
 
     @app.get("/api/applications/{app_id}")
@@ -470,25 +475,30 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
         d = queries.application_detail(db, app_id)
         if d is None:
             raise HTTPException(404)
+        d["emails"] = mail.for_job(d["job"]["id"]) if d.get("job") else []
         return d
 
     # ------------------------------------------------------------ human action center
-    @app.get("/api/attention")
-    def attention():
+    def attention_view() -> dict[str, Any]:
+        """Needs Attention: the applications waiting on you, plus employer emails that ask something of you."""
         out = queries.attention(db)
         found = mail.attention()
         # A job paused on an emailed code points at the email that carries it; that code is shown there, once.
         paused = {j["id"] for j in out["verification"]}
         codes: dict[str, dict[str, Any]] = {}
         for e in found:
-            if e["kind"] == "security_code" and e["job_id"] in paused and e["job_id"] not in codes:
+            if e["code"] and e["job_id"] in paused and e["job_id"] not in codes:
                 codes[e["job_id"]] = e
         for j in out["verification"]:
             j["code_email"] = codes.get(j["id"])
-        out["emails"] = [e for e in found if not (e["kind"] == "security_code" and e["job_id"] in paused)]
+        out["emails"] = [e for e in found if not (e["code"] and e["job_id"] in paused)]
         out["counts"]["emails"] = len(out["emails"])
         out["counts"]["items"] += len(out["emails"])
         return out
+
+    @app.get("/api/attention")
+    def attention():
+        return attention_view()
 
     @app.get("/api/questions")
     def questions():
@@ -659,7 +669,7 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
     @app.get("/api/summary")
     def summary():
         """Everything the toolbar popup, badge and notifications need, in one small request."""
-        att = queries.attention(db)
+        att = attention_view()
         items = []
         for kind in ("verification", "authentication", "uncertain", "failed"):
             for j in att[kind]:
@@ -669,6 +679,10 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
         for g in att["questions"]:
             items.append({"job_id": g["job_id"], "kind": "questions", "company": g["company"], "title": g["title"],
                           "detail": f"{len(g['questions'])} question(s) to answer"})
+        for e in att["emails"]:  # employer emails that ask something of you (codes are never sent to the extension)
+            items.append({"job_id": e["job_id"] or "", "kind": "email", "email_id": e["id"],
+                          "company": e["company"] or e["sender_name"] or "", "title": e["title"] or "",
+                          "detail": (EMAIL_LABEL.get(e["kind"], "Email") + ": " + (e["subject"] or ""))[:160]})
         last = db.get_state("last_discovery")
         prog = queries.batch_progress(db, batch_ids())
         raw = db.get_state("apply_batch")

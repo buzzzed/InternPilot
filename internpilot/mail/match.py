@@ -1,19 +1,24 @@
-"""Which application an employer email is about.
+"""Which company and internship an employer email is about.
 
-Candidates are jobs InternPilot has an application for. A company matches when its name appears in the sender, the
-subject or the start of the body, or when the sender's domain is the company's own (acme.com for Acme). Among a
-company's jobs the posting title decides; with one job at that company there is nothing to decide.
+Candidates are jobs InternPilot applied to (its application history), then other jobs you kept (queued, filled,
+submitted elsewhere). Signals, strongest first:
 
-    exact      company and posting title both found
-    company    company found and only one job there
-    ambiguous  company found, several jobs, the title does not single one out (linked to the most recent)
+    posting   the posting's own job ID or link appears in the email (Greenhouse/Lever/Ashby IDs, Workday R-numbers)
+    company   the company's name in the sender or subject, its own email domain (acme.com for Acme), or its ATS
+              tenant in the sender or a link (acme@myworkday.com, boards.greenhouse.io/acme)
+    title     the posting title in the subject or body, tolerant of "Engineer"/"Engineering", season and year
+
+    exact      the posting is identified (its ID/link, or its title among that company's jobs)
+    company    the company is identified and InternPilot knows one job there
+    ambiguous  the company is identified, several jobs, nothing singles one out (linked to the latest, flagged)
     none       no company found
 """
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import urlparse
 
 from ..models import norm, norm_company, norm_title
 
@@ -23,6 +28,11 @@ _GENERIC = {"general", "united", "american", "national", "applied", "advanced", 
             "pacific", "atlantic", "texas", "western", "eastern", "northern", "southern", "integrated", "intelligent",
             "precision", "dynamic", "dynamics", "analog", "quantum", "power", "energy", "medical", "health", "bank",
             "group", "labs", "lab", "tech", "technologies", "software", "hardware", "research", "robotics"}
+# Words every internship title shares: they say nothing about which posting this is.
+_TITLE_NOISE = {"intern", "interns", "internship", "co", "op", "coop", "student", "summer", "fall", "spring", "winter",
+                "the", "and", "of", "for", "a", "an", "to", "in", "at", "i", "ii", "iii", "us", "usa", "remote",
+                "hybrid", "onsite", "new", "grad", "undergraduate", "graduate", "program", "position", "role"}
+_URL = re.compile(r"https?://[^\s<>\"')\]]+", re.I)
 
 
 @dataclass
@@ -32,70 +42,159 @@ class Match:
     job_id: str | None = None
     application_id: int | None = None
     candidate: dict[str, Any] | None = None
+    signals: list[str] = field(default_factory=list)
 
 
 def _words(s: str) -> str:
     return " " + re.sub(r"[^a-z0-9]+", " ", norm(s)) + " "
 
 
-def company_score(company: str, sender_name: str, sender_address: str, subject: str, body: str) -> int:
-    key = norm_company(company)
-    if not key:
-        return 0
-    phrase = f" {key} "
-    head = _words(f"{sender_name} {subject}")
-    domain = (sender_address.rsplit("@", 1)[-1] if "@" in sender_address else "").lower()
-    compact = key.replace(" ", "")
-    score = 0
-    if phrase in head:
-        score = max(score, 3)
-    if len(compact) >= 3 and re.search(rf"(^|[.@-]){re.escape(compact)}([.-]|$)", domain):
-        score = max(score, 3)
-    if phrase in _words(body[:4000]):
-        score = max(score, 2)
-    first = key.split()[0]
-    if score == 0 and len(key.split()) > 1 and len(first) >= 5 and first not in _GENERIC and f" {first} " in head:
-        score = 1
-    return score
+def _stem(t: str) -> str:
+    for suf in ("ering", "ing", "ers", "er", "s"):
+        if len(t) > len(suf) + 3 and t.endswith(suf):
+            return t[: -len(suf)]
+    return t
 
 
-def title_found(title: str, subject: str, body: str) -> bool:
-    t = norm_title(title)
-    if len(t) < 6:
-        return False
-    hay = _words(f"{subject} {body[:6000]}")
-    return f" {re.sub(r'[^a-z0-9]+', ' ', t).strip()} " in hay
+def title_tokens(title: str) -> set[str]:
+    toks = re.sub(r"[^a-z0-9]+", " ", norm_title(title)).split()
+    return {_stem(t) for t in toks if t not in _TITLE_NOISE and not t.isdigit() and len(t) > 1}
+
+
+def posting_ids(apply_url: str | None, url: str | None, external_id: str | None) -> tuple[set[str], set[str]]:
+    """(job IDs that name this exact posting, ATS tenant slugs that name the company) from its links."""
+    ids: set[str] = set()
+    slugs: set[str] = set()
+    if external_id and len(external_id) >= 5 and not external_id.isalpha():
+        ids.add(external_id.lower())
+    for u in (apply_url, url):
+        if not u:
+            continue
+        p = urlparse(u)
+        host, parts = p.netloc.lower(), [x for x in p.path.split("/") if x]
+        if "greenhouse.io" in host and parts:
+            slugs.add(parts[0].lower())
+            ids.update(x for x in parts if x.isdigit() and len(x) >= 6)
+            m = re.search(r"gh_jid=(\d{6,})", p.query)
+            if m:
+                ids.add(m.group(1))
+        elif host.endswith(("lever.co", "ashbyhq.com")) and parts:
+            slugs.add(parts[0].lower())
+            ids.update(x.lower() for x in parts[1:] if re.fullmatch(r"[0-9a-f-]{20,}", x, re.I))
+        elif "myworkdayjobs.com" in host:
+            slugs.add(host.split(".")[0])
+            m = re.search(r"_((?:JR|R|REQ)[-_]?\d{3,})", p.path, re.I)
+            if m:
+                ids.add(m.group(1).lower())
+        elif "icims.com" in host:
+            slugs.add(host.split(".")[0].removeprefix("careers-"))
+            m = re.search(r"/jobs/(\d{3,})", p.path)
+            if m:
+                ids.add(m.group(1))
+    return ids, {s for s in slugs if len(s) >= 3 and s not in {"jobs", "boards", "job-boards", "embed"}}
+
+
+class Matcher:
+    """Built once per sync from the candidate rows, then asked about each email."""
+
+    def __init__(self, candidates: list[dict[str, Any]]):
+        self.by_company: dict[str, list[dict[str, Any]]] = {}
+        self.slugs: dict[str, str] = {}      # ATS tenant -> company key
+        self.ids: dict[str, dict[str, Any]] = {}
+        for c in candidates:
+            key = norm_company(c.get("company"))
+            if not key:
+                continue
+            lst = self.by_company.setdefault(key, [])
+            if any(x["job_id"] == c["job_id"] for x in lst):
+                continue  # the latest application per job only (candidates arrive newest first)
+            c = {**c, "_tokens": title_tokens(c.get("title") or "")}
+            lst.append(c)
+            ids, slugs = posting_ids(c.get("apply_url"), c.get("url"), c.get("external_id"))
+            for i in ids:
+                self.ids.setdefault(i, c)
+            for s in slugs:
+                self.slugs.setdefault(s, key)
+
+    # ------------------------------------------------------------------ signals
+    def company_score(self, key: str, sender_name: str, sender_address: str, subject: str, body: str,
+                      links: list[str]) -> int:
+        phrase = f" {key} "
+        head = _words(f"{sender_name} {subject}")
+        local, _, domain = sender_address.lower().partition("@")
+        compact = key.replace(" ", "")
+        score = 0
+        if phrase in head:
+            score = 3
+        for k in {compact, key.replace(" ", "-")}:
+            if len(k) >= 3 and (re.search(rf"(^|[.-]){re.escape(k)}([.-]|$)", domain) or local == k):
+                score = 3
+        if score < 3 and any(self.slugs.get(s) == key for s in _tenants(local, links)):
+            score = 3
+        if score < 2 and len(compact) >= 4 and phrase in _words(body[:4000]):
+            score = 2
+        first = key.split()[0]
+        if score == 0 and len(key.split()) > 1 and len(first) >= 5 and first not in _GENERIC and f" {first} " in head:
+            score = 1
+        return score
+
+    @staticmethod
+    def title_found(c: dict[str, Any], subject: str, body: str) -> bool:
+        toks = c["_tokens"]
+        if len(toks) < 1:
+            return False
+        hay = {_stem(t) for t in re.sub(r"[^a-z0-9]+", " ", norm(f"{subject} {body[:6000]}")).split()}
+        return toks <= hay
+
+    # ------------------------------------------------------------------ decision
+    def match(self, sender_name: str, sender_address: str, subject: str, body: str) -> Match:
+        links = _URL.findall(body)
+        # 1. The posting's own ID or link (one token set per email, so thousands of postings cost one pass).
+        tokens = set(re.findall(r"[0-9a-z][0-9a-z_-]*[0-9a-z]", f"{subject} {body}".lower()))
+        hits = {id(c): c for jid, c in self.ids.items() if jid in tokens}
+        if len(hits) == 1:
+            c = next(iter(hits.values()))
+            return Match("exact", c["company"], c["job_id"], c.get("application_id"), c, ["posting id"])
+        # 2. The company.
+        scored = {k: self.company_score(k, sender_name, sender_address, subject, body, links) for k in self.by_company}
+        best = max(scored.values(), default=0)
+        if best <= 0:
+            return Match("none")
+        tops = sorted((k for k, v in scored.items() if v == best), key=len, reverse=True)
+        if len(tops) > 1 and not all(t in tops[0] for t in tops[1:]):
+            return Match("none", signals=[f"several companies named: {len(tops)}"])
+        key = tops[0]
+        jobs = self.by_company[key]
+        applied = [c for c in jobs if c.get("application_id")] or jobs
+        # 3. The posting title among that company's jobs (applied ones first).
+        for pool in (applied, jobs):
+            titled = [c for c in pool if self.title_found(c, subject, body)]
+            if len(titled) > 1:  # "Hardware Intern" and "Senior Hardware Intern": the most specific title wins
+                most = max(len(c["_tokens"]) for c in titled)
+                titled = [c for c in titled if len(c["_tokens"]) == most]
+            if len(titled) == 1:
+                c = titled[0]
+                return Match("exact", c["company"], c["job_id"], c.get("application_id"), c, ["company", "title"])
+        if len(applied) == 1:
+            c = applied[0]
+            return Match("company", c["company"], c["job_id"], c.get("application_id"), c, ["company"])
+        c = sorted(applied, key=lambda x: x.get("started_at") or "", reverse=True)[0]
+        return Match("ambiguous", c["company"], c["job_id"], c.get("application_id"), c, ["company"])
+
+
+def _tenants(local: str, links: list[str]) -> set[str]:
+    out = {local} if local else set()
+    for u in links[:50]:
+        p = urlparse(u)
+        host, parts = p.netloc.lower(), [x for x in p.path.split("/") if x]
+        if "greenhouse.io" in host or host.endswith(("lever.co", "ashbyhq.com")):
+            if parts:
+                out.add(parts[0].lower())
+        elif "myworkday" in host or "icims.com" in host:
+            out.add(host.split(".")[0].removeprefix("careers-"))
+    return out
 
 
 def match(candidates: list[dict[str, Any]], sender_name: str, sender_address: str, subject: str, body: str) -> Match:
-    """`candidates`: rows with job_id, company, title, application_id, started_at (latest application first)."""
-    scored: dict[str, int] = {}
-    for c in candidates:
-        k = norm_company(c["company"])
-        if k and k not in scored:
-            scored[k] = company_score(c["company"], sender_name, sender_address, subject, body)
-    best = max(scored.values(), default=0)
-    if best <= 0:
-        return Match("none")
-    tops = [k for k, v in scored.items() if v == best]
-    if len(tops) > 1:
-        # Two companies named equally strongly (a longer name containing a shorter one): prefer the longer name.
-        tops.sort(key=len, reverse=True)
-        if not tops[0].startswith(tops[1]) and tops[1] not in tops[0]:
-            return Match("none")
-    key = tops[0]
-    jobs = [c for c in candidates if norm_company(c["company"]) == key]
-    jobs.sort(key=lambda c: c.get("started_at") or "", reverse=True)
-    by_job: dict[str, dict[str, Any]] = {}
-    for c in jobs:
-        by_job.setdefault(c["job_id"], c)  # latest application per job
-    uniq = list(by_job.values())
-    titled = [c for c in uniq if title_found(c["title"] or "", subject, body)]
-    if len(titled) == 1:
-        c = titled[0]
-        return Match("exact", c["company"], c["job_id"], c.get("application_id"), c)
-    if len(uniq) == 1:
-        c = uniq[0]
-        return Match("company", c["company"], c["job_id"], c.get("application_id"), c)
-    c = (titled or uniq)[0]
-    return Match("ambiguous", c["company"], c["job_id"], c.get("application_id"), c)
+    """One-off convenience (tests); a sync builds one Matcher and reuses it."""
+    return Matcher(candidates).match(sender_name, sender_address, subject, body)

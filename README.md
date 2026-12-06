@@ -288,9 +288,20 @@ copy-and-open flow already puts the note on your clipboard.
 
 ### Email (Outlook, read-only)
 
-Settings › Email connects an Outlook mailbox so InternPilot notices when employers write about your applications:
-confirmations, rejections, interview and assessment invitations, and emailed verification codes. Each one is linked
-to its application and shown on the dashboard (Needs Attention, the job drawer's Emails tab, Settings › Email).
+Settings › Email connects an Outlook mailbox so InternPilot notices when employers write about your applications.
+Each email gets one of seven labels and is linked to the company and internship it is about:
+
+| Label | Example | Where it shows |
+|---|---|---|
+| Application received | "Thank you for applying to …" | Applications (latest email column, drawer); settles an uncertain submit |
+| Interview invitation | "We'd like to schedule a call", scheduling links | Needs Attention, Applications |
+| Recruiter reply | a person (not a no-reply address) writing back, or a recruiter you reached through Outreach | Needs Attention, Applications |
+| Assessment | HackerRank, CodeSignal, HireVue invitations | Needs Attention, Applications |
+| Rejection | "we have decided to move forward with other candidates" | Applications |
+| Status update | under review, withdrawn, posting closed | Applications |
+| Needs you | an emailed verification code, an offer, a form or document to complete | Needs Attention (a code sits next to the application paused on it) |
+
+The Chrome extension's badge counts the Needs Attention emails too, and notifies once per email.
 
 - **Read-only.** Microsoft Graph with the delegated `Mail.Read` permission only (plus `offline_access` for a refresh
   token and `openid profile` to show the account). The code makes two kinds of request, both GETs: list new
@@ -308,6 +319,11 @@ to its application and shown on the dashboard (Needs Attention, the job drawer's
   only pick a label (its input is sanitized and wrapped as untrusted `<page>` data). A verification code is only
   ever taken from the text by the rules, shown to you with a copy button, and never typed by InternPilot. Nothing an
   email says is followed.
+- **Which internship.** In order: the posting's own ID or link in the email (Greenhouse and iCIMS job IDs, Lever and
+  Ashby posting IDs, Workday R-numbers); then the company, from the sender or subject, its own email domain, or its
+  ATS tenant (`acme@myworkday.com`, `boards.greenhouse.io/acme`); then the posting title among that company's jobs,
+  tolerant of "Engineer"/"Engineering", season and year, preferring the most specific title. Jobs you applied to
+  outside InternPilot (kept or marked submitted) are candidates too, after InternPilot's own applications.
 - **Status updates only when unambiguous.** An employer confirmation that names the company *and* the posting
   title (or the only application at that company, within 3 days) settles a Submission Uncertain, or a submission
   paused on its verification step, as Submitted; the application keeps the email as evidence. Rejections and
@@ -321,6 +337,20 @@ Settings › Email (it goes to `config.yaml` under `mail.client_id`, or set `INT
 school or work account the tenant is `organizations`. Many universities don't let students register apps (use a
 free personal Azure account for the registration) and require an administrator to approve `Mail.Read` for a new
 app; Microsoft's page then shows a request form, and InternPilot explains the AADSTS error it gets back.
+
+From a terminal (the same database and Keychain as the service, so no restart is needed):
+
+```bash
+internpilot mail connect   # shows the sign-in code; you sign in on Microsoft's page
+internpilot mail sync      # one check now
+internpilot mail recent    # the latest matched emails (no bodies)
+internpilot mail status
+```
+
+Reliability: the refresh token is renewed on every check (Microsoft rotates it) and only a revoked or expired one
+(`invalid_grant`) asks you to connect again; network errors keep it. Each check re-reads the last 15 minutes so late
+deliveries are not missed (message IDs prevent duplicates), and a 429/503 from Microsoft pauses checks for the time
+its `Retry-After` asks.
 
 ## Chrome extension
 

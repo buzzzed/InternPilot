@@ -159,9 +159,13 @@ function QuestionItem({ g }: { g: QuestionGroup }) {
 
 function EmailItem({ e }: { e: MailEmail }) {
   const dismiss = useDismissEmail();
-  const help = e.kind === "security_code"
+  const help = e.code
     ? "A verification code arrived by email. Type it into the application yourself; InternPilot never enters codes for you."
-    : e.kind === "interview" ? "An interview invitation. Reply from your own mailbox." : "An assessment to complete. Open it from your own mailbox.";
+    : ({ interview: "An interview invitation. Reply from your own mailbox.",
+        assessment: "An assessment to complete. Open it from your own mailbox.",
+        recruiter_response: "A recruiter wrote to you. Reply from your own mailbox; InternPilot never sends email.",
+        needs_attention: "The employer is asking you to do something (a form, a document, an offer). Open it in Outlook.",
+      } as Record<string, string>)[e.kind] ?? "Open it in Outlook.";
   return (
     <div data-job={e.job_id ?? undefined} className="px-4 py-3">
       <div className="flex items-start justify-between gap-4">

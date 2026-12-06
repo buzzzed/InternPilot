@@ -38,10 +38,11 @@ AADSTS_HELP = {
 
 
 class GraphError(Exception):
-    def __init__(self, message: str, code: str = "", status: int = 0):
+    def __init__(self, message: str, code: str = "", status: int = 0, retry_after: float | None = None):
         super().__init__(message)
         self.code = code
         self.status = status
+        self.retry_after = retry_after  # seconds Microsoft asked us to wait (429 / 503)
 
 
 def explain(err: dict[str, Any]) -> str:
@@ -120,7 +121,7 @@ class GraphClient:
             r = self.http.get(url, params=params, headers={"Authorization": f"Bearer {token}"})
             body = _json(r)
             if r.status_code != 200:
-                raise GraphError(_graph_error(body, r.status_code), str(r.status_code), r.status_code)
+                raise GraphError(_graph_error(body, r.status_code), str(r.status_code), r.status_code, _retry_after(r))
             out.extend(body.get("value") or [])
             url, params = body.get("@odata.nextLink"), None  # the next link already carries the query
         return out[:limit]
@@ -131,7 +132,7 @@ class GraphClient:
                           headers={"Authorization": f"Bearer {token}", "Prefer": 'outlook.body-content-type="text"'})
         body = _json(r)
         if r.status_code != 200:
-            raise GraphError(_graph_error(body, r.status_code), str(r.status_code), r.status_code)
+            raise GraphError(_graph_error(body, r.status_code), str(r.status_code), r.status_code, _retry_after(r))
         return str((body.get("body") or {}).get("content") or "")
 
 
@@ -141,6 +142,15 @@ def _json(r: httpx.Response) -> dict[str, Any]:
     except ValueError:
         return {}
     return v if isinstance(v, dict) else {}
+
+
+def _retry_after(r: httpx.Response) -> float | None:
+    if r.status_code not in (429, 503, 504):
+        return None
+    try:
+        return max(1.0, min(3600.0, float(r.headers.get("Retry-After") or 60)))
+    except ValueError:
+        return 60.0
 
 
 def _graph_error(body: dict[str, Any], status: int) -> str:

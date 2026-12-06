@@ -5,8 +5,9 @@ import type { AppRow, ApplicationView, JobDetail } from "../api/types";
 import * as Icon from "../components/icons";
 import { CompanyLogo, useCompanyName } from "../components/CompanyLogo";
 import { EmptyState, PageHeader, Score, Segmented, Status } from "../components/kit";
+import { EmailRow, KindBadge } from "../components/EmailCard";
 import { cx, Drawer, ErrorState, Loading } from "../components/ui";
-import { datetime, duration } from "../lib/format";
+import { ago, datetime, duration } from "../lib/format";
 
 // Grouped by where each application stands now (the job's status), showing each job's latest attempt.
 type Filter = "all" | "queued" | "applying" | "attention" | "submitted" | "uncertain" | "failed" | "filled";
@@ -22,7 +23,7 @@ const FILTERS: Record<Filter, { label: string; jobs: string[] }> = {
 };
 const NOT_STARTED = new Set(["queued", "applying"]); // jobs here may have no attempt yet: listed from the queue
 const APP_STATUS: Record<string, string> = { running: "applying", uncertain: "submit_uncertain" };
-const COLS = "minmax(280px,3fr) 150px 112px 200px";
+const COLS = "minmax(260px,3fr) 140px 96px 190px minmax(150px,1.2fr)";
 
 interface Line {
   key: string;
@@ -34,6 +35,7 @@ interface Line {
   score: number | null;
   status: string;
   attempts: number;
+  email?: AppRow["email"];
 }
 
 function toLines(rows: AppRow[]): Line[] {
@@ -43,7 +45,7 @@ function toLines(rows: AppRow[]): Line[] {
     if (prev) { prev.attempts += 1; continue; }
     // Where the job stands now (a resumed job's newest attempt is still running), else the attempt's own result.
     seen.set(r.job_id, { key: `a${r.id}`, jobId: r.job_id, appId: r.id, company: r.company ?? "?", title: r.title ?? "?", when: r.started_at,
-      score: r.score, status: r.job_status ?? APP_STATUS[r.status] ?? r.status, attempts: 1 });
+      score: r.score, status: r.job_status ?? APP_STATUS[r.status] ?? r.status, attempts: 1, email: r.email });
   }
   return [...seen.values()];
 }
@@ -144,6 +146,11 @@ function Detail({ d }: { d: JobDetail }) {
 
       <Evidence a={a} />
 
+      {(d.emails?.length ?? 0) > 0 && <>
+        <H>From your email · {d.emails!.length}</H>
+        <div className="divide-y divide-white/[0.06] rounded-[12px] bg-white/[0.03] px-3.5">{d.emails!.map((e) => <EmailRow key={e.id} e={e} showJob={false} />)}</div>
+      </>}
+
       {open.length > 0 && <>
         <H>Unanswered questions</H>
         <ul className="space-y-1 text-[12.5px]">{open.map((q) => <li key={q.id} className="flex items-start gap-2 text-ink-2"><span className="mt-1.5 size-1 shrink-0 rounded-full bg-warn" />{q.question}</li>)}</ul>
@@ -200,6 +207,9 @@ function AppRowView({ l, onOpen }: { l: Line; onOpen?: () => void }) {
         <Status s={l.status} />
         {l.attempts > 1 && <span className="num text-[11px] text-ink-3">×{l.attempts}</span>}
       </div>
+      <div role="cell" className="flex min-w-0 items-center gap-2" title={l.email?.subject ?? undefined}>
+        {l.email ? <><KindBadge kind={l.email.kind} /><span className="truncate text-[12px] text-ink-3">{ago(l.email.received_at)}</span></> : <span className="text-[12px] text-ink-3">–</span>}
+      </div>
     </div>
   );
 }
@@ -246,6 +256,7 @@ export default function Applications() {
         <div role="row" className="grid h-9 shrink-0 items-center border-b border-line px-8" style={{ gridTemplateColumns: COLS }}>
           <div role="columnheader" className="label pl-[52px]">Company / Role</div><div role="columnheader" className="label">Applied</div>
           <div role="columnheader" className="label">Match</div><div role="columnheader" className="label">Status</div>
+          <div role="columnheader" className="label">Latest email</div>
         </div>
         {apps.isLoading ? <div className="px-8 py-4"><Loading rows={8} /></div> : apps.error ? <div className="px-8 py-4"><ErrorState error={apps.error} /></div> : lines.length === 0 ? (
           <EmptyState title="No applications yet">Pick internships in Explore and press Apply. They show up here as the agent works through them.</EmptyState>

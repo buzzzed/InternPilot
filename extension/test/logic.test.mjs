@@ -99,6 +99,19 @@ test("auto submit switch caption", () => {
   assert.equal(autoSubmitText({ ...base(), forced_dry_run: true }).disabled, true);
 });
 
+test("employer emails notify once each and open Needs Attention", () => {
+  const email = (id) => ({ job_id: "", kind: "email", email_id: id, company: "Acme", title: "", detail: "Interview invitation: Next steps" });
+  let r = diff({ ...base(), attention: { count: 1, items: [] } }, { seen: [], batchNotified: null });
+  r = diff({ ...base(), attention: { count: 2, items: [email(1), email(2)] } }, r.mem);
+  assert.equal(r.notes.length, 2);
+  assert.equal(r.notes[0].title, "Email from an employer");
+  assert.equal(r.notes[0].path, "/attention");
+  assert.equal(r.notes[0].message, "Acme\nInterview invitation: Next steps");
+  assert.equal(pathFor(r.notes[1].id), "/attention");
+  r = diff({ ...base(), attention: { count: 2, items: [email(1), email(2)] } }, r.mem);
+  assert.equal(r.notes.length, 0);
+});
+
 const need = (o = {}) => ({ job_id: "j1", company: "Clera", title: "Product Engineer Intern", kind: "verification",
   challenge: "reCAPTCHA image challenge", stage: "after_submit", filled: 14, detail: "", code: null, ...o });
 const needs = (o = {}) => ({ items: [need()], session: null, agent_alive: true, live: true, last: null, ...o });

@@ -1,10 +1,11 @@
 // Pure decisions: what the badge shows and which notifications are new. No chrome.* calls, so it is unit-tested.
 
-export type Kind = "verification" | "authentication" | "questions" | "uncertain" | "failed";
+export type Kind = "verification" | "authentication" | "questions" | "uncertain" | "failed" | "email";
 
 export interface AttentionItem {
   job_id: string;
   kind: Kind;
+  email_id?: number; // kind "email": an employer email that asks something of you (from read-only Outlook)
   company: string;
   title: string;
   detail: string;
@@ -57,9 +58,10 @@ export const HEADLINE: Record<Kind, string> = {
   questions: "Questions need your answers",
   uncertain: "Submission needs confirming",
   failed: "Application failed",
+  email: "Email from an employer",
 };
 
-export const key = (i: AttentionItem): string => `${i.kind}:${i.job_id}`;
+export const key = (i: AttentionItem): string => (i.kind === "email" ? `email:${i.email_id}` : `${i.kind}:${i.job_id}`);
 
 export function badge(s: Summary | null): { text: string; color: string; title: string } {
   if (!s) return { text: "off", color: "#6a6a73", title: "InternPilot: not connected" };
@@ -80,8 +82,8 @@ export function diff(s: Summary, mem: Memory): { notes: Note[]; mem: Memory } {
       notes.push({
         id: `ip|${key(i)}`,
         title: HEADLINE[i.kind],
-        message: `${i.company} · ${i.title}${i.detail ? `\n${i.detail}` : ""}`,
-        path: `/attention?job=${encodeURIComponent(i.job_id)}`,
+        message: `${[i.company, i.title].filter(Boolean).join(" · ")}${i.detail ? `\n${i.detail}` : ""}`,
+        path: i.kind === "email" ? "/attention" : `/attention?job=${encodeURIComponent(i.job_id)}`,
         priority: i.kind === "failed" || i.kind === "uncertain" ? 1 : 2,
       });
     }
@@ -114,6 +116,7 @@ export function diff(s: Summary, mem: Memory): { notes: Note[]; mem: Memory } {
 export function pathFor(id: string): string {
   const [, rest = ""] = id.split("|");
   if (rest.startsWith("batch:")) return "/applications";
+  if (rest.startsWith("email:")) return "/attention";
   const job = rest.split(":").slice(1).join(":");
   return job ? `/attention?job=${encodeURIComponent(job)}` : "/attention";
 }

@@ -201,6 +201,7 @@ export interface AppRow {
   duration_s: number | null;
   job_status?: string | null;
   confirmation?: string | null;
+  email?: { id: number; kind: MailKind; subject: string | null; received_at: string; match: string } | null;
 }
 
 export interface AttentionJob {
@@ -237,7 +238,8 @@ export interface Attention {
   counts: Record<string, number>;
 }
 
-export type MailKind = "confirmation" | "rejection" | "interview" | "assessment" | "security_code" | "other";
+export type MailKind = "confirmation" | "interview" | "recruiter_response" | "assessment" | "rejection" | "status_update"
+  | "needs_attention";
 
 /** An employer email InternPilot read (read-only) from Outlook and linked to an application. */
 export interface MailEmail {
@@ -249,7 +251,7 @@ export interface MailEmail {
   snippet: string | null;
   kind: MailKind;
   code: string | null;
-  classified_by: "rules" | "llm";
+  classified_by: "rules" | "llm" | "default";
   company: string | null;
   job_id: string | null;
   application_id: number | null;

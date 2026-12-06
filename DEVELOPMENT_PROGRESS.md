@@ -1391,8 +1391,11 @@ Needs Attention and the extension. Built on af59af6.
   estimate; the real mailbox is the measure.
 - Tests: `test_mail.py` 14, `test_mail_corpus.py` 1, `test_mail_e2e.py` 1 browser test (now also Applications);
   extension logic 10 (one new). Ruff and Mypy clean.
-- FULL_SUITE_2
-- Real mailbox: REAL_MAILBOX
+- Full suite: 380 passed, 2 skipped, 1 failed in 18 min. The failure is an application-agent CAPTCHA test
+  (`test_portals.py`, not touched here) that passed when re-run alone: a timing flake under load. Web typecheck
+  clean; extension 18/18.
+- Real mailbox: not yet run. The app registration exists (single tenant, public client flows on) but still needs
+  the Mail.Read delegated permission before the device-code sign-in.
 
 ## Recruiter discovery and the side panel Outreach section (2026-12-06)
 

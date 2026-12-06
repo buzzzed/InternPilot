@@ -30,12 +30,12 @@ from ..core.lifecycle import allowed as transition_allowed
 from ..db import Database
 from ..models import JobStatus, utcnow
 from ..notify import notify
-from ..schema import applications, jobs
+from ..schema import applications, jobs, outreach_contacts
 from ..schema import emails as E
 from ..security import sanitize_untrusted
-from .classify import APP_RX, ATS_DOMAINS, EmailLabel, classify, llm_prompt
+from .classify import ACTIONABLE, APP_RX, ATS_DOMAINS, YOUR_APP_RX, EmailLabel, classify, llm_prompt
 from .graph import GraphClient, GraphError, account_from_id_token, explain
-from .match import Match, match
+from .match import Match, Matcher
 
 log = logging.getLogger(__name__)
 
@@ -47,6 +47,12 @@ SNIPPET = 600
 CODE_FRESH = timedelta(minutes=60)      # a verification code older than this is not worth showing in Needs Attention
 INVITE_FRESH = timedelta(days=14)
 LLM_PER_SYNC = 20
+OVERLAP = timedelta(minutes=15)         # re-list this much before the watermark: late-delivered mail is not missed
+# Jobs an email may be about besides those with an application: ones you kept or applied to outside InternPilot.
+KEPT = tuple(s.value for s in (JobStatus.SUBMITTED, JobStatus.SUBMIT_UNCERTAIN, JobStatus.DRY_RUN_OK,
+                               JobStatus.QUEUED_REVIEW, JobStatus.QUEUED_AUTO, JobStatus.NEEDS_INPUT,
+                               JobStatus.NEEDS_HUMAN, JobStatus.NEEDS_LOGIN, JobStatus.FAILED,
+                               JobStatus.RETRY_SCHEDULED, JobStatus.APPLYING))
 
 
 class MailError(Exception):
@@ -268,6 +274,10 @@ class Mail:
             raise
         except (GraphError, httpx.HTTPError) as e:
             msg = str(e) if isinstance(e, GraphError) else f"Couldn't reach Microsoft: {type(e).__name__}"
+            if isinstance(e, GraphError) and e.retry_after:
+                # Throttled: honour Retry-After; the background loop skips syncs until then.
+                self.db.set_state("mail_backoff_until", f"{time.time() + e.retry_after:.0f}")
+                msg = f"Microsoft asked InternPilot to slow down; next check in {e.retry_after:.0f} s"
             self.db.set_state("mail_last_error", msg)
             raise MailError(502, msg) from e
         finally:
@@ -276,42 +286,60 @@ class Mail:
     def _sync(self) -> dict[str, Any]:
         token = self._token()
         g = self.client()
-        since = _parse(self.db.get_state("mail_watermark")) or (utcnow() - timedelta(days=self.cfg.lookback_days))
-        listed = g.list_messages(token, since, self.cfg.max_per_sync)
-        cands = self.candidates()
+        mark = _parse(self.db.get_state("mail_watermark"))
+        since = mark - OVERLAP if mark else utcnow() - timedelta(days=self.cfg.lookback_days)
+        listed = [m for m in g.list_messages(token, since, self.cfg.max_per_sync) if not self.seen(str(m.get("id")))]
+        matcher = Matcher(self.candidates())
         out = {"listed": len(listed), "relevant": 0, "stored": 0, "updated": 0, "llm": 0}
-        newest = since
+        newest = mark or since
         for meta in listed:
             got = _parse(meta.get("receivedDateTime"))
             if got and got > newest:
                 newest = got
-            row = self.ingest(meta, partial(g.message_text, token, str(meta.get("id") or "")), cands, out)
+            row = self.ingest(meta, partial(g.message_text, token, str(meta.get("id") or "")), matcher, out)
             if row:
                 out["stored"] += 1
                 out["updated"] += int(bool(row.get("status_changed")))
         self.db.set_state("mail_watermark", _iso(newest))
         self.db.set_state("mail_last_sync", f"{time.time():.0f}")
         self.db.set_state("mail_last_error", "")
+        self.db.set_state("mail_backoff_until", "")
         self.db.set_state("mail_last_result", json.dumps(out))
         if out["stored"]:
             self.db.log(f"Outlook: {out['stored']} new email(s) about your applications", "mail", data=out)
         return out
 
     def candidates(self) -> list[dict[str, Any]]:
-        """Every application InternPilot made (latest first), with its job: what an email can be about."""
+        """What an email can be about: every application InternPilot made (latest first), then jobs you kept."""
         A, J = applications.c, jobs.c
-        return self.db._all(select(A.id.label("application_id"), A.started_at, A.status.label("app_status"),
-                                   J.id.label("job_id"), J.company, J.title, J.status)
-                            .select_from(applications.join(jobs, J.id == A.job_id))
-                            .order_by(desc(A.id)).limit(3000))
+        cols = (J.id.label("job_id"), J.company, J.title, J.status, J.apply_url, J.url, J.external_id)
+        out = self.db._all(select(A.id.label("application_id"), A.started_at, *cols)
+                           .select_from(applications.join(jobs, J.id == A.job_id))
+                           .order_by(desc(A.id)).limit(3000))
+        have = {r["job_id"] for r in out}
+        for r in self.db._all(select(*cols).where(J.status.in_(KEPT)).order_by(desc(J.discovered_at)).limit(3000)):
+            if r["job_id"] not in have:
+                out.append({**r, "application_id": None, "started_at": None})
+        return out
+
+    def _contacts(self) -> dict[str, str]:
+        """Recruiters you reached through Outreach, by email address -> company (read only)."""
+        try:
+            rows = self.db._all(select(outreach_contacts.c.email, outreach_contacts.c.company)
+                                .where(outreach_contacts.c.email.is_not(None)))
+        except Exception:  # noqa: BLE001 - Outreach tables are optional for this feature
+            return {}
+        return {str(r["email"]).lower(): r["company"] for r in rows if r["email"]}
 
     def seen(self, message_id: str) -> bool:
         return bool(self.db._all(select(E.c.id).where(E.c.message_id == message_id)))
 
-    def ingest(self, meta: dict[str, Any], fetch_text: Callable[[], str], cands: list[dict[str, Any]],
+    def ingest(self, meta: dict[str, Any], fetch_text: Callable[[], str], matcher: Matcher | list[dict[str, Any]],
                counters: dict[str, int] | None = None) -> dict[str, Any] | None:
         """Look at one message. Returns the stored row, or None when it is not about an application."""
         counters = counters if counters is not None else {}
+        if not isinstance(matcher, Matcher):
+            matcher = Matcher(matcher)
         mid = str(meta.get("id") or "")
         if not mid or meta.get("isDraft") or self.seen(mid):
             return None
@@ -322,20 +350,30 @@ class Mail:
         subject = str(meta.get("subject") or "")[:500]
         preview = str(meta.get("bodyPreview") or "")[:1000]
         ats = is_ats(addr)
-        first = match(cands, name, addr, subject, preview)
-        if not (ats or first.kind != "none") or not APP_RX.search(f"{subject} {preview}"):
+        contact = self._contacts().get(addr) if addr else None
+        first = matcher.match(name, addr, subject, preview)
+        if not contact and (not (ats or first.kind != "none") or not APP_RX.search(f"{subject} {preview}")):
             return None
         counters["relevant"] = counters.get("relevant", 0) + 1
         text, _ = sanitize_untrusted(fetch_text() or preview, 20_000)
-        kind, code = classify(subject, text)
+        kind, code = classify(subject, text, addr, ats)
         by = "rules"
-        m = match(cands, name, addr, subject, text)
+        m = matcher.match(name, addr, subject, text)
         if m.kind == "none" and first.kind != "none":
             m = first
+        if contact:
+            if kind in {None, "other", "status_update", "confirmation"}:
+                kind = "recruiter_response"  # a reply from a recruiter you wrote to through Outreach
+            if m.kind == "none":
+                m = Match("none", company=contact, signals=["outreach contact"])
         if kind is None:
             kind, by = self._llm_label(subject, f"{name} <{addr}>", text, counters)
-        if kind == "other" and m.kind == "none":
-            return None  # an ATS newsletter or job alert about nothing you applied to
+            if kind is None:
+                # No rule and no model: "an update" only if linked and plainly about your application.
+                plain = m.kind != "none" and YOUR_APP_RX.search(f"{subject} {text[:2000]}")
+                kind, by = ("status_update", "default") if plain else ("other", "default")
+        if kind == "other":
+            return None  # job alerts, newsletters, marketing: not about an application, never kept
         received = _parse(meta.get("receivedDateTime")) or utcnow()
         action, changed = self._act(kind, m, received, subject)
         snippet = " ".join(text.split())[:SNIPPET]
@@ -349,28 +387,29 @@ class Mail:
         who = m.company or name or _domain(addr)
         self.db.log(f"Email from {who}: {kind.replace('_', ' ')}" + (f" ({action})" if action else ""), "mail",
                     job_id=m.job_id)
-        if kind in {"interview", "assessment", "security_code"} and received > utcnow() - timedelta(hours=6):
+        if kind in ACTIONABLE and received > utcnow() - timedelta(hours=6):
             label = {"interview": "Interview invitation", "assessment": "Assessment invitation",
-                     "security_code": "Verification code"}[kind]
+                     "recruiter_response": "Recruiter reply", "needs_attention": "Needs your attention"}[kind]
+            if code:
+                label = "Verification code"
             self.notifier("InternPilot: " + label, f"{who}: {subject}".replace("\\", "")[:180])
         return {**row, "status_changed": changed}
 
-    def _llm_label(self, subject: str, sender: str, text: str, counters: dict[str, int]) -> tuple[str, str]:
+    def _llm_label(self, subject: str, sender: str, text: str, counters: dict[str, int]) -> tuple[str | None, str]:
         if self.llm is None or counters.get("llm", 0) >= LLM_PER_SYNC or not self.llm.available():
-            return "other", "rules"
+            return None, "rules"
         counters["llm"] = counters.get("llm", 0) + 1
         try:
             from ..llm import LLMUnavailable
 
             label = self.llm.structured("classify", llm_prompt(subject, sender, text), EmailLabel)
         except LLMUnavailable:
-            return "other", "rules"
+            return None, "rules"
         except Exception as e:  # noqa: BLE001
             log.warning("email label failed: %s", e)
-            return "other", "rules"
-        kind = label.kind if label.kind in {"confirmation", "rejection", "interview", "assessment", "other"} else "other"
-        # A code is only ever taken from the text by the rules, never from a model.
-        return kind, "llm"
+            return None, "rules"
+        # Only a label is taken from the model; a code only ever comes from the rules reading the text.
+        return label.kind, "llm"
 
     def _act(self, kind: str, m: Match, received: datetime, subject: str) -> tuple[str | None, bool]:
         if m.job_id is None or m.kind in {"none", "ambiguous"}:
@@ -378,7 +417,7 @@ class Mail:
         job = self.db.get_job(m.job_id)
         if job is None:
             return None, False
-        if kind == "security_code":
+        if kind == "needs_attention":
             return ("code shown in Needs Attention" if job.status == JobStatus.NEEDS_HUMAN else None), False
         if kind != "confirmation":
             return None, False
@@ -395,6 +434,10 @@ class Mail:
             self.db.clear_uncertain(job.id, submitted=True)
             self.db.set_job_status(job.id, JobStatus.SUBMITTED, actor="email",
                                    reason=f"employer confirmation email ({m.kind} match)")
+            if m.application_id is not None:  # the attempt itself went through: its record says so too
+                self.db._exec(update(applications).where(applications.c.id == m.application_id,
+                                                         applications.c.status.in_(("uncertain", "needs_human")))
+                              .values(status="submitted"))
             return f"marked Submitted (was {was.replace('_', ' ')})", True
         return None, False
 
@@ -422,6 +465,8 @@ class Mail:
         while not stop.wait(max(10.0, self.interval())):
             if not (self.cfg.client_id and self.connected()):
                 continue
+            if float(self.db.get_state("mail_backoff_until") or 0) > time.time():
+                continue  # throttled by Microsoft: wait out its Retry-After
             try:
                 self.sync()
             except MailError as e:
@@ -445,14 +490,25 @@ class Mail:
         return self._rows(E.c.job_id == job_id, 50)
 
     def attention(self) -> list[dict[str, Any]]:
-        """Fresh verification codes, interview and assessment invitations you have not dismissed."""
+        """Emails that ask something of you and that you have not dismissed: codes (for an hour), invitations,
+        recruiter replies and other actions (for two weeks)."""
         now = utcnow()
-        rows = self._rows((E.c.dismissed == 0) & E.c.kind.in_(("security_code", "interview", "assessment")), 100)
+        rows = self._rows((E.c.dismissed == 0) & E.c.kind.in_(ACTIONABLE), 100)
         out = []
         for r in rows:
             got = _parse(r["received_at"]) or now
-            if now - got <= (CODE_FRESH if r["kind"] == "security_code" else INVITE_FRESH):
+            if now - got <= (CODE_FRESH if r["code"] else INVITE_FRESH):
                 out.append(r)
+        return out
+
+    def latest_by_job(self, job_ids: list[str]) -> dict[str, dict[str, Any]]:
+        """Each job's most recent employer email (kind, subject, when), for the Applications list."""
+        out: dict[str, dict[str, Any]] = {}
+        for i in range(0, len(job_ids), 500):
+            part = job_ids[i:i + 500]
+            for r in self.db._all(select(E.c.id, E.c.job_id, E.c.kind, E.c.subject, E.c.received_at, E.c.match)
+                                  .where(E.c.job_id.in_(part)).order_by(desc(E.c.received_at))):
+                out.setdefault(r["job_id"], r)
         return out
 
     def dismiss(self, email_id: int) -> bool:
