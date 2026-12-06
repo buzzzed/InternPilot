@@ -123,3 +123,35 @@ def test_relocating_for_an_off_cycle_stint_is_answered_by_the_dates(profile_agen
     assert profile_agent.answer(q, "radio").value == "No"
     plain = profile_agent.answer("Are you willing to relocate for this internship?", "radio")
     assert plain is None or plain.value == ("Yes" if profile_agent.p.work_authorization.willing_to_relocate else "No")
+
+
+def test_found_in_real_dry_runs_address_location_and_template(profile_agent, db):
+    """Before (real dry runs, 2026-12-06): a permanent-address question that mentions relocation assistance was
+    answered "Yes"; Greenhouse's "Location (City)" got the home-address city instead of the current location; and
+    the no-LLM template was typed into "If <company> didn't exist, what would you be interested in?"."""
+    p = profile_agent.p
+    q = ("Please provide your permanent address (city, state, zip code). We use this information to determine "
+         "eligibility for relocation assistance for the internship.")
+    a = profile_agent.answer(q, "text")
+    assert a is not None and a.value not in {"Yes", "No"} and p.personal.address.city in a.value
+    loc = profile_agent.answer("Location (City)", "combobox")
+    assert loc is not None and loc.value == (p.personal.current_location or loc.value)
+    assert profile_agent.answer("Are you willing to relocate?", "radio").value in {"Yes", "No"}
+
+    ra = ResponseAgent(profile_agent, db, None)
+    assert ra._template("If Acme didn't exist, what kind of company would you be most interested in?", job()) is None
+    assert ra._template("Why do you want to join Acme?", job())
+
+
+def test_status_question_with_verification_fine_print_is_not_a_sponsorship_question(profile_agent):
+    """Before (real dry run): "...indicate your current Immigration and Work Authorization status. Verification
+    will be required upon hire." was answered "No" by the sponsorship rule because of the word "required"."""
+    q = ("U.S. Export Control laws require that access to certain technical information be limited to U.S. Persons "
+         "(U.S. Citizens and Lawful Permanent Residents/Green Card Holders) and individuals granted appropriate "
+         "authorization. Please indicate your current Immigration and Work Authorization status. Verification will "
+         "be required upon hire.")
+    a = profile_agent.answer(q, "combobox")
+    if profile_agent.p.work_authorization.us_citizen:
+        assert a is not None and "Citizen" in a.value
+    s = profile_agent.answer("Will you now or in the future require sponsorship for employment visa status?", "radio")
+    assert s.value == ("Yes" if profile_agent.p.work_authorization.needs_sponsorship else "No")

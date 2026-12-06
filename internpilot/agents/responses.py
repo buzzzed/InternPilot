@@ -231,9 +231,15 @@ class ResponseAgent:
             return None
         return ans
 
+    WHY_ROLE = re.compile(r"\bwhy\b[^?]{0,60}\b(join|work (at|for|with)|apply(ing)?|this (role|position|internship|team|"
+                          r"company)|interested in (this|the|our|joining)|want to (work|intern))|what (interests|excites|"
+                          r"attracts|draws) you (about|to) (this|the|our|joining|working (at|for|with))", re.I)
+
     def _template(self, question: str, job: Job) -> str | None:
         """Deterministic fallback for the most common 'why this role' prompt."""
-        if not re.search(r"(why|interest|excite|motivat)", question, re.I):
+        # Only a plain "why this company / role?" question: the template says nothing else truthfully ("If we
+        # didn't exist, what would you work on?" also contains "interested", but this text would not answer it).
+        if not self.WHY_ROLE.search(question):
             return None
         hits = self.pa.retrieve(job.title + " " + job.description[:2000], k=2, kinds={"project", "experience"})
         if not hits:

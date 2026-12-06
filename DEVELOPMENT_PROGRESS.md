@@ -1143,6 +1143,21 @@ reuse answers that conflict with the current resume, and make replacing the resu
 - Profile vs resume: 54 items checked, 0 missing.
 - Tests: `tests/test_final_profile.py` (8 new); full suite in a clean worktree with only these changes: 331 passed, 2 skipped (12 min).
 
+### Real dry runs (2026-12-06, three postings: Greenhouse, Ashby, Lever; nothing submitted)
+- **The Anthropic API account ran out of credit** ("credit balance is too low"): every written answer fell back to
+  the no-LLM template or paused. This blocks autonomous written answers until credit is added (Console → Plans &
+  Billing); nothing in the code can work around it.
+- Fixed from what the forms received:
+  - A permanent-address box whose text mentions "relocation assistance" was answered "Yes" (relocation rule).
+    Address boxes are now answered with the address ("city, state, zip" when that is what it asks for).
+  - Greenhouse's "Location (City)" got the home-address city; it now gets the current location (as on the resume).
+  - "...indicate your current Immigration and Work Authorization status. Verification will be required upon hire."
+    was answered "No" by the sponsorship rule because of the word "required"; only "will/do you ... require"
+    questions count as sponsorship questions now. The form got "US Citizen" on the re-run.
+  - The no-LLM template was typed into "If <company> didn't exist, what would you work on?"; it is now used only
+    for a plain "why this company / role" question.
+- Re-run of the Greenhouse posting: 17 fields filled, no questions left, every value checked against the resume.
+
 ## Decisions (ADR log)
 - **ADR-031 Facts carry their source; the model may only cite them.** Every statement the agent can make is a
   numbered fact with a source. A model answer must name the facts it relies on, and is discarded if a cited id

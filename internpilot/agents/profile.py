@@ -155,6 +155,9 @@ DECLINE = ["Decline to self-identify", "I don't wish to answer", "Prefer not to 
 
 ALL_US_LOCATIONS = "__ALL_US_LOCATIONS__"
 # "Are you a current college student majoring in…?" is a yes/no question, never "which school?".
+# "Will you (now or in the future) require ...?" asks about needing sponsorship; fine print such as "verification
+# will be required upon hire" does not.
+ASKS_REQUIRE = r"\b(will|do|would|does) you\b.{0,30}\brequire"
 YES_NO_START = re.compile(r"^\W*(are|is|do|does|did|will|would|can|could|have|has|were|was)\b")
 NON_US_LOCATION = re.compile(r"international|remote|canada|london|uk\b|europe|india|toronto|other|outside", re.I)
 
@@ -482,13 +485,13 @@ class ProfileAgent:
 
         # --- work authorization
         if has(r"work authori[sz]ation status", r"citizenship status", r"immigration status", r"residency status") \
-                and not has(r"sponsor", r"petition", r"on your behalf", r"\brequire"):
+                and not has(r"sponsor", r"petition", r"on your behalf", ASKS_REQUIRE):
             if wa.us_citizen:
                 return Answer("U.S. Citizen", "profile", ["US Citizen or Permanent Resident", "U.S. Citizen",
                                                           "US Citizen", "United States Citizen", "Citizen"])
             return None
         if has(r"(what|which) (type|kind) of visa", r"type of visa", r"what visa", r"visa (type|status)") \
-                and wa.us_citizen and not has(r"sponsor", r"\brequire", r"u\.?s\.? person"):
+                and wa.us_citizen and not has(r"sponsor", ASKS_REQUIRE, r"u\.?s\.? person"):
             return Answer("N/A - I am a US citizen", "profile",
                           ["N/A - I am a US citizen", "N/A", "Not applicable", "US citizen", "None"])
         if has(r"\bu\.?s\.? person\b") and not has(r"sponsor"):
@@ -519,6 +522,14 @@ class ProfileAgent:
                 return Answer("Yes", "profile", ["A United States Citizen", "U.S. Citizen", "US Citizen",
                                                  "United States Citizen", "U.S. Person", "Yes"])
             return None
+        # "Please provide your permanent address (city, state, zip code). We use this ... for relocation assistance":
+        # an address to type, not a relocation question.
+        if has(r"\b(permanent|home|mailing|residential|physical) address\b") and not YES_NO_START.match(lab) \
+                and field_type in {"text", "textarea", "combobox"} and addr.city:
+            region = " ".join(x for x in (addr.state_abbr or addr.state, addr.zip) if x)
+            if has(r"city,? state") or not addr.street:
+                return Answer(", ".join(x for x in (addr.city, region) if x), "profile")
+            return Answer(", ".join(x for x in (addr.street, addr.city, region) if x), "profile")
         # Office pick-lists ("Preferred Work Location", "Which of our offices would you work from?")
         if field_type in {"checkbox_group", "radio", "select", "combobox"} and wa.willing_onsite and wa.willing_to_relocate \
                 and has(r"(preferred )?work location", r"office\(s\)", r"which (of our )?offices?",
@@ -650,7 +661,7 @@ class ProfileAgent:
         if has(r"(previously|ever) (been )?(employed|worked)", r"former employee", r"worked (for|at) .* before"):
             prev = any(company and x.company.lower() in company.lower() for x in p.experience)
             return Answer("Yes" if prev else "No", "rule", YES if prev else NO)
-        if has(r"current(ly)? (location|city)", r"where are you (currently )?(located|based)", r"^location$"):
+        if has(r"current(ly)? (location|city)", r"where are you (currently )?(located|based)", r"^location( \(city\))?$"):
             # Location pickers spell places differently ("Atlanta, GA" / "Atlanta, Georgia, United States").
             # Candidates always describe the same place as the answer itself.
             cur = p.personal.current_location
