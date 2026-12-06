@@ -43,6 +43,7 @@ class Supervisor:
         # so the next start runs normally; in-flight applications go back to the queue.
         self.shutdown = threading.Event()
         self.reloader: Callable[[], object] | None = None  # re-reads config/profile edited from the dashboard
+        self.mail = None  # read-only Outlook; polled on its own thread while connected
         self._last_beat = 0.0
         if self.db.get_state("mode") is None:
             self.db.set_state("mode", "running")
@@ -209,6 +210,8 @@ class Supervisor:
 
         threading.Thread(target=beat, name="heartbeat", daemon=True).start()
         threading.Thread(target=watch_human, name="human-requests", daemon=True).start()
+        if self.mail is not None:
+            threading.Thread(target=self.mail.run, args=(beating,), name="outlook", daemon=True).start()
         try:
             self._loop()
         finally:

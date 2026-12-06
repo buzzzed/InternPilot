@@ -46,6 +46,16 @@ def get_secret(env: str, account: str) -> str | None:
         return None
 
 
+def keychain_get(account: str) -> str | None:
+    """A value only ever kept in the Keychain (never read from the environment), e.g. the Outlook refresh token."""
+    try:
+        import keyring
+
+        return keyring.get_password(SERVICE, account) or None
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def store_secret(account: str, value: str) -> None:
     import keyring
 

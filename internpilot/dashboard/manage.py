@@ -40,10 +40,12 @@ EDITABLE: dict[str, set[str]] = {
     "discovery": {"interval_minutes", "greenhouse_boards", "lever_companies", "ashby_orgs", "max_age_days"},
     "targets": {"preferred_locations", "excluded_companies", "preferred_companies", "interests", "terms",
                 "target_year", "countries_allowed"},
+    "mail": {"client_id", "tenant", "poll_seconds"},
 }
 LIMITS = {("application", "workers"): (1, 8), ("application", "per_domain_concurrency"): (1, 4),
           ("application", "max_per_day"): (0, 100), ("application", "max_retries"): (0, 10),
-          ("llm", "daily_budget_usd"): (0, 50), ("discovery", "interval_minutes"): (5, 1440)}
+          ("llm", "daily_budget_usd"): (0, 50), ("discovery", "interval_minutes"): (5, 1440),
+          ("mail", "poll_seconds"): (30, 3600)}
 # Sections of the profile the dashboard may edit. Identity, work authorization and EEO answers are personal
 # attestations: they are shown read-only and changed only in data/profile.yaml.
 PROFILE_EDITABLE = {"skills", "interests", "projects", "education", "experience", "summary", "preferences"}

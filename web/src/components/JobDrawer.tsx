@@ -3,6 +3,7 @@ import { ApiError } from "../api/client";
 import { useApplication, useJob, useJobAction } from "../api/queries";
 import type { ApplicationView, Explain, JobDetail, JobStatus, Transition } from "../api/types";
 import { datetime, duration, humanize, num, usd } from "../lib/format";
+import { EmailRow } from "./EmailCard";
 import { Badge, Button, Card, cx, Drawer, Empty, ErrorState, KV, Loading, StatusBadge, Tabs } from "./ui";
 
 // Offered actions per status. The server re-validates every one against the lifecycle rules and answers 409 if not.
@@ -145,7 +146,8 @@ export function ApplicationPanel({ a, d }: { a: ApplicationView; d: JobDetail })
 }
 
 function Body({ d }: { d: JobDetail }) {
-  const [tab, setTab] = useState<"score" | "timeline" | "apps" | "questions" | "description">(d.application ? "apps" : "score");
+  const [tab, setTab] = useState<"score" | "timeline" | "apps" | "questions" | "emails" | "description">(d.application ? "apps" : "score");
+  const emails = d.emails ?? [];
   const j = d.job;
   const apps = d.application ? [d.application] : d.applications;
   return (
@@ -168,6 +170,7 @@ function Body({ d }: { d: JobDetail }) {
         { value: "apps", label: "Applications", count: d.applications.length },
         { value: "timeline", label: "Transitions", count: d.transitions.length },
         { value: "questions", label: "Questions", count: d.questions.length },
+        ...(emails.length ? [{ value: "emails" as const, label: "Emails", count: emails.length }] : []),
         { value: "description", label: "Description" },
       ]} />
       {tab === "score" && <ScoreBreakdown e={d.explain} score={j.score} />}
@@ -183,6 +186,7 @@ function Body({ d }: { d: JobDetail }) {
           ))}
         </ul>
       ) : <Empty>No questions raised</Empty>)}
+      {tab === "emails" && <div className="divide-y divide-line">{emails.map((e) => <EmailRow key={e.id} e={e} showJob={false} />)}</div>}
       {tab === "description" && <pre className="whitespace-pre-wrap font-sans text-[12px] leading-relaxed text-ink-2">{j.description || "No description stored"}</pre>}
     </div>
   );

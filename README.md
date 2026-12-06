@@ -251,6 +251,42 @@ environment), never in a file. The Chrome side panel does not show drafts on Lin
 active tab's URL needs the `tabs` permission, which Chrome presents as reading your browsing history, and the
 copy-and-open flow already puts the note on your clipboard.
 
+### Email (Outlook, read-only)
+
+Settings › Email connects an Outlook mailbox so InternPilot notices when employers write about your applications:
+confirmations, rejections, interview and assessment invitations, and emailed verification codes. Each one is linked
+to its application and shown on the dashboard (Needs Attention, the job drawer's Emails tab, Settings › Email).
+
+- **Read-only.** Microsoft Graph with the delegated `Mail.Read` permission only (plus `offline_access` for a refresh
+  token and `openid profile` to show the account). The code makes two kinds of request, both GETs: list new
+  messages' sender, subject and preview, and read one message's body. It cannot send, move, flag or delete mail.
+- **You sign in yourself.** Connect starts Microsoft's device-code sign-in: the dashboard shows a short code, you
+  open microsoft.com/devicelogin in your own browser, type it and sign in there (password and MFA only on
+  Microsoft's page). The refresh token is stored in the macOS Keychain (`InternPilot` / `outlook_refresh_token`);
+  access tokens live in memory only. Disconnect deletes it.
+- **Not the whole mailbox.** Only messages newer than the last check (the first sync looks back 30 days) are
+  listed. A body is read only when the sender is an applicant tracking system or assessment platform (Greenhouse,
+  Lever, Ashby, Workday, iCIMS, HackerRank, …) or a company you applied to, *and* the subject or preview is about an
+  application. Only those are kept, as a 600-character snippet. Checks run every 2 minutes, every 20 seconds while
+  an application is paused on its verification step.
+- **Email is untrusted.** Deterministic rules label each message first; the inexpensive model is a fallback that may
+  only pick a label (its input is sanitized and wrapped as untrusted `<page>` data). A verification code is only
+  ever taken from the text by the rules, shown to you with a copy button, and never typed by InternPilot. Nothing an
+  email says is followed.
+- **Status updates only when unambiguous.** An employer confirmation that names the company *and* the posting
+  title (or the only application at that company, within 3 days) settles a Submission Uncertain, or a submission
+  paused on its verification step, as Submitted; the application keeps the email as evidence. Rejections and
+  invitations are recorded without changing any status. With several applications at one company and no title in
+  the email, the email is shown as "not linked for certain" and nothing changes.
+
+Setup needs a Microsoft app registration you own (about five minutes, once): Entra › App registrations › New
+registration, "Accounts in any organizational directory", no redirect URI; Authentication › Allow public client
+flows; API permissions › Microsoft Graph › Delegated › `Mail.Read`. Paste its Application (client) ID in
+Settings › Email (it goes to `config.yaml` under `mail.client_id`, or set `INTERNPILOT_OUTLOOK_CLIENT_ID`). For a
+school or work account the tenant is `organizations`. Many universities don't let students register apps (use a
+free personal Azure account for the registration) and require an administrator to approve `Mail.Read` for a new
+app; Microsoft's page then shows a request form, and InternPilot explains the AADSTS error it gets back.
+
 ## Chrome extension
 
 <img src="docs/screenshots/09-extension-popup.png" width="320" align="right" alt="InternPilot popup">
@@ -459,6 +495,8 @@ returns to dry run and withdraws every authorization not used yet.
 - **Prompt-injection defense.** Job text is sanitized, suspicious instructions are redacted and flagged,
   and third-party text is always wrapped as untrusted data. The LLM never chooses actions: every
   navigation and submit decision is deterministic code.
+- **Email is read, never acted on.** Outlook access is read-only (`Mail.Read`); email text is untrusted data,
+  verification codes are shown to you and never typed, and only an exact employer confirmation changes a status.
 - **Bounded.** There's a daily application cap, a daily LLM budget, retry limits, and an emergency stop.
 - **Your data stays local.** Secrets come from environment variables or the OS keychain. Nothing personal
   is committed.

@@ -174,6 +174,7 @@ export interface JobDetail {
   usage: Usage;
   application?: ApplicationView;
   application_transitions?: Transition[];
+  emails?: MailEmail[];
 }
 
 export interface PipelineData {
@@ -214,6 +215,7 @@ export interface AttentionJob {
   next_attempt_at: string | null;
   ats: string | null;
   last_application?: ApplicationView | null;
+  code_email?: MailEmail | null;
 }
 
 export interface QuestionGroup {
@@ -231,7 +233,33 @@ export interface Attention {
   uncertain: AttentionJob[];
   failed: AttentionJob[];
   retries: AttentionJob[];
+  emails?: MailEmail[];
   counts: Record<string, number>;
+}
+
+export type MailKind = "confirmation" | "rejection" | "interview" | "assessment" | "security_code" | "other";
+
+/** An employer email InternPilot read (read-only) from Outlook and linked to an application. */
+export interface MailEmail {
+  id: number;
+  received_at: string;
+  sender_name: string | null;
+  sender_address: string | null;
+  subject: string | null;
+  snippet: string | null;
+  kind: MailKind;
+  code: string | null;
+  classified_by: "rules" | "llm";
+  company: string | null;
+  job_id: string | null;
+  application_id: number | null;
+  match: "exact" | "company" | "ambiguous" | "none";
+  action: string | null;
+  web_link: string | null;
+  title: string | null;
+  job_status: string | null;
+  job_company: string | null;
+  dismissed: number;
 }
 
 export interface EventRow {

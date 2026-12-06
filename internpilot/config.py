@@ -6,11 +6,12 @@ changeable without touching code.
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class RunwayConfig(BaseModel):
@@ -108,6 +109,37 @@ class LLMConfig(BaseModel):
     output_per_mtok: float = 20.0
 
 
+class MailConfig(BaseModel):
+    """Read-only Outlook (Microsoft Graph, delegated Mail.Read). Off until you connect from Settings.
+
+    client_id is the Application (client) ID of an app registration you own (public client flows on); it is not a
+    secret, but it stays in config.yaml or INTERNPILOT_OUTLOOK_CLIENT_ID, never in the repository. tenant is
+    "organizations" for school/work accounts, "consumers" for outlook.com, or your organization's domain."""
+
+    client_id: str = ""
+    tenant: str = "organizations"
+    poll_seconds: int = 120          # how often new mail is checked while connected
+    fast_poll_seconds: int = 20      # while an application is paused on an emailed code
+    lookback_days: int = 30          # how far back the first sync reads
+    max_per_sync: int = 300          # messages listed per sync, at most
+
+    @field_validator("client_id")
+    @classmethod
+    def _guid(cls, v: str) -> str:
+        v = (v or "").strip()
+        if v and not re.fullmatch(r"[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}", v):
+            raise ValueError("the Application (client) ID is a GUID like 00000000-0000-0000-0000-000000000000")
+        return v
+
+    @field_validator("tenant")
+    @classmethod
+    def _tenant(cls, v: str) -> str:
+        v = (v or "organizations").strip()
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]{1,99}", v):
+            raise ValueError("tenant is organizations, consumers, common, a domain or a tenant ID")
+        return v
+
+
 class Settings(BaseModel):
     data_dir: str = "data"
     profile_path: str = "data/profile.yaml"
@@ -122,6 +154,7 @@ class Settings(BaseModel):
     matching: MatchingConfig = Field(default_factory=MatchingConfig)
     application: ApplicationConfig = Field(default_factory=ApplicationConfig)
     llm: LLMConfig = Field(default_factory=LLMConfig)
+    mail: MailConfig = Field(default_factory=MailConfig)
     # Where these settings were loaded from (the dashboard writes changes back there), and switches forced on
     # the command line or by environment (e.g. --dry-run), which a reload must never undo.
     config_path: str | None = Field(default=None, exclude=True)
@@ -174,6 +207,8 @@ def load_settings(path: str | os.PathLike | None = None) -> Settings:
     s.apply_forced()
     if os.environ.get("INTERNPILOT_DATABASE_URL"):  # e.g. postgresql+psycopg://user@host/internpilot
         s.db_path = os.environ["INTERNPILOT_DATABASE_URL"]
+    if os.environ.get("INTERNPILOT_OUTLOOK_CLIENT_ID"):
+        s.mail.client_id = os.environ["INTERNPILOT_OUTLOOK_CLIENT_ID"]
     if os.environ.get("INTERNPILOT_DASHBOARD_HOST"):
         s.dashboard_host = os.environ["INTERNPILOT_DASHBOARD_HOST"]
     return s

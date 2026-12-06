@@ -201,3 +201,23 @@ outreach_messages = Table(
     **_AUTO,
 )
 Index("ix_outreach_messages_status", outreach_messages.c.status, outreach_messages.c.sent_at)
+
+# 0008_mail: employer emails read (read-only) from the user's Outlook mailbox. Only messages that plausibly concern an
+# application are kept, with a short snippet rather than the whole body; codes are shown to the user, never typed.
+emails = Table(
+    "emails", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("message_id", Text, nullable=False, unique=True),
+    Column("received_at", Text, nullable=False),
+    Column("sender_name", Text), Column("sender_address", Text), Column("subject", Text), Column("snippet", Text),
+    Column("kind", Text, nullable=False),            # confirmation | rejection | interview | assessment | security_code | other
+    Column("code", Text),
+    Column("classified_by", Text, nullable=False),   # rules | llm
+    Column("company", Text), Column("job_id", Text), Column("application_id", Integer),
+    Column("match", Text, nullable=False),           # exact | company | ambiguous | none
+    Column("action", Text), Column("web_link", Text), Column("created_at", Text),
+    Column("dismissed", Integer, server_default=text("0")),
+    **_AUTO,
+)
+Index("ix_emails_job", emails.c.job_id, emails.c.received_at)
+Index("ix_emails_kind", emails.c.kind, emails.c.received_at)

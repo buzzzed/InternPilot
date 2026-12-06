@@ -16,6 +16,8 @@ and is persisted to `state_transitions`. The rules that matter most for safety:
   * only the application flow can put a job in SUBMITTED / SUBMIT_UNCERTAIN / DRY_RUN_OK, and only from APPLYING;
   * the system can never move a job out of SUBMITTED or SUBMIT_UNCERTAIN; only the user can (they say whether an
     uncertain submit went through), so a job whose submission is in doubt is never resubmitted automatically.
+    The one exception narrows doubt rather than adding risk: the employer's own "we received your application"
+    email (actor "email") may confirm an uncertain submit, or one paused on its verification step, as SUBMITTED.
 """
 from __future__ import annotations
 
@@ -81,6 +83,10 @@ USER_EXITS = {
 }
 
 
+# An employer's confirmation email may settle these as SUBMITTED (nothing else, and only when it matched exactly).
+EMAIL_CONFIRMS = {S.SUBMIT_UNCERTAIN, S.NEEDS_HUMAN}
+
+
 class InvalidTransition(ValueError):
     def __init__(self, old: S | None, new: S, actor: str):
         super().__init__(f"illegal transition {old.value if old else None} -> {new.value} by {actor}")
@@ -94,6 +100,8 @@ def allowed(old: S | None, new: S, actor: str = "system") -> bool:
         # First save. Discovery inserts NEW / DUPLICATE; imports and fixtures may insert a job in any state.
         # It is recorded as DISCOVERED -> <state>, and every later change is validated.
         return True
+    if actor == "email":
+        return new == S.SUBMITTED and old in EMAIL_CONFIRMS
     if old in PROTECTED:
         return actor == "user" and new in USER_EXITS[old]
     if actor == "user":

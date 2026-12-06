@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import threading
 from dataclasses import dataclass, field
+from typing import Any
 
 from .agents.application import ApplicationAgent
 from .agents.discovery import DiscoveryAgent, build_sources
@@ -31,6 +32,7 @@ class Container:
     application: ApplicationAgent
     supervisor: Supervisor
     _mtimes: dict[str, float] = field(default_factory=dict)
+    mail: Any = None  # read-only Outlook (internpilot.mail.Mail)
 
     @staticmethod
     def _mtime(path: str | None) -> float:
@@ -51,7 +53,7 @@ class Container:
         new = load_settings(self.settings.config_path)
         new.forced = self.settings.forced
         new.apply_forced()
-        for name in ("discovery", "targets", "matching", "application", "llm"):
+        for name in ("discovery", "targets", "matching", "application", "llm", "mail"):
             setattr(self.settings, name, getattr(new, name))
         if self.llm is not None and hasattr(self.llm, "cfg"):
             self.llm.cfg = self.settings.llm
@@ -124,6 +126,10 @@ def build(settings: Settings, llm=None, sources=None) -> Container:
     c = Container(settings, db, profile, llm, browser, discovery, matching, responses, application, None)  # type: ignore[arg-type]
     c.supervisor = Supervisor(settings, db, discovery, matching, application, human_runner=c.human_session)
     c.supervisor.reloader = c.refresh_if_changed
+    from .mail import Mail
+
+    c.mail = Mail(settings, db, llm)
+    c.supervisor.mail = c.mail
     c.remember_mtimes()
     c.snapshot_facts()
     return c

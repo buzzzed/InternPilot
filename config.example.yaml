@@ -57,3 +57,8 @@ llm:
   cache: true                     # identical prompts are answered from the local cache
   compress_context: true          # send only requirement lines / question-relevant sentences
   daily_budget_usd: 3.0
+
+mail:                             # read-only Outlook (Settings > Email); off until you connect
+  client_id: ""                   # Application (client) ID of your own Microsoft app registration (not a secret)
+  tenant: organizations           # organizations (school/work), consumers (outlook.com), or your domain
+  poll_seconds: 120               # 20 s while an application waits on an emailed code

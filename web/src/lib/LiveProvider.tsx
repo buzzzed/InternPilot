@@ -22,6 +22,7 @@ export function LiveProvider({ children, url = "/api/stream" }: { children: Reac
       onLog: (e) => {
         if (e.level === "error" || e.level === "warn") debounce.add("monitor");
         if (e.agent === "dashboard" || e.agent === "supervisor") debounce.add("overview", "config");
+        if (e.agent === "mail") debounce.add("attention", "mail", ...(e.job_id ? [`job:${e.job_id}`] : []));
       },
       onResync: () => void qc.invalidateQueries(), // missed too much (or server restarted): refetch everything
     });

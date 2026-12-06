@@ -1,10 +1,12 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import { ApiError } from "../api/client";
+import { useDismissEmail } from "../api/mail";
 import { useAnswer, useAttention, useJobAction } from "../api/queries";
-import type { AttentionJob, QuestionGroup } from "../api/types";
+import type { AttentionJob, MailEmail, QuestionGroup } from "../api/types";
 import * as Icon from "../components/icons";
 import { CompanyLogo, useCompanyName } from "../components/CompanyLogo";
+import { CodeChip, EmailRow } from "../components/EmailCard";
 import { EmptyState, PageHeader } from "../components/kit";
 import { Button, cx, ErrorState, Loading } from "../components/ui";
 import { attentionCount } from "../lib/status";
@@ -78,7 +80,9 @@ function JobItem({ j, kind }: { j: AttentionJob; kind: "authentication" | "verif
   );
   const help: Record<typeof kind, ReactNode> = {
     authentication: <>{portal} needs you to sign in. Open the browser, sign in yourself, and the application continues from where it stopped. InternPilot never types passwords.</>,
-    verification: <>A CAPTCHA or human check stopped this form. Complete it in the browser window and the agent finishes the rest. It never bypasses these checks.</>,
+    verification: j.code_email?.code
+      ? <>The portal emailed a verification code. Open the browser and type it in yourself: <span className="ml-1 inline-block align-middle"><CodeChip code={j.code_email.code} /></span></>
+      : <>A CAPTCHA or human check stopped this form. Complete it in the browser window and the agent finishes the rest. It never bypasses these checks.</>,
     uncertain: <>Submit was clicked, but no confirmation appeared. Check your email or the portal, then say what happened. Until you do, this role is locked against resubmission.</>,
     failed: <>{err ? <span className="text-ink">{err}. </span> : null}Retry it, or open the browser to finish it yourself.</>,
   };
@@ -153,6 +157,24 @@ function QuestionItem({ g }: { g: QuestionGroup }) {
   );
 }
 
+function EmailItem({ e }: { e: MailEmail }) {
+  const dismiss = useDismissEmail();
+  const help = e.kind === "security_code"
+    ? "A verification code arrived by email. Type it into the application yourself; InternPilot never enters codes for you."
+    : e.kind === "interview" ? "An interview invitation. Reply from your own mailbox." : "An assessment to complete. Open it from your own mailbox.";
+  return (
+    <div data-job={e.job_id ?? undefined} className="px-4 py-3">
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0 flex-1">
+          <EmailRow e={e} className="py-0" />
+          <div className="mt-1 text-[12px] text-ink-3">{help}</div>
+        </div>
+        <Button variant="ghost" disabled={dismiss.isPending} onClick={() => dismiss.mutate(e.id)}>Dismiss</Button>
+      </div>
+    </div>
+  );
+}
+
 /** A notification links to /attention?job=<id>: bring that item into view and mark it. */
 function useFocusJob(ready: boolean) {
   const [params] = useSearchParams();
@@ -182,6 +204,7 @@ export default function Attention() {
     <div className="mx-auto max-w-3xl pb-10">
       <PageHeader title="Needs Attention" sub={`${total} item${total === 1 ? "" : "s"} waiting on you. Everything else keeps running.`} />
       <div className="px-8">
+      <Section title="From your email" count={d.emails?.length ?? 0}>{(d.emails ?? []).map((e) => <EmailItem key={e.id} e={e} />)}</Section>
       <Section title="Sign in" count={d.authentication.length}>{d.authentication.map((j) => <JobItem key={j.id} j={j} kind="authentication" />)}</Section>
       <Section title="Verification" count={d.verification.length}>{d.verification.map((j) => <JobItem key={j.id} j={j} kind="verification" />)}</Section>
       <Section title="Questions" count={d.questions.length}>{d.questions.map((g) => <QuestionItem key={g.job_id} g={g} />)}</Section>

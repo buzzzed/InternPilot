@@ -1223,7 +1223,69 @@ adds nothing the clipboard flow doesn't.
 - "Sent" is what the user says: InternPilot cannot see LinkedIn, so it can't confirm delivery or replies.
 - The daily cap counts notes opened, not invitations LinkedIn accepted.
 
+## Outlook email, read-only (2026-12-06)
+
+Spec: notice application confirmations, rejections, interview invitations and emailed verification codes in the
+user's Outlook, link each to its application, show it on the dashboard, and update a status only when that is
+unambiguous. The user's mailbox is a school Microsoft 365 account.
+
+### Options investigated
+- **IMAP with a password:** Microsoft turned off basic authentication for Exchange Online; not possible.
+- **IMAP with OAuth (`IMAP.AccessAsUser.All`):** works, but grants full mailbox access over a protocol that can also
+  flag, move and delete. Graph's `Mail.Read` is strictly read-only. Not used.
+- **Microsoft Graph, delegated `Mail.Read`, device-code flow:** read-only, no redirect URI or local web server,
+  sign-in happens in the user's own browser. Chosen. Needs an app registration the user owns (client ID only;
+  public client, no secret). Borrowing another product's well-known client ID would impersonate that app; not done.
+- **Reading Outlook on the web from the Chrome extension:** no consent needed, but brittle DOM scraping of a page
+  full of personal mail; not done.
+- **School tenants:** many disallow user app registration and require admin consent for `Mail.Read` on apps from
+  unverified publishers. InternPilot cannot get around that; it explains the AADSTS error (65001, 90094, 700016,
+  7000218, 53003, ...) and the Settings page says so up front.
+
+### What changed
+- Migration `0008_mail`: table `emails` (unique Graph message id, kind, code, match, linked job/application, the
+  action taken, a 600-character snippet; no full bodies).
+- `internpilot/mail/`: `graph.py` (device code, token refresh, two GETs), `classify.py` (rules for six kinds, code
+  extraction, ATS sender list, LLM fallback prompt), `match.py` (company by name or sender domain, then posting
+  title), `service.py` (sign-in thread, Keychain refresh token with rotation, sync from a watermark, relevance
+  filter before any body is read, status updates, background polling).
+- Lifecycle: a new actor `email` may move only `submit_uncertain` or `needs_human` to `submitted` (ADR-033).
+  Everything else about protected states is unchanged.
+- Agent: a mail thread next to the heartbeat polls every 120 s while connected, 20 s while an application started
+  in the last hour is paused on verification. Notifications for interview, assessment and code emails.
+- Dashboard: `/api/mail` (status, connect, cancel, disconnect, sync, emails, dismiss); `/api/attention` gains
+  `emails` and `code_email` on paused applications; `/api/jobs/{id}` gains `emails`; `mail` section editable in
+  config (client ID must be a GUID). Web: Settings › Email, "From your email" in Needs Attention, the code next to
+  the paused application, an Emails tab in the job drawer.
+
+### Measured
+- Tests: `tests/test_mail.py` (14: rules, code extraction negatives, injection text, matching, device-code sign-in,
+  token rotation, a confirmation settling the right one of two applications, an ambiguous confirmation changing
+  nothing, unrelated mail never opened, the code on the paused job and never in the activity log, rejections and
+  invites without status changes, LLM fallback only labelling and never seeing rule-labelled mail, a revoked
+  refresh token disconnecting, the `email` actor's limits, settings endpoints) and `tests/test_mail_e2e.py` (1
+  browser test: set up, sign-in code shown, connected sync, code in Needs Attention). Microsoft is an
+  `httpx.MockTransport`; no real mailbox is touched.
+- Sync cost (synthetic: 300 new messages, 60 about 200 known applications, mocked Graph, median of 3): 1.3 s, 60
+  bodies read (only the relevant ones), 20 uncertain submissions settled.
+- The browser test found a real bug, fixed: saving the client ID did not refresh the Email page.
+- Full suite in the shared checkout (HEAD cef7190 plus these changes and an unrelated uncommitted hunk from another session): 365 passed, 2 skipped (13 min 10 s). Ruff and Mypy clean; web typecheck, 38 unit tests and production build pass.
+- **Not yet verified with the real mailbox.** That needs the user's own app registration and sign-in; whether the
+  school tenant allows consent for `Mail.Read` is unknown until then.
+
+### Limitations
+- A school tenant may block consent; then this feature cannot be used without IT approval.
+- Matching relies on the company name or its own email domain; a recruiter writing from a staffing agency's
+  domain without naming the company is not linked.
+- Only the label comes from the model; a code that the rules cannot find (for example, only inside an image or
+  behind a link) is not shown.
+- An emailed code is shown, never typed, so a live submission paused on one still waits for the user.
+
 ## Decisions (ADR log)
+- **ADR-033 Email informs, it does not act.** Outlook is read with `Mail.Read` only, and email text is untrusted.
+  Rules label it; the model may only choose a label. The single state change email may cause is settling a submission
+  already in doubt (or paused on its verification step) as Submitted, and only on an exact employer confirmation,
+  because that narrows doubt and can never cause a submission. Codes are shown, never typed.
 - **ADR-032 Outreach drafts, the user sends.** LinkedIn forbids automation and offers individuals no messaging
   or search API, so the agent stops at a ranked list and a grounded draft. One click copies the note and opens the
   recruiter's page in the user's own browser; the user sends it and records it. Sources are only those with a real

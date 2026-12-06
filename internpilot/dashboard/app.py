@@ -288,6 +288,7 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
             raise HTTPException(404)
         for t in d["transitions"]:
             t["reason"] = redactor().text(t.get("reason"))
+        d["emails"] = mail.for_job(job_id)
         return d
 
     @app.post("/api/jobs/{job_id}/action")
@@ -462,7 +463,20 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
     # ------------------------------------------------------------ human action center
     @app.get("/api/attention")
     def attention():
-        return queries.attention(db)
+        out = queries.attention(db)
+        found = mail.attention()
+        # A job paused on an emailed code points at the email that carries it; that code is shown there, once.
+        paused = {j["id"] for j in out["verification"]}
+        codes: dict[str, dict[str, Any]] = {}
+        for e in found:
+            if e["kind"] == "security_code" and e["job_id"] in paused and e["job_id"] not in codes:
+                codes[e["job_id"]] = e
+        for j in out["verification"]:
+            j["code_email"] = codes.get(j["id"])
+        out["emails"] = [e for e in found if not (e["kind"] == "security_code" and e["job_id"] in paused)]
+        out["counts"]["emails"] = len(out["emails"])
+        out["counts"]["items"] += len(out["emails"])
+        return out
 
     @app.get("/api/questions")
     def questions():
@@ -865,6 +879,49 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
                                      f"{OUTREACH_KEYS[name][0]} in the environment instead") from e
         db.log(f"Outreach: {name} key {'saved' if body.key.strip() else 'removed'}", "dashboard")
         return outreach.settings()
+
+    # ------------------------------------------------------------ Outlook (read-only)
+    from ..mail import Mail, MailError
+
+    mail = c.mail if getattr(c, "mail", None) is not None else Mail(c.settings, db, c.llm)
+
+    def me(fn, *a):  # noqa: ANN001, ANN002, ANN202
+        try:
+            return fn(*a)
+        except MailError as e:
+            return JSONResponse({"detail": e.detail}, status_code=e.status)
+
+    @app.get("/api/mail")
+    def mail_status():
+        """Whether Outlook is connected, when it last synced, and exactly what is read."""
+        return mail.status()
+
+    @app.post("/api/mail/connect")
+    def mail_connect():
+        """Start Microsoft's device-code sign-in: you open the link and type the code yourself."""
+        return me(mail.connect)
+
+    @app.post("/api/mail/cancel")
+    def mail_cancel():
+        return mail.cancel_sign_in()
+
+    @app.post("/api/mail/disconnect")
+    def mail_disconnect():
+        return me(mail.disconnect)
+
+    @app.post("/api/mail/sync")
+    def mail_sync():
+        return me(lambda: {"result": mail.sync(), "status": mail.status()})
+
+    @app.get("/api/mail/emails")
+    def mail_emails(limit: int = Query(100, ge=1, le=500)):
+        return mail.recent(limit)
+
+    @app.post("/api/mail/emails/{eid}/dismiss")
+    def mail_dismiss(eid: int):
+        if not mail.dismiss(eid):
+            raise HTTPException(404)
+        return {"ok": True}
 
     # ------------------------------------------------------------ candidate profile
     @app.get("/api/profile")
