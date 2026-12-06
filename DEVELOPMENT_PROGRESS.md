@@ -27,7 +27,7 @@ This file lets any session resume the architectural migration accurately. Update
 | 7. Final validation and docs | done | `phase7` tag (CI run 47455465212, all 4 jobs green) |
 | Frontend redesign | done | `redesign` tag (CI run 47470683635, all 4 jobs green) |
 | Audit, repair, Chrome extension, launchd service | done | `extension` tag (CI run 47481446413, all 4 jobs green) |
-| Outreach | built; written drafts untested live (Anthropic credit ran out), template path tested on real data | see "Outreach" below |
+| Outreach | built; written drafts untested live (Anthropic credit ran out), template path tested on real data | `02f705c` (CI run 47684656995, all 4 jobs green) |
 | Auto Submit | simulated portals; first real submission confirmed on Greenhouse (guided window) | `ccdb4f3` (CI run 47608602511, all 4 jobs green) |
 
 ## Phase 0 audit (2026-12-04)
