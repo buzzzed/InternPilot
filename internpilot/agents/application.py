@@ -432,6 +432,10 @@ class ApplicationAgent:
                 continue
             if not submit_btn:
                 raise Outcome(AppStatus.FAILED, "could not find a submit button")
+            # Every step filled with nothing left to ask: questions an earlier attempt left open no longer apply.
+            if n := self.db.dismiss_questions(job.id):
+                self.db.log(f"Closed {n} question(s) from an earlier attempt that this one answered", "application",
+                            job_id=job.id)
             self.db.checkpoint(job.id, app.id, Lifecycle.READY_TO_SUBMIT, f"{len(total.filled)} fields filled")
             if do_submit:
                 posting = await self._posting(page, job, posting)

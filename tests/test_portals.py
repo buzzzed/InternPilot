@@ -42,6 +42,19 @@ def test_dry_run_never_submits(container, submissions):
     assert app.answers.get("First Name *") == "Alex"
 
 
+def test_a_clean_retry_closes_questions_left_by_an_earlier_attempt(container, submissions):
+    from internpilot.models import PendingQuestion
+
+    c = container
+    base = c.settings.discovery.fixture_url.rsplit("/api", 1)[0]
+    j = mkjob(c, base, "/gh/2")
+    c.db.add_question(PendingQuestion(job_id=j.id, question="Old question this attempt answers", field_type="text",
+                                      reason="unknown"))
+    app = c.application.apply(j, submit=False)
+    assert app.status == AppStatus.DRY_RUN_OK, app.error
+    assert c.db.open_question_count(j.id) == 0
+
+
 def test_lever_landing_then_apply(container, submissions):
     c = container
     base = c.settings.discovery.fixture_url.rsplit("/api", 1)[0]
