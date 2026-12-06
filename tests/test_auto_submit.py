@@ -278,3 +278,14 @@ def test_verdict_names_what_confirmed_it():
     assert v.outcome == "success" and set(v.kinds) == {"confirmation_message", "reference_number"}
     u = VerificationAgent.judge("Loading…", "https://x/apply", form_still_present=False, captcha=False)
     assert u.outcome == "unknown" and u.kinds == ()
+
+
+def test_an_emailed_code_after_a_long_page_is_a_pause_not_an_uncertain_submission():
+    # Greenhouse (Samsung, 2026-12-06): after Submit the form stays and asks for an emailed code, below ~11 kB of
+    # job description. Nothing has been submitted yet, so this is a pause for the person, not SUBMIT_UNCERTAIN.
+    page = ("Intern, AI Storage Systems Engineering\n" + "About the role. " * 800 +
+            "\nA verification code was sent to someone@example.edu. To submit your application, enter the "
+            "8-character code to confirm you're a human.\nSecurity code\nSubmit application")
+    v = VerificationAgent.judge(page, "https://job-boards.greenhouse.io/x/jobs/1", form_still_present=True,
+                                captcha=False)
+    assert v.outcome == "captcha"

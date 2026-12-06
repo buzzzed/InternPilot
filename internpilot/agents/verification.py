@@ -55,7 +55,8 @@ class VerificationAgent:
         try:
             if await page.evaluate(CAPTCHA_JS):
                 return True
-            return bool(CAPTCHA_TEXT_RX.search((await page.inner_text("body"))[:5000]))
+            # the whole page: Greenhouse puts its emailed-code prompt after a long job description
+            return bool(CAPTCHA_TEXT_RX.search(await page.inner_text("body")))
         except Exception:  # noqa: BLE001
             return False
 
@@ -96,7 +97,7 @@ class VerificationAgent:
             kinds = tuple(k for k, hit in (("confirmation_message", s), ("reference_number", m),
                                            ("confirmation_page", page_rx)) if hit)
             return Verdict("success", m.group(1) if m else None, s.group(0) if s else url, kinds)
-        if captcha:
+        if captcha or CAPTCHA_TEXT_RX.search(text):
             return Verdict("captcha", detail="verification challenge after submit")
         if m := EXPIRED_RX.search(text[:3000]):
             return Verdict("expired", detail=m.group(0))
