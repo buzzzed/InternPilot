@@ -1,7 +1,7 @@
 // The connection to the local backend. The native messaging host (registered by scripts/install.sh) tells the
 // extension where the backend listens and the token to send; Chrome lets only this extension start that host.
 // The token is kept in chrome.storage.session: memory only, never written to disk by the extension.
-import type { CompanyInfo, PanelJob, Summary } from "./logic.js";
+import type { CompanyInfo, NeedsState, PanelJob, Summary } from "./logic.js";
 
 export const HOST = "com.internpilot.host";
 
@@ -123,3 +123,9 @@ export function logoUrl(path: string): Promise<string | null> {
   }
   return p;
 }
+
+// ------------------------------------------------------------------ Needs you: verification you finish, the agent submits
+export const getNeeds = () => call<NeedsState>("/api/ext/attention");
+
+export const verify = (job_id: string) =>
+  call<{ ok: boolean; job_id: string }>("/api/ext/verify", { method: "POST", body: JSON.stringify({ job_id }) });

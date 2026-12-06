@@ -79,6 +79,7 @@ def settings(tmp_path, db_url):
     s = Settings(data_dir=str(tmp_path), profile_path=str(tmp_path / "profile.yaml"), db_path=db_url)
     s.application.resume_path = str(tmp_path / "resume.pdf")
     s.application.min_seconds_between = 0
+    s.application.per_host_start_seconds = 0  # every simulated portal is one host
     s.application.page_timeout_ms = 15_000
     s.llm.provider = "none"
     s.matching.embedder = "hashing"  # deterministic and model-free; the semantic path has its own test

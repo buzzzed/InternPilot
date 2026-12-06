@@ -77,6 +77,10 @@ class ImportIn(BaseModel):
     url: str = Field(min_length=8, max_length=2000)
 
 
+class VerifyIn(BaseModel):
+    job_id: str = Field(min_length=1, max_length=200)
+
+
 class ConfigIn(BaseModel):
     patch: dict[str, dict[str, Any]]
     confirm: str | None = None
@@ -756,6 +760,52 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
     def ext_auto_submit(body: AutoSubmitIn):
         """The side panel's Auto Submit switch: the same switch as the dashboard's."""
         return post_auto_submit(body, source="side panel")
+
+    GUIDED = {JobStatus.NEEDS_HUMAN, JobStatus.NEEDS_LOGIN}
+
+    @app.get("/api/ext/attention")
+    def ext_attention():
+        """Applications only you can move on: a human-verification step (CAPTCHA, emailed code) or a sign-in. Each
+        was filled as far as it could go and the batch moved on; Verify opens it in InternPilot's browser window,
+        you complete the check, and the agent submits and records the confirmation."""
+        rows = db.list_jobs(status=[s.value for s in GUIDED], limit=100)
+        latest = db.latest_applications([j.id for j in rows]) if rows else {}
+        codes = {e["job_id"]: e for e in mail.attention() if e.get("code") and e.get("job_id")}
+        items = []
+        for j in sorted(rows, key=lambda j: -(j.score or 0)):
+            a = latest.get(j.id)
+            ch = (a.evidence or {}).get("challenge") if a else None
+            code = codes.get(j.id)
+            items.append({"job_id": j.id, "company": j.company, "title": j.title,
+                          "kind": "sign_in" if j.status == JobStatus.NEEDS_LOGIN else "verification",
+                          "challenge": (ch or {}).get("kind"), "stage": (ch or {}).get("stage"),
+                          "filled": len(a.answers or {}) if a else 0,
+                          "detail": (redactor().text((a.error if a else "") or "") or "")[:300],
+                          "code": code.get("code") if code else None})
+        last = db.get_state("human_session_last")
+        return {"items": items, "session": db.get_state("human_session") or None, "agent_alive": _alive(),
+                "live": is_live(), "last": json.loads(last) if last else None}
+
+    @app.post("/api/ext/verify")
+    def ext_verify(body: VerifyIn):
+        """Open the guided session for one paused application (the same as Open browser in Needs Attention)."""
+        j = db.get_job(body.job_id)
+        if j is None:
+            raise HTTPException(404, "No such application")
+        if j.status not in GUIDED:
+            raise HTTPException(409, f"Nothing to verify: it is {j.status.value.replace('_', ' ')}")
+        if not _alive():
+            raise HTTPException(503, "The agent isn't running, so it can't open the window. Start it, then try again")
+        busy = db.get_state("human_session")
+        if busy and busy != j.id:
+            raise HTTPException(409, "Another verification window is open; finish that one first")
+        if is_live() and db.authorization(j.id) is None:
+            # Pressing Verify on this one application, with Auto Submit on, is the Apply click for it.
+            db.authorize([j.id], f"verify-{int(time.time())}", "side panel verify")
+        db.set_state("human_request", j.id)
+        c.supervisor._wake.set()
+        db.log(f"Verify from the Chrome side panel: {j.company}", "dashboard", job_id=j.id)
+        return {"ok": True, "job_id": j.id}
 
     @app.post("/api/ext/import")
     def ext_import(body: ImportIn):

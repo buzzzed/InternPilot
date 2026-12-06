@@ -144,3 +144,33 @@ def test_worker_count_is_capped_by_free_memory():
     assert effective_workers(8, available_mb=3_000) == 5       # (3000 - 1536 - 600) // 150
     assert effective_workers(4, available_mb=1_000) == 1       # never below one
     assert effective_workers(0, available_mb=16_000) == 1
+
+
+def test_starts_on_one_host_are_spaced_out_but_other_hosts_are_not_held_up(container):
+    """Ashby refused a burst of 16 starts in 3 minutes, so starts on one host are spaced; other hosts run freely."""
+    import asyncio
+    import time
+
+    c = container
+    c.settings.application.workers = 3
+    c.settings.application.per_domain_concurrency = 3
+    c.settings.application.per_host_start_seconds = 1.5
+    starts: list[tuple[str, float]] = []
+
+    class Stub:
+        async def apply_async(self, job, browser, gate=None):
+            starts.append((job.apply_url.split("/")[2], time.monotonic()))
+            await asyncio.sleep(0.05)
+            return Application(job_id=job.id, status=AppStatus.DRY_RUN_OK)
+
+    jobs = [Job(id=f"sp{i}", source="greenhouse", company=f"C{i}", title="Firmware Intern",
+                url=f"https://{host}/x/{i}", apply_url=f"https://{host}/x/{i}", status=JobStatus.QUEUED_AUTO)
+            for i, host in enumerate(["jobs.ashbyhq.com", "jobs.ashbyhq.com", "boards.greenhouse.io"])]
+    for j in jobs:
+        c.db.save_job(j)
+    WorkerPool(c.settings, c.db, Stub()).run(jobs)  # type: ignore[arg-type]
+    t0 = min(t for _, t in starts)
+    ashby = sorted(t - t0 for h, t in starts if h == "jobs.ashbyhq.com")
+    other = [t - t0 for h, t in starts if h != "jobs.ashbyhq.com"]
+    assert len(ashby) == 2 and ashby[1] - ashby[0] >= 1.4
+    assert other and other[0] < 1.0  # the Greenhouse posting did not wait for Ashby's spacing

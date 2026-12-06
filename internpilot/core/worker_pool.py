@@ -112,6 +112,8 @@ class WorkerPool:
         reserved = {"live": 0}
         live_ids: set[str] = set()  # jobs holding a daily-cap slot: authorized for a live submit
         submit_lock = asyncio.Lock()
+        host_locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+        host_started: dict[str, float] = {}
         last_submit = {"t": 0.0}
 
         async def gate() -> None:
@@ -166,6 +168,13 @@ class WorkerPool:
                 self._publish()
                 try:
                     async with domains[host]:
+                        async with host_locks[host]:  # a burst of starts on one portal gets rate-limited
+                            wait = host_started.get(host, -1e9) + cfg.per_host_start_seconds - time.monotonic()
+                            if wait > 0:
+                                self.slots[idx]["state"] = f"spacing out starts on {host}"
+                                self._publish()
+                                await asyncio.sleep(wait)
+                            host_started[host] = time.monotonic()
                         self.domains_in_use[host] += 1
                         self.slots[idx]["state"] = "applying"
                         self._publish()

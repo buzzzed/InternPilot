@@ -35,7 +35,11 @@ def classify(exc: BaseException) -> type[Exception]:
         return TransientError
     if name in {"TimeoutError", "Error"} and "playwright" in type(exc).__module__:
         msg = str(exc)
-        if any(s in msg for s in ("Timeout", "net::ERR", "Navigation failed", "Target closed", "ECONNRESET")):
+        # Browser hiccups that a fresh tab fixes: timeouts, network errors, a crashed renderer, a page that
+        # navigated (or a frame that detached) mid-action, a closed tab or context.
+        if any(s in msg for s in ("Timeout", "net::ERR", "Navigation failed", "Target closed", "ECONNRESET",
+                                  "has been closed", "Page crashed", "Execution context was destroyed",
+                                  "Frame was detached", "frame got detached")):
             return TransientError
     return PermanentError
 

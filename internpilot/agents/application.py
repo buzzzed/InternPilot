@@ -26,9 +26,11 @@ failure pauses that one application (Needs Attention) and the batch carries on.
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 import time
 from collections.abc import Callable
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -45,7 +47,7 @@ from .profile import ProfileAgent
 from .recovery import TransientError, classify, with_retries_async
 from .resolver import NEVER_LLM, QuestionResolver, categorize
 from .responses import ResponseAgent
-from .verification import CONF_RX, EXPIRED_RX, SUCCESS_RX, VerificationAgent
+from .verification import CONF_RX, EXPIRED_RX, LOADING_RX, PORTAL_BUSY_RX, SUCCESS_RX, VerificationAgent
 
 # Portals whose terms or design call for a person to press Submit: InternPilot may fill them (a guided session),
 # never submit them on its own. Runway and LinkedIn are never automated at all.
@@ -61,6 +63,17 @@ FORM_TEXT_JS = """() => { const fs = [...document.forms];
   const roots = fs.length ? fs : [document.body];
   return roots.map(f => f.innerText + ' ' + [...f.querySelectorAll('iframe, a')].map(e => e.src || e.href || '')
     .join(' ')).join('\\n'); }"""
+# How long a portal that said "try again later" is left alone, and how long a site that put a CAPTCHA in front of
+# Submit is not provoked again (the next applications there are filled and handed to you to verify and submit).
+BUSY_COOLDOWN = timedelta(minutes=20)
+CHALLENGE_MEMORY = timedelta(hours=24)
+# A code field the person types the emailed code into (Greenhouse renders one box per character).
+CODE_INPUT_JS = """() => [...document.querySelectorAll('input')].filter(i => {
+    const r = i.getBoundingClientRect(); if (!(r.width && r.height)) return false;
+    const k = (i.id + ' ' + i.name + ' ' + (i.getAttribute('aria-label') || '') + ' ' +
+               (i.autocomplete || '')).toLowerCase();
+    return /security|verification|one-time-code|otp|passcode/.test(k) || /code/.test(k) && i.maxLength <= 12;
+  }).map(i => i.value || '').join('')"""
 _TITLE_STOP = {"intern", "interns", "internship", "internships", "co", "op", "coop", "and", "of", "for", "the", "a",
                "an", "to", "in", "at", "with", "i", "ii", "iii", "student", "position", "program", "role"}
 
@@ -241,40 +254,60 @@ class ApplicationAgent:
         if not Path(cfg.resume_path).exists():
             return self._finish(job, app, AppStatus.FAILED, f"resume not found at {cfg.resume_path}")
 
+        host = urlparse(application_url(job)).hostname or ""
+        if not human and (until := self._cooling(host)):
+            # The portal said "try again later" a few minutes ago: don't open it again yet, and don't spend a retry.
+            job.next_attempt_at = until
+            return self._finish(job, app, AppStatus.FAILED, f"transient: waiting for {host} (it asked to try again "
+                                f"later); next attempt at {until:%H:%M} UTC", JobStatus.RETRY_SCHEDULED)
+
         self.inflight.add(job.id)
         ctx_token = CURRENT_JOB.set(job.id)  # LLM usage made for this application is attributed to it
         page = None
         try:
-            async with browser.context() as ctx:
-                try:
-                    page = await ctx.new_page()
-                    await self._run(page, job, app, do_submit, human, gate)
-                    raise Outcome(AppStatus.FAILED, "flow ended without a verdict")
-                except Outcome as o:
-                    if page is not None and not app.receipt_path:
-                        try:
-                            png, _ = await self.verifier.save_receipt(page, app.id, o.status.value)
-                            app.screenshots.append(png)
-                        except Exception:  # noqa: BLE001
-                            pass
-                    return self._finish(job, app, o.status, o.detail, o.job_status)
-                except Exception as e:  # noqa: BLE001 - never crash the worker pool
-                    if self.db.intent_state(app.id) == "pending":
-                        # Submit was clicked and then something broke: we cannot know if it went through.
-                        self.db.resolve_submit(app.id, "uncertain")
-                        return self._finish(job, app, AppStatus.UNCERTAIN,
-                                            f"error after Submit was clicked; outcome unknown: {type(e).__name__}")
-                    if human and "has been closed" in str(e):
-                        # The person closed the assist window before Submit: keep it in their queue.
-                        return self._finish(job, app, AppStatus.NEEDS_HUMAN, "assist window closed before submitting")
-                    if page is not None:
-                        try:
-                            png, _ = await self.verifier.save_receipt(page, app.id, "error")
-                            app.screenshots.append(png)
-                        except Exception:  # noqa: BLE001
-                            pass
-                    kind = "transient" if classify(e) is TransientError else "permanent"
-                    return self._finish(job, app, AppStatus.FAILED, f"{kind}: {type(e).__name__}: {str(e)[:300]}")
+            for attempt in (1, 2):
+                page = None
+                async with browser.context() as ctx:
+                    try:
+                        page = await ctx.new_page()
+                        await self._run(page, job, app, do_submit, human, gate)
+                        raise Outcome(AppStatus.FAILED, "flow ended without a verdict")
+                    except Outcome as o:
+                        if page is not None and not app.receipt_path:
+                            try:
+                                png, _ = await self.verifier.save_receipt(page, app.id, o.status.value)
+                                app.screenshots.append(png)
+                            except Exception:  # noqa: BLE001
+                                pass
+                        return self._finish(job, app, o.status, o.detail, o.job_status)
+                    except Exception as e:  # noqa: BLE001 - never crash the worker pool
+                        if self.db.intent_state(app.id) == "pending":
+                            # Submit was clicked and then something broke: we cannot know if it went through.
+                            self.db.resolve_submit(app.id, "uncertain")
+                            return self._finish(job, app, AppStatus.UNCERTAIN,
+                                                f"error after Submit was clicked; outcome unknown: {type(e).__name__}")
+                        if human and "has been closed" in str(e):
+                            # The person closed the assist window before Submit: keep it in their queue.
+                            return self._finish(job, app, AppStatus.NEEDS_HUMAN,
+                                                "assist window closed before submitting")
+                        transient = classify(e) is TransientError
+                        if attempt == 1 and transient and not human and not self.halted():
+                            # A crashed tab, a dropped connection, a page that navigated mid-action: nothing was
+                            # sent, so start this application over once in a fresh tab instead of giving up.
+                            self.db.log(f"Recovering from {type(e).__name__} on {job.company}: starting the "
+                                        "application over in a fresh tab", "recovery", "warn", job.id)
+                            app.evidence.setdefault("recovered", []).append(
+                                {"error": f"{type(e).__name__}: {str(e)[:200]}", "at": utcnow().isoformat()})
+                            continue
+                        if page is not None:
+                            try:
+                                png, _ = await self.verifier.save_receipt(page, app.id, "error")
+                                app.screenshots.append(png)
+                            except Exception:  # noqa: BLE001
+                                pass
+                        kind = "transient" if transient else "permanent"
+                        return self._finish(job, app, AppStatus.FAILED, f"{kind}: {type(e).__name__}: {str(e)[:300]}")
+            raise RuntimeError("unreachable")
         except Exception as e:  # noqa: BLE001 - browser failed to start / context creation failed
             if job.status == JobStatus.APPLYING:
                 return self._finish(job, app, AppStatus.FAILED, f"transient: browser: {type(e).__name__}: {str(e)[:200]}")
@@ -302,17 +335,21 @@ class ApplicationAgent:
         total = FillReport()
         steps = 0
         posting: dict | None = None
+        reloads = 0
+        challenge: str | None = None  # a CAPTCHA widget seen on the form itself (handled at Submit, after filling)
         while steps < self.s.application.max_form_steps:
             steps += 1
             self._check_halt()
             await self._login_if_needed(page, job, human)
             await self._decline_cookies(page)
             fields = await self._fields(page)
-            for _ in range(20):  # many portals render the form client-side ("Fetching application form…")
-                if fields:
-                    break
+            waited = 0
+            while not fields and waited < 60:  # many portals render the form client-side
                 await page.wait_for_timeout(500)
+                waited += 1
                 fields = await self._fields(page)
+                if waited == 20 and not LOADING_RX.search(await self._body(page)):
+                    break  # 10 s and the page isn't saying "Fetching application form…": stop waiting
             if not fields:
                 # A full-page bot check (Cloudflare "Verify you are human" on Workday, hCaptcha walls) hides the
                 # form entirely: that is a job for the person, not "no application form".
@@ -327,6 +364,23 @@ class ApplicationAgent:
                         raise Outcome(AppStatus.NEEDS_HUMAN, f"security check on {host} was not completed in time")
                     steps -= 1  # the challenge was not a form step
                     continue
+                body = await self._body(page)
+                if m := PORTAL_BUSY_RX.search(body):
+                    host = urlparse(page.url).hostname or "the portal"
+                    if reloads < 1:
+                        # Often a momentary hiccup: wait a little and load the page once more.
+                        reloads += 1
+                        steps -= 1
+                        self.db.log(f"{host} said \u201c{m.group(0)}\u201d; reloading once", "recovery", "warn", job.id)
+                        await page.wait_for_timeout(4000)
+                        await with_retries_async(lambda: self._goto(page, page.url), attempts=2)
+                        continue
+                    until = self._cool_down(host)
+                    raise Outcome(AppStatus.FAILED, f"transient: {host} said \u201c{m.group(0)}\u201d (a temporary "
+                                                    f"refusal, not a missing form); other applications there wait "
+                                                    f"until {until:%H:%M} UTC")
+                if LOADING_RX.search(body):
+                    raise Outcome(AppStatus.FAILED, "transient: the application form never finished loading")
                 if await self._click_button(page, APPLY_ENTRY_RX):
                     await page.wait_for_timeout(1500)
                     continue
@@ -334,8 +388,8 @@ class ApplicationAgent:
             self.db.checkpoint(job.id, app.id, Lifecycle.FORM_ANALYSIS, f"step {steps}: {len(fields)} fields")
             if posting is None or not posting["ok"]:
                 posting = await self._posting(page, job, posting)
-            if await self.verifier.has_captcha(page) and not human:
-                raise Outcome(AppStatus.NEEDS_HUMAN, "CAPTCHA before submit")
+            if not human and (kind := await self.verifier.challenge(page)):
+                challenge = kind  # fill everything first: the person then only has to verify and submit
             rep = await filler.fill(page, job, fields)
             seen = {f["id"] for f in fields}
             for _ in range(3):  # answers can reveal follow-up fields (e.g. race after "Hispanic/Latino: No")
@@ -382,6 +436,8 @@ class ApplicationAgent:
             if do_submit:
                 posting = await self._posting(page, job, posting)
                 await self._presubmit(page, job, app, posting, human)
+                if not human:
+                    self._park_if_verification_expected(page, job, app, challenge)
             await self._submit(page, job, app, submit_btn, do_submit, human, gate)
             return
         raise Outcome(AppStatus.FAILED, "too many form steps")
@@ -422,15 +478,10 @@ class ApplicationAgent:
             # The agent clicks Submit itself; the person only completes the verification step that follows
             # (emailed code / CAPTCHA) and, if the portal asks, submits once more.
             await self._click_submit(page, job, app, btn, gate)
-            await page.wait_for_timeout(2500)
+            await page.wait_for_timeout(800)
             self.db.log("Clicked Submit; waiting for you to finish verification in the open window", "application",
                         job_id=job.id)
-            deadline = time.time() + self.s.application.human_wait_minutes * 60
-            while time.time() < deadline:
-                v = await self.verifier.check(page, form_still_present=True)
-                if v.outcome == "success":
-                    return await self._success(page, app, v)
-                await page.wait_for_timeout(3000)
+            await self._await_verification(page, job, app)
             self.db.resolve_submit(app.id, "uncertain")
             await self._uncertain_evidence(page, app)
             raise Outcome(AppStatus.UNCERTAIN, "Submit clicked but no confirmation within the wait window; "
@@ -448,7 +499,11 @@ class ApplicationAgent:
             # The portal refused the form (or demands verification first): nothing was accepted.
             self.db.resolve_submit(app.id, "not_submitted")
         if v.outcome == "captcha":
-            raise Outcome(AppStatus.NEEDS_HUMAN, v.detail)
+            kind = v.kinds[0] if v.kinds else "human verification"
+            self._record_challenge(page, app, kind, "after_submit")
+            raise Outcome(AppStatus.NEEDS_HUMAN, f"{kind} after Submit: the application is filled and nothing was "
+                                                 "sent. Press Verify (side panel or Needs Attention): InternPilot "
+                                                 "opens it, you complete the check, and it submits")
         if v.outcome == "expired":
             raise Outcome(AppStatus.EXPIRED, v.detail)
         if v.outcome == "validation_error":
@@ -480,6 +535,126 @@ class ApplicationAgent:
         app.evidence["verification"] = {"verdict": "uncertain", "kinds": [], "message": (seen or "")[:300],
                                         "url": (url or "")[:500], "receipt": txt, "screenshot": png,
                                         "at": utcnow().isoformat()}
+
+    async def _await_verification(self, page, job: Job, app: Application) -> None:
+        """Guided session after Submit: wait while the person completes the check, and submit again once it is done
+        if the portal needs a second click (an image CAPTCHA that cleared, an emailed code typed into its box).
+        Returns when the wait window ends; a confirmation ends the attempt as SUBMITTED."""
+        deadline = time.time() + self.s.application.human_wait_minutes * 60
+        clicks, seen, cleared_at, typed, typed_at = 0, None, None, "", 0.0
+        while time.time() < deadline:
+            self._check_halt()
+            try:
+                v = await self.verifier.check(page, form_still_present=True)
+                if v.outcome == "success":
+                    return await self._success(page, app, v)
+                kind = await self.verifier.challenge(page)
+                code = (await page.evaluate(CODE_INPUT_JS)).strip() if kind == "emailed security code" else ""
+            except Outcome:
+                raise
+            except Exception:  # noqa: BLE001 - mid-navigation
+                await page.wait_for_timeout(1500)
+                continue
+            now = time.time()
+            again = False
+            if kind and kind != "emailed security code":
+                seen, cleared_at = kind, None
+            elif seen and cleared_at is None:
+                cleared_at = now
+            elif seen and cleared_at and now - cleared_at >= 5:
+                again = True  # the check is gone, the form is still here and nothing confirmed: send it
+            if len(code) >= 6:
+                if code != typed:
+                    typed, typed_at = code, now
+                elif now - typed_at >= 3:
+                    again = True  # the person typed the emailed code and stopped: submit it for them
+            if again and clicks < 3:
+                buttons = await page.evaluate(BUTTONS_JS)
+                btn = self._pick(buttons, SUBMIT_RX, prefer_submit_type=True) or \
+                    self._pick(buttons, re.compile(r"^(verify|confirm|continue)$", re.I))
+                if btn and await self._fields(page):
+                    clicks += 1
+                    self.db.log(f"Verification done on {job.company}; submitting", "application", job_id=job.id)
+                    try:  # a button the portal disabled while it submits by itself is left alone
+                        await page.locator(sel(btn["id"])).click(timeout=5000)
+                    except Exception:  # noqa: BLE001
+                        pass
+                    await self._settle_after_submit(page, 4.0)
+                seen, cleared_at, typed_at = None, None, now
+            await page.wait_for_timeout(2000)
+
+    # ------------------------------------------------------------ obstacles: busy portals, expected verification
+    def _hosts(self, key: str) -> dict[str, Any]:
+        try:
+            return json.loads(self.db.get_state(key) or "{}")
+        except ValueError:
+            return {}
+
+    def _cooling(self, host: str):  # noqa: ANN202 - datetime | None
+        from datetime import datetime
+
+        until = self._hosts("host_cooldown").get(host)
+        if not until:
+            return None
+        t = datetime.fromisoformat(until)
+        return t if t > utcnow() else None
+
+    def _cool_down(self, host: str):  # noqa: ANN202 - datetime
+        until = utcnow() + BUSY_COOLDOWN
+        hosts = {h: t for h, t in self._hosts("host_cooldown").items() if t > utcnow().isoformat()}
+        hosts[host] = until.isoformat()
+        self.db.set_state("host_cooldown", json.dumps(hosts))
+        return until
+
+    def _record_challenge(self, page, app: Application, kind: str, stage: str) -> None:
+        """Keep what blocked this application with it, and remember sites whose CAPTCHA appears at Submit so the
+        next applications there are not sent into it again (an emailed code is per application: not remembered)."""
+        host = urlparse(page.url).hostname or ""
+        app.evidence["challenge"] = {"kind": kind, "stage": stage, "host": host, "url": page.url[:500],
+                                     "at": utcnow().isoformat()}
+        self.db.save_application(app)
+        if kind != "emailed security code" and stage == "after_submit":
+            hosts = self._hosts("challenge_hosts")
+            prev = hosts.get(host) or {}
+            hosts[host] = {"kind": kind, "at": utcnow().isoformat(), "count": int(prev.get("count", 0)) + 1}
+            self.db.set_state("challenge_hosts", json.dumps(hosts))
+
+    def expected_challenge(self, host: str) -> dict | None:
+        """A CAPTCHA this site showed at Submit within CHALLENGE_MEMORY, if any."""
+        from datetime import datetime
+
+        h = self._hosts("challenge_hosts").get(host)
+        if not h:
+            return None
+        try:
+            fresh = utcnow() - datetime.fromisoformat(h["at"]) < CHALLENGE_MEMORY
+        except (KeyError, ValueError):
+            return None
+        return h if fresh else None
+
+    def _park_if_verification_expected(self, page, job: Job, app: Application, on_form: str | None) -> None:
+        """Right before an unattended Submit: a CAPTCHA on the form, or a site that answered the last Submit with
+        one, means a person has to verify. Stop here with everything filled; nothing has been sent."""
+        host = urlparse(page.url).hostname or ""
+        seen = self.expected_challenge(host)
+        if on_form:
+            self._record_challenge(page, app, on_form, "on_form")
+            raise Outcome(AppStatus.NEEDS_HUMAN, f"{on_form} on the form: everything is filled and nothing was sent. "
+                                                 "Press Verify (side panel or Needs Attention): InternPilot opens it, "
+                                                 "you complete the check, and it submits")
+        if seen:
+            self._record_challenge(page, app, seen["kind"], "expected")
+            raise Outcome(AppStatus.NEEDS_HUMAN, f"ready to submit: {host} answered a recent Submit with a "
+                                                 f"{seen['kind']}, so InternPilot doesn't set it off again "
+                                                 "unattended. Press Verify: it opens the filled form, submits, and "
+                                                 "you complete the check")
+
+    @staticmethod
+    async def _body(page) -> str:
+        try:
+            return await page.inner_text("body")
+        except Exception:  # noqa: BLE001
+            return ""
 
     # ------------------------------------------------------------ Auto Submit checks
     async def _posting(self, page, job: Job, prev: dict | None) -> dict:

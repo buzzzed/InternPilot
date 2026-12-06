@@ -82,6 +82,8 @@ class ApplicationConfig(BaseModel):
     human_wait_minutes: int = 15
     workers: int = 3                  # concurrent browser contexts sharing one Chromium
     per_domain_concurrency: int = 2   # politeness: at most N live tabs on one portal host
+    # Ashby refused 16 starts in 3 minutes ("submission is unavailable at this time"): space starts on one host.
+    per_host_start_seconds: float = 20
     # Transient failures (timeouts, 5xx, browser crashes) are retried with exponential backoff; after
     # max_retries the job moves to FAILED, the dead-letter state, and waits for a person.
     max_retries: int = 3

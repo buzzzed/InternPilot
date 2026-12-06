@@ -244,3 +244,130 @@ def test_security_check_resumes_once_the_person_passes_it(container, submissions
 
     app = asyncio.run(run())
     assert app.status == AppStatus.DRY_RUN_OK, app.error
+
+
+# ---- obstacles: recover alone, park only real human verification, never block the batch -------------------------
+
+def _human(c, job):
+    """A guided session (the person at the window); the window itself can stay headless here."""
+    import asyncio
+
+    from internpilot.browser.manager import AsyncBrowserManager
+
+    c.db.authorize([job.id], "test-batch", "test")
+
+    async def run():
+        bm = AsyncBrowserManager(c.settings.storage_state_path, headless=True)
+        try:
+            return await c.application.apply_async(job, bm, submit=True, human=True)
+        finally:
+            await bm.stop()
+
+    return asyncio.run(run())
+
+
+def test_busy_portal_is_reloaded_once_and_the_application_goes_through(container, submissions):
+    """Ashby's "Application submission is unavailable at this time" was recorded as "no application form found"."""
+    c = container
+    base = c.settings.discovery.fixture_url.rsplit("/api", 1)[0]
+    before = len(submissions())
+    app = live_apply(c, mkjob(c, base, "/fixtures/busy/20?times=1"))
+    assert app.status == AppStatus.SUBMITTED, app.error
+    assert len(submissions()) == before + 1
+    assert any("reloading once" in e["message"] for e in c.db.events())
+
+
+def test_a_portal_that_keeps_refusing_is_retried_later_and_spares_the_rest_of_the_batch(container, submissions):
+    c = container
+    base = c.settings.discovery.fixture_url.rsplit("/api", 1)[0]
+    first = mkjob(c, base, "/fixtures/busy/21")
+    app = live_apply(c, first)
+    assert app.status == AppStatus.FAILED and app.error.startswith("transient:"), app.error
+    assert "no application form" not in app.error and "unavailable at this time" in app.error
+    assert c.db.get_job(first.id).status == JobStatus.RETRY_SCHEDULED
+    # The next application on that host waits for the cool-down instead of hitting the same refusal, and doesn't
+    # spend one of its retries.
+    second = mkjob(c, base, "/gh/22", company="Second Co")
+    app2 = live_apply(c, second)
+    j2 = c.db.get_job(second.id)
+    assert j2.status == JobStatus.RETRY_SCHEDULED and j2.retry_count == 0 and "waiting for" in app2.error
+    assert j2.next_attempt_at is not None
+
+
+def test_a_slow_client_side_form_is_waited_for(container):
+    """Ashby's "Fetching application form" outlasted the old 10 s wait (a real "no application form found")."""
+    c = container
+    base = c.settings.discovery.fixture_url.rsplit("/api", 1)[0]
+    app = c.application.apply(mkjob(c, base, "/fixtures/slow/23?after_ms=12000"), submit=False)
+    assert app.status == AppStatus.DRY_RUN_OK, app.error
+
+
+def test_captcha_after_submit_parks_the_filled_application_and_is_not_set_off_again(container, submissions):
+    """Real Ashby submissions answered Submit with a reCAPTCHA image challenge. Park it (nothing sent), and don't
+    send the next application on that site into the same challenge unattended."""
+    c = container
+    base = c.settings.discovery.fixture_url.rsplit("/api", 1)[0]
+    before = len(submissions())
+    j = mkjob(c, base, "/fixtures/gate/24")
+    app = live_apply(c, j)
+    assert app.status == AppStatus.NEEDS_HUMAN, app.error
+    assert "reCAPTCHA image challenge" in app.error and "nothing was sent" in app.error
+    assert app.evidence["challenge"]["stage"] == "after_submit"
+    assert c.db.intent_state(app.id) == "not_submitted" and len(submissions()) == before
+    nxt = mkjob(c, base, "/gh/25", company="Other Co")
+    app2 = live_apply(c, nxt)
+    assert app2.status == AppStatus.NEEDS_HUMAN and "ready to submit" in app2.error, app2.error
+    assert app2.answers and app2.evidence["challenge"]["stage"] == "expected"
+    assert c.db.intent_state(app2.id) is None and len(submissions()) == before
+
+
+def test_guided_session_submits_once_the_person_clears_the_captcha(container, submissions):
+    c = container
+    base = c.settings.discovery.fixture_url.rsplit("/api", 1)[0]
+    before = len(submissions())
+    app = _human(c, mkjob(c, base, "/fixtures/gate/26?solve_ms=6000"))
+    assert app.status == AppStatus.SUBMITTED, app.error
+    assert len(submissions()) == before + 1
+
+
+def test_emailed_code_parks_and_the_guided_session_submits_once_the_code_is_typed(container, submissions):
+    c = container
+    base = c.settings.discovery.fixture_url.rsplit("/api", 1)[0]
+    before = len(submissions())
+    app = live_apply(c, mkjob(c, base, "/fixtures/code/27"))
+    assert app.status == AppStatus.NEEDS_HUMAN and "emailed security code" in app.error, app.error
+    # An emailed code is per application: it does not mark the site as "always verify".
+    nxt = live_apply(c, mkjob(c, base, "/gh/28", company="Third Co"))
+    assert nxt.status == AppStatus.SUBMITTED, nxt.error
+    app2 = _human(c, mkjob(c, base, "/fixtures/code/29?type_ms=1500", company="Fourth Co"))
+    assert app2.status == AppStatus.SUBMITTED, app2.error
+    assert len(submissions()) == before + 2
+
+
+def test_captcha_on_the_form_is_filled_first_and_a_dry_run_is_not_blocked(container, submissions):
+    c = container
+    base = c.settings.discovery.fixture_url.rsplit("/api", 1)[0]
+    live = live_apply(c, mkjob(c, base, "/captcha/90"))
+    assert live.status == AppStatus.NEEDS_HUMAN and "on the form" in live.error and live.answers, live.error
+    dry = c.application.apply(mkjob(c, base, "/captcha/91", company="Guarded Dry"), submit=False)
+    assert dry.status == AppStatus.DRY_RUN_OK, dry.error
+
+
+def test_a_browser_hiccup_before_submit_is_recovered_in_a_fresh_tab(container, submissions):
+    from internpilot.agents.recovery import TransientError
+
+    c = container
+    base = c.settings.discovery.fixture_url.rsplit("/api", 1)[0]
+    real = c.application._run
+    calls = {"n": 0}
+
+    async def flaky(page, *a, **kw):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise TransientError("Page crashed")
+        return await real(page, *a, **kw)
+
+    c.application._run = flaky
+    app = live_apply(c, mkjob(c, base, "/gh/30", company="Hiccup Co"))
+    assert app.status == AppStatus.SUBMITTED, app.error
+    assert calls["n"] == 2 and app.evidence["recovered"][0]["error"].startswith("TransientError")

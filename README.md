@@ -30,7 +30,7 @@ scripts/install.sh  # background service (starts at login) + Chrome extension he
 | **Match** | A 0–100 score using your rubric: skills 30, projects/experience 25, education 20, interests 15, location 5, recency 5. Retrieval runs over profile chunks with local embeddings. Claude reviews borderline scores (adjustment bounded to ±10) and checks eligibility. Postings that fail a mandatory requirement are rejected outright: PhD/Master's only, new grad, graduation window, minimum GPA, active clearance, outside the US, wrong term, other-university only. |
 | **Decide** | Eligible postings scoring ≥ 60 wait in Explore for you to pick (≥ 85 marked priority); < 60 skip. Nothing is applied to until you press Apply. An opt-in autonomous mode (`matching.auto_queue`) queues postings ≥ 75 by itself. All thresholds are configurable. |
 | **Apply** | Playwright drives the real form. It fills the form from your profile and a growing knowledge base of answers you've verified, attaches your resume, and writes open-ended answers with Claude from verified facts only. It then confirms the submission and saves a screenshot and an HTML receipt. |
-| **Recover** | Bounded retries with exponential backoff and jitter, a per-source circuit breaker, and saved browser sessions. On a CAPTCHA, login wall, unknown question or attestation it pauses that application, notifies you, and moves on to the next. |
+| **Recover** | Fixes what it can by itself first: a crashed tab, dropped connection or page that navigated mid-fill is started over once in a fresh tab; a form still rendering ("Fetching application form") is waited for; a portal that says "try again later" is reloaded once, then retried later while other applications on that site wait out a short cool-down. Bounded retries with exponential backoff and jitter, a per-source circuit breaker, and saved browser sessions. Only a real human check (a CAPTCHA, an emailed code), a login wall, an unknown question or an attestation pauses an application, after everything else is filled; you are notified and the batch moves on. |
 | **Supervise** | Daily cap, minimum score, preferred and excluded companies, locations, search interval, LLM budget, the Auto Submit switch, dry run, pause/resume, and an emergency stop. |
 
 ![What InternPilot entered on an application](docs/screenshots/06-application-detail.png)
@@ -303,6 +303,14 @@ asks first). The **Auto Submit** switch at the top is the same switch as the das
 Apply clicks authorize the agent to submit exactly the internships you picked. Both use the dashboard's rules:
 daily limits, the duplicate check and the pre-submit checks.
 
+**Needs you.** Applications paused on a check only you can do (a CAPTCHA, an emailed code, a sign-in) appear at
+the top of the panel with what is waiting and how much is already filled. **Verify** opens that application in
+InternPilot's browser window: the agent fills it again from the saved answers, presses Submit, and waits while you
+complete the check; if the portal needs Submit pressed again afterwards (an image CAPTCHA that cleared, an emailed
+code typed into its box) the agent does it, then records the confirmation. When read-only Outlook found the
+emailed code it is shown there to copy. One window at a time; the panel says how it ended. With Auto Submit off,
+Verify opens the filled form without submitting it.
+
 When the active tab is an employer posting on Greenhouse, Lever or Ashby, for example one you reached with a
 job site's own Apply button, the panel offers **Add to InternPilot**. The backend then reads that posting
 from the employer's public board API, scores it and adds it to Explore. It never applies on its own. Workday
@@ -503,7 +511,9 @@ returns to dry run and withdraws every authorization not used yet.
 - **Terms of service.** Discovery uses the official public job-board APIs. The Runway reader stays off:
   Runway's terms forbid automated access, so InternPilot works next to Runway (see the side panel) instead of
   reading it. LinkedIn is never automated either: Outreach only drafts, and you send each message from your own
-  browser. The agent never bypasses CAPTCHAs or bot detection.
+  browser. The agent never bypasses CAPTCHAs or bot detection: it fills the form, then parks it for you to
+  complete the check (Verify), and stops pressing Submit unattended on a site that answered with a CAPTCHA in
+  the last 24 hours.
 
 ## Tests
 

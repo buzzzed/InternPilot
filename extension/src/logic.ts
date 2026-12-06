@@ -221,3 +221,53 @@ export function queuedText(r: { count: number; already_queued?: number; excluded
   const how = r.live ? " · Auto Submit on" : " · dry run: forms are filled, never submitted";
   return s + how + (r.agent_alive ? "" : " · start the agent to begin");
 }
+
+// ------------------------------------------------------------------ Needs you (side panel)
+
+/** An application paused on something only the person can do. Everything else was filled; the batch moved on. */
+export interface NeedsItem {
+  job_id: string;
+  company: string;
+  title: string;
+  kind: "verification" | "sign_in";
+  challenge: string | null; // e.g. "reCAPTCHA image challenge", "emailed security code"
+  stage: "after_submit" | "on_form" | "expected" | null;
+  filled: number;
+  detail: string;
+  code: string | null; // the emailed code, when read-only Outlook found it
+}
+
+export interface NeedsState {
+  items: NeedsItem[];
+  session: string | null; // job id whose verification window is open now
+  agent_alive: boolean;
+  live: boolean;
+  last: { job_id: string; company: string; title: string; status: string; at: number } | null;
+}
+
+/** One line on what is waiting and why, in plain words. */
+export function needsText(i: NeedsItem): string {
+  if (i.kind === "sign_in") return "Sign in once in the window; InternPilot continues by itself";
+  const filled = i.filled ? `${i.filled} fields filled` : "Filled";
+  if (i.challenge === "emailed security code") return `${filled} · type the emailed code and it submits`;
+  if (i.stage === "expected") return `${filled} · this site asks for a CAPTCHA at Submit`;
+  if (i.challenge) return `${filled} · ${i.challenge}${i.stage === "after_submit" ? " at Submit" : ""}`;
+  return `${filled} · ${i.detail || "human verification"}`;
+}
+
+/** The button for one item: what it says and whether it can be pressed now. */
+export function verifyButton(i: NeedsItem, s: NeedsState): { label: string; disabled: boolean; open: boolean } {
+  if (s.session === i.job_id) return { label: "Open in window", disabled: true, open: true };
+  const label = i.kind === "sign_in" ? "Sign in" : "Verify";
+  return { label, disabled: !s.agent_alive || (!!s.session && s.session !== i.job_id), open: false };
+}
+
+/** What to say once a verification window closes. */
+export function sessionDoneText(last: NonNullable<NeedsState["last"]>): { text: string; error: boolean } {
+  const who = `${last.company}, ${last.title}`;
+  if (last.status === "submitted") return { text: `Submitted and confirmed: ${who}`, error: false };
+  if (last.status === "submit_uncertain") return { text: `Sent, but no confirmation appeared for ${who}. Check your email, then mark it in Needs Attention.`, error: true };
+  if (last.status === "dry_run_ok") return { text: `Filled (dry run, not submitted): ${who}`, error: false };
+  if (last.status === "needs_input") return { text: `${who} has a question for you in Needs Attention`, error: true };
+  return { text: `${who} still needs you: the window closed before it was submitted`, error: true };
+}

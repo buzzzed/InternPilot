@@ -8,6 +8,7 @@ Policy enforced here (not by any LLM):
 """
 from __future__ import annotations
 
+import json
 import os
 import threading
 import time
@@ -185,6 +186,7 @@ class Supervisor:
         self.db.log("Autonomous mode started", "supervisor")
         self.db.set_state("agent_started_at", f"{time.time():.0f}")
         self.db.set_state("agent_pid", str(os.getpid()))
+        self.db.set_state("human_session", "")  # no window survives a restart
         if stale := self.db.get_state("human_request"):
             # "Open browser" pressed while no agent was running: acting on it hours later would open a window
             # nobody is waiting at. The item stays in Needs Attention; press Open browser again.
@@ -254,10 +256,19 @@ class Supervisor:
             self._human_active.add(jid)
 
         def run() -> None:
+            # Shown in the side panel and Needs Attention while the window is open ("finish it in the window").
+            self.db.set_state("human_session", jid)
             try:
                 self.human_runner(jid)  # type: ignore[misc]
             finally:
                 self._human_active.discard(jid)
+                if self.db.get_state("human_session") == jid:
+                    self.db.set_state("human_session", "")
+                j = self.db.get_job(jid)
+                if j is not None:  # the side panel says how it ended ("Submitted", "still needs you")
+                    self.db.set_state("human_session_last", json.dumps(
+                        {"job_id": jid, "company": j.company, "title": j.title, "status": j.status.value,
+                         "at": time.time()}))
 
         threading.Thread(target=run, name=f"human-{jid[:8]}", daemon=True).start()
 

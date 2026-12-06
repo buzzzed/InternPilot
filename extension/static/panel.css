@@ -40,6 +40,24 @@ button:disabled { opacity: .4; cursor: default; }
 .posting-title { font-weight: 500; letter-spacing: -0.01em; }
 .posting-sub { margin-top: 1px; font-size: 13px; color: var(--ink-2); }
 
+/* Needs you: applications paused on verification (CAPTCHA, emailed code) or a sign-in. */
+.needs { margin: 12px 16px 0; padding: 12px; border-radius: 14px; background: rgba(229, 165, 10, .08); animation: rise .26s cubic-bezier(.2, .8, .2, 1); }
+.needs-head { display: flex; align-items: baseline; justify-content: space-between; }
+.needs-title { font-weight: 500; letter-spacing: -0.01em; }
+.needs-head .dim { font-size: 13px; font-variant-numeric: tabular-nums; }
+.needs-sub { margin: 2px 0 8px; font-size: 12px; line-height: 1.4; }
+.needs-list { display: flex; flex-direction: column; gap: 2px; max-height: 260px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #2a2a2a transparent; }
+.need { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 8px 0; }
+.need + .need { border-top: 1px solid rgba(255, 255, 255, .06); }
+.need .logo { width: 32px; height: 32px; border-radius: 8px; font-size: 12px; }
+.need-text { min-width: 0; }
+.need-title { overflow: hidden; font-size: 13px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.need-sub { overflow: hidden; margin-top: 1px; font-size: 12px; color: var(--ink-2); text-overflow: ellipsis; white-space: nowrap; }
+.need-code { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; padding: 2px 8px; border: 0; border-radius: 6px; background: rgba(255, 255, 255, .1); font: 500 12px var(--mono); letter-spacing: .06em; }
+.need .secondary, .need .primary { height: 28px; padding: 0 12px; font-size: 13px; white-space: nowrap; }
+.need.open { opacity: 1; }
+.need.open .need-sub { color: var(--warn); }
+
 .intro { padding: 16px 16px 14px; }
 .intro h1 { margin: 0; font-size: 28px; font-weight: 500; line-height: 1.05; letter-spacing: -0.045em; }
 .intro p { margin: 6px 0 0; font-size: 14px; }

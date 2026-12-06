@@ -28,6 +28,7 @@ This file lets any session resume the architectural migration accurately. Update
 | Frontend redesign | done | `redesign` tag (CI run 47470683635, all 4 jobs green) |
 | Audit, repair, Chrome extension, launchd service | done | `extension` tag (CI run 47481446413, all 4 jobs green) |
 | Outreach | built; written drafts untested live (Anthropic credit ran out), template path tested on real data | `02f705c` (CI run 47684656995, all 4 jobs green) |
+| Application obstacles | simulated portals; not yet tried on a real portal | RESULT_COMMIT |
 | Auto Submit | simulated portals; first real submission confirmed on Greenhouse (guided window) | `ccdb4f3` (CI run 47608602511, all 4 jobs green) |
 
 ## Phase 0 audit (2026-12-04)
@@ -1282,7 +1283,122 @@ unambiguous. The user's mailbox is a school Microsoft 365 account.
   behind a link) is not shown.
 - An emailed code is shown, never typed, so a live submission paused on one still waits for the user.
 
+## Application obstacles (2026-12-06)
+
+Spec: resolve recoverable browser, session, navigation and form errors without the user; tell real CAPTCHAs from
+ordinary errors; never retry an unresolved security challenge; when a human check is unavoidable, keep the filled
+application in Needs Attention, carry on with the batch, let the user clear it from the Chrome extension, and
+submit automatically afterwards.
+
+### What the history showed
+Every non-submitted real application was read back (`applications.error`, `evidence`, the activity log):
+- **5 Ashby "no form" failures were a temporary refusal, not a missing form.** The page body said submission was
+  "unavailable at this time"; the agent reported `no application form fields found` and gave up for good. Four of
+  them (Etched ×2, illumio, contoro) are still FAILED for that reason.
+- **One Ashby form rendered client-side after more than 10 s** ("Fetching application form"), past the fixed wait.
+- **Ashby answered 3 of 3 Submits with a reCAPTCHA image challenge.** Each attempt was a fresh submit, so retrying
+  only provoked more challenges.
+- **Greenhouse sent an emailed security code** ("confirm you're a human") after Submit on one application.
+- A CAPTCHA seen on the form before Submit (an Arkose or reCAPTCHA iframe that loads with the page) stopped the run
+  before anything was filled, so even a dry run produced nothing to review.
+- Playwright errors such as "Target page, context or browser has been closed" and "Execution context was
+  destroyed" were classified as permanent.
+
+### Options investigated
+- **Ashby and Greenhouse application APIs:** both require the employer's API key; not available to applicants.
+- **Stealth plugins, headed mode or slower typing to lower the bot score:** that is evading bot detection; not done.
+- **Typing the emailed code automatically** (read-only Outlook can find it): that would answer a human check on
+  the user's behalf, and ADR-033 says codes are shown, never typed. Not done.
+- **Kept:** the agent does all the work around the check, and the person does only the check.
+
+### What changed
+- `verification.challenge(page)` names the kind (hCaptcha, Cloudflare check, Arkose puzzle, reCAPTCHA image
+  challenge, reCAPTCHA checkbox, emailed security code); an invisible reCAPTCHA badge still is not one.
+- Temporary refusals ("temporarily unavailable", "too many requests", "try again later", ...): reload once; if the
+  portal still refuses, retry later with backoff and put that host on a 20-minute cool-down so the rest of its
+  queue waits without spending a browser or a retry.
+- The form wait extends to 30 s while the page says it is loading.
+- Starts on one portal host are spaced at least `per_host_start_seconds` (20 s) apart, so a batch does not
+  set off the rate limit in the first place; other hosts start freely.
+- A browser hiccup before Submit (closed or crashed tab, destroyed context, detached frame, timeout) starts the
+  application over once in a fresh tab, recorded in `evidence.recovered`. Never after Submit was pressed.
+- A CAPTCHA on the form no longer stops filling: the form is filled, the dry run finishes, and a live run parks in
+  Needs Attention with nothing sent.
+- A CAPTCHA after Submit parks the filled application (NEEDS_HUMAN, `evidence.challenge` with kind, stage and host)
+  and remembers the host for 24 h; later live applications there are filled and parked before Submit instead of
+  provoking another challenge. Emailed codes are per application and do not mark the host.
+- Guided session: after the person clears the CAPTCHA, the agent presses Submit again if the form is still there
+  (at most 3 times); when an emailed code is typed into the code box and stays unchanged for 3 s, it presses the
+  portal's Submit/Verify button. The confirmation check then records the outcome as before.
+- Chrome extension: a "Needs you" section lists paused applications with the kind of check, how much is filled and
+  any emailed code found by Outlook; **Verify** opens the guided session (`POST /api/ext/verify`) and the panel
+  says how it ended (`state.human_session_last`). With Auto Submit on, pressing Verify on one application
+  authorizes that one application.
+
+### Measured
+- 8 new browser tests against new simulated-portal fixtures (`/fixtures/busy`, `/slow`, `/gate`, `/code`): a busy
+  portal reloaded and submitted; a portal that keeps refusing retried later while a second application on another
+  host submits; a slow client-side form waited for; a CAPTCHA after Submit parked with nothing sent and the next
+  application on that host parked before Submit; the guided session submitting after the CAPTCHA clears; an
+  emailed code typed and submitted; a CAPTCHA on the form filled in a dry run; a crashed tab recovered in a fresh
+  tab. Plus 1 extension API test and 3 side-panel logic tests.
+- A per-host start spacing (default 20 s, `application.per_host_start_seconds`) so a batch no longer opens 16 Ashby
+  forms in 3 minutes; other hosts are not held up (unit test with a stub applier).
+- Browser suites (portals, workers, resilience, Auto Submit) in the shared checkout: 55 passed, 1 skipped, 2 failed
+  (11 min 38 s). One was a new test using a fixture whose page did not show the role, so the pre-submit role check
+  stopped it first; fixed and re-run green. The other is `test_assist_mode_clicks_submit_itself`, which needs a
+  display (known issue; CI runs it under xvfb). The committed tree alone (other sessions' uncommitted work removed):
+  Ruff and Mypy clean, extension build and 12 logic tests pass, 23 of the 24 targeted tests pass (the 24th is
+  the fixture fix above).
+- **Not yet verified on a real portal.** The four misclassified Ashby jobs and the three paused ones can be
+  requeued or verified from the side panel to test it for real.
+
+### Limitations
+- A human check still needs the person; the agent only makes it one click and one check.
+- The host memory is coarse: one CAPTCHA marks the whole site for 24 h, including other employers on the same ATS.
+- The busy and loading phrases are an English list; an unlisted wording is still reported as a missing form.
+
+## Outlook email, complete (2026-12-06)
+
+Spec: finish the read-only Outlook integration: persistent secure connection, seven labels (application
+confirmation, interview invitation, recruiter response, assessment invitation, rejection, application status
+update, needs your attention), accurate association with the company and internship, shown in Applications and
+Needs Attention and the extension. Built on af59af6.
+
+### What changed
+- Labels: `classify.py` now has the seven kinds (an emailed code is "needs attention" with the code; offers, forms
+  and documents too). A person replying (not a no-reply/shared mailbox) is a recruiter reply even when the text
+  mentions the status. Job alerts are recognised and dropped. With no rule and no model, an email from a linked
+  employer is only kept as a status update when it plainly says "your application".
+- Association: `match.Matcher` is built once per sync. It matches the posting's own ID or link first (Greenhouse,
+  iCIMS, Lever, Ashby, Workday R-numbers, from the job's apply URL), then the company by name, own domain (also
+  hyphenated) or ATS tenant (sender or links), then a stemmed title among that company's jobs, most specific first.
+  Jobs kept or applied to outside InternPilot are candidates after InternPilot's own applications. A sender reached
+  through Outreach (by email address) is a recruiter reply for that company.
+- Reliability: a 15-minute re-read window before the watermark (late deliveries), Retry-After backoff on 429/503,
+  and an email confirmation now also marks the attempt itself submitted (the drawer said "Submission unconfirmed"
+  after the job was settled: found by the browser test).
+- UI: Applications has a "Latest email" column and a "From your email" section in the drawer; Needs Attention lists
+  invitations, recruiter replies and actions; the extension summary includes those emails (badge count matches the
+  dashboard; one notification per email, opening Needs Attention).
+- CLI: `internpilot mail status|connect|sync|recent`, which uses the same database and Keychain as the service, so
+  connecting needs no restart.
+
+### Measured
+- Labelled corpus (`tests/test_mail_corpus.py`, 32 synthetic emails written for the hard cases, rules only): labels
+  32/32, association 27/27. Written by the same person as the rules, so it is a regression floor, not an accuracy
+  estimate; the real mailbox is the measure.
+- Tests: `test_mail.py` 14, `test_mail_corpus.py` 1, `test_mail_e2e.py` 1 browser test (now also Applications);
+  extension logic 10 (one new). Ruff and Mypy clean.
+- FULL_SUITE_2
+- Real mailbox: REAL_MAILBOX
+
 ## Decisions (ADR log)
+- **ADR-034 A human check is parked, never bypassed.** The agent fills the form, then stops with nothing sent and
+  hands the application to the person. It does not retry an unresolved check, and remembers for 24 h a site that
+  answered Submit with a CAPTCHA so it stops provoking it. In the guided window the person does only the check;
+  the agent presses Submit afterwards. Pressing Verify on one application with Auto Submit on is the Apply click
+  for that one application.
 - **ADR-033 Email informs, it does not act.** Outlook is read with `Mail.Read` only, and email text is untrusted.
   Rules label it; the model may only choose a label. The single state change email may cause is settling a submission
   already in doubt (or paused on its verification step) as Submitted, and only on an exact employer confirmation,
@@ -1388,8 +1504,7 @@ unambiguous. The user's mailbox is a school Microsoft 365 account.
   be changed only in `data/profile.yaml`, by the person, never by a dashboard form.
 
 ## Known issues
-- **The Anthropic account is out of credit (2026-12-06).** Every model call returns 400 "credit balance is too
-  low": written application answers and Outreach drafts fall back to templates or pause until it is topped up.
+- ~~The Anthropic account is out of credit (2026-12-06).~~ Resolved the same day: model calls work again.
 - **CI was red from Phase 1 until the Phase 3 follow-up commit, and I did not notice at the time.** Assist
   mode (`human=True`) launches a headed browser on purpose, and the GitHub runner has no display. One test
   (`test_assist_mode_clicks_submit_itself`) failed on both jobs; everything else passed (142 + 1 skipped). The
@@ -1404,6 +1519,11 @@ unambiguous. The user's mailbox is a school Microsoft 365 account.
 
 
 ## Next steps
+**Resume point (2026-12-06, obstacles):** Temporary refusals, slow forms and browser hiccups are handled by the
+agent; CAPTCHAs and emailed codes park the filled application, and Verify in the side panel finishes it. Four Ashby
+jobs failed earlier by the "no form" misclassification (Etched ×2, illumio, contoro) can be requeued. Not yet
+tried on a real portal.
+
 **Resume point (2026-12-06, Outreach):** Outreach is built and tested with mocks, Hunter's live test key and the
 template path on real data. To finish validating: top up the Anthropic credit and run one real round to check the
 model-written drafts; optionally add a Hunter key (free) in Outreach → Sources and run one company.

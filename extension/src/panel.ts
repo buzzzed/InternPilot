@@ -6,10 +6,10 @@
 // shows it that only on employer job boards (Greenhouse, Lever, Ashby: the manifest's host permissions), so it can
 // offer to add the posting you reached through a job site's own Apply link. The backend then reads that posting
 // from the employer's public board API.
-import { applyJobs, getJobs, getLogos, getSummary, importPosting, logoUrl, NotInstalled, Offline, openDashboard, setAutoSubmit, type JobsPage } from "./api.js";
+import { applyJobs, getJobs, getLogos, getNeeds, getSummary, importPosting, logoUrl, NotInstalled, Offline, openDashboard, setAutoSubmit, verify, type JobsPage } from "./api.js";
 import {
-  ATS_NAME, autoSubmitText, initials, PICKABLE, postingFromUrl, progressText, queuedText, statusLabel, statusText,
-  type CompanyInfo, type PanelJob, type Summary,
+  ATS_NAME, autoSubmitText, initials, needsText, PICKABLE, postingFromUrl, progressText, queuedText, sessionDoneText,
+  statusLabel, statusText, verifyButton, type CompanyInfo, type NeedsState, type PanelJob, type Summary,
 } from "./logic.js";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -26,6 +26,9 @@ const state = {
   busy: false,
   tabUrl: undefined as string | undefined,
   listSig: "",
+  needs: null as NeedsState | null,
+  needsSig: "",
+  lastSeenAt: null as number | null, // the last guided-session result already announced
 };
 
 // ------------------------------------------------------------------ helpers
@@ -207,6 +210,67 @@ function renderPosting(): void {
   add.disabled = state.busy;
 }
 
+// ------------------------------------------------------------------ Needs you
+function renderNeeds(): void {
+  const n = state.needs;
+  const box = $("needs");
+  box.hidden = !n || n.items.length === 0;
+  if (!n || box.hidden) return;
+  const sig = JSON.stringify([n.items, n.session, n.agent_alive, Object.values(state.logos).filter((l) => l.logo).length]);
+  if (sig === state.needsSig) return;
+  state.needsSig = sig;
+  $("needs-count").textContent = String(n.items.length);
+  $("needs-sub").textContent = n.live
+    ? "Filled and waiting on a check only you can do. Verify opens it in InternPilot's window; complete the check and it submits by itself."
+    : "Auto Submit is off, so Verify opens the filled form for you to look over without submitting it. Turn Auto Submit on to finish these.";
+  const list = $("needs-list");
+  list.replaceChildren();
+  for (const i of n.items) {
+    const b = verifyButton(i, n);
+    const r = el("div", `need${b.open ? " open" : ""}`);
+    const text = el("div", "need-text");
+    const title = el("div", "need-title", `${name(i.company)} · ${i.title}`);
+    title.title = `${name(i.company)}: ${i.title}`;
+    const sub = el("div", "need-sub", b.open ? "Finish the check in the InternPilot window; it submits by itself" : needsText(i));
+    sub.title = i.detail;
+    text.append(title, sub);
+    if (i.code) {
+      const code = el("button", "need-code", i.code);
+      code.title = "Your emailed code (from Outlook). Click to copy, then paste it in the window.";
+      code.addEventListener("click", () => {
+        void navigator.clipboard.writeText(i.code!).then(() => notice("Code copied"));
+      });
+      text.append(code);
+    }
+    const btn = el("button", b.open ? "secondary" : "primary", b.label);
+    btn.disabled = b.disabled || state.busy;
+    if (!n.agent_alive) btn.title = "The agent isn't running";
+    btn.addEventListener("click", () => {
+      void act(async () => {
+        await verify(i.job_id);
+        notice(`Opening ${name(i.company)} in InternPilot's window. Complete the check there; it submits and confirms by itself.`);
+      });
+    });
+    r.append(logo(i.company), text, btn);
+    list.append(r);
+  }
+}
+
+async function loadNeeds(): Promise<void> {
+  try {
+    const n = await getNeeds();
+    if (n.last && state.lastSeenAt !== null && n.last.at > state.lastSeenAt) {
+      const d = sessionDoneText(n.last);
+      notice(d.text, d.error);
+    }
+    state.lastSeenAt = n.last?.at ?? 0;
+    state.needs = n;
+  } catch {
+    state.needs = null;
+  }
+  renderNeeds();
+}
+
 // ------------------------------------------------------------------ data
 async function loadJobs(): Promise<void> {
   try {
@@ -227,6 +291,7 @@ async function loadLogos(): Promise<void> {
     const r = await getLogos();
     state.logos = r.companies;
     renderList();
+    renderNeeds();
     if (r.pending > 0) setTimeout(() => void loadLogos(), 3000); // still being fetched in the background
   } catch {
     /* initials stay */
@@ -262,7 +327,7 @@ async function act(fn: () => Promise<void>): Promise<void> {
     notice(describe(e), true);
   } finally {
     state.busy = false;
-    await Promise.all([loadJobs(), loadSummary()]);
+    await Promise.all([loadJobs(), loadSummary(), loadNeeds()]);
     renderPosting();
     await chrome.runtime.sendMessage({ type: "poll" }).catch(() => undefined); // badge updates at once
   }
@@ -359,5 +424,5 @@ chrome.tabs.onUpdated.addListener((_id, info, tab) => { if (tab.active && (info.
 chrome.windows?.onFocusChanged.addListener(() => void readTab());
 
 renderList();
-void Promise.all([loadJobs(), loadLogos(), loadSummary(), readTab()]);
-setInterval(() => { void loadSummary(); void loadJobs(); }, 5000); // only while the panel is open
+void Promise.all([loadJobs(), loadLogos(), loadSummary(), loadNeeds(), readTab()]);
+setInterval(() => { void loadSummary(); void loadJobs(); void loadNeeds(); }, 5000); // only while the panel is open

@@ -455,6 +455,72 @@ def challenge(jid: str, clears_after_ms: int = 0):
     return HTMLResponse(html, status_code=403)
 
 
+# ---- obstacles seen on real portals (2026-12): a busy portal, a slow form, verification at Submit ----------------
+BUSY_PAGE = ("<html><head><title>Inference Intern</title></head><body><h1>Inference Intern</h1><p>Overview</p>"
+             "<p>Application</p><div role='alert'><h3>Error</h3><p>Application submission is unavailable at this "
+             "time, please try again later.</p></div></body></html>")
+
+
+@app.get("/fixtures/busy/{jid}", response_class=HTMLResponse)
+def busy(jid: str, times: int = 99):
+    """Ashby's temporary refusal (seen during a burst of applications): the first `times` visits show it."""
+    k = f"busy-{jid}"
+    _flaky_hits[k] = _flaky_hits.get(k, 0) + 1
+    if _flaky_hits[k] <= times:
+        return BUSY_PAGE
+    return _gh_form(jid, f"/gh/{jid}/submit", f"Job {jid}", f"/fixtures/busy/{jid}")
+
+
+@app.get("/fixtures/slow/{jid}", response_class=HTMLResponse)
+def slow(jid: str, after_ms: int = 12000):
+    """A form rendered client-side long after the page loads ("Fetching application form")."""
+    form = _gh_form(jid, f"/gh/{jid}/submit", f"Job {jid}", f"/fixtures/slow/{jid}")
+    body = form.split("<body>", 1)[1].rsplit("</body>", 1)[0]
+    return (f"<html><head><title>Job {jid}</title>{STYLE}</head><body><p>Overview</p><p>Application</p>"
+            f"<p>Fetching application form</p><template id='t'>{body}</template><script>setTimeout(() => {{"
+            f"const h = document.getElementById('t').innerHTML; document.body.innerHTML = h; }}, {after_ms});"
+            f"</script></body></html>")
+
+
+@app.get("/fixtures/gate/{jid}", response_class=HTMLResponse)
+def gate(jid: str, solve_ms: int = 0):
+    """Ashby-style: Submit opens a reCAPTCHA image challenge instead of sending. With solve_ms the challenge goes
+    away after that long (a person solved it) and the next Submit goes through."""
+    solve = f"setTimeout(() => {{ d.remove(); solved = true; }}, {solve_ms});" if solve_ms else ""
+    script = f"""<script>let solved = false;
+document.querySelector('form').addEventListener('submit', e => {{
+  if (solved) return;
+  e.preventDefault();
+  if (document.getElementById('rc')) return;
+  const d = document.createElement('div'); d.id = 'rc';
+  d.style = 'position:fixed;top:40px;left:40px;background:#fff';
+  d.innerHTML = "<iframe title='recaptcha challenge expires in two minutes' src='/fake-captcha?k=recaptcha/api2/bframe' width='400' height='580'></iframe>";
+  document.body.appendChild(d); {solve}
+}});</script>"""
+    return _gh_form(jid, f"/gh/{jid}/submit", f"Job {jid}", f"/fixtures/gate/{jid}").replace("</body>",
+                                                                                             script + "</body>")
+
+
+@app.get("/fixtures/code/{jid}", response_class=HTMLResponse)
+def emailed_code(jid: str, type_ms: int = 0):
+    """Greenhouse-style: Submit asks for an emailed 8-character code first. With type_ms a "person" types the code
+    that long after the prompt appears; Submit then sends the form."""
+    typing = (f"setTimeout(() => {{ document.getElementById('security-input').value = 'AB12CD34'; }}, {type_ms});"
+              if type_ms else "")
+    script = f"""<script>
+document.querySelector('form').addEventListener('submit', e => {{
+  const box = document.getElementById('security-input');
+  if (box && box.value.length === 8) return;
+  e.preventDefault();
+  if (box) return;
+  const d = document.createElement('div');
+  d.innerHTML = "<p>A verification code was sent to you. To submit your application, enter the 8-character code to confirm you're a human.</p><label for='security-input'>Security code</label><input id='security-input' name='security_code' maxlength='8'>";
+  document.querySelector('form').prepend(d); {typing}
+}});</script>"""
+    return _gh_form(jid, f"/gh/{jid}/submit", f"Job {jid}", f"/fixtures/code/{jid}").replace("</body>",
+                                                                                             script + "</body>")
+
+
 @app.get("/fake-captcha", response_class=HTMLResponse)
 def fake_captcha():
     return "<html><body><label><input type=checkbox> I'm not a robot</label></body></html>"

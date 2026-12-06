@@ -33,7 +33,7 @@ LIVE_PHRASE = "ENABLE LIVE SUBMISSIONS"
 # Settings the dashboard may change: section -> fields. Anything else is read-only there (edit config.yaml).
 EDITABLE: dict[str, set[str]] = {
     "application": {"auto_submit", "dry_run", "max_per_day", "min_seconds_between", "workers",
-                    "per_domain_concurrency", "max_retries", "retry_base_minutes", "headless", "human_wait_minutes"},
+                    "per_domain_concurrency", "per_host_start_seconds", "max_retries", "retry_base_minutes", "headless", "human_wait_minutes"},
     "matching": {"priority_threshold", "auto_apply_threshold", "auto_queue", "review_threshold", "use_llm", "llm_band_low",
                  "llm_band_high"},
     "llm": {"model", "fast_model", "daily_budget_usd", "routes", "cache", "compress_context"},
@@ -43,7 +43,7 @@ EDITABLE: dict[str, set[str]] = {
     "mail": {"client_id", "tenant", "poll_seconds"},
 }
 LIMITS = {("application", "workers"): (1, 8), ("application", "per_domain_concurrency"): (1, 4),
-          ("application", "max_per_day"): (0, 100), ("application", "max_retries"): (0, 10),
+          ("application", "max_per_day"): (0, 100), ("application", "per_host_start_seconds"): (0, 600), ("application", "max_retries"): (0, 10),
           ("llm", "daily_budget_usd"): (0, 50), ("discovery", "interval_minutes"): (5, 1440),
           ("mail", "poll_seconds"): (30, 3600)}
 # Sections of the profile the dashboard may edit. Identity, work authorization and EEO answers are personal

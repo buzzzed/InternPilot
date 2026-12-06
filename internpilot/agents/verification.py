@@ -18,6 +18,19 @@ EXPIRED_RX = re.compile(
 CAPTCHA_TEXT_RX = re.compile(r"(verify (that )?you are (a )?human|are you a robot|complete the (captcha|security check)|"
                              r"press (&|and) hold|checking your browser|verification code (was|has been) sent|"
                              r"enter the [\w -]{0,20}code to confirm you'?re (a )?human|confirm you'?re (a )?human)", re.I)
+# An emailed code the portal asks for before it accepts the application (Greenhouse: "A verification code was sent
+# to ... enter the 8-character code to confirm you're a human").
+EMAILED_CODE_RX = re.compile(r"(verification|security) code (was|has been) sent|enter the [\w -]{0,20}code to confirm", re.I)
+# The portal itself saying "not now": a temporary refusal (Ashby rate-limits bursts of applications this way), never a
+# missing form. Retried later, and the host gets a short cool-down so the rest of the batch does not hit it too.
+PORTAL_BUSY_RX = re.compile(
+    r"(submission is unavailable at this time|application (form )?is (temporarily )?unavailable|"
+    r"temporarily unavailable|too many requests|rate limit(ed)?|service unavailable|"
+    r"something went wrong[.!,]? please (try again|refresh)|we('re| are) experiencing (technical )?(issues|difficulties)|"
+    r"(please )?try again (later|in a few minutes))", re.I)
+# A form still being rendered client-side ("Fetching application form" on Ashby): wait, it is not missing.
+LOADING_RX = re.compile(r"(fetching application form|loading (the )?application|^\s*loading(\.\.\.|\u2026)?\s*$)",
+                        re.I | re.M)
 CONF_RX = re.compile(r"(?:confirmation|reference|application|submission)\s*(?:number|no\.?|#|id|code)\s*[:#]?\s*"
                      r"([A-Z0-9][A-Z0-9-]{3,})", re.I)
 
@@ -30,9 +43,16 @@ CAPTCHA_JS = r"""
   for (const el of document.querySelectorAll(sel)) {
     if (el.closest('.grecaptcha-badge')) continue;           // invisible reCAPTCHA badge: not a challenge
     const r = el.getBoundingClientRect(), st = getComputedStyle(el);
-    if (r.width > 30 && r.height > 30 && st.visibility !== 'hidden' && st.display !== 'none') return true;
+    if (!(r.width > 30 && r.height > 30 && st.visibility !== 'hidden' && st.display !== 'none')) continue;
+    const src = (el.getAttribute('src') || '') + ' ' + (el.className || '');
+    if (/hcaptcha|h-captcha/i.test(src)) return 'hCaptcha';
+    if (/turnstile|challenges\.cloudflare/i.test(src)) return 'Cloudflare check';
+    if (/arkoselabs|funcaptcha/i.test(src)) return 'Arkose puzzle';
+    if (/recaptcha\/(api2|enterprise)\/bframe/i.test(src)) return 'reCAPTCHA image challenge';
+    if (/recaptcha/i.test(src)) return "reCAPTCHA (“I'm not a robot”)";
+    return 'CAPTCHA';
   }
-  return false;
+  return null;
 }
 """
 
@@ -51,14 +71,24 @@ class VerificationAgent:
         self.dir = receipts_dir
 
     @staticmethod
-    async def has_captcha(page) -> bool:
+    async def challenge(page) -> str | None:
+        """What kind of human-verification step the page shows right now, or None. Visible widgets only (an
+        invisible reCAPTCHA badge is not a challenge); the text check reads the whole page because Greenhouse puts
+        its emailed-code prompt after a long job description."""
         try:
-            if await page.evaluate(CAPTCHA_JS):
-                return True
-            # the whole page: Greenhouse puts its emailed-code prompt after a long job description
-            return bool(CAPTCHA_TEXT_RX.search(await page.inner_text("body")))
+            kind = await page.evaluate(CAPTCHA_JS)
+            if kind:
+                return str(kind)
+            text = await page.inner_text("body")
         except Exception:  # noqa: BLE001
-            return False
+            return None
+        if EMAILED_CODE_RX.search(text):
+            return "emailed security code"
+        return "human verification" if CAPTCHA_TEXT_RX.search(text) else None
+
+    @classmethod
+    async def has_captcha(cls, page) -> bool:
+        return await cls.challenge(page) is not None
 
     @classmethod
     async def challenge_page(cls, page) -> bool:
@@ -84,10 +114,10 @@ class VerificationAgent:
             text = await page.inner_text("body")
         except Exception:  # noqa: BLE001
             text = ""
-        return self.judge(text, page.url, form_still_present, await self.has_captcha(page))
+        return self.judge(text, page.url, form_still_present, await self.challenge(page))
 
     @staticmethod
-    def judge(text: str, url: str, form_still_present: bool, captcha: bool) -> Verdict:
+    def judge(text: str, url: str, form_still_present: bool, captcha: bool | str | None) -> Verdict:
         """Pure decision on page evidence (unit-testable without a browser)."""
         url = url.lower()
         page_rx = re.search(r"(confirmation|thank[-_]?you|/success|submitted)", url)
@@ -98,7 +128,9 @@ class VerificationAgent:
                                            ("confirmation_page", page_rx)) if hit)
             return Verdict("success", m.group(1) if m else None, s.group(0) if s else url, kinds)
         if captcha or CAPTCHA_TEXT_RX.search(text):
-            return Verdict("captcha", detail="verification challenge after submit")
+            kind = captcha if isinstance(captcha, str) else \
+                "emailed security code" if EMAILED_CODE_RX.search(text) else "human verification"
+            return Verdict("captcha", detail=f"verification challenge after submit ({kind})", kinds=(kind,))
         if m := EXPIRED_RX.search(text[:3000]):
             return Verdict("expired", detail=m.group(0))
         if form_still_present and (m := ERROR_RX.search(text)):

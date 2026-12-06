@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { autoSubmitText, badge, diff, initials, pathFor, PICKABLE, postingFromUrl, progressText, queuedText, statusLabel, statusText } from "../dist/logic.js";
+import { autoSubmitText, badge, diff, initials, needsText, pathFor, PICKABLE, postingFromUrl, progressText, queuedText, sessionDoneText, statusLabel, statusText, verifyButton } from "../dist/logic.js";
 
 const base = () => ({
   agent_alive: true, mode: "running", activity: "idle", live: false, dry_run: true, available: 12,
@@ -97,4 +97,30 @@ test("auto submit switch caption", () => {
   assert.match(autoSubmitText(base()).sub, /dry run/);
   assert.match(autoSubmitText({ ...base(), blocked: ["no successful dry run in the last 14 days"] }).sub, /first: no successful dry run/);
   assert.equal(autoSubmitText({ ...base(), forced_dry_run: true }).disabled, true);
+});
+
+const need = (o = {}) => ({ job_id: "j1", company: "Clera", title: "Product Engineer Intern", kind: "verification",
+  challenge: "reCAPTCHA image challenge", stage: "after_submit", filled: 14, detail: "", code: null, ...o });
+const needs = (o = {}) => ({ items: [need()], session: null, agent_alive: true, live: true, last: null, ...o });
+
+test("Needs you says what is waiting, in plain words", () => {
+  assert.equal(needsText(need()), "14 fields filled · reCAPTCHA image challenge at Submit");
+  assert.equal(needsText(need({ stage: "expected" })), "14 fields filled · this site asks for a CAPTCHA at Submit");
+  assert.equal(needsText(need({ challenge: "emailed security code" })), "14 fields filled · type the emailed code and it submits");
+  assert.match(needsText(need({ kind: "sign_in" })), /^Sign in once/);
+});
+
+test("Verify is one window at a time, and only while the agent runs", () => {
+  assert.deepEqual(verifyButton(need(), needs()), { label: "Verify", disabled: false, open: false });
+  assert.deepEqual(verifyButton(need(), needs({ session: "j1" })), { label: "Open in window", disabled: true, open: true });
+  assert.equal(verifyButton(need(), needs({ session: "other" })).disabled, true);
+  assert.equal(verifyButton(need(), needs({ agent_alive: false })).disabled, true);
+  assert.equal(verifyButton(need({ kind: "sign_in" }), needs()).label, "Sign in");
+});
+
+test("a closed verification window reports how it ended", () => {
+  const last = (status) => ({ job_id: "j1", company: "Clera", title: "Intern", status, at: 1 });
+  assert.deepEqual(sessionDoneText(last("submitted")), { text: "Submitted and confirmed: Clera, Intern", error: false });
+  assert.equal(sessionDoneText(last("needs_human")).error, true);
+  assert.match(sessionDoneText(last("submit_uncertain")).text, /no confirmation/);
 });

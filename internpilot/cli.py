@@ -107,6 +107,7 @@ def demo_settings(base: str, data_dir: Path) -> Settings:
     s.application.auto_submit = True     # submissions only ever reach the local simulated portal
     s.application.dry_run = False
     s.application.min_seconds_between = 0
+    s.application.per_host_start_seconds = 0   # every simulated portal is one local host
     s.matching.auto_queue = True         # the demo shows autonomous mode end to end
     s.llm.provider = "none"
     return s

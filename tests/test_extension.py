@@ -191,3 +191,61 @@ def test_side_panel_adds_the_employer_posting_from_its_public_board(container, m
 def test_posting_links_are_parsed(url, parsed):
     from internpilot.dashboard.imports import parse_posting
     assert parse_posting(url) == parsed
+
+
+def test_side_panel_lists_verification_and_opens_the_guided_session(container):
+    """Needs you: an application parked on a CAPTCHA shows in the side panel; Verify asks the agent to open it in its
+    window, one window at a time, and the panel learns how it ended."""
+    import time
+
+    from internpilot.models import Application, AppStatus, Job
+
+    c = container
+    job = Job(source="test", external_id="v1", company="Clera", title="Product Engineer Intern", location="US",
+              apply_url="https://jobs.ashbyhq.com/Clera/1/application", ats="ashby", status=JobStatus.NEEDS_HUMAN)
+    c.db.save_job(job)
+    app = Application(job_id=job.id, ats="ashby", status=AppStatus.NEEDS_HUMAN, dry_run=False,
+                      error="reCAPTCHA image challenge after Submit: the application is filled and nothing was sent",
+                      answers={"Name": "x", "Email": "y"},
+                      evidence={"challenge": {"kind": "reCAPTCHA image challenge", "stage": "after_submit"}})
+    c.db.save_application(app)
+    other = Job(source="test", external_id="v2", company="Other", title="Intern", apply_url="https://x.example/2",
+                status=JobStatus.QUEUED_REVIEW)
+    c.db.save_job(other)
+    api = ext_client(c)
+    c.supervisor.heartbeat(force=True)
+    out = api.get("/api/ext/attention").json()
+    assert [i["job_id"] for i in out["items"]] == [job.id]
+    item = out["items"][0]
+    assert item["challenge"] == "reCAPTCHA image challenge" and item["stage"] == "after_submit"
+    assert item["filled"] == 2 and item["kind"] == "verification" and out["session"] is None
+    assert api.post("/api/ext/verify", json={"job_id": other.id}).status_code == 409
+    assert api.post("/api/ext/verify", json={"job_id": "nope"}).status_code == 404
+    c.db.set_state("human_session", "someone-else")
+    assert api.post("/api/ext/verify", json={"job_id": job.id}).status_code == 409
+    c.db.set_state("human_session", "")
+    # The agent runs the guided session; here a stand-in that "submits" it.
+    seen = []
+
+    def runner(jid):
+        seen.append(c.db.get_state("human_session"))
+        c.db.set_job_status(jid, JobStatus.APPLYING, reason="test")
+        c.db.set_job_status(jid, JobStatus.SUBMITTED, reason="test")
+
+    c.supervisor.human_runner = runner
+    assert api.post("/api/ext/verify", json={"job_id": job.id}).json()["ok"] is True
+    assert c.db.get_state("human_request") == job.id
+    c.supervisor._handle_human_requests()
+    for _ in range(50):
+        if c.db.get_state("human_session_last"):
+            break
+        time.sleep(0.05)
+    assert seen == [job.id]
+    out = api.get("/api/ext/attention").json()
+    assert out["items"] == [] and out["session"] is None
+    assert out["last"]["status"] == "submitted" and out["last"]["company"] == "Clera"
+    c.db.set_state("agent_heartbeat", "0")
+    stuck = Job(source="test", external_id="v3", company="Third", title="Intern", apply_url="https://x.example/3",
+                status=JobStatus.NEEDS_HUMAN)
+    c.db.save_job(stuck)
+    assert api.post("/api/ext/verify", json={"job_id": stuck.id}).status_code == 503  # nobody to open the window
