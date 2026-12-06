@@ -13,6 +13,7 @@ import { attentionCount } from "./lib/status";
 const Explore = lazy(() => import("./pages/Explore"));
 const Attention = lazy(() => import("./pages/Attention"));
 const Applications = lazy(() => import("./pages/Applications"));
+const Outreach = lazy(() => import("./pages/Outreach"));
 const Settings = lazy(() => import("./pages/Settings"));
 
 function NavItem({ to, label, count }: { to: string; label: string; count?: number }) {
@@ -177,6 +178,7 @@ export function App() {
           <NavItem to="/" label="Explore" />
           <NavItem to="/attention" label="Needs Attention" count={attentionCount(a.data?.counts)} />
           <NavItem to="/applications" label="Applications" />
+          <NavItem to="/outreach" label="Outreach" />
         </nav>
         <div className="ml-auto flex items-center gap-1.5">
           <BatchProgress />
@@ -194,6 +196,7 @@ export function App() {
             <Route path="/" element={<Explore />} />
             <Route path="/attention" element={<Attention />} />
             <Route path="/applications" element={<Applications />} />
+            <Route path="/outreach" element={<Outreach />} />
             <Route path="/settings/*" element={<Settings />} />
             <Route path="*" element={<div className="p-6"><ErrorState error="Page not found" /></div>} />
           </Routes>

@@ -39,3 +39,5 @@ export const Sparkle = (p: P) => <I {...p}><path d="M8 2.5 9.2 6.8 13.5 8l-4.3 1
 export const Sort = ({ desc, ...p }: P & { desc?: boolean }) => (
   <I {...p} size={p.size ?? 10}>{desc ? <path d="m4 6 4 4 4-4" /> : <path d="m4 10 4-4 4 4" />}</I>
 );
+export const Plus = (p: P) => <I {...p}><path d="M8 3v10M3 8h10" /></I>;
+export const Copy = (p: P) => <I {...p}><rect x="5.25" y="5.25" width="8" height="8" rx="1.5" /><path d="M10.75 5.25v-1.5a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h1.5" /></I>;

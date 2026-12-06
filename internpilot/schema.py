@@ -165,3 +165,39 @@ state_transitions = Table(
     **_AUTO,
 )
 Index("ix_transitions_job", state_transitions.c.job_id, state_transitions.c.id)
+
+# 0007_outreach: recruiter outreach. Presets are guidance for the writer; each recruiter found at a company you picked
+# gets at most one message (unique contact_id), which you send yourself from your own browser or mail client.
+outreach_presets = Table(
+    "outreach_presets", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("name", Text, nullable=False), Column("guidance", Text, nullable=False), Column("channel", Text, nullable=False),
+    Column("is_default", Integer, server_default=text("0")), Column("created_at", Text), Column("updated_at", Text),
+    **_AUTO,
+)
+
+outreach_contacts = Table(
+    "outreach_contacts", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("contact_key", Text, nullable=False, unique=True),
+    Column("company", Text, nullable=False), Column("company_key", Text, nullable=False),
+    Column("name", Text, nullable=False), Column("title", Text), Column("linkedin_url", Text), Column("email", Text),
+    Column("source", Text, nullable=False), Column("source_url", Text),
+    Column("relevance", Integer, server_default=text("0")), Column("reason", Text),
+    Column("found_at", Text), Column("dismissed", Integer, server_default=text("0")),
+    **_AUTO,
+)
+Index("ix_outreach_contacts_company", outreach_contacts.c.company_key)
+Index("ix_outreach_contacts_linkedin", outreach_contacts.c.linkedin_url)
+
+outreach_messages = Table(
+    "outreach_messages", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("contact_id", Integer, nullable=False, unique=True),
+    Column("company", Text, nullable=False), Column("job_id", Text), Column("preset_id", Integer),
+    Column("channel", Text, nullable=False), Column("subject", Text), Column("body", Text, nullable=False),
+    Column("status", Text, nullable=False), Column("edited", Integer, server_default=text("0")),
+    Column("created_at", Text), Column("updated_at", Text), Column("opened_at", Text), Column("sent_at", Text),
+    **_AUTO,
+)
+Index("ix_outreach_messages_status", outreach_messages.c.status, outreach_messages.c.sent_at)

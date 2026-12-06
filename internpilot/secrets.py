@@ -32,3 +32,30 @@ def store_anthropic_key(value: str) -> None:
     import keyring
 
     keyring.set_password(SERVICE, ANTHROPIC, value.strip())
+
+
+def get_secret(env: str, account: str) -> str | None:
+    """Any other API key the user configured (for example Hunter.io for Outreach): environment first, then Keychain."""
+    if v := os.environ.get(env):
+        return v
+    try:
+        import keyring
+
+        return keyring.get_password(SERVICE, account) or None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def store_secret(account: str, value: str) -> None:
+    import keyring
+
+    keyring.set_password(SERVICE, account, value.strip())
+
+
+def delete_secret(account: str) -> None:
+    import keyring
+
+    try:
+        keyring.delete_password(SERVICE, account)
+    except keyring.errors.PasswordDeleteError:
+        pass

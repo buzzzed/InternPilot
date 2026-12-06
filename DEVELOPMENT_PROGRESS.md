@@ -27,6 +27,7 @@ This file lets any session resume the architectural migration accurately. Update
 | 7. Final validation and docs | done | `phase7` tag (CI run 47455465212, all 4 jobs green) |
 | Frontend redesign | done | `redesign` tag (CI run 47470683635, all 4 jobs green) |
 | Audit, repair, Chrome extension, launchd service | done | `extension` tag (CI run 47481446413, all 4 jobs green) |
+| Outreach | built; written drafts untested live (Anthropic credit ran out), template path tested on real data | see "Outreach" below |
 | Auto Submit | simulated portals; first real submission confirmed on Greenhouse (guided window) | `ccdb4f3` (CI run 47608602511, all 4 jobs green) |
 
 ## Phase 0 audit (2026-12-04)
@@ -1158,7 +1159,75 @@ reuse answers that conflict with the current resume, and make replacing the resu
     for a plain "why this company / role" question.
 - Re-run of the Greenhouse posting: 17 fields filled, no questions left, every value checked against the resume.
 
+## Outreach (2026-12-06)
+
+Spec: a fourth section to contact relevant recruiters at companies the user picks (interested in or applied to),
+with editable presets used as guidance, personalized grounded drafts, and history with duplicate and spam
+prevention. LinkedIn must not be automated.
+
+### Options investigated (2026-12-06)
+- **LinkedIn APIs:** messaging and people search are partner-only (Sales Navigator / Talent Solutions programs);
+  the self-serve tier gives an individual sign-in and posting, nothing to find or message recruiters. Not usable.
+- **Automating LinkedIn** (Playwright, Claude in Chrome, computer use, reading its pages or cookies): forbidden by
+  the User Agreement, and accounts get restricted. Not done; no content script on linkedin.com either.
+- **Hunter.io:** free plan includes the API, 50 credits a month. Domain Search filters by `department=hr` and
+  returns name, position, seniority, LinkedIn and source pages; Email Count is free. Free plan: limit + offset at
+  most 10. Chosen as the automatic source (user's own key).
+- **Brave Search API:** the free tier was replaced in February 2026 by $5 of monthly credit, then $5 per 1,000
+  searches, card required. Implemented as an optional source (one search per company; only result titles and links).
+- **Google Custom Search JSON API:** closed to new customers; shuts down January 1, 2027. Not used.
+- **Apollo.io:** its docs say the older People Search endpoint is not available on free plans, and the newer one
+  needs a master API key; its marketing says the API is on every plan. Unclear for a free account. Not used.
+- **Public employer pages and the postings already stored:** 0 of the 364 real postings name a recruiter (the
+  matches were agency disclaimers), so an extractor would only add false positives. Not used.
+
+### Chosen design
+User-controlled. The agent finds candidates from permitted sources (or the user pastes a profile they found with
+the provided LinkedIn people-search links), ranks them deterministically by title (`outreach/rank.py`), drafts one
+message each, and the user sends it: **Copy and open profile** copies the text and opens the profile (or a people
+search, or a `mailto:`) in their own browser; **I sent it** records it. The side-panel integration was not built:
+URL matching on the active tab needs the `tabs` permission (Chrome shows it as "read your browsing history") and
+adds nothing the clipboard flow doesn't.
+
+### What changed
+- Migration `0007_outreach`: `outreach_presets`, `outreach_contacts` (unique per company + normalized name),
+  `outreach_messages` (unique `contact_id`: one message per recruiter ever).
+- `internpilot/outreach/`: `rank.py` (relevance from title and the kind of internship), `sources.py` (Hunter,
+  Brave, LinkedIn link helpers; no LinkedIn requests), `writer.py` (prompt from `ProfileAgent.candidate_block`,
+  checks `is_non_answer`, `numbers_grounded`, `validate_generated_answer`, plus em dash, stock phrase, emoji and
+  length checks; one retry with the reason; template fallback from profile fields only), `store.py`, `service.py`
+  (background run per company, per-company limit 2, daily cap 10 counted at Copy and open, no re-contact by profile
+  or email across rows).
+- Endpoints under `/api/outreach` in `dashboard/app.py`; keys stored in the Keychain (`secrets.get_secret`).
+- Web: `pages/Outreach.tsx` (To send / History / Presets, New outreach drawer, Sources popover), `api/outreach.ts`.
+
+### Measured
+- Hunter, live, with its documented `test-api-key`: `domain-search` returns 200 with a fixed sample (Pied Piper);
+  the parser refuses it for "Stripe" (wrong company) and parses it for its own organization. `email-count` returns
+  401 to the test key, so the free pre-check is only exercised with a real key. No real Hunter or Brave key was
+  available; neither source has been run against real data.
+- Writer on a copy of the real database with the real profile: the Anthropic API answered "credit balance is too
+  low", so no model-written draft could be produced or checked live. The template fallback ran on real data and
+  exposed two bugs, both fixed and tested: it copied the posting title's en dash, and one sentence read awkwardly.
+- Tests: `tests/test_outreach.py` (14, plus 1 opt-in live Hunter test), `web/src/test/outreach.test.tsx` (5).
+- Full suite in a clean worktree (HEAD 1791f5f plus these changes): 346 passed, 3 skipped (12 min 41 s). Ruff and
+  Mypy clean; web typecheck, 38 unit tests and production build pass.
+
+### Limitations
+- Without a Hunter or Brave key nothing is found automatically: the user searches LinkedIn themselves (one click
+  per search) and pastes the profile, name and title.
+- Hunter only knows people whose work email appears on public pages; small startups often have none. Its company
+  match is checked against the company name, and mismatches are dropped, which can also drop a correct match whose
+  domain doesn't resemble the name.
+- Relevance comes from the title alone; a title like "Talent Partner" says nothing about interns.
+- "Sent" is what the user says: InternPilot cannot see LinkedIn, so it can't confirm delivery or replies.
+- The daily cap counts notes opened, not invitations LinkedIn accepted.
+
 ## Decisions (ADR log)
+- **ADR-032 Outreach drafts, the user sends.** LinkedIn forbids automation and offers individuals no messaging
+  or search API, so the agent stops at a ranked list and a grounded draft. One click copies the note and opens the
+  recruiter's page in the user's own browser; the user sends it and records it. Sources are only those with a real
+  API and the user's own key.
 - **ADR-031 Facts carry their source; the model may only cite them.** Every statement the agent can make is a
   numbered fact with a source. A model answer must name the facts it relies on, and is discarded if a cited id
   does not exist or a number is not in the facts. This makes "do not invent" checkable rather than a prompt plea.
@@ -1256,6 +1325,8 @@ reuse answers that conflict with the current resume, and make replacing the resu
   be changed only in `data/profile.yaml`, by the person, never by a dashboard form.
 
 ## Known issues
+- **The Anthropic account is out of credit (2026-12-06).** Every model call returns 400 "credit balance is too
+  low": written application answers and Outreach drafts fall back to templates or pause until it is topped up.
 - **CI was red from Phase 1 until the Phase 3 follow-up commit, and I did not notice at the time.** Assist
   mode (`human=True`) launches a headed browser on purpose, and the GitHub runner has no display. One test
   (`test_assist_mode_clicks_submit_itself`) failed on both jobs; everything else passed (142 + 1 skipped). The
@@ -1270,6 +1341,10 @@ reuse answers that conflict with the current resume, and make replacing the resu
 
 
 ## Next steps
+**Resume point (2026-12-06, Outreach):** Outreach is built and tested with mocks, Hunter's live test key and the
+template path on real data. To finish validating: top up the Anthropic credit and run one real round to check the
+model-written drafts; optionally add a Hunter key (free) in Outreach → Sources and run one company.
+
 **Resume point (2026-12-06, Auto Submit):** Auto Submit is built, proven on the simulated portals, and has made
 one confirmed real submission (Greenhouse). An Ashby posting paused on an image CAPTCHA and waits in Needs
 Attention. `config.yaml` still has `dry_run: true`. Open gaps: the pre-submit check does not catch a stale date

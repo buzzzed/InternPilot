@@ -152,13 +152,14 @@ python -m internpilot start
 
 `start`, `demo` and `dashboard` serve it at http://127.0.0.1:8765 (localhost only by default).
 
-Three sections, a batch indicator and a settings icon. Everything technical lives under Settings → Diagnostics.
+Four sections, a batch indicator and a settings icon. Everything technical lives under Settings → Diagnostics.
 
 | Section | What it does |
 |---|---|
 | **Explore** (home) | **Refresh internships** looks for new postings and scores them (it never applies). Every eligible internship in one compact table: company, position, location, match score, posting date and status. Search, filter (status, minimum match, platform), sort, and open a posting for its score breakdown. **Apply** acts on one posting, **Apply selected** queues exactly the checked ones, and **Apply all** queues every eligible posting you haven't applied to that matches the current filters, showing the count before you confirm. After that the agent works through the batch on its own. With **Auto Submit** on (the switch in the header), that click authorizes exactly those applications to be submitted, with no prompt per application; with it off, Apply fills forms without submitting (dry run). Duplicates, daily caps, eligibility and submit locks still apply. The header shows progress as *done / total* |
 | **Needs Attention** | Only things a person has to do: sign in, a CAPTCHA or human check, questions only you can answer (attestations and sensitive disclosures flagged), unconfirmed submissions, and failures. Each item says what is needed and has one direct action: open the browser on that application, answer inline, retry, or say whether it was submitted. Resolving an item resumes that application while the others keep running. The count sits next to the nav label. With nothing waiting it reads "You're all caught up." |
 | **Applications** | Grouped as **Queued**, **Applying**, **Needs Attention**, **Submitted**, **Submission Uncertain**, **Failed** and *Filled (dry run)*, with date, match and status. Opening one is optional; it shows the submission record (the batch that authorized it, the pre-submit checks, and what confirmed it: the confirmation message, the reference number, the saved receipt), the confirmation or error, the application URL, the resume used, the cover letter, open questions, and **every field exactly as entered**, each tagged with where the answer came from (profile, saved answer, rule, or written by AI). *Filled, not submitted* (dry run) is never shown as *Submitted* |
+| **Outreach** | Contact the recruiters who hire interns at companies you pick. **New outreach**: choose companies (ones you applied to or are interested in), choose a message preset, start. InternPilot finds each company's university, early-career and technical recruiters, ranks them by relevance to you, and drafts one short note per recruiter (at most two per company). **Copy and open profile** copies the note and opens their LinkedIn profile in your browser, where you send it yourself; **I sent it** records it. **History** keeps what you sent, so nobody gets a second message. **Presets** are guidance you can create and edit, not scripts |
 | **Settings** | Minimum match, target roles and locations, daily limit, browser concurrency, API budget and models, and the Auto Submit switch. Also: profile & resume, every other setting, and **Diagnostics** (live log, workers and resources, the 17-state pipeline, analytics) |
 
 The agent menu in the header shows whether the agent is running and holds pause, resume and the emergency stop.
@@ -201,6 +202,54 @@ Notifications link here: `/attention?job=<id>` scrolls to and highlights that ap
 
 Development: `python -m internpilot dashboard` in one terminal and `cd web && npm run dev` in another (Vite on :5173
 proxies the API).
+
+### Outreach
+
+**You send every message; InternPilot never touches LinkedIn.** LinkedIn's User Agreement forbids bots, scrapers
+and automated messages or invitations, and accounts are restricted for it. Its messaging and people-search APIs
+are only open to approved partners (Sales Navigator, Talent Solutions), not to individuals. So nothing here
+requests, reads or automates linkedin.com, and there is no content script on it.
+
+How a round works:
+
+1. **Find.** For each company you picked, InternPilot asks the recruiter sources you connected (Sources in the
+   header). Without any, each company card offers LinkedIn people searches ("University recruiters", "Technical
+   recruiters", and "Hardware recruiters" when the internship is hardware) that open in your own browser, signed in
+   as you. Paste the profile you pick into **Add recruiter**: the name is filled in from the link, you add the title.
+2. **Rank.** Each person's title is scored for relevance to an engineering intern: university, campus,
+   early-career and intern recruiters first, then technical and engineering recruiters (a hardware recruiter ranks
+   higher for a hardware internship), then general recruiters. Coordinators, team leaders, recruiters for sales,
+   finance or other functions, and HR roles that don't recruit rank low, and anyone who isn't a recruiter is
+   dropped. The one-line reason is shown ("Recruits engineering interns and new grads").
+3. **Draft.** The writer uses the preset as guidance and personalizes from your verified facts (the same knowledge
+   base and grounding checks as application answers), the recruiter's name and title, the company, the internship,
+   and whether you already applied (it never claims you applied when you didn't). Every number must be in your
+   facts, any link, email or phone must be yours, and drafts with em dashes, stock phrases ("I hope this finds you
+   well", "passionate", "excited to"), emojis or placeholders are rejected and rewritten once. Connection notes stay
+   within LinkedIn's 300 characters. With no writer model available a plain template written only from your school,
+   major, standing and the role's title is used. Edit any draft inline, or **Rewrite** it with another preset.
+4. **Send, yourself.** **Copy and open profile** copies the note and opens the recruiter's profile (or a people
+   search for their name, or a pre-filled email when the preset is an email and the address is known). Paste,
+   send, then **I sent it**. Mark **They replied** in History when they do.
+
+Guards: one message per recruiter, ever (also when the same profile or email turns up under another company);
+at most 2 recruiters per company (1–3, in Sources); at most 10 messages opened or sent per day (5–20). Free
+LinkedIn accounts get a limited number of invitations a week, and a steady pace keeps an account in good standing.
+
+| Source | What it gives | Cost | Status |
+|---|---|---|---|
+| LinkedIn people search links | the search, opened in your browser | free | always on |
+| People you add (profile link, name, title) | exactly who you picked | free | always on |
+| [Hunter.io](https://hunter.io) Domain Search, your key | recruiters whose work email is on public pages, with title and often LinkedIn | free plan: 50 credits a month; a free Email Count call first skips companies with no recruiting contacts | parsing tested against Hunter's live API with its documented test key; not yet run with a real key |
+| [Brave Search API](https://brave.com/search/api/), your key | one public web search per company for recruiter profiles (result titles and links only) | $5 free credit a month, then $5 per 1,000 searches; card required | tested with sample responses only; not yet run with a real key |
+| LinkedIn APIs | not available to individuals | n/a | not used |
+| Google Custom Search JSON API | closed to new customers, ends January 1, 2027 | n/a | not used |
+| Job postings already stored | recruiter names, in principle | free | not used: 0 of 364 real postings name a recruiter |
+
+Keys are saved in the macOS Keychain from the Sources popover (or `HUNTER_API_KEY` / `BRAVE_SEARCH_API_KEY` in the
+environment), never in a file. The Chrome side panel does not show drafts on LinkedIn profile tabs: matching the
+active tab's URL needs the `tabs` permission, which Chrome presents as reading your browsing history, and the
+copy-and-open flow already puts the note on your clipboard.
 
 ## Chrome extension
 
@@ -415,7 +464,8 @@ returns to dry run and withdraws every authorization not used yet.
   is committed.
 - **Terms of service.** Discovery uses the official public job-board APIs. The Runway reader stays off:
   Runway's terms forbid automated access, so InternPilot works next to Runway (see the side panel) instead of
-  reading it. The agent never bypasses CAPTCHAs or bot detection.
+  reading it. LinkedIn is never automated either: Outreach only drafts, and you send each message from your own
+  browser. The agent never bypasses CAPTCHAs or bot detection.
 
 ## Tests
 

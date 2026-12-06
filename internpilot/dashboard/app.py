@@ -82,6 +82,50 @@ class ConfigIn(BaseModel):
     confirm: str | None = None
 
 
+class OutreachStartIn(BaseModel):
+    companies: list[str] = Field(min_length=1, max_length=50)
+    preset_id: int | None = None
+
+
+class RecruiterIn(BaseModel):
+    company: str = Field(min_length=1, max_length=200)
+    name: str = Field(min_length=3, max_length=120)
+    title: str = Field("", max_length=200)
+    linkedin_url: str | None = Field(None, max_length=300)
+    email: str | None = Field(None, max_length=200)
+    preset_id: int | None = None
+
+
+class DraftIn(BaseModel):
+    preset_id: int | None = None
+    regenerate: bool = False
+
+
+class MessageIn(BaseModel):
+    body: str = Field(min_length=1, max_length=2000)
+    subject: str | None = Field(None, max_length=200)
+
+
+class StatusIn(BaseModel):
+    status: str
+
+
+class PresetIn(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    guidance: str = Field(min_length=10, max_length=2000)
+    channel: str = Field(pattern="^(linkedin_note|linkedin_message|email)$")
+    is_default: bool = False
+
+
+class OutreachSettingsIn(BaseModel):
+    daily_cap: int | None = None
+    per_company: int | None = None
+
+
+class KeyIn(BaseModel):
+    key: str = Field("", max_length=200)
+
+
 class KBIn(BaseModel):
     question: str = Field(min_length=1, max_length=1000)
     answer: str = Field(min_length=1, max_length=5000)
@@ -100,7 +144,8 @@ ELIGIBLE = {s.value for s in (JobStatus.QUEUED_REVIEW, JobStatus.QUEUED_AUTO, Jo
                               JobStatus.SUBMIT_UNCERTAIN, JobStatus.FAILED)}
 
 
-def create_app(container, poll_s: float = 1.0, logo_fetch=None) -> FastAPI:  # noqa: ANN001
+def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=None,  # noqa: ANN001
+               outreach_http=None) -> FastAPI:  # noqa: ANN001
     c = container
     db = c.db
     secret = load_secret(c.settings.data_path)
@@ -723,6 +768,103 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None) -> FastAPI:  # n
         assert existing is not None
         return {"added": added, "job": {"id": existing.id, "company": existing.company, "title": existing.title,
                                         "status": existing.status.value, "score": existing.score}}
+
+    # ------------------------------------------------------------ outreach (the user sends every message)
+    from ..outreach import KEYS as OUTREACH_KEYS
+    from ..outreach import Outreach, OutreachError, store_key
+
+    outreach = Outreach(db, c.profile, c.llm, keys=outreach_keys, http=outreach_http)
+    app.state.outreach = outreach
+
+    def oe(fn, *a, **kw):  # noqa: ANN001, ANN002, ANN003, ANN202
+        try:
+            return fn(*a, **kw)
+        except OutreachError as e:
+            return JSONResponse({"detail": e.detail}, status_code=e.status)
+
+    @app.get("/api/outreach")
+    def outreach_view():
+        return outreach.view()
+
+    @app.get("/api/outreach/companies")
+    def outreach_companies():
+        return outreach.companies()
+
+    @app.post("/api/outreach/start")
+    def outreach_start(body: OutreachStartIn):
+        """Find recruiters at these companies and draft a message for the most relevant ones (in the background)."""
+        return oe(outreach.start, body.companies, body.preset_id)
+
+    @app.get("/api/outreach/run")
+    def outreach_run():
+        return outreach.run_state()
+
+    @app.post("/api/outreach/recruiters")
+    def outreach_add(body: RecruiterIn):
+        """A recruiter you found yourself (a LinkedIn profile link, name and title): ranked, then drafted."""
+        def go():  # noqa: ANN202
+            cid = outreach.add(body.company, body.name, body.title, body.linkedin_url, body.email)
+            return outreach.draft(cid, body.preset_id)
+        return oe(go)
+
+    @app.post("/api/outreach/recruiters/{cid}/dismiss")
+    def outreach_dismiss(cid: int):
+        outreach.store.dismiss(cid)
+        return {"ok": True}
+
+    @app.post("/api/outreach/recruiters/{cid}/draft")
+    def outreach_draft(cid: int, body: DraftIn):
+        return oe(outreach.draft, cid, body.preset_id, body.regenerate)
+
+    @app.put("/api/outreach/messages/{mid}")
+    def outreach_edit(mid: int, body: MessageIn):
+        return oe(outreach.edit, mid, body.body, body.subject)
+
+    @app.post("/api/outreach/messages/{mid}/open")
+    def outreach_open(mid: int):
+        """The text to copy and the page to send it from (profile, people search or a pre-filled email)."""
+        return oe(outreach.open, mid)
+
+    @app.post("/api/outreach/messages/{mid}/status")
+    def outreach_status(mid: int, body: StatusIn):
+        return oe(outreach.mark, mid, body.status)
+
+    @app.get("/api/outreach/history")
+    def outreach_history():
+        return outreach.store.history()
+
+    @app.post("/api/outreach/presets")
+    def outreach_preset_new(body: PresetIn):
+        return outreach.store.save_preset(None, body.name, body.guidance, body.channel, body.is_default)
+
+    @app.put("/api/outreach/presets/{pid}")
+    def outreach_preset_put(pid: int, body: PresetIn):
+        if outreach.store.preset(pid) is None:
+            raise HTTPException(404)
+        return outreach.store.save_preset(pid, body.name, body.guidance, body.channel, body.is_default)
+
+    @app.delete("/api/outreach/presets/{pid}")
+    def outreach_preset_delete(pid: int):
+        if len(outreach.store.presets()) <= 1:
+            raise HTTPException(409, "Keep at least one preset")
+        return {"deleted": outreach.store.delete_preset(pid)}
+
+    @app.put("/api/outreach/settings")
+    def outreach_settings(body: OutreachSettingsIn):
+        return oe(outreach.update_settings, body.model_dump(exclude_none=True))
+
+    @app.put("/api/outreach/keys/{name}")
+    def outreach_key(name: str, body: KeyIn):
+        """Store (or, empty, remove) your own key for a recruiter source, in the macOS Keychain. Never returned."""
+        if name not in OUTREACH_KEYS:
+            raise HTTPException(404)
+        try:
+            store_key(name, body.key.strip() or None)
+        except Exception as e:  # noqa: BLE001 - no keychain (Linux, containers)
+            raise HTTPException(503, f"Couldn't use the keychain here ({type(e).__name__}); set "
+                                     f"{OUTREACH_KEYS[name][0]} in the environment instead") from e
+        db.log(f"Outreach: {name} key {'saved' if body.key.strip() else 'removed'}", "dashboard")
+        return outreach.settings()
 
     # ------------------------------------------------------------ candidate profile
     @app.get("/api/profile")
