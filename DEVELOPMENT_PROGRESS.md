@@ -1270,6 +1270,7 @@ unambiguous. The user's mailbox is a school Microsoft 365 account.
   bodies read (only the relevant ones), 20 uncertain submissions settled.
 - The browser test found a real bug, fixed: saving the client ID did not refresh the Email page.
 - Full suite in the shared checkout (HEAD cef7190 plus these changes and an unrelated uncommitted hunk from another session): 365 passed, 2 skipped (13 min 10 s). Ruff and Mypy clean; web typecheck, 38 unit tests and production build pass.
+- CI run 47689807284 (commit af59af6): lint, test, postgres and docker all green.
 - **Not yet verified with the real mailbox.** That needs the user's own app registration and sign-in; whether the
   school tenant allows consent for `Mail.Read` is unknown until then.
 
