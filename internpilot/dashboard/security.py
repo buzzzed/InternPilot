@@ -13,7 +13,7 @@ The dashboard binds to 127.0.0.1, but a web page open in the same browser can st
 The Chrome extension has no cookie. It sends `Authorization: Bearer <token>` (data/.extension_token, mode 0600,
 handed to it by the native messaging host, which Chrome lets only this extension start). A request carrying the
 token is refused if it names any other origin, and the token opens only EXTENSION_PATHS: the toolbar summary,
-pause/resume/discover, and the side panel's job list, Apply, posting import and company logos. It never reaches
+pause/resume/discover, and the side panel's job list, Apply, posting import, company logos and Outreach. It never reaches
 settings, the profile, answers, or application records. A web page cannot attach the header without a CORS preflight, which is never answered.
 """
 from __future__ import annotations
@@ -39,6 +39,12 @@ EXTENSION_PATHS = {("GET", "/api/summary"), ("POST", "/api/ext/control"), ("GET"
                    ("POST", "/api/ext/apply"), ("POST", "/api/ext/import"), ("GET", "/api/logos"),
                    ("POST", "/api/ext/auto-submit"), ("GET", "/api/ext/attention"), ("POST", "/api/ext/verify")}
 EXTENSION_PREFIXES = {("GET", "/api/logos/")}  # the logo images themselves
+# Outreach in the side panel: find and verify recruiters, write the messages you pick, copy and open, the record.
+EXTENSION_PATHS |= {("GET", "/api/ext/outreach"), ("GET", "/api/ext/outreach/companies"),
+                    ("POST", "/api/ext/outreach/find"), ("POST", "/api/ext/outreach/draft"),
+                    ("GET", "/api/ext/outreach/history")}
+EXTENSION_PREFIXES |= {("POST", "/api/ext/outreach/messages/"), ("PUT", "/api/ext/outreach/messages/"),
+                       ("POST", "/api/ext/outreach/recruiters/")}
 
 
 def load_secret(data_dir: Path, name: str = ".dashboard_secret") -> str:

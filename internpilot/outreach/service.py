@@ -1,5 +1,10 @@
 """Outreach end to end: pick companies, find their relevant recruiters, draft one message each, and keep the record.
 
+Finding recruiters is web research (see research.py): Claude searches the open web, then plain code verifies every
+person against the search results before they are shown, with a confidence label and the evidence. Hunter.io and
+Brave Search stay optional extra sources. Research spend has its own daily allowance (`research_budget`, USD), so it
+never uses up the budget that applications depend on.
+
 The agent never sends anything. "Copy and open" hands the user the message and opens the recruiter's LinkedIn
 profile (or a LinkedIn people search, or a pre-filled email) in their own browser, where they send it themselves;
 "Sent" records it. Guards: one message per recruiter ever (also across rows for the same profile or email), at most
@@ -10,6 +15,8 @@ from __future__ import annotations
 import json
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime, timezone
 from typing import Any
 
 from ..db import Database
@@ -17,6 +24,7 @@ from ..logos import company_key
 from ..models import Job, JobStatus
 from . import sources
 from .rank import SUGGEST_AT, role_families, score_title
+from .research import Research, Researcher
 from .store import STATUSES, OutreachStore
 from .writer import CHANNELS, Writer
 
@@ -25,8 +33,10 @@ INTERESTED = {s.value for s in (JobStatus.QUEUED_REVIEW, JobStatus.QUEUED_AUTO, 
                                 JobStatus.RETRY_SCHEDULED, JobStatus.DRY_RUN_OK, JobStatus.NEEDS_INPUT,
                                 JobStatus.NEEDS_HUMAN, JobStatus.NEEDS_LOGIN, JobStatus.SUBMIT_UNCERTAIN,
                                 JobStatus.FAILED, JobStatus.SUBMITTED)}
-DEFAULTS = {"daily_cap": 10, "per_company": 2}
-LIMITS = {"daily_cap": (1, 25), "per_company": (1, 5)}
+DEFAULTS = {"daily_cap": 10, "per_company": 2, "research_budget": 5}
+LIMITS = {"daily_cap": (1, 25), "per_company": (1, 5), "research_budget": (1, 25)}
+REUSE_DAYS = 14        # research younger than this is reused unless the user asks to look again
+PARALLEL = 3           # companies researched at once
 KEYS = {"hunter": ("HUNTER_API_KEY", "hunter_api_key"), "brave": ("BRAVE_SEARCH_API_KEY", "brave_search_api_key")}
 
 
@@ -42,6 +52,7 @@ class Outreach:
         self.db = db
         self.store = OutreachStore(db)
         self.writer = Writer(profile, llm, db)
+        self.researcher = Researcher(llm, profile)
         self.keys = keys or _keychain
         self.http = http  # an httpx.Client for tests; None = a fresh client per call
         self._lock = threading.Lock()
@@ -53,6 +64,7 @@ class Outreach:
         if raw:
             out.update({k: v for k, v in json.loads(raw).items() if k in DEFAULTS})
         out["sources"] = {name: bool(self.keys(name)) for name in KEYS}
+        out["research"] = self.researcher.available()
         return out
 
     def update_settings(self, patch: dict[str, Any]) -> dict[str, Any]:
@@ -93,12 +105,64 @@ class Outreach:
         return out
 
     # ------------------------------------------------------------------ finding recruiters
-    def find(self, company: str) -> dict[str, Any]:
-        """Ask every configured source for this company's recruiters, rank them, keep the relevant ones."""
+    def research(self, company: str, refresh: bool = False) -> Research | None:
+        """Web research for one company (network only, safe to run in parallel). None = reuse or unavailable."""
+        if not self.researcher.available():
+            return None
+        if not refresh:
+            last = self.store.last_research(company)
+            if last and _age_days(last["started_at"]) < REUSE_DAYS:
+                return None
         jobs = self._jobs_by_company().get(company, [])
-        fam = role_families([j.title for j in jobs])
+        _, applied = self._pick_job(jobs)
+        self.researcher.allowance = float(self.settings()["research_budget"])
+        return self.researcher.run(company, [j.title for j in jobs], applied)
+
+    def save_research(self, company: str, r: Research) -> dict[str, Any]:
+        candidates = len(r.candidates) + len(r.dropped)
+        self.store.record_research(company, r, candidates)
+        for c in r.candidates:
+            corroboration = next((e["url"] for e in c.evidence if e["url"] != c.linkedin_url), None)
+            self.store.upsert_contact(
+                company, c.name, c.title, "research", max(1, min(100, c.rank)), c.reason, c.linkedin_url, None,
+                corroboration or c.linkedin_url,
+                research={"confidence": c.confidence, "headline": c.headline, "location": c.location,
+                          "focus": c.focus, "doubts": c.doubts, "checks": c.checks, "evidence": c.evidence})
+        level = "info" if r.status == "ok" else "warn"
+        self.db.log(f"Outreach: researched {company}: {len(r.candidates)} verified of {candidates} found, "
+                    f"{r.searches} searches, ${r.cost_usd:.2f}, {r.seconds:.0f}s"
+                    + (f" ({r.status}: {r.notes})" if r.status != "ok" else ""), "outreach", level)
+        return {"status": r.status, "kept": len(r.candidates), "dropped": r.dropped, "searches": r.searches,
+                "cost_usd": r.cost_usd, "seconds": r.seconds, "notes": r.notes}
+
+    def find(self, company: str, refresh: bool = False, research: Research | None | bool = True) -> dict[str, Any]:
+        """Research the company's recruiters (or reuse recent research), then ask any optional sources too.
+
+        `research` is a Research already run (by the parallel run), False to skip it, or True to run it here."""
+        company = " ".join(company.split())[:120]
+        if not company:
+            raise OutreachError(422, "Enter a company name")
+        jobs = self._jobs_by_company().get(company, [])
+        fam = role_families([j.title for j in jobs]) if jobs else {"software", "hardware"}
         notes: list[str] = []
         found: list[sources.Found] = []
+        summary: dict[str, Any] | None = None
+        r = self.research(company, refresh) if research is True else (research or None)
+        if r is not None:
+            summary = self.save_research(company, r)
+            if r.status == "ok":
+                notes.append(r.notes or f"{len(r.candidates)} verified recruiter(s)")
+            elif r.status == "unavailable":
+                notes.append(f"Research is unavailable right now ({r.notes})")
+            else:
+                notes.append("Research didn't finish; try again in a minute")
+        elif research is not False and self.researcher.available():
+            last = self.store.last_research(company)
+            if last:
+                notes.append(f"Using research from {_age_days(last['started_at']):.0f} day(s) ago; "
+                             "Look again refreshes it")
+                summary = {"status": "ok", "kept": last["kept"], "dropped": last["dropped"], "searches": 0,
+                           "cost_usd": 0.0, "seconds": 0.0, "notes": last["notes"], "reused": True}
         for name in KEYS:
             key = self.keys(name)
             if not key:
@@ -122,9 +186,11 @@ class Outreach:
             self.store.upsert_contact(company, f.name, f.title, f.source, score, reason, f.linkedin_url, f.email,
                                       f.source_url)
             kept += 1
-        if not any(self.keys(n) for n in KEYS):
-            notes.append("No recruiter source is connected; use the LinkedIn searches and add the people you pick")
-        return {"company": company, "found": len(found), "kept": kept, "notes": notes,
+        if not self.researcher.available() and not any(self.keys(n) for n in KEYS):
+            notes.append("Recruiter research needs the Anthropic API key; until then add people you find yourself")
+        kept += summary["kept"] if summary else 0
+        return {"company": company, "found": len(found) + (summary["kept"] + len(summary["dropped"]) if summary else 0),
+                "kept": kept, "notes": [n for n in notes if n], "research": summary,
                 "links": sources.search_links(company, fam)}
 
     def add(self, company: str, name: str, title: str, linkedin_url: str | None, email: str | None) -> int:
@@ -161,7 +227,8 @@ class Outreach:
         job, applied = self._pick_job(self._jobs_by_company().get(c["company"], []))
         variation = int(time.time()) % 1000 if regenerate else 0
         d = self.writer.draft(recruiter=c["name"], title=c["title"] or "", company=c["company"], job=job,
-                              applied=applied, guidance=preset["guidance"], channel=channel, variation=variation)
+                              applied=applied, guidance=preset["guidance"], channel=channel, variation=variation,
+                              focus=c.get("focus") or "")
         if d.note:
             self.db.log(f"Outreach: template draft for {c['company']} ({d.note})", "outreach")
         mid = self.store.save_draft(contact_id, c["company"], job.id if job else None, preset["id"], channel,
@@ -187,16 +254,24 @@ class Outreach:
         raw = self.db.get_state("outreach_run")
         return json.loads(raw) if raw else {"active": False}
 
-    def start(self, companies: list[str], preset_id: int | None, wait: bool = False) -> dict[str, Any]:
+    def start(self, companies: list[str], preset_id: int | None = None, wait: bool = False,
+              refresh: bool = False, draft: bool | None = None) -> dict[str, Any]:
+        """Find recruiters at each company in the background. Drafting is a separate, explicit step (`draft_many`)
+        unless `draft` is true (the older one-click flow: draft the top `per_company` with the preset)."""
+        companies = list(dict.fromkeys(" ".join(c.split())[:120] for c in companies if c and c.strip()))
         if not companies:
             raise OutreachError(422, "Pick at least one company")
-        if self.store.preset(preset_id) is None:
+        if len(companies) > 20:
+            raise OutreachError(422, "Pick at most 20 companies at a time")
+        draft = bool(preset_id is not None) if draft is None else draft
+        if draft and self.store.preset(preset_id) is None:
             raise OutreachError(404, "No such preset")
         with self._lock:
             if self.run_state().get("active"):
                 raise OutreachError(409, "Outreach is already looking for recruiters")
-            state = {"active": True, "companies": companies, "preset_id": preset_id, "done": 0,
-                     "total": len(companies), "current": None, "results": [], "started": time.time()}
+            state = {"active": True, "companies": companies, "preset_id": preset_id if draft else None, "done": 0,
+                     "total": len(companies), "current": None, "researching": [], "results": [],
+                     "started": time.time(), "refresh": refresh}
             self.db.set_state("outreach_run", json.dumps(state))
         t = threading.Thread(target=self._run, args=(state,), name="outreach", daemon=True)
         t.start()
@@ -206,25 +281,73 @@ class Outreach:
 
     def _run(self, state: dict[str, Any]) -> None:
         per = self.settings()["per_company"]
-        try:
-            for company in state["companies"]:
+        lock = threading.Lock()
+
+        def save() -> None:
+            with lock:
+                self.db.set_state("outreach_run", json.dumps(state))
+
+        def one(company: str) -> tuple[str, Research | None | Exception]:
+            with lock:
+                state["researching"].append(company)
                 state["current"] = company
-                self.db.set_state("outreach_run", json.dumps(state))
-                try:
-                    res = self.find(company)
-                    res["drafted"] = self._draft_top(company, state["preset_id"], per)
-                except Exception as e:  # noqa: BLE001 - one company's failure must not stop the others
-                    self.db.log(f"Outreach failed for {company}: {type(e).__name__}: {e}", "outreach", "error")
-                    res = {"company": company, "found": 0, "kept": 0, "drafted": 0,
-                           "notes": [f"Something went wrong ({type(e).__name__})"], "links": []}
-                state["results"].append(res)
-                state["done"] += 1
-                self.db.set_state("outreach_run", json.dumps(state))
+            save()
+            try:
+                return company, self.research(company, state.get("refresh", False))
+            except Exception as e:  # noqa: BLE001
+                return company, e
+
+        try:
+            with ThreadPoolExecutor(max_workers=PARALLEL, thread_name_prefix="outreach-research") as pool:
+                for fut in as_completed([pool.submit(one, c) for c in state["companies"]]):
+                    company, r = fut.result()
+                    try:
+                        if isinstance(r, Exception):
+                            raise r
+                        res = self.find(company, research=r)  # None: reuse recent research, or none to be had
+                        res["drafted"] = self._draft_top(company, state["preset_id"], per) \
+                            if state["preset_id"] is not None else 0
+                    except Exception as e:  # noqa: BLE001 - one company's failure must not stop the others
+                        self.db.log(f"Outreach failed for {company}: {type(e).__name__}: {e}", "outreach", "error")
+                        res = {"company": company, "found": 0, "kept": 0, "drafted": 0,
+                               "notes": [f"Something went wrong ({type(e).__name__})"], "links": []}
+                    with lock:
+                        state["results"].append(res)
+                        state["done"] += 1
+                        if company in state["researching"]:
+                            state["researching"].remove(company)
+                        state["current"] = state["researching"][0] if state["researching"] else None
+                    save()
             self.db.log(f"Outreach: looked at {state['total']} compan{'y' if state['total'] == 1 else 'ies'}",
                         "outreach")
         finally:
-            state.update(active=False, current=None, finished=time.time())
+            state.update(active=False, current=None, researching=[], finished=time.time())
             self.db.set_state("outreach_run", json.dumps(state))
+
+    def draft_many(self, contact_ids: list[int], preset_id: int | None) -> dict[str, Any]:
+        """Write one message for each recruiter the user picked, with the preset they chose."""
+        if not contact_ids:
+            raise OutreachError(422, "Pick at least one recruiter")
+        if len(contact_ids) > 25:
+            raise OutreachError(422, "Pick at most 25 recruiters at a time")
+        if self.store.preset(preset_id) is None:
+            raise OutreachError(404, "No such preset")
+        drafted: list[int] = []
+        skipped: list[dict[str, Any]] = []
+        for cid in dict.fromkeys(contact_ids):
+            c = self.store.contact(cid)
+            if c is None:
+                skipped.append({"id": cid, "why": "not found"})
+                continue
+            if self.store.contacted_elsewhere(c):
+                skipped.append({"id": cid, "why": f"you've already messaged {c['name']}"})
+                continue
+            try:
+                m = self.draft(cid, preset_id, regenerate=True)
+                drafted.append(int(m["id"]))
+            except OutreachError as e:
+                skipped.append({"id": cid, "why": e.detail})
+        return {"drafted": drafted, "skipped": skipped}
 
     def _draft_top(self, company: str, preset_id: int | None, per_company: int) -> int:
         rows = self.store.contacts(company)
@@ -309,11 +432,44 @@ class Outreach:
             g["recruiters"].append({"id": r["id"], "name": r["name"], "title": r["title"], "reason": r["reason"],
                                     "relevance": r["relevance"], "source": r["source"],
                                     "linkedin_url": r["linkedin_url"], "has_email": bool(r["email"]),
+                                    "confidence": r.get("confidence"), "headline": r.get("headline"),
+                                    "location": r.get("location"), "focus": r.get("focus"),
+                                    "doubts": r.get("doubts"), "checks": _loads(r.get("checks")),
+                                    "evidence": _loads(r.get("evidence")), "verified_at": r.get("verified_at"),
                                     "message": msg})
+        for rr in self.store.recent_research(days=REUSE_DAYS * 2):
+            if rr["company_key"] not in groups:
+                job, applied = self._pick_job(by.get(rr["company"], []))
+                groups[rr["company_key"]] = {"company": rr["company"], "applied": applied,
+                                             "job": {"id": job.id, "title": job.title} if job else None,
+                                             "links": [], "recruiters": []}
+        for g in groups.values():
+            last = self.store.last_research(g["company"])
+            g["research"] = None if last is None else {
+                k: last[k] for k in ("started_at", "seconds", "searches", "cost_usd", "kept", "candidates",
+                                     "dropped", "notes")}
         s = self.settings()
-        return {"groups": list(groups.values()), "presets": self.store.presets(), "settings": s,
+        return {"groups": list(groups.values()), "research": self.store.research_totals(), "presets": self.store.presets(), "settings": s,
                 "today": {"sent": self.store.sent_today(), "cap": s["daily_cap"]}, "run": self.run_state(),
                 "channels": {k: {"label": v["label"], "max_chars": v["max_chars"]} for k, v in CHANNELS.items()}}
+
+
+def _age_days(iso: str) -> float:
+    try:
+        t = datetime.fromisoformat(iso)
+    except ValueError:
+        return 1e9
+    if t.tzinfo is None:
+        t = t.replace(tzinfo=timezone.utc)
+    return (datetime.now(timezone.utc) - t).total_seconds() / 86400
+
+
+def _loads(raw: str | None) -> list:
+    try:
+        v = json.loads(raw) if raw else []
+    except ValueError:
+        return []
+    return v if isinstance(v, list) else []
 
 
 def _keychain(name: str) -> str | None:

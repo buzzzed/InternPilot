@@ -1,6 +1,7 @@
 """Outreach tables: presets, recruiters (one row per person per company) and the one message each may get."""
 from __future__ import annotations
 
+import json
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -13,6 +14,7 @@ from ..models import utcnow
 from ..schema import outreach_contacts as C
 from ..schema import outreach_messages as M
 from ..schema import outreach_presets as P
+from ..schema import outreach_research as R
 
 # Guidance only: the writer personalizes every message from the facts, the recruiter and the role.
 DEFAULT_PRESETS = [
@@ -85,9 +87,17 @@ class OutreachStore:
     # ------------------------------------------------------------------ contacts
     def upsert_contact(self, company: str, name: str, title: str, source: str, relevance: int, reason: str,
                        linkedin_url: str | None = None, email: str | None = None,
-                       source_url: str | None = None) -> int:
-        """One row per person per company. A person found again keeps their row; missing details are filled in."""
+                       source_url: str | None = None, research: dict[str, Any] | None = None) -> int:
+        """One row per person per company. A person found again keeps their row; missing details are filled in.
+
+        `research` (confidence, headline, location, focus, evidence, checks, doubts) is what web research verified;
+        a newer verification always replaces the older one, since titles and employers change."""
         key = contact_key(company, name)
+        rv: dict[str, Any] = {}
+        if research is not None:
+            rv = {k: research.get(k) for k in ("confidence", "headline", "location", "focus", "doubts")}
+            rv.update(evidence=json.dumps(research.get("evidence") or []),
+                      checks=json.dumps(research.get("checks") or []), verified_at=_now())
         with self.db._tx() as conn:
             row = conn.execute(select(C).where(C.c.contact_key == key)).mappings().first()
             if row is None and linkedin_url:
@@ -96,8 +106,10 @@ class OutreachStore:
                 return int(conn.execute(insert(C).values(
                     contact_key=key, company=company, company_key=company_key(company), name=name, title=title,
                     linkedin_url=linkedin_url, email=email, source=source, source_url=source_url,
-                    relevance=relevance, reason=reason, found_at=_now(), dismissed=0)).inserted_primary_key[0])  # type: ignore[index]
-            vals: dict[str, Any] = {}
+                    relevance=relevance, reason=reason, found_at=_now(), dismissed=0, **rv)).inserted_primary_key[0])  # type: ignore[index]
+            vals: dict[str, Any] = dict(rv)
+            if research is not None and row["source"] != "manual" and title:
+                vals.update(title=title, relevance=relevance, reason=reason)
             if linkedin_url and not row["linkedin_url"]:
                 vals["linkedin_url"] = linkedin_url
             if email and not row["email"]:
@@ -109,6 +121,45 @@ class OutreachStore:
             if vals:
                 conn.execute(update(C).where(C.c.id == row["id"]).values(**vals))
             return int(row["id"])
+
+    # ------------------------------------------------------------------ research runs
+    def record_research(self, company: str, r: Any, candidates: int) -> int:
+        """One row per company researched: what it cost and what was kept or dropped (and why)."""
+        with self.db._tx() as conn:
+            return int(conn.execute(insert(R).values(
+                company=company, company_key=company_key(company), started_at=_now(), seconds=r.seconds,
+                searches=r.searches, input_tokens=r.input_tokens, output_tokens=r.output_tokens,
+                cost_usd=r.cost_usd, model=r.model, candidates=candidates, kept=len(r.candidates),
+                dropped=json.dumps(r.dropped), queries=json.dumps(r.queries), notes=r.notes,
+                status=r.status)).inserted_primary_key[0])  # type: ignore[index]
+
+    def last_research(self, company: str) -> dict[str, Any] | None:
+        rows = self.db._all(select(R).where(R.c.company_key == company_key(company), R.c.status == "ok")
+                            .order_by(R.c.started_at.desc()).limit(1))
+        if not rows:
+            return None
+        out = dict(rows[0])
+        out["dropped"] = json.loads(out["dropped"] or "[]")
+        out["queries"] = json.loads(out["queries"] or "[]")
+        return out
+
+    def recent_research(self, days: int = 28) -> list[dict[str, Any]]:
+        """Companies researched lately (newest first, one row each), so a company with nobody verified still shows."""
+        since = (utcnow() - timedelta(days=days)).isoformat()
+        rows = self.db._all(select(R.c.company, R.c.company_key, func.max(R.c.started_at).label("at"))
+                            .where(R.c.started_at >= since).group_by(R.c.company, R.c.company_key)
+                            .order_by(func.max(R.c.started_at).desc()))
+        out, seen = [], set()
+        for r in rows:
+            if r["company_key"] not in seen:
+                seen.add(r["company_key"])
+                out.append(r)
+        return out
+
+    def research_totals(self) -> dict[str, Any]:
+        r = self.db._all(select(func.count().label("n"), func.coalesce(func.sum(R.c.cost_usd), 0).label("c"),
+                                func.coalesce(func.avg(R.c.seconds), 0).label("s")).where(R.c.status == "ok"))[0]
+        return {"companies": int(r["n"]), "usd": round(float(r["c"]), 2), "avg_seconds": round(float(r["s"]), 1)}
 
     def contact(self, cid: int) -> dict[str, Any] | None:
         rows = self.db._all(select(C).where(C.c.id == cid))

@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError } from "../api/client";
 import {
-  nameFromProfile, useAddRecruiter, useDeletePreset, useDismissRecruiter, useDraft, useEditMessage, useMessageStatus,
-  useOpenMessage, useOutreach, useOutreachCompanies, useOutreachHistory, useOutreachSettings, useSavePreset,
-  useSourceKey, useStartOutreach,
-  type Channel, type CompanyGroup, type OutreachView, type Preset, type Recruiter, type RunResult, type SearchLink,
+  nameFromProfile, useAddRecruiter, useDeletePreset, useDismissRecruiter, useDraft, useDraftMany, useEditMessage,
+  useMessageStatus, useOpenMessage, useOutreach, useOutreachCompanies, useOutreachHistory, useOutreachSettings,
+  useSavePreset, useSourceKey, useStartOutreach,
+  type Channel, type CompanyGroup, type Confidence, type OutreachView, type Preset, type Recruiter, type RunResult,
+  type SearchLink,
 } from "../api/outreach";
 import { CompanyLogo, useCompanyName } from "../components/CompanyLogo";
 import * as Icon from "../components/icons";
@@ -16,6 +17,19 @@ const CHANNEL_LABEL: Record<Channel, string> = {
   linkedin_note: "Connection note", linkedin_message: "LinkedIn message", email: "Email",
 };
 const SOURCE_LABEL: Record<string, string> = { hunter: "via Hunter", brave: "via public search", manual: "added by you" };
+const CONFIDENCE: Record<Confidence, { label: string; help: string; cls: string }> = {
+  verified: { label: "Verified", help: "Their LinkedIn headline shows the company, and a second source confirms them.", cls: "bg-good/15 text-good-ink" },
+  likely: { label: "Likely", help: "One check passed: the LinkedIn headline shows the company, or another source confirms them.", cls: "bg-white/[0.08] text-ink-2" },
+  unconfirmed: { label: "Unconfirmed", help: "Found in search results, but nothing confirms they still recruit there. Check before you write.", cls: "bg-warn/15 text-warn" },
+};
+const FOCUS_LABEL: Record<string, string> = {
+  university: "University and campus recruiting", technical: "Technical recruiting", hardware: "Hardware recruiting",
+  software: "Software recruiting", general: "Recruits across the company", unclear: "Focus not clear",
+};
+const ago = (iso: string) => {
+  const d = Math.floor((Date.now() - new Date(iso).getTime()) / 86400000);
+  return d <= 0 ? "today" : d === 1 ? "yesterday" : `${d} days ago`;
+};
 
 const errText = (e: unknown) => (e instanceof ApiError ? e.message : e instanceof Error ? e.message : String(e));
 
@@ -146,22 +160,86 @@ function MessageBox({ r, presets }: { r: Recruiter; presets: Preset[] }) {
   );
 }
 
-function RecruiterRow({ r, presets, defaultPreset }: { r: Recruiter; presets: Preset[]; defaultPreset: number | null }) {
+function ConfidenceBadge({ c }: { c: Confidence | null }) {
+  if (!c) return null;
+  const k = CONFIDENCE[c];
+  return <span title={k.help} className={cx("inline-flex h-5 items-center rounded-[6px] px-1.5 text-[11px]", k.cls)}>{k.label}</span>;
+}
+
+/** Everything the research found and checked about one person: InternPilot's view of their profile. */
+function RecruiterProfile({ r }: { r: Recruiter }) {
+  const host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return u; } };
+  return (
+    <div className="mt-2.5 grid gap-3 rounded-[12px] bg-white/[0.04] px-3.5 py-3 text-[12.5px] leading-snug">
+      <dl className="grid grid-cols-[96px_1fr] gap-x-3 gap-y-1.5">
+        {r.headline && <><dt className="text-ink-3">Headline</dt><dd className="text-ink">{r.headline}</dd></>}
+        {r.focus && <><dt className="text-ink-3">Focus</dt><dd className="text-ink">{FOCUS_LABEL[r.focus] ?? r.focus}</dd></>}
+        {r.location && <><dt className="text-ink-3">Based in</dt><dd className="text-ink">{r.location}</dd></>}
+        {r.verified_at && <><dt className="text-ink-3">Checked</dt><dd className="text-ink">{ago(r.verified_at)}</dd></>}
+      </dl>
+      {r.checks.length > 0 && (
+        <ul className="grid gap-1">
+          {r.checks.map((c) => (
+            <li key={c} className="flex items-start gap-1.5 text-ink-2">
+              {/non-recruiting|No job title/.test(c) ? <Icon.Alert size={12} className="mt-[2px] shrink-0 text-warn" /> : <Icon.Check size={12} className="mt-[2px] shrink-0 text-good-ink" />}
+              {c}
+            </li>
+          ))}
+        </ul>
+      )}
+      {r.doubts && <p className="text-ink-2"><span className="text-ink-3">Note from the research: </span>{r.doubts}</p>}
+      {r.evidence.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {r.evidence.map((e) => (
+            <a key={e.url} href={e.url} target="_blank" rel="noopener noreferrer" title={e.title}
+              className="inline-flex h-6 max-w-[260px] items-center gap-1 rounded-[7px] bg-white/[0.06] px-2 text-[11.5px] text-ink-2 hover:bg-white/[0.1] hover:text-ink">
+              <span className="truncate">{e.url === r.linkedin_url ? "LinkedIn profile" : host(e.url)}</span><Icon.ArrowUpRight size={10} className="shrink-0" />
+            </a>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function RecruiterRow({ r, presets, defaultPreset, selected, onSelect }: {
+  r: Recruiter; presets: Preset[]; defaultPreset: number | null; selected: boolean; onSelect: (id: number) => void;
+}) {
   const draft = useDraft();
   const dismiss = useDismissRecruiter();
+  const [details, setDetails] = useState(false);
   const sent = r.message && (r.message.status === "sent" || r.message.status === "replied");
+  const selectable = !r.message;
+  const researched = r.source === "research";
   return (
-    <div data-recruiter={r.id} className="px-4 py-4">
+    <div data-recruiter={r.id} className={cx("px-4 py-4 transition-colors", selected && "bg-white/[0.03]")}>
       <div className="flex items-start gap-3">
-        <Avatar name={r.name} />
+        <div className="relative">
+          <Avatar name={r.name} />
+          {selectable && (
+            <input type="checkbox" aria-label={`Select ${r.name}`} checked={selected} onChange={() => onSelect(r.id)}
+              className="absolute -bottom-1 -right-1 size-4 cursor-pointer accent-white" />
+          )}
+        </div>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
             {r.linkedin_url
               ? <a href={r.linkedin_url} target="_blank" rel="noopener noreferrer" className="text-[14px] font-medium tracking-[-0.01em] text-ink hover:underline">{r.name}</a>
               : <span className="text-[14px] font-medium tracking-[-0.01em] text-ink">{r.name}</span>}
-            <span className="truncate text-[13px] text-ink-2">{r.title}</span>
+            <ConfidenceBadge c={r.confidence} />
+            <span className="truncate text-[13px] text-ink-2">{r.title || "Title not shown"}</span>
           </div>
-          <div className="mt-0.5 text-[12.5px] text-ink-3">{r.reason}{SOURCE_LABEL[r.source] ? ` · ${SOURCE_LABEL[r.source]}` : ""}</div>
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[12.5px] text-ink-3">
+            <span>{r.reason}</span>
+            {r.location && <span>· {r.location}</span>}
+            {!researched && SOURCE_LABEL[r.source] && <span>· {SOURCE_LABEL[r.source]}</span>}
+            {researched && (
+              <button className="text-ink-2 underline-offset-2 hover:text-ink hover:underline" aria-expanded={details} onClick={() => setDetails((d) => !d)}>
+                · {details ? "Hide details" : "Why this person"}
+              </button>
+            )}
+          </div>
+          {details && <RecruiterProfile r={r} />}
           {sent ? (
             <div className="mt-2 flex items-center gap-1.5 text-[12.5px] text-good-ink"><Icon.Check size={12} /> Sent {date(r.message!.sent_at)}</div>
           ) : r.message ? (
@@ -171,6 +249,12 @@ function RecruiterRow({ r, presets, defaultPreset }: { r: Recruiter; presets: Pr
               <Button size="sm" disabled={draft.isPending} onClick={() => draft.mutate({ id: r.id, preset_id: defaultPreset })}>
                 <Icon.Sparkle size={12} /> {draft.isPending ? "Writing…" : "Write a message"}
               </Button>
+              {r.linkedin_url && (
+                <a href={r.linkedin_url} target="_blank" rel="noopener noreferrer"
+                  className="flex h-7 items-center gap-1 rounded-[8px] px-2.5 text-[12.5px] text-ink-2 hover:bg-white/[0.08] hover:text-ink">
+                  LinkedIn <Icon.ArrowUpRight size={11} />
+                </a>
+              )}
               <Button variant="ghost" size="sm" onClick={() => dismiss.mutate(r.id)}>Not relevant</Button>
             </div>
           )}
@@ -209,14 +293,18 @@ function AddRecruiter({ company, presetId, onDone }: { company: string; presetId
   );
 }
 
-function CompanyCard({ g, result, presets, defaultPreset }: {
-  g: CompanyGroup; result?: RunResult; presets: Preset[]; defaultPreset: number | null;
+function CompanyCard({ g, result, presets, defaultPreset, research, busy, selected, onSelect }: {
+  g: CompanyGroup; result?: RunResult; presets: Preset[]; defaultPreset: number | null; research: boolean; busy: boolean;
+  selected: Set<number>; onSelect: (id: number) => void;
 }) {
   const name = useCompanyName(g.company);
+  const again = useStartOutreach();
   const [adding, setAdding] = useState(false);
+  const [showDropped, setShowDropped] = useState(false);
   const waiting = g.recruiters.filter((r) => !r.message || r.message.status === "draft");
   const done = g.recruiters.filter((r) => r.message && r.message.status !== "draft");
   const notes = (result?.notes ?? []).filter((n) => !/^Hunter found|^Public search found/.test(n) || result?.kept === 0);
+  const rs = g.research;
   return (
     <section className="animate-rise overflow-hidden rounded-[14px] bg-white/[0.03]" data-company={g.company}>
       <header className="flex items-center gap-3 px-4 pb-1 pt-4">
@@ -228,16 +316,42 @@ function CompanyCard({ g, result, presets, defaultPreset }: {
           </div>
           {g.job && <div className="truncate text-[12.5px] text-ink-3">{g.job.title}</div>}
         </div>
-        <LinkedInSearches links={g.links} />
-        <Button variant="ghost" size="sm" onClick={() => setAdding((a) => !a)}><Icon.Plus size={12} /> Add recruiter</Button>
+        {!research && <LinkedInSearches links={g.links} />}
+        {research && (
+          <Button variant="ghost" size="sm" disabled={busy || again.isPending} title="Research this company again"
+            onClick={() => again.mutate({ companies: [g.company], refresh: true })}>
+            <Icon.Retry size={12} /> Look again
+          </Button>
+        )}
+        <Button variant="ghost" size="sm" onClick={() => setAdding((a) => !a)}><Icon.Plus size={12} /> Add</Button>
       </header>
-      {notes.length > 0 && <div className="px-4 pb-1 pl-[64px] text-[12.5px] text-ink-3">{notes.join(" · ")}</div>}
+      {rs && (
+        <div className="px-4 pb-1 pl-[64px] text-[12px] text-ink-3">
+          {rs.kept} of {rs.candidates} people passed verification · {rs.searches} searches · {Math.round(rs.seconds)}s · ${rs.cost_usd.toFixed(2)} · {ago(rs.started_at)}
+          {rs.dropped.length > 0 && (
+            <button className="ml-1.5 text-ink-2 underline-offset-2 hover:text-ink hover:underline" onClick={() => setShowDropped((d) => !d)}>
+              {showDropped ? "Hide left out" : `${rs.dropped.length} left out`}
+            </button>
+          )}
+          {showDropped && (
+            <ul className="mt-1.5 grid gap-0.5 text-ink-3">
+              {rs.dropped.map((d, i) => <li key={i}><span className="text-ink-2">{d.name}</span>: {d.why}</li>)}
+            </ul>
+          )}
+        </div>
+      )}
+      {rs?.notes && <p className="px-4 pb-1 pl-[64px] text-[12.5px] leading-snug text-ink-2">{rs.notes}</p>}
+      {!rs && notes.length > 0 && <div className="px-4 pb-1 pl-[64px] text-[12.5px] text-ink-3">{notes.join(" · ")}</div>}
+      {result?.research && result.research.status !== "ok" && <div className="px-4 pb-1 pl-[64px] text-[12.5px] text-warn">{notes.join(" · ")}</div>}
       <div className="divide-y divide-white/[0.06]">
-        {[...waiting, ...done].map((r) => <RecruiterRow key={r.id} r={r} presets={presets} defaultPreset={defaultPreset} />)}
+        {[...waiting, ...done].map((r) => (
+          <RecruiterRow key={r.id} r={r} presets={presets} defaultPreset={defaultPreset} selected={selected.has(r.id)} onSelect={onSelect} />
+        ))}
       </div>
       {!g.recruiters.length && !adding && (
         <div className="px-4 pb-4 pl-[64px] pt-1 text-[13px] text-ink-2">
-          No recruiters yet. Search LinkedIn, then add the people who recruit interns here.
+          {rs ? "Nobody passed verification. Try Look again later, or add someone you know recruits here."
+            : "No recruiters yet. Add the people who recruit interns here."}
         </div>
       )}
       {adding && <AddRecruiter company={g.company} presetId={defaultPreset} onDone={() => setAdding(false)} />}
@@ -247,37 +361,57 @@ function CompanyCard({ g, result, presets, defaultPreset }: {
 
 // ------------------------------------------------------------------ starting a new round
 
-function NewOutreach({ open, onClose, view }: { open: boolean; onClose: () => void; view: OutreachView }) {
+function FindRecruiters({ open, onClose, view }: { open: boolean; onClose: () => void; view: OutreachView }) {
   const companies = useOutreachCompanies(open);
   const start = useStartOutreach();
   const [filter, setFilter] = useState<"all" | "applied" | "interested">("all");
   const [q, setQ] = useState("");
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const def = view.presets.find((p) => p.is_default) ?? view.presets[0];
-  const [preset, setPreset] = useState<number | null>(def?.id ?? null);
-  useEffect(() => { if (open) { setPicked(new Set()); start.reset(); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (preset === null && def) setPreset(def.id); }, [def, preset]);
+  const [extra, setExtra] = useState<string[]>([]);
+  useEffect(() => { if (open) { setPicked(new Set()); setExtra([]); setQ(""); start.reset(); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   const rows = useMemo(() => (companies.data ?? []).filter((c) =>
     (filter === "all" || (filter === "applied") === c.applied) && (!q || c.company.toLowerCase().includes(q.toLowerCase()))), [companies.data, filter, q]);
   const toggle = (c: string) => setPicked((s) => { const n = new Set(s); if (n.has(c)) n.delete(c); else n.add(c); return n; });
   const nApplied = companies.data?.filter((c) => c.applied).length ?? 0;
+  const typed = q.trim();
+  const known = (companies.data ?? []).some((c) => c.company.toLowerCase() === typed.toLowerCase()) || extra.some((c) => c.toLowerCase() === typed.toLowerCase());
+  const addTyped = () => { if (typed && !known) { setExtra((e) => [...e, typed]); setPicked((s) => new Set(s).add(typed)); setQ(""); } };
+  const est = Math.max(0.5, view.research.avg_seconds || 45);
   return (
-    <Drawer open={open} onClose={onClose} title="New outreach" width={600}>
-      <div className="flex flex-col gap-7">
+    <Drawer open={open} onClose={onClose} title="Find recruiters" width={600}>
+      <div className="flex flex-col gap-6">
+        <p className="text-[13px] leading-relaxed text-ink-2">
+          InternPilot searches the web for each company's university, early-career and technical recruiters. Then it checks every
+          person against the search results: a real LinkedIn profile, the right name, still at the company. You see who passed and why.
+        </p>
         <section>
-          <h3 className="label mb-2">Companies</h3>
           <div className="mb-2 flex items-center gap-2">
             <Segmented label="Which companies" value={filter} onChange={setFilter} items={[
               { value: "all", label: "All" }, { value: "applied", label: "Applied", count: nApplied },
               { value: "interested", label: "Interested" }]} />
-            <label className="relative ml-auto flex h-[34px] w-48 items-center">
+            <form className="relative ml-auto flex h-[34px] w-56 items-center" onSubmit={(e) => { e.preventDefault(); addTyped(); }}>
               <Icon.Search size={13} className="pointer-events-none absolute left-2.5 text-ink-3" />
-              <input aria-label="Search companies" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)}
+              <input aria-label="Search or add a company" placeholder="Search or add a company" value={q} onChange={(e) => setQ(e.target.value)}
                 className="h-full w-full rounded-[8px] bg-white/[0.06] pl-8 pr-2 text-[13px] text-ink outline-none placeholder:text-ink-3 focus:bg-white/[0.08]" />
-            </label>
+            </form>
           </div>
           {companies.isLoading ? <Loading rows={5} /> : companies.error ? <ErrorState error={companies.error} /> : (
-            <div className="max-h-[46vh] divide-y divide-white/[0.05] overflow-y-auto rounded-[12px] bg-white/[0.03]">
+            <div className="max-h-[50vh] divide-y divide-white/[0.05] overflow-y-auto rounded-[12px] bg-white/[0.03]">
+              {typed && !known && (
+                <button onClick={addTyped} className="flex w-full items-center gap-3 px-3 py-2.5 text-left hover:bg-white/[0.04]">
+                  <span className="flex size-7 items-center justify-center rounded-[8px] bg-white/[0.08]"><Icon.Plus size={13} /></span>
+                  <span className="text-[13.5px] text-ink">Add “{typed}”</span>
+                  <span className="text-[12px] text-ink-3">any company, even one you haven't applied to</span>
+                </button>
+              )}
+              {extra.map((c) => (
+                <label key={`x-${c}`} className="flex cursor-pointer items-center gap-3 px-3 py-2.5 hover:bg-white/[0.03]">
+                  <input type="checkbox" checked={picked.has(c)} onChange={() => toggle(c)} aria-label={c} />
+                  <CompanyLogo company={c} size={28} />
+                  <span className="min-w-0 flex-1 truncate text-[13.5px] text-ink">{c}</span>
+                  <span className="text-[12px] text-ink-3">Added</span>
+                </label>
+              ))}
               {rows.map((c) => (
                 <label key={c.company} className="flex cursor-pointer items-center gap-3 px-3 py-2.5 hover:bg-white/[0.03]">
                   <input type="checkbox" checked={picked.has(c.company)} onChange={() => toggle(c.company)} aria-label={c.company} />
@@ -289,39 +423,55 @@ function NewOutreach({ open, onClose, view }: { open: boolean; onClose: () => vo
                     </span>
                     <span className="block truncate text-[12px] text-ink-3">{c.job?.title}{c.jobs > 1 ? ` and ${c.jobs - 1} more` : ""}</span>
                   </span>
-                  {c.sent > 0 && <span className="text-[12px] text-ink-3">{c.sent} contacted</span>}
+                  {c.sent > 0 ? <span className="text-[12px] text-ink-3">{c.sent} contacted</span>
+                    : c.contacts > 0 ? <span className="text-[12px] text-ink-3">{c.contacts} found</span> : null}
                 </label>
               ))}
-              {!rows.length && <div className="px-3 py-6 text-center text-[13px] text-ink-3">No companies match.</div>}
+              {!rows.length && !extra.length && !typed && <div className="px-3 py-6 text-center text-[13px] text-ink-3">No companies yet. Type a name to add one.</div>}
             </div>
           )}
         </section>
-        <section>
-          <h3 className="label mb-2">Message</h3>
-          <div className="grid gap-1.5">
-            {view.presets.map((p) => (
-              <label key={p.id} className={cx("flex cursor-pointer items-start gap-3 rounded-[12px] px-3 py-2.5 transition-colors",
-                preset === p.id ? "bg-white/[0.08]" : "bg-white/[0.03] hover:bg-white/[0.05]")}>
-                <input type="radio" name="preset" className="mt-1" checked={preset === p.id} onChange={() => setPreset(p.id)} />
-                <span className="min-w-0">
-                  <span className="text-[13.5px] text-ink">{p.name}</span>
-                  <span className="text-[12px] text-ink-3"> · {CHANNEL_LABEL[p.channel]}</span>
-                  <span className="mt-0.5 line-clamp-2 block text-[12.5px] leading-snug text-ink-2">{p.guidance}</span>
-                </span>
-              </label>
-            ))}
-          </div>
-        </section>
         {start.error ? <ErrorState error={errText(start.error)} /> : null}
         <div className="sticky bottom-0 -mx-6 -mb-6 flex items-center justify-between gap-3 border-t border-white/[0.06] bg-[#0d0d0d] px-6 py-4">
-          <span className="text-[12.5px] text-ink-3">Up to {view.settings.per_company} recruiters per company. Nothing is sent for you.</span>
+          <span className="text-[12.5px] text-ink-3">
+            {view.settings.research
+              ? <>About {Math.round(est)}s and $0.50 per company, three at a time. Nothing is sent.</>
+              : <>Research needs the Anthropic API key. Without it, add recruiters yourself.</>}
+          </span>
           <Button variant="primary" disabled={!picked.size || start.isPending}
-            onClick={() => start.mutate({ companies: [...picked], preset_id: preset }, { onSuccess: onClose })}>
+            onClick={() => start.mutate({ companies: [...picked] }, { onSuccess: onClose })}>
             {picked.size ? `Find recruiters at ${picked.size} ${picked.size === 1 ? "company" : "companies"}` : "Pick companies"}
           </Button>
         </div>
       </div>
     </Drawer>
+  );
+}
+
+/** Pick recruiters on the page, then one preset for all of them. */
+function SelectionBar({ ids, view, onClear }: { ids: number[]; view: OutreachView; onClear: () => void }) {
+  const many = useDraftMany();
+  const def = view.presets.find((p) => p.is_default) ?? view.presets[0];
+  const [preset, setPreset] = useState<number | null>(def?.id ?? null);
+  useEffect(() => { if (preset === null && def) setPreset(def.id); }, [def, preset]);
+  if (!ids.length) return null;
+  return (
+    <div role="region" aria-label="Write messages" className="fixed inset-x-0 bottom-5 z-30 flex justify-center px-4">
+      <div className="flex max-w-3xl flex-wrap items-center gap-2.5 rounded-[14px] border border-white/[0.08] bg-[#141414]/95 px-4 py-2.5 shadow-2xl backdrop-blur">
+        <span className="text-[13px] text-ink">{ids.length} selected</span>
+        <select aria-label="Preset" value={preset ?? ""} onChange={(e) => setPreset(Number(e.target.value))}
+          className="h-8 max-w-[260px] rounded-[8px] bg-white/[0.08] px-2.5 text-[13px] text-ink outline-none">
+          {view.presets.map((p) => <option key={p.id} value={p.id}>{p.name} · {CHANNEL_LABEL[p.channel]}</option>)}
+        </select>
+        <Button variant="primary" size="sm" className="h-8" disabled={!preset || many.isPending}
+          onClick={() => preset && many.mutate({ contact_ids: ids, preset_id: preset }, { onSuccess: onClear })}>
+          <Icon.Sparkle size={12} /> {many.isPending ? "Writing…" : `Write ${ids.length} ${ids.length === 1 ? "message" : "messages"}`}
+        </Button>
+        <Button variant="ghost" size="sm" className="h-8" onClick={onClear}>Clear</Button>
+        {many.error ? <span className="basis-full"><ErrorState error={errText(many.error)} /></span> : null}
+        {many.data?.skipped.length ? <span className="basis-full text-[12px] text-ink-3">Skipped: {many.data.skipped.map((s) => s.why).join("; ")}</span> : null}
+      </div>
+    </div>
   );
 }
 
@@ -435,7 +585,7 @@ function Sources({ view }: { view: OutreachView }) {
       {() => (
         <div className="w-80 p-1">
           <div className="px-1.5 pb-2 pt-1 text-[12px] leading-snug text-ink-3">
-            InternPilot never automates LinkedIn. Connect a source with your own key to find recruiters automatically; keys stay in your Keychain.
+            Recruiters are found by web research{view.settings.research ? "" : " (needs the Anthropic API key)"} and checked against the search results. InternPilot never opens or automates LinkedIn. Optional extra sources use your own key, kept in your Keychain.
           </div>
           {(Object.keys(SRC) as Array<"hunter" | "brave">).map((k) => (
             <div key={k} className="rounded-[10px] px-1.5 py-2">
@@ -466,6 +616,13 @@ function Sources({ view }: { view: OutreachView }) {
             </select>
           </label>
           <label className="flex items-center justify-between px-1.5 py-1.5 text-[13px] text-ink-2">
+            Research spend per day
+            <select aria-label="Research spend per day" value={s.research_budget} onChange={(e) => settings.mutate({ research_budget: Number(e.target.value) })}
+              className="h-7 rounded-[7px] bg-white/[0.06] px-2 text-[12.5px] text-ink outline-none">
+              {[2, 5, 10, 15].map((n) => <option key={n} value={n}>${n}</option>)}
+            </select>
+          </label>
+          <label className="flex items-center justify-between px-1.5 py-1.5 text-[13px] text-ink-2">
             Recruiters per company
             <select aria-label="Recruiters per company" value={s.per_company} onChange={(e) => settings.mutate({ per_company: Number(e.target.value) })}
               className="h-7 rounded-[7px] bg-white/[0.06] px-2 text-[12.5px] text-ink outline-none">
@@ -484,6 +641,8 @@ export default function Outreach() {
   const q = useOutreach();
   const [tab, setTab] = useState<"send" | "sent" | "presets">("send");
   const [composing, setComposing] = useState(false);
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const toggle = (id: number) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const v = q.data;
   const run = v?.run;
   const results = useMemo(() => new Map((run?.results ?? []).map((r) => [r.company, r])), [run?.results]);
@@ -492,8 +651,9 @@ export default function Outreach() {
     if (!v) return [];
     const have = new Set(v.groups.map((g) => g.company));
     const empty: CompanyGroup[] = (run?.results ?? []).filter((r) => !have.has(r.company))
-      .map((r) => ({ company: r.company, applied: false, job: null, links: r.links, recruiters: [] }));
-    const open = (g: CompanyGroup) => g.recruiters.some((r) => !r.message || r.message.status === "draft");
+      .map((r) => ({ company: r.company, applied: false, job: null, links: r.links, recruiters: [] as Recruiter[], research: null }));
+    const open = (g: CompanyGroup) => g.recruiters.some((r) => !r.message || r.message.status === "draft")
+      || (!g.recruiters.length && !!g.research);
     return [...v.groups.filter(open), ...empty];
   }, [v, run?.results]);
   const sentCount = v?.groups.reduce((n, g) => n + g.recruiters.filter((r) => r.message && r.message.status !== "draft").length, 0) ?? 0;
@@ -502,10 +662,10 @@ export default function Outreach() {
 
   return (
     <div className="pb-16">
-      <PageHeader title="Outreach" sub="Reach the recruiters who hire interns at companies you pick. You send every message yourself.">
+      <PageHeader title="Outreach" sub="Find verified recruiters at companies you pick, write each one a short note, and send it yourself.">
         {v && <span className="num mr-2 text-[13px] text-ink-3" title="Messages opened or sent today">{v.today.sent} of {v.today.cap} today</span>}
         {v && <Sources view={v} />}
-        <Button variant="primary" onClick={() => setComposing(true)} disabled={!v || !!run?.active}><Icon.Plus size={13} /> New outreach</Button>
+        <Button variant="primary" onClick={() => setComposing(true)} disabled={!v || !!run?.active}><Icon.Search size={13} /> Find recruiters</Button>
       </PageHeader>
       <div className="px-8">
         {q.isLoading ? <Loading rows={6} /> : q.error ? <ErrorState error={q.error} /> : v && (
@@ -518,23 +678,32 @@ export default function Outreach() {
             {run?.active && (
               <div role="status" className="mb-4 flex items-center gap-3 rounded-[14px] bg-white/[0.04] px-4 py-3 text-[13.5px]">
                 <span className="relative flex size-2"><span className="absolute inline-flex size-full animate-ping rounded-full bg-white opacity-50" /><span className="relative inline-flex size-2 rounded-full bg-white" /></span>
-                <span className="text-ink">Looking for recruiters{run.current ? <> at <CurrentName company={run.current} /></> : null}</span>
+                <span className="text-ink">
+                  Researching{(run.researching?.length ?? 0) > 0
+                    ? <> {run.researching!.map((c, i) => <span key={c}>{i ? ", " : ""}<CurrentName company={c} /></span>)}</>
+                    : run.current ? <> <CurrentName company={run.current} /></> : null}
+                  <span className="text-ink-3"> · searching the web, then checking each person</span>
+                </span>
                 <span className="num ml-auto text-ink-3">{run.done ?? 0} of {run.total ?? 0}</span>
               </div>
             )}
             {tab === "send" && (groups.length ? (
               <div className="grid max-w-4xl gap-4">
-                {groups.map((g) => <CompanyCard key={g.company} g={g} result={results.get(g.company)} presets={v.presets} defaultPreset={defaultPreset} />)}
+                {groups.map((g) => (
+                  <CompanyCard key={g.company} g={g} result={results.get(g.company)} presets={v.presets} defaultPreset={defaultPreset}
+                    research={v.settings.research} busy={!!run?.active} selected={selected} onSelect={toggle} />
+                ))}
               </div>
             ) : !run?.active && (
               <EmptyState title={sentCount ? "Everything's sent" : "Say hello to the people who hire interns"} icon={<Icon.Message size={18} />}>
-                {sentCount ? "Start another round when you're ready." : "Pick companies you applied to or like. InternPilot finds their university and technical recruiters and drafts a short note for each. You send it from LinkedIn."}
-                <div className="mt-5"><Button variant="primary" onClick={() => setComposing(true)}><Icon.Plus size={13} /> New outreach</Button></div>
+                {sentCount ? "Find more recruiters when you're ready." : "Pick companies you applied to or like, or type any company. InternPilot researches their university and technical recruiters, verifies each one, and writes a short note for the ones you pick. You send it from LinkedIn."}
+                <div className="mt-5"><Button variant="primary" onClick={() => setComposing(true)}><Icon.Search size={13} /> Find recruiters</Button></div>
               </EmptyState>
             ))}
             {tab === "sent" && <History />}
             {tab === "presets" && <Presets presets={v.presets} />}
-            <NewOutreach open={composing} onClose={() => setComposing(false)} view={v} />
+            <FindRecruiters open={composing} onClose={() => setComposing(false)} view={v} />
+            {tab === "send" && <SelectionBar ids={[...selected].filter((id) => groups.some((g) => g.recruiters.some((r) => r.id === id && !r.message)))} view={v} onClear={() => setSelected(new Set())} />}
           </>
         )}
       </div>

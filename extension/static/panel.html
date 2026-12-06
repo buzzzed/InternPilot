@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>InternPilot</title>
   <link rel="stylesheet" href="panel.css" />
+  <link rel="stylesheet" href="outreach.css" />
 </head>
 <body>
   <header class="top">
@@ -22,6 +23,11 @@
       </button>
     </span>
   </header>
+
+  <nav class="seg view-tabs" role="tablist" aria-label="Section">
+    <button role="tab" id="tab-explore" aria-selected="true">Explore</button>
+    <button role="tab" id="tab-outreach" aria-selected="false">Outreach</button>
+  </nav>
 
   <section id="posting" class="posting" hidden aria-live="polite">
     <div class="posting-text">
@@ -83,6 +89,10 @@
       </div>
     </div>
   </footer>
+  </div>
+
+  <div id="outreach-view" class="o-view" hidden></div>
   <script type="module" src="panel.js"></script>
+  <script type="module" src="outreach.js"></script>
 </body>
 </html>

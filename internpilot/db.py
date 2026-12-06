@@ -803,9 +803,14 @@ class Database:
                              func.coalesce(func.sum(u.output_tokens), 0).label("o")).where(u.session_id == session_id))
         return {"calls": r["n"], "usd": round(float(r["c"]), 4), "input_tokens": int(r["i"]), "output_tokens": int(r["o"])}
 
-    def cost_today(self) -> float:
+    def cost_today(self, purpose: str | None = None, exclude: tuple[str, ...] = ()) -> float:
+        """Spend since UTC midnight; only one purpose's, or all but some (recruiter research has its own allowance)."""
         start = utcnow().replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
         q = select(func.coalesce(func.sum(llm_usage.c.cost_usd), 0).label("c")).where(llm_usage.c.ts >= start)
+        if purpose is not None:
+            q = q.where(llm_usage.c.purpose == purpose)
+        if exclude:
+            q = q.where(llm_usage.c.purpose.not_in(exclude))
         return float(self._one(q)["c"])
 
     def get_state(self, key: str, default: str | None = None) -> str | None:

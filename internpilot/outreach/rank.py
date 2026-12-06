@@ -10,7 +10,8 @@ from __future__ import annotations
 import re
 
 RECRUITING = re.compile(r"\b(recruit\w*|talent (acquisition|partner|scout|sourc\w*|attraction)|sourcer|sourcing|"
-                        r"staffing|hiring (partner|lead|manager, talent))\b", re.I)
+                        r"staffing|hiring (partner|lead|manager, talent)|"
+                        r"hiring (top )?(interns?|new( college)? grad\w*|students?|engineers?|talent))\b", re.I)
 # Program roles that hire students even without "recruiter" in the title.
 STUDENT_PROGRAMS = re.compile(r"\b(university|campus|early[- ]career|early[- ]talent|emerging talent|intern(ship)?)\s+"
                               r"(programs?|relations|talent|partner(ship)?s?|lead|manager|specialist)\b", re.I)

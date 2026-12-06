@@ -87,8 +87,15 @@ class ConfigIn(BaseModel):
 
 
 class OutreachStartIn(BaseModel):
-    companies: list[str] = Field(min_length=1, max_length=50)
-    preset_id: int | None = None
+    companies: list[str] = Field(min_length=1, max_length=20)
+    preset_id: int | None = None   # with a preset (and draft unset), the top recruiters are drafted too
+    refresh: bool = False          # research again even if recent research exists
+    draft: bool | None = None
+
+
+class DraftManyIn(BaseModel):
+    contact_ids: list[int] = Field(min_length=1, max_length=25)
+    preset_id: int
 
 
 class RecruiterIn(BaseModel):
@@ -124,6 +131,7 @@ class PresetIn(BaseModel):
 class OutreachSettingsIn(BaseModel):
     daily_cap: int | None = None
     per_company: int | None = None
+    research_budget: int | None = None
 
 
 class KeyIn(BaseModel):
@@ -856,8 +864,14 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
 
     @app.post("/api/outreach/start")
     def outreach_start(body: OutreachStartIn):
-        """Find recruiters at these companies and draft a message for the most relevant ones (in the background)."""
-        return oe(outreach.start, body.companies, body.preset_id)
+        """Research and verify recruiters at these companies in the background (any company name, not only ones
+        in your history). Drafting is a separate step unless a preset is given."""
+        return oe(outreach.start, body.companies, body.preset_id, False, body.refresh, body.draft)
+
+    @app.post("/api/outreach/draft")
+    def outreach_draft_many(body: DraftManyIn):
+        """One message for each recruiter you picked, written with the preset you chose."""
+        return oe(outreach.draft_many, body.contact_ids, body.preset_id)
 
     @app.get("/api/outreach/run")
     def outreach_run():
@@ -896,6 +910,47 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
     @app.get("/api/outreach/history")
     def outreach_history():
         return outreach.store.history()
+
+    # The Chrome side panel's Outreach section: the same actions under /api/ext/outreach, the only Outreach paths the
+    # extension token opens (no presets editing, no keys, no settings).
+    @app.get("/api/ext/outreach")
+    def ext_outreach_view():
+        v = outreach.view()
+        v["settings"] = {k: v["settings"][k] for k in ("daily_cap", "per_company", "research")}
+        return v
+
+    @app.get("/api/ext/outreach/companies")
+    def ext_outreach_companies():
+        return outreach.companies()
+
+    @app.post("/api/ext/outreach/find")
+    def ext_outreach_find(body: OutreachStartIn):
+        return oe(outreach.start, body.companies, None, False, body.refresh, False)
+
+    @app.post("/api/ext/outreach/draft")
+    def ext_outreach_draft(body: DraftManyIn):
+        return oe(outreach.draft_many, body.contact_ids, body.preset_id)
+
+    @app.get("/api/ext/outreach/history")
+    def ext_outreach_history():
+        return outreach.store.history()
+
+    @app.post("/api/ext/outreach/messages/{mid}/open")
+    def ext_outreach_open(mid: int):
+        return oe(outreach.open, mid)
+
+    @app.put("/api/ext/outreach/messages/{mid}")
+    def ext_outreach_edit(mid: int, body: MessageIn):
+        return oe(outreach.edit, mid, body.body, body.subject)
+
+    @app.post("/api/ext/outreach/messages/{mid}/status")
+    def ext_outreach_status(mid: int, body: StatusIn):
+        return oe(outreach.mark, mid, body.status)
+
+    @app.post("/api/ext/outreach/recruiters/{cid}/dismiss")
+    def ext_outreach_dismiss(cid: int):
+        outreach.store.dismiss(cid)
+        return {"ok": True}
 
     @app.post("/api/outreach/presets")
     def outreach_preset_new(body: PresetIn):

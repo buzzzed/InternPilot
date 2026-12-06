@@ -41,6 +41,8 @@ class LLMUnavailable(RuntimeError):
 SESSION_ID = uuid.uuid4().hex[:12]  # one per process: lets usage be grouped by execution session
 CURRENT_JOB: contextvars.ContextVar[str | None] = contextvars.ContextVar("internpilot_job", default=None)
 _NO_SERVER_FALLBACK = ("claude-haiku",)  # models the server-side fallback beta does not cover
+# Purposes with their own daily allowance, so they never use up the budget applications depend on.
+OWN_ALLOWANCE = ("recruiter_research",)
 
 
 class LLM:
@@ -66,7 +68,7 @@ class LLM:
                 self._client = None
 
     def available(self) -> bool:
-        return self._client is not None and self.db.cost_today() < self.cfg.daily_budget_usd
+        return self._client is not None and self.db.cost_today(exclude=OWN_ALLOWANCE) < self.cfg.daily_budget_usd
 
     # ------------------------------------------------------------ routing and accounting
     def model_for(self, purpose: str) -> str:
@@ -174,6 +176,42 @@ class LLM:
         if self.cfg.cache and out:
             self.db.cache_put(key, purpose, model, out)
         return out
+
+    def tool_turn(self, purpose: str, system: str, messages: list, tools: list, effort: str = "medium",
+                  max_tokens: int = 16000, allowance: float | None = None) -> Any:
+        """One request that may use server tools (web search) and client tools; the caller runs the loop.
+
+        Not cached (search results change). Cost = tokens plus web searches, recorded under `purpose`. With
+        `allowance`, that purpose's spend today is checked against it instead of the shared daily budget.
+        Returns the raw response; raises LLMUnavailable."""
+        if self._client is None:
+            raise LLMUnavailable("LLM disabled")
+        if allowance is not None:
+            if self.db.cost_today(purpose) >= allowance:
+                raise LLMUnavailable(f"today's ${allowance:.2f} allowance for this is used up")
+        elif not self.available():
+            raise LLMUnavailable("LLM disabled or daily budget reached")
+        model = self.model_for(purpose)
+        a = self._anthropic
+        try:
+            resp = self._client.beta.messages.create(
+                model=model, max_tokens=max_tokens, system=system, messages=messages, tools=tools,
+                output_config={"effort": effort}, **self._extra(model))
+        except (a.APIConnectionError, a.RateLimitError, a.InternalServerError) as e:
+            raise LLMUnavailable(f"transient LLM error: {e}") from e
+        except a.APIStatusError as e:
+            raise LLMUnavailable(f"LLM error {e.status_code}: {e.message}") from e
+        i, o, c = self._cost(resp.usage, model)
+        searches = self.searches(resp.usage)
+        c += searches * self.cfg.web_search_per_k / 1000
+        self.db.record_usage(purpose, getattr(resp, "model", None) or model, i, o, c,
+                             job_id=CURRENT_JOB.get(), session_id=SESSION_ID)
+        return resp
+
+    @staticmethod
+    def searches(usage: Any) -> int:
+        stu = getattr(usage, "server_tool_use", None)
+        return int(getattr(stu, "web_search_requests", 0) or 0) if stu else 0
 
     def count_tokens(self, prompt: str, purpose: str = "response") -> int | None:
         """Exact input-token count for a prompt (free endpoint); None when unavailable."""

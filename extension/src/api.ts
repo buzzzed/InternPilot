@@ -32,7 +32,7 @@ async function conn(fresh = false): Promise<Conn> {
   return c;
 }
 
-async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   for (const fresh of [false, true]) {
     const c = await conn(fresh);
     let res: Response;

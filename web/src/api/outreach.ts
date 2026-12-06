@@ -27,7 +27,28 @@ export interface Recruiter {
   source: "hunter" | "brave" | "manual" | string;
   linkedin_url: string | null;
   has_email: boolean;
+  /** What web research verified (null for people from other sources). */
+  confidence: Confidence | null;
+  headline: string | null;
+  location: string | null;
+  focus: string | null;
+  doubts: string | null;
+  checks: string[];
+  evidence: Evidence[];
+  verified_at: string | null;
   message: OutreachMessage | null;
+}
+export type Confidence = "verified" | "likely" | "unconfirmed";
+export interface Evidence { url: string; title: string }
+export interface ResearchSummary {
+  started_at: string;
+  seconds: number;
+  searches: number;
+  cost_usd: number;
+  kept: number;
+  candidates: number;
+  dropped: { name: string; why: string }[];
+  notes: string | null;
 }
 export interface SearchLink { label: string; url: string }
 export interface CompanyGroup {
@@ -36,6 +57,7 @@ export interface CompanyGroup {
   job: { id: string; title: string } | null;
   links: SearchLink[];
   recruiters: Recruiter[];
+  research: ResearchSummary | null;
 }
 export interface Preset {
   id: number;
@@ -44,20 +66,28 @@ export interface Preset {
   channel: Channel;
   is_default: number;
 }
-export interface RunResult { company: string; found: number; kept: number; drafted?: number; notes: string[]; links: SearchLink[] }
+export interface RunResult {
+  company: string; found: number; kept: number; drafted?: number; notes: string[]; links: SearchLink[];
+  research?: { status: string; kept: number; searches: number; cost_usd: number; seconds: number; reused?: boolean } | null;
+}
 export interface RunState {
   active: boolean;
   companies?: string[];
   done?: number;
   total?: number;
   current?: string | null;
+  researching?: string[];
   results?: RunResult[];
   started?: number;
   finished?: number;
 }
-export interface OutreachSettings { daily_cap: number; per_company: number; sources: Record<"hunter" | "brave", boolean> }
+export interface OutreachSettings {
+  daily_cap: number; per_company: number; research_budget: number; research: boolean;
+  sources: Record<"hunter" | "brave", boolean>;
+}
 export interface OutreachView {
   groups: CompanyGroup[];
+  research: { companies: number; usd: number; avg_seconds: number };
   presets: Preset[];
   settings: OutreachSettings;
   today: { sent: number; cap: number };
@@ -107,7 +137,10 @@ function useOutreachMutation<V, R = unknown>(fn: (v: V) => Promise<R>) {
 }
 
 export const useStartOutreach = () =>
-  useOutreachMutation((v: { companies: string[]; preset_id: number | null }) => post<RunState>("/api/outreach/start", v));
+  useOutreachMutation((v: { companies: string[]; preset_id?: number | null; refresh?: boolean }) => post<RunState>("/api/outreach/start", v));
+export const useDraftMany = () =>
+  useOutreachMutation((v: { contact_ids: number[]; preset_id: number }) =>
+    post<{ drafted: number[]; skipped: { id: number; why: string }[] }>("/api/outreach/draft", v));
 export const useAddRecruiter = () =>
   useOutreachMutation((v: { company: string; name: string; title: string; linkedin_url: string | null; preset_id: number | null }) =>
     post<OutreachMessage>("/api/outreach/recruiters", v));
@@ -125,7 +158,7 @@ export const useSavePreset = () =>
     v.id ? put<Preset>(`/api/outreach/presets/${v.id}`, v) : post<Preset>("/api/outreach/presets", v));
 export const useDeletePreset = () => useOutreachMutation((id: number) => del(`/api/outreach/presets/${id}`));
 export const useOutreachSettings = () =>
-  useOutreachMutation((v: { daily_cap?: number; per_company?: number }) => put<OutreachSettings>("/api/outreach/settings", v));
+  useOutreachMutation((v: { daily_cap?: number; per_company?: number; research_budget?: number }) => put<OutreachSettings>("/api/outreach/settings", v));
 export const useSourceKey = () =>
   useOutreachMutation((v: { name: "hunter" | "brave"; key: string }) => put<OutreachSettings>(`/api/outreach/keys/${v.name}`, { key: v.key }));
 

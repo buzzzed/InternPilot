@@ -236,12 +236,21 @@ def test_outreach_end_to_end(oc):
     assert r.status_code == 200, r.text
     run = _wait(client)
     acme = next(x for x in run["results"] if x["company"] == "Acme")
-    assert acme["found"] == 5 and acme["kept"] == 3 and acme["drafted"] == 2  # per-company limit of 2
+    assert acme["found"] == 5 and acme["kept"] == 3 and acme["drafted"] == 0  # finding never drafts by itself
 
     view = client.get("/api/outreach").json()
     g = {x["company"]: x for x in view["groups"]}
     names = [r["name"] for r in g["Acme"]["recruiters"]]
     assert names == ["Jane Doe", "Sam Lee", "Ana Cruz"]  # ranked; sales recruiter and engineer dropped
+    assert all(r["message"] is None for r in g["Acme"]["recruiters"])
+
+    # You pick the recruiters and the preset; one message each.
+    picked = [g["Acme"]["recruiters"][0]["id"], g["Acme"]["recruiters"][1]["id"], g["Globex"]["recruiters"][0]["id"]]
+    r = client.post("/api/outreach/draft", json={"contact_ids": picked, "preset_id": view["presets"][0]["id"]})
+    assert r.status_code == 200 and len(r.json()["drafted"]) == 3 and r.json()["skipped"] == []
+    assert client.post("/api/outreach/draft", json={"contact_ids": picked, "preset_id": 999}).status_code == 404
+    view = client.get("/api/outreach").json()
+    g = {x["company"]: x for x in view["groups"]}
     jane, sam, ana = g["Acme"]["recruiters"]
     assert jane["message"]["status"] == "draft" and sam["message"] and ana["message"] is None
     assert g["Acme"]["applied"] and g["Globex"]["recruiters"][0]["linkedin_url"] is None
@@ -324,7 +333,7 @@ def test_manual_recruiters_presets_and_keys(oc):
     assert client.post("/api/outreach/start", json={"companies": ["Acme"], "preset_id": 9999}).status_code == 404
 
 
-def test_without_a_source_the_run_offers_linkedin_searches(settings):
+def test_without_research_the_run_says_what_it_needs(settings):
     c = build(settings, llm=FakeLLM(), sources=[])
     j = Job(source="t", external_id="z", company="Acme", title="FPGA Intern", apply_url="https://x/z")
     c.db.save_job(j)
@@ -332,7 +341,7 @@ def test_without_a_source_the_run_offers_linkedin_searches(settings):
     client = dashboard_client(c, outreach_keys=lambda n: None)
     client.post("/api/outreach/start", json={"companies": ["Acme"]})
     res = _wait(client)["results"][0]
-    assert res["found"] == 0 and "No recruiter source is connected" in res["notes"][-1]
+    assert res["found"] == 0 and "needs the Anthropic API key" in res["notes"][-1]
     assert [x["label"] for x in res["links"]] == ["University recruiters", "Hardware recruiters", "Technical recruiters"]
     c.db.close()
 

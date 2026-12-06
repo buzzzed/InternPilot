@@ -69,6 +69,11 @@ def style_problem(text: str, channel: str, max_chars: int) -> str | None:
     return None
 
 
+FOCUS = {"university": "recruits interns and new grads (university or campus recruiting)",
+         "technical": "recruits for technical and engineering roles", "hardware": "recruits for hardware roles",
+         "software": "recruits for software roles", "general": "recruits across the company"}
+
+
 class Writer:
     def __init__(self, profile: ProfileAgent, llm: Any = None, db: Any = None):
         self.pa = profile
@@ -77,7 +82,7 @@ class Writer:
 
     # ------------------------------------------------------------------ prompt
     def prompt(self, *, recruiter: str, title: str, company: str, job: Job | None, applied: bool, guidance: str,
-               channel: str, variation: int = 0, feedback: str = "") -> str:
+               channel: str, variation: int = 0, feedback: str = "", focus: str = "") -> str:
         ch = CHANNELS[channel]
         role = job.title if job else "internships"
         query = f"{role} {company} {guidance}"
@@ -90,6 +95,7 @@ class Writer:
             f"Recruiter: {recruiter} (first name {first_name(recruiter)})\n"
             f"{wrap_untrusted(rtitle, 'recruiter_title')}\n"
             f"Company: {company}\n"
+            + (f"What their public profile says they do: {FOCUS[focus]}\n" if focus in FOCUS else "") +
             f"Internship: {role}\n"
             f"Already applied: {'yes, the candidate has submitted an application for this internship' if applied else 'no, the candidate has not applied yet; never say they applied'}\n"
             + (f"{wrap_untrusted(posting)}\n" if posting else "") +
@@ -100,6 +106,8 @@ class Writer:
             "Contractions are fine. Start with 'Hi <first name>,'.\n"
             "- Say who the candidate is in a few words (school and major from the facts), then one concrete, relevant "
             "thing they actually built or did, chosen for this internship. One thing, not a list.\n"
+            "- If it helps, say in a few words why you're writing to this person (for example, that they recruit "
+            "interns), using only their title and focus above. Nothing else about them.\n"
             "- End with one light, easy ask that fits the guidance. No pressure, no request for a referral unless the "
             "guidance asks for one.\n"
             "- Use only facts from the <candidate> block. Never invent experience, numbers, dates, courses, mutual "
@@ -149,14 +157,14 @@ class Writer:
 
     # ------------------------------------------------------------------ drafting
     def draft(self, *, recruiter: str, title: str, company: str, job: Job | None, applied: bool, guidance: str,
-              channel: str, variation: int = 0) -> Draft:
+              channel: str, variation: int = 0, focus: str = "") -> Draft:
         note = ""
         if self.llm is not None:
             feedback = ""
             for attempt in range(2):
                 p = self.prompt(recruiter=recruiter, title=title, company=company, job=job, applied=applied,
                                 guidance=guidance, channel=channel, variation=variation + attempt * 7,
-                                feedback=feedback)
+                                feedback=feedback, focus=focus)
                 try:
                     out = self.llm.text("outreach", p, max_tokens=1500)
                 except LLMUnavailable as e:

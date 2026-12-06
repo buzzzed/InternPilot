@@ -185,6 +185,9 @@ outreach_contacts = Table(
     Column("source", Text, nullable=False), Column("source_url", Text),
     Column("relevance", Integer, server_default=text("0")), Column("reason", Text),
     Column("found_at", Text), Column("dismissed", Integer, server_default=text("0")),
+    # 0009_recruiter_research: what web research verified (evidence and checks are JSON lists)
+    Column("confidence", Text), Column("headline", Text), Column("location", Text), Column("focus", Text),
+    Column("evidence", Text), Column("checks", Text), Column("doubts", Text), Column("verified_at", Text),
     **_AUTO,
 )
 Index("ix_outreach_contacts_company", outreach_contacts.c.company_key)
@@ -201,6 +204,19 @@ outreach_messages = Table(
     **_AUTO,
 )
 Index("ix_outreach_messages_status", outreach_messages.c.status, outreach_messages.c.sent_at)
+
+# 0009_recruiter_research: one row per company researched (time, searches, tokens, cost, what was kept or dropped).
+outreach_research = Table(
+    "outreach_research", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("company", Text, nullable=False), Column("company_key", Text, nullable=False),
+    Column("started_at", Text, nullable=False), Column("seconds", Float),
+    Column("searches", Integer), Column("input_tokens", Integer), Column("output_tokens", Integer),
+    Column("cost_usd", Float), Column("model", Text), Column("candidates", Integer), Column("kept", Integer),
+    Column("dropped", Text), Column("queries", Text), Column("notes", Text), Column("status", Text, nullable=False),
+    **_AUTO,
+)
+Index("ix_outreach_research_company", outreach_research.c.company_key, outreach_research.c.started_at)
 
 # 0008_mail: employer emails read (read-only) from the user's Outlook mailbox. Only messages that plausibly concern an
 # application are kept, with a short snippet rather than the whole body; codes are shown to the user, never typed.

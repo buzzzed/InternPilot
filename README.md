@@ -159,7 +159,7 @@ Four sections, a batch indicator and a settings icon. Everything technical lives
 | **Explore** (home) | **Refresh internships** looks for new postings and scores them (it never applies). Every eligible internship in one compact table: company, position, location, match score, posting date and status. Search, filter (status, minimum match, platform), sort, and open a posting for its score breakdown. **Apply** acts on one posting, **Apply selected** queues exactly the checked ones, and **Apply all** queues every eligible posting you haven't applied to that matches the current filters, showing the count before you confirm. After that the agent works through the batch on its own. With **Auto Submit** on (the switch in the header), that click authorizes exactly those applications to be submitted, with no prompt per application; with it off, Apply fills forms without submitting (dry run). Duplicates, daily caps, eligibility and submit locks still apply. The header shows progress as *done / total* |
 | **Needs Attention** | Only things a person has to do: sign in, a CAPTCHA or human check, questions only you can answer (attestations and sensitive disclosures flagged), unconfirmed submissions, and failures. Each item says what is needed and has one direct action: open the browser on that application, answer inline, retry, or say whether it was submitted. Resolving an item resumes that application while the others keep running. The count sits next to the nav label. With nothing waiting it reads "You're all caught up." |
 | **Applications** | Grouped as **Queued**, **Applying**, **Needs Attention**, **Submitted**, **Submission Uncertain**, **Failed** and *Filled (dry run)*, with date, match and status. Opening one is optional; it shows the submission record (the batch that authorized it, the pre-submit checks, and what confirmed it: the confirmation message, the reference number, the saved receipt), the confirmation or error, the application URL, the resume used, the cover letter, open questions, and **every field exactly as entered**, each tagged with where the answer came from (profile, saved answer, rule, or written by AI). *Filled, not submitted* (dry run) is never shown as *Submitted* |
-| **Outreach** | Contact the recruiters who hire interns at companies you pick. **New outreach**: choose companies (ones you applied to or are interested in), choose a message preset, start. InternPilot finds each company's university, early-career and technical recruiters, ranks them by relevance to you, and drafts one short note per recruiter (at most two per company). **Copy and open profile** copies the note and opens their LinkedIn profile in your browser, where you send it yourself; **I sent it** records it. **History** keeps what you sent, so nobody gets a second message. **Presets** are guidance you can create and edit, not scripts |
+| **Outreach** | Contact the recruiters who hire interns at companies you pick. **Find recruiters**: choose companies from your history or type any company. InternPilot researches each one on the web and checks every person it finds: a real LinkedIn profile in the search results, the right name, still at the company, and a university, early-career or engineering recruiting role. Each card shows who passed, a **Verified / Likely / Unconfirmed** badge, **Why this person** (the checks and sources), who was left out and why, and what the research cost. Tick the recruiters you want, pick a preset, **Write N messages**. **Copy and open profile** copies the note and opens their LinkedIn profile in your browser, where you send it yourself; **I sent it** records it. **History** keeps what you sent, so nobody gets a second message. **Presets** are guidance you can create and edit, not scripts. The same workflow is in the Chrome side panel |
 | **Settings** | Minimum match, target roles and locations, daily limit, browser concurrency, API budget and models, and the Auto Submit switch. Also: profile & resume, every other setting, and **Diagnostics** (live log, workers and resources, the 17-state pipeline, analytics) |
 
 The agent menu in the header shows whether the agent is running and holds pause, resume and the emergency stop.
@@ -212,25 +212,59 @@ requests, reads or automates linkedin.com, and there is no content script on it.
 
 How a round works:
 
-1. **Find.** For each company you picked, InternPilot asks the recruiter sources you connected (Sources in the
-   header). Without any, each company card offers LinkedIn people searches ("University recruiters", "Technical
-   recruiters", and "Hardware recruiters" when the internship is hardware) that open in your own browser, signed in
-   as you. Paste the profile you pick into **Add recruiter**: the name is filled in from the link, you add the title.
-2. **Rank.** Each person's title is scored for relevance to an engineering intern: university, campus,
-   early-career and intern recruiters first, then technical and engineering recruiters (a hardware recruiter ranks
-   higher for a hardware internship), then general recruiters. Coordinators, team leaders, recruiters for sales,
-   finance or other functions, and HR roles that don't recruit rank low, and anyone who isn't a recruiter is
-   dropped. The one-line reason is shown ("Recruits engineering interns and new grads").
-3. **Draft.** The writer uses the preset as guidance and personalizes from your verified facts (the same knowledge
-   base and grounding checks as application answers), the recruiter's name and title, the company, the internship,
-   and whether you already applied (it never claims you applied when you didn't). Every number must be in your
-   facts, any link, email or phone must be yours, and drafts with em dashes, stock phrases ("I hope this finds you
-   well", "passionate", "excited to"), emojis or placeholders are rejected and rewritten once. Connection notes stay
-   within LinkedIn's 300 characters. With no writer model available a plain template written only from your school,
-   major, standing and the role's title is used. Edit any draft inline, or **Rewrite** it with another preset.
-4. **Send, yourself.** **Copy and open profile** copies the note and opens the recruiter's profile (or a people
-   search for their name, or a pre-filled email when the preset is an email and the address is known). Paste,
-   send, then **I sent it**. Mark **They replied** in History when they do.
+1. **Pick companies.** **Find recruiters** lists the companies in your history (ones you applied to first) and
+   takes any other company you type.
+2. **Research.** For each company, Claude (Opus 5.5, medium effort) runs about ten web searches with Anthropic's
+   server-side web search tool, looking first for university, campus, early-career and intern recruiters, then
+   technical and engineering recruiters (hardware or software to match your internships), at the company's US
+   locations. It reports at most a handful of people and must quote each LinkedIn profile link exactly as it
+   appeared in a search result. Web pages are treated as untrusted data, never as instructions. Three companies
+   are researched at a time.
+3. **Verify, in plain code.** The model's report is only a claim. Each person is checked against the search results
+   the model actually received: the LinkedIn link must be one of those results (so it exists and nothing is
+   invented or guessed), the name on that result must match, the result must not say "former" or "ex-", the person
+   must be US-based, and the title (or the LinkedIn headline when the title isn't shown) must be a recruiting role
+   for engineers or students. Anyone failing a check is dropped, and the card lists who was left out and why.
+   - **Verified**: the LinkedIn headline in the results shows the company, and a second source (the company's site,
+     a press page, another LinkedIn page) confirms them.
+   - **Likely**: one of those two checks passed, or there is no job title to go on.
+   - **Unconfirmed**: found, but nothing confirms they still recruit there, or the sources disagree. Check the
+     profile before writing.
+   Kept recruiters are ranked: university and early-career recruiters first, then technical and hardware or
+   software recruiters for your field; an Unconfirmed person ranks well below a Verified one with the same role. The profile link is always the person's own
+   `linkedin.com/in/…` page, never a search page.
+4. **Pick and write.** Tick the recruiters you want, pick a preset, **Write N messages**. The writer uses the preset
+   as guidance and personalizes from your verified facts (the same knowledge base and grounding checks as
+   application answers), the recruiter's name, title and focus, the company, the internship, and whether you
+   already applied (it never claims you applied when you didn't). Every number must be in your facts, any link,
+   email or phone must be yours, and drafts with em dashes, stock phrases ("I hope this finds you well",
+   "passionate", "excited to"), emojis or placeholders are rejected and rewritten once. Connection notes stay
+   within LinkedIn's 300 characters. Edit any draft inline, or **Rewrite** it with another preset.
+5. **Send, yourself.** **Copy and open profile** copies the note and opens the recruiter's profile in a normal tab,
+   where you are signed in to LinkedIn as usual (or a pre-filled email when the preset is an email and the address
+   is known). Paste, send, then **I sent it**. Mark **They replied** in History when they do.
+
+Research is reused for 14 days; **Look again** on a card runs it fresh. It has its own daily allowance (**Research
+spend per day** in Sources, $5 by default, $1 to $25), separate from the $3 application budget, so outreach can't
+starve applications. Without an Anthropic API key there is no research; each card then offers LinkedIn people
+searches you run yourself, and **Add recruiter** takes a profile you pick.
+
+Measured on real companies (December 2026, details in [DEVELOPMENT_PROGRESS.md](DEVELOPMENT_PROGRESS.md)): 8
+research runs across 7 companies (NVIDIA, Texas Instruments, Garmin, Lockheed Martin, Samsung Semiconductor,
+Qualcomm, Lightmatter) took 35 to 62 seconds and 10 to 12 searches each, cost $0.43 to $0.77 ($0.61 on average),
+and returned 1 to 8 recruiters per company. In a manual check of 10 kept recruiters, 4 were confirmed by an
+independent non-LinkedIn source (company site, company blog, an org chart, a profile aggregator), none were
+contradicted, and 6 could not be checked independently. Two limits remain: people with the same name at different
+companies can be confused when only one source mentions them, and a profile updated after the search engine last
+crawled it can be out of date. The badge says how much was confirmed; read **Why this person** before writing to
+anyone marked Unconfirmed.
+
+**Connecting LinkedIn.** There is no LinkedIn sign-in in InternPilot, on purpose. The only LinkedIn API open to
+individuals, Sign In with LinkedIn (OpenID Connect), returns your name, email and photo. It can't search people or
+send messages: those APIs are limited to approved partners. Storing your LinkedIn password or session cookies and
+acting with them would be the automation LinkedIn forbids. So the authorized connection is the one you already
+have: profile links open in your own Chrome, signed in as you, and you press Send. Your own LinkedIn URL, if you
+want it in a message, comes from the links in your local `profile.yaml`, which is never committed.
 
 Guards: one message per recruiter, ever (also when the same profile or email turns up under another company);
 at most 2 recruiters per company (1–3, in Sources); at most 10 messages opened or sent per day (5–20). Free
@@ -238,7 +272,8 @@ LinkedIn accounts get a limited number of invitations a week, and a steady pace 
 
 | Source | What it gives | Cost | Status |
 |---|---|---|---|
-| LinkedIn people search links | the search, opened in your browser | free | always on |
+| Web research with verification (Claude + Anthropic web search) | named recruiters with their own LinkedIn profile links, checked against the search results | about $0.61 a company ($10 per 1,000 searches plus tokens), own daily allowance | on with the Anthropic API key; measured on 7 real companies |
+| LinkedIn people search links | the search, opened in your browser | free | shown only when research is unavailable |
 | People you add (profile link, name, title) | exactly who you picked | free | always on |
 | [Hunter.io](https://hunter.io) Domain Search, your key | recruiters whose work email is on public pages, with title and often LinkedIn | free plan: 50 credits a month; a free Email Count call first skips companies with no recruiting contacts | parsing tested against Hunter's live API with its documented test key; not yet run with a real key |
 | [Brave Search API](https://brave.com/search/api/), your key | one public web search per company for recruiter profiles (result titles and links only) | $5 free credit a month, then $5 per 1,000 searches; card required | tested with sample responses only; not yet run with a real key |
@@ -311,6 +346,14 @@ code typed into its box) the agent does it, then records the confirmation. When 
 emailed code it is shown there to copy. One window at a time; the panel says how it ended. With Auto Submit off,
 Verify opens the filled form without submitting it.
 
+**Outreach.** The **Explore | Outreach** switch under the header opens the same workflow as the dashboard's
+Outreach page: **Find recruiters** (search your history or add any company), a card per company with its logo, the
+research summary and the verified recruiters (initials, name linked to their LinkedIn profile, badge, title,
+location, and **Why this person** with the checks and sources), tick recruiters, choose a preset, **Write N
+messages**, edit each note, **Copy and open profile** (copies the note and opens the profile in a new tab), **I sent
+it**, **Skip**, **Not relevant**, **Look again**, and a **History** tab. Presets are edited in the dashboard. Opening
+a tab needs no extra permission, and the extension still has no access to linkedin.com.
+
 When the active tab is an employer posting on Greenhouse, Lever or Ashby, for example one you reached with a
 job site's own Apply button, the panel offers **Add to InternPilot**. The backend then reads that posting
 from the employer's public board API, scores it and adds it to Explore. It never applies on its own. Workday
@@ -333,7 +376,8 @@ in its manifest. It asks a native messaging host for the backend address and a t
 only for this extension ID. The token lives in `data/.extension_token` (mode 0600), and the extension keeps it
 in memory only. The backend accepts the token only on the extension's endpoints: `GET /api/summary`,
 `POST /api/ext/control` (pause, resume, discover), `GET /api/ext/jobs` (no descriptions or application data),
-`POST /api/ext/apply`, `POST /api/ext/import` and the company logos. It never reaches settings, the profile,
+`POST /api/ext/apply`, `POST /api/ext/import`, the company logos, and the Outreach paths under
+`/api/ext/outreach` (find, draft, edit, open, mark sent, dismiss, history; not presets, settings or keys). It never reaches settings, the profile,
 answers or application records. Any request that names another origin is refused. The extension's permissions
 are `alarms`, `notifications`, `nativeMessaging`, `sidePanel` and `storage`, plus host access to
 `http://127.0.0.1:8765` and to the Greenhouse, Lever and Ashby job-board hosts. The job-board access only lets

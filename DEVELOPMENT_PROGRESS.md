@@ -28,6 +28,7 @@ This file lets any session resume the architectural migration accurately. Update
 | Frontend redesign | done | `redesign` tag (CI run 47470683635, all 4 jobs green) |
 | Audit, repair, Chrome extension, launchd service | done | `extension` tag (CI run 47481446413, all 4 jobs green) |
 | Outreach | built; written drafts untested live (Anthropic credit ran out), template path tested on real data | `02f705c` (CI run 47684656995, all 4 jobs green) |
+| Recruiter discovery and side panel Outreach | researched and verified on 7 real companies; drafts written live; nothing sent | RR_COMMIT |
 | Application obstacles | simulated portals; not yet tried on a real portal | RESULT_COMMIT |
 | Auto Submit | simulated portals; first real submission confirmed on Greenhouse (guided window) | `ccdb4f3` (CI run 47608602511, all 4 jobs green) |
 
@@ -1393,7 +1394,112 @@ Needs Attention and the extension. Built on af59af6.
 - FULL_SUITE_2
 - Real mailbox: REAL_MAILBOX
 
+## Recruiter discovery and the side panel Outreach section (2026-12-06)
+
+Spec: when a company is selected, find its actual recruiters independently (university, campus, early-career,
+technical and internship recruiters first, for a Computer Engineering student seeking software and hardware
+internships), verify name, profile link, current employer and title, specialization and region, never invent or
+include former employees, flag uncertainty, rank by relevance, and return direct LinkedIn profile links rather than
+a search page. Three verified recruiters beat twenty random ones. Connect LinkedIn by an authorized method only.
+Same workflow in the Chrome side panel. CI for f790c9c (the presets one-liner) was green: run 47688831681, all 4
+jobs.
+
+### Options investigated
+- **LinkedIn APIs:** unchanged since the Outreach section above. Sign In with LinkedIn (OpenID Connect) is the only
+  product open to an individual, and it returns name, email and photo; people search and messaging are partner-only.
+  A "connect LinkedIn" button would add an OAuth app, a token to protect and nothing usable, so there is none. The
+  authorized connection is the user's own signed-in browser, which profile links open in.
+- **Anthropic web search tool** (`web_search_20260209`, dynamic filtering, $10 per 1,000 searches plus tokens): real
+  search results with URLs and titles the code can check, server-side, and on the key the project already has.
+  Chosen.
+- **Brave Search / Hunter (user's own keys):** kept as optional extra sources; still not run with real keys.
+- **Fetching LinkedIn profiles to verify them:** forbidden (automation of linkedin.com). Verification uses only what
+  search engines show about a profile: its URL and result title ("Name - Title - Company").
+
+### Chosen design
+The model researches; plain code decides. `outreach/research.py` gives Claude Opus 5.5 (medium effort) the web
+search tool (at most 12 searches, US user location) and one strict client tool, `report_recruiters`, for at most a
+handful of people with the profile link copied from a result, title, location, focus, evidence links, why they are
+current, and doubts. `verify()` then checks each person against the search results the model actually received and
+drops anyone whose link never appeared, whose name doesn't match that result, who is marked former, who is outside
+the US, or whose title or headline is not a recruiting role for engineers or students. Confidence is Verified
+(headline shows the company and a second source confirms), Likely (one of the two, or no title) or Unconfirmed
+(nothing confirms, or sources conflict, e.g. a headline "Software Engineer @ Texas Instruments"). The model never
+chooses the badge.
+
+### What changed
+- `outreach/research.py` (new): the research loop (handles `pause_turn`, one nudge if it ends without a report),
+  `verify()`, name matching, result-title parsing, title cleaning (commentary such as "exact title not shown" is
+  removed, so an untitled person scores by focus and is capped at Likely), cost and time accounting.
+- `llm.py`: `tool_turn()` for server-tool requests, cost including searches; `recruiter_research` has its own daily
+  allowance (`research_budget`, default $5, 1 to 25) excluded from the shared $3 budget.
+- Migration `0009_recruiter_research`: confidence, headline, location, focus, evidence, checks, doubts and
+  verified_at on contacts; table `outreach_research` (one row per run: time, searches, tokens, cost, kept, dropped
+  with reasons, queries, notes).
+- `outreach/service.py`: three companies researched in parallel; research reused for 14 days (**Look again**
+  refreshes; a reused run reports what it reused at $0); Find no longer drafts on its own: the user ticks recruiters
+  and **Write N messages** (`/api/outreach/draft`, at most 25, nobody already contacted). The writer gets the
+  recruiter's focus ("recruits interns and new grads").
+- `rank.py`: "Hiring interns / new college grads" headlines count as recruiting (a TI university recruiter was being
+  dropped).
+- Web Outreach page: Find recruiters drawer (history plus any typed company), research line per card, badges,
+  **Why this person** (checks, research note, evidence links), "N left out" with reasons, selection bar with preset
+  and **Write N messages**, Research spend per day in Sources.
+- Extension: **Explore | Outreach** switch; `src/outreach.ts` (its own module, so the Explore code is untouched) and
+  `outreachLogic.ts`; endpoints `/api/ext/outreach*` opened to the extension token (find, draft, edit, open, mark,
+  dismiss, history; not presets, settings or keys). No new permission: `chrome.tabs.create` needs none.
+
+### Measured (real companies, copy of the real database, 2026-12-06)
+| Company | Time | Searches | Input / output tokens | Cost | Kept / reported | Dropped by verification |
+|---|---|---|---|---|---|---|
+| Lightmatter | 34.9 s | 10 | 105,863 / 2,364 | $0.57 | 1 / 1 | |
+| Samsung Semiconductor | 49.8 s | 12 | 123,514 / 4,190 | $0.70 | 5 / 6 | 1 |
+| Texas Instruments | 62.2 s | 11 | 145,164 / 3,740 | $0.77 | 4 / 4 | |
+| NVIDIA | 55.3 s | 10 | 86,902 / 3,887 | $0.53 | 8 / 8 | |
+| Garmin | 43.4 s | 11 | 61,945 / 3,396 | $0.43 | 7 / 7 | |
+| Lockheed Martin | 56.5 s | 11 | 119,026 / 4,076 | $0.67 | 6 / 7 | 1 |
+| Samsung Semiconductor (after the title fix) | 53.0 s | 11 | 65,091 / 3,398 | $0.44 | 5 / 5 | |
+| Qualcomm | 52.6 s | 12 | 137,775 / 3,235 | $0.74 | 2 / 3 | 1 |
+
+- The first six ran together, three at a time: 118.8 s wall for all six. Average per company over the eight runs:
+  $0.61 and 51 s. Input tokens (search results) are about two thirds of the cost.
+- The model itself left out people it found to be former or moved (for example one recruiter now at another AI
+  company), and said so in the card notes.
+- Manual check of a sample of 10 kept recruiters, using independent web searches: 4 confirmed by a non-LinkedIn
+  source (Lightmatter's own event page, NVIDIA's blog, an org chart site, a profile aggregator), 0 contradicted, 6
+  could not be checked (not indexed outside LinkedIn, or the search tool declined name lookups). One search turned
+  up a different person with the same name at another company: same-name confusion is a real risk when only one
+  source mentions someone, which is why one source caps a person at Likely.
+- Confidence differs between runs of the same company (the model's searches vary); contacts accumulate across runs
+  and the newest verification wins.
+- Bugs found by the real runs (all fixed, with tests): titles carrying commentary inflated scores; a "Software
+  Engineer @ TI" headline didn't register as a conflict; a university recruiter whose headline said "Hiring Interns
+  and New College graduates" was dropped.
+- Side panel, clicked through in the browser pane against a scratch copy of the database with a stubbed `chrome`
+  API: tab switch, Find recruiters (history list with logos, search, **Add** for a typed company, the request
+  body checked), Why this person, select two, preset, **Write 2 messages** (two real drafts, student voice, "interested"
+  because there is no Garmin application on record), **Copy and open profile** (opens
+  `https://www.linkedin.com/in/<handle>`, never a search), **I sent it**, **Skip**, **Not relevant**, **Look again**
+  (sends `refresh: true`), History. Fixed along the way: the Explore-only "Needs you" strip covering half of
+  Outreach, list jumping to the top on every update, the status note scrolling out of view, a monospace textarea.
+- Tests: `tests/test_recruiter_research.py` 8 (verification keep/drop cases, a small company's head of talent, paused
+  turns and cost, nudge and unavailable, the full API flow, the separate allowance, the extension-token workflow and
+  the paths it must not open); `test_outreach.py` 14 + 1 opt-in; web `outreach.test.tsx` 6; extension 18 (5 new).
+- FULL_SUITE_RR
+
+### Limitations
+- Verification can only be as current as the search engine's copy of a profile; someone who left last week can
+  still look current. Unconfirmed is shown, not hidden, so the user decides.
+- About $0.61 and a minute per company; the allowance stops research for the day when reached.
+- Results vary between runs; **Look again** can find different people.
+- Sending stays manual: copy, open profile, paste, send, **I sent it**. InternPilot cannot see delivery or replies.
+
 ## Decisions (ADR log)
+- **ADR-035 The model researches, code verifies.** Recruiter research uses Claude with web search, but a person is
+  kept only if plain code finds their LinkedIn link among the search results the model received, with a matching
+  name, no "former", a US location and a recruiting title. The badge comes from the checks, not the model. Fewer,
+  checked people over more, guessed ones; no LinkedIn sign-in, because the only API open to individuals gives
+  identity and nothing to search or message with.
 - **ADR-034 A human check is parked, never bypassed.** The agent fills the form, then stops with nothing sent and
   hands the application to the person. It does not retry an unresolved check, and remembers for 24 h a site that
   answered Submit with a CAPTCHA so it stops provoking it. In the guided window the person does only the check;
@@ -1524,9 +1630,10 @@ agent; CAPTCHAs and emailed codes park the filled application, and Verify in the
 jobs failed earlier by the "no form" misclassification (Etched ×2, illumio, contoro) can be requeued. Not yet
 tried on a real portal.
 
-**Resume point (2026-12-06, Outreach):** Outreach is built and tested with mocks, Hunter's live test key and the
-template path on real data. To finish validating: top up the Anthropic credit and run one real round to check the
-model-written drafts; optionally add a Hunter key (free) in Outreach → Sources and run one company.
+**Resume point (2026-12-06, Outreach):** Recruiter research with verification works on real companies (about
+$0.61 and a minute each) and is in the dashboard and the side panel. The service needs a restart to apply
+migration 0009 and load the new code. No message has been sent to anyone; the user sends each one from their own
+browser.
 
 **Resume point (2026-12-06, Auto Submit):** Auto Submit is built, proven on the simulated portals, and has made
 one confirmed real submission (Greenhouse). An Ashby posting paused on an image CAPTCHA and waits in Needs

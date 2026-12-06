@@ -107,6 +107,7 @@ class LLMConfig(BaseModel):
     scoring_effort: str = "low"
     writing_effort: str = "medium"
     daily_budget_usd: float = 3.0
+    web_search_per_k: float = 10.0        # USD per 1,000 Claude web searches (recruiter research), on top of tokens
     input_per_mtok: float = 4.0
     output_per_mtok: float = 20.0
 
