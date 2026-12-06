@@ -27,7 +27,7 @@ This file lets any session resume the architectural migration accurately. Update
 | 7. Final validation and docs | done | `phase7` tag (CI run 47455465212, all 4 jobs green) |
 | Frontend redesign | done | `redesign` tag (CI run 47470683635, all 4 jobs green) |
 | Audit, repair, Chrome extension, launchd service | done | `extension` tag (CI run 47481446413, all 4 jobs green) |
-| Auto Submit | built and tested on simulated portals; one real submission pending the user | `ccdb4f3` (CI run 47608602511, all 4 jobs green) |
+| Auto Submit | built and tested on simulated portals; first real attempt hit a CAPTCHA and paused (nothing sent) | `ccdb4f3` (CI run 47608602511, all 4 jobs green) |
 
 ## Phase 0 audit (2026-12-04)
 
@@ -1083,6 +1083,18 @@ All against the simulated portals (`tests/test_auto_submit.py`, `tests/test_dash
   xvfb), PostgreSQL tests and the Docker image all green.
 - The service was restarted on the new code: the database migrated to 0006, there are 0 authorizations, and the
   local `config.yaml` still has `dry_run: true`.
+
+### First real posting (2026-12-06)
+- One real Ashby posting, authorized for that job alone with `cli apply --live` (`config.yaml` unchanged, still
+  `dry_run: true`). A fresh dry run first filled 16 fields with no open questions.
+- Live run: pre-submit checks passed (role and company found on the page, same site, authorization row present);
+  the agent clicked Submit, Ashby answered with an image CAPTCHA, and the agent stopped. Result: NEEDS_HUMAN
+  ("verification challenge after submit"), submit intent `not_submitted`, the page saved. **Nothing was submitted**
+  and no CAPTCHA was attempted. The authorization row stays, so the person can finish it from Needs Attention.
+- Dry runs of three more real postings showed answers that should not go out unreviewed, so none was submitted:
+  a Greenhouse form asking for a 6-month January start (truthful answer: No); a Lever form with 6 LLM-written essays
+  and a saved "Date" answer that is not today's date (the pre-submit check does not test date fields yet).
+- So no real application has been submitted by Auto Submit yet.
 - 13 older tests had set live mode and expected the agent's own queue to be submitted. They now authorize first,
   as an Apply click does (`conftest.live_apply`, `authorize_queue`), and a new test checks that an unauthorized
   queue is never submitted. Three test jobs had a title or employer that did not match the simulated posting at
@@ -1200,10 +1212,11 @@ All against the simulated portals (`tests/test_auto_submit.py`, `tests/test_dash
 
 
 ## Next steps
-**Resume point (2026-12-05, Auto Submit):** Auto Submit is built and proven on the simulated portals. The user's
-`config.yaml` still has `dry_run: true`; turning Auto Submit on is the user's switch. Next: the user names one real
-Greenhouse, Lever or Ashby posting, authorizes it in chat, and that one application is submitted and its evidence
-recorded here.
+**Resume point (2026-12-06, Auto Submit):** Auto Submit is built and proven on the simulated portals. The first
+real attempt (Ashby) paused on an image CAPTCHA after Submit; nothing was sent. `config.yaml` still has
+`dry_run: true`. Next: the user authorizes one more real posting in chat (a Greenhouse one filled entirely from the
+profile is the candidate), and that application is submitted and its evidence recorded here. Open gap: the
+pre-submit check does not catch a stale date answer.
 
 **Resume point (2026-12-05):** The audit, repair, Chrome extension and launchd service are done (`extension`
 tag). The user still needs to run `scripts/install.sh` and Load Unpacked `extension/dist`, then may authorize one
