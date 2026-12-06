@@ -27,7 +27,7 @@ This file lets any session resume the architectural migration accurately. Update
 | 7. Final validation and docs | done | `phase7` tag (CI run 47455465212, all 4 jobs green) |
 | Frontend redesign | done | `redesign` tag (CI run 47470683635, all 4 jobs green) |
 | Audit, repair, Chrome extension, launchd service | done | `extension` tag (CI run 47481446413, all 4 jobs green) |
-| Auto Submit | built and tested on simulated portals; first real attempt hit a CAPTCHA and paused (nothing sent) | `ccdb4f3` (CI run 47608602511, all 4 jobs green) |
+| Auto Submit | simulated portals; first real submission confirmed on Greenhouse (guided window) | `ccdb4f3` (CI run 47608602511, all 4 jobs green) |
 
 ## Phase 0 audit (2026-12-04)
 
@@ -1094,7 +1094,18 @@ All against the simulated portals (`tests/test_auto_submit.py`, `tests/test_dash
 - Dry runs of three more real postings showed answers that should not go out unreviewed, so none was submitted:
   a Greenhouse form asking for a 6-month January start (truthful answer: No); a Lever form with 6 LLM-written essays
   and a saved "Date" answer that is not today's date (the pre-submit check does not test date fields yet).
-- So no real application has been submitted by Auto Submit yet.
+- **First real submission, confirmed** (Greenhouse, a posting whose 27 answers all come from the profile, each
+  checked against the dry-run screenshot and the résumé). Two fixes came out of the run first: a single
+  "Physical Address" box now gets the whole address (`788c2f2`), and a Greenhouse emailed-code prompt that sits
+  below ~11 kB of job description is now a pause, not SUBMIT_UNCERTAIN (`171e892`; the first live click on this
+  posting had been recorded as uncertain while the form was in fact waiting for the code, intent since marked
+  `not_submitted` from that evidence).
+- The guided live run (`apply(job, submit=True, human=True)`, run from a clean export of `171e892`) re-ran a dry
+  run first and checked all 27 answers matched the verified set, then clicked Submit and waited in the open
+  window; the confirmation page appeared 36 s after the click (whether Greenhouse asked for the code this time was
+  not recorded; the agent types no codes). Result: SUBMITTED in 55 s, intent `confirmed`, evidence kinds `confirmation_message` ("Thank you
+  for applying") and `confirmation_page` (`…/jobs/<id>/confirmation`); receipt text and screenshot saved.
+- Measured: 1 real application submitted and verified; 1 paused on a CAPTCHA (nothing sent); 0 resubmissions.
 - 13 older tests had set live mode and expected the agent's own queue to be submitted. They now authorize first,
   as an Apply click does (`conftest.live_apply`, `authorize_queue`), and a new test checks that an unauthorized
   queue is never submitted. Three test jobs had a title or employer that did not match the simulated posting at
@@ -1212,11 +1223,11 @@ All against the simulated portals (`tests/test_auto_submit.py`, `tests/test_dash
 
 
 ## Next steps
-**Resume point (2026-12-06, Auto Submit):** Auto Submit is built and proven on the simulated portals. The first
-real attempt (Ashby) paused on an image CAPTCHA after Submit; nothing was sent. `config.yaml` still has
-`dry_run: true`. Next: the user authorizes one more real posting in chat (a Greenhouse one filled entirely from the
-profile is the candidate), and that application is submitted and its evidence recorded here. Open gap: the
-pre-submit check does not catch a stale date answer.
+**Resume point (2026-12-06, Auto Submit):** Auto Submit is built, proven on the simulated portals, and has made
+one confirmed real submission (Greenhouse). An Ashby posting paused on an image CAPTCHA and waits in Needs
+Attention. `config.yaml` still has `dry_run: true`. Open gaps: the pre-submit check does not catch a stale date
+answer, and `assist` passes `submit=False` while `dry_run` is on, so a guided live run needs
+`apply(job, submit=True, human=True)`.
 
 **Resume point (2026-12-05):** The audit, repair, Chrome extension and launchd service are done (`extension`
 tag). The user still needs to run `scripts/install.sh` and Load Unpacked `extension/dist`, then may authorize one
