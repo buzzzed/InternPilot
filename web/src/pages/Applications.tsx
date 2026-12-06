@@ -8,20 +8,25 @@ import { EmptyState, PageHeader, Score, Segmented, Status } from "../components/
 import { cx, Drawer, ErrorState, Loading } from "../components/ui";
 import { datetime, duration } from "../lib/format";
 
-type Filter = "all" | "submitted" | "filled" | "active" | "attention" | "failed";
-const FILTERS: Record<Filter, { label: string; statuses: string[] }> = {
-  all: { label: "All", statuses: [] },
-  submitted: { label: "Submitted", statuses: ["submitted"] },
-  filled: { label: "Filled", statuses: ["dry_run_ok"] },
-  active: { label: "In progress", statuses: ["running"] },
-  attention: { label: "Needs you", statuses: ["needs_input", "needs_human", "needs_login", "uncertain"] },
-  failed: { label: "Failed", statuses: ["failed", "expired"] },
+// Grouped by where each application stands now (the job's status), showing each job's latest attempt.
+type Filter = "all" | "queued" | "applying" | "attention" | "submitted" | "uncertain" | "failed" | "filled";
+const FILTERS: Record<Filter, { label: string; jobs: string[] }> = {
+  all: { label: "All", jobs: [] },
+  queued: { label: "Queued", jobs: ["queued_auto", "retry_scheduled"] },
+  applying: { label: "Applying", jobs: ["applying"] },
+  attention: { label: "Needs Attention", jobs: ["needs_input", "needs_human", "needs_login"] },
+  submitted: { label: "Submitted", jobs: ["submitted"] },
+  uncertain: { label: "Submission Uncertain", jobs: ["submit_uncertain"] },
+  failed: { label: "Failed", jobs: ["failed", "expired"] },
+  filled: { label: "Filled (dry run)", jobs: ["dry_run_ok"] },
 };
+const NOT_STARTED = new Set(["queued", "applying"]); // jobs here may have no attempt yet: listed from the queue
 const APP_STATUS: Record<string, string> = { running: "applying", uncertain: "submit_uncertain" };
 const COLS = "minmax(280px,3fr) 150px 112px 200px";
 
 interface Line {
   key: string;
+  jobId: string;
   appId: number | null;
   company: string;
   title: string;
@@ -36,8 +41,9 @@ function toLines(rows: AppRow[]): Line[] {
   for (const r of rows) {  // newest first: keep each job's latest attempt, count the rest
     const prev = seen.get(r.job_id);
     if (prev) { prev.attempts += 1; continue; }
-    seen.set(r.job_id, { key: `a${r.id}`, appId: r.id, company: r.company ?? "?", title: r.title ?? "?", when: r.started_at,
-      score: r.score, status: APP_STATUS[r.status] ?? r.status, attempts: 1 });
+    // Where the job stands now (a resumed job's newest attempt is still running), else the attempt's own result.
+    seen.set(r.job_id, { key: `a${r.id}`, jobId: r.job_id, appId: r.id, company: r.company ?? "?", title: r.title ?? "?", when: r.started_at,
+      score: r.score, status: r.job_status ?? APP_STATUS[r.status] ?? r.status, attempts: 1 });
   }
   return [...seen.values()];
 }
@@ -57,13 +63,44 @@ function Banner({ a }: { a: ApplicationView }) {
   if (s === "submitted") return box("bg-good/[0.1] text-good-ink", <Icon.Check />, "Submitted",
     <>{a.confirmation ? <>Confirmation: <span className="text-ink">{a.confirmation}</span> · </> : null}{datetime(a.finished_at ?? a.started_at)}</>);
   if (s === "dry_run_ok") return box("bg-[#7aa2f7]/[0.1] text-[#a3bdf5]", <Icon.Doc />, "Filled, not submitted",
-    "Every field below was entered on the real form. Submit was not clicked because dry run is on.");
+    a.error ?? "Every field below was entered on the real form. Submit was not clicked: Auto Submit was off for this application.");
   if (["needs_input", "needs_human", "needs_login"].includes(s)) return box("bg-warn/[0.1] text-warn", <Icon.Alert />, "Waiting on you",
     <>This application paused for something only you can do. <Link to="/attention" className="text-ink underline underline-offset-2">Resolve it in Needs Attention</Link>.</>);
   if (s === "uncertain") return box("bg-warn/[0.1] text-warn", <Icon.Help />, "Submission unconfirmed",
     "Submit was clicked but no confirmation appeared. It won't be resubmitted until you confirm what happened.");
   if (s === "running") return box("bg-white/[0.05] text-ink-2", <Icon.Play />, "In progress", "The agent is filling this application now.");
   return box("bg-bad/[0.1] text-bad-ink", <Icon.Alert />, s === "expired" ? "Posting closed" : "Failed", a.error ?? "No details recorded.");
+}
+
+const KIND: Record<string, string> = {
+  confirmation_message: "Confirmation message on the page", reference_number: "Reference number", confirmation_page: "Confirmation page address",
+};
+
+/** What authorized a live submit, the checks run before it, and what confirmed it (Auto Submit's record). */
+function Evidence({ a }: { a: ApplicationView }) {
+  const e = a.evidence;
+  if (!e || (!e.verification && !e.checks && !e.authorization)) return null;
+  const v = e.verification;
+  return (
+    <>
+      <H>Submission record</H>
+      <dl className="grid grid-cols-[120px_1fr] gap-x-3 gap-y-2 text-[13px]">
+        {v && <>
+          <dt className="text-ink-3">Verified by</dt>
+          <dd>{v.kinds.length ? v.kinds.map((k) => KIND[k] ?? k).join(" · ") : <span className="text-warn">Nothing confirmed it: blocked from resubmitting until you say what happened</span>}</dd>
+          {v.confirmation && <><dt className="text-ink-3">Reference</dt><dd className="num">{v.confirmation}</dd></>}
+          {v.message && <><dt className="text-ink-3">Page said</dt><dd className="break-words text-ink-2">{v.message}</dd></>}
+          {a.receipt_url && <><dt className="text-ink-3">Receipt</dt><dd><a href={a.receipt_url} target="_blank" rel="noreferrer" className="text-ink underline decoration-white/20 underline-offset-2 hover:decoration-white/60">Saved page text</a></dd></>}
+        </>}
+        {e.checks && <>
+          <dt className="text-ink-3">Pre-submit checks</dt>
+          <dd>{e.checks.passed ? "All passed: employer and role, resume, profile fields, required fields, answers, authorization, no duplicate"
+            : <ul className="space-y-0.5">{e.checks.problems.map((p) => <li key={p.kind + p.message} className="text-warn">{p.message}</li>)}</ul>}</dd>
+        </>}
+        {e.authorization && <><dt className="text-ink-3">Authorized by</dt><dd className="text-ink-2">Apply from the {e.authorization.source} · batch <span className="num">{e.authorization.batch_id}</span> · {datetime(e.authorization.authorized_at)}</dd></>}
+      </dl>
+    </>
+  );
 }
 
 function H({ children }: { children: ReactNode }) {
@@ -105,6 +142,8 @@ function Detail({ d }: { d: JobDetail }) {
         </>}
       </dl>
 
+      <Evidence a={a} />
+
       {open.length > 0 && <>
         <H>Unanswered questions</H>
         <ul className="space-y-1 text-[12.5px]">{open.map((q) => <li key={q.id} className="flex items-start gap-2 text-ink-2"><span className="mt-1.5 size-1 shrink-0 rounded-full bg-warn" />{q.question}</li>)}</ul>
@@ -133,7 +172,7 @@ function Detail({ d }: { d: JobDetail }) {
         </div>
       ) : <p className="text-[12.5px] text-ink-3">No fields were entered on this attempt.</p>}
       {entries.length > 0 && !hasSources && <p className="mt-2 text-[11.5px] text-ink-3">Where each answer came from is recorded for applications made from this version on.</p>}
-      {a.error && a.status !== "failed" && <><H>Error</H><p className="text-[12.5px] text-bad-ink">{a.error}</p></>}
+      {a.error && !["failed", "dry_run_ok"].includes(a.status) && <><H>Why it stopped</H><p className="text-[12.5px] text-bad-ink">{a.error}</p></>}
     </div>
   );
 }
@@ -180,19 +219,20 @@ export default function Applications() {
   const [filter, setFilter] = useState<Filter>("all");
   const [params, setParams] = useSearchParams();
   const openId = params.get("app") ? Number(params.get("app")) : null;
-  const apps = useApplications(FILTERS[filter].statuses, 0, 200);
-  const showQueued = filter === "all" || filter === "active";
-  const queued = useExplorer({ status: ["queued_auto", "applying"], sort: "score", desc: true, offset: 0, limit: 200 });
+  const apps = useApplications([], 0, 200, FILTERS[filter].jobs);
+  const showQueued = filter === "all" || NOT_STARTED.has(filter);
+  const queuedStatuses = filter === "all" ? ["queued_auto", "retry_scheduled", "applying"] : FILTERS[filter].jobs;
+  const queued = useExplorer({ status: queuedStatuses, sort: "score", desc: true, offset: 0, limit: 200 });
 
   const lines = useMemo(() => {
-    const out = toLines(apps.data?.items ?? []);
+    const out = NOT_STARTED.has(filter) ? [] : toLines(apps.data?.items ?? []);
     if (!showQueued) return out;
-    const have = new Set((apps.data?.items ?? []).filter((r) => r.status === "running").map((r) => r.job_id));
+    const have = new Set(out.map((l) => l.jobId));
     const q: Line[] = (queued.data?.items ?? []).filter((j) => !have.has(j.id)).map((j) => ({
-      key: `j${j.id}`, appId: null, company: j.company, title: j.title, when: null, score: j.score, status: j.status, attempts: 0,
+      key: `j${j.id}`, jobId: j.id, appId: null, company: j.company, title: j.title, when: null, score: j.score, status: j.status, attempts: 0,
     }));
     return [...q, ...out];
-  }, [apps.data, queued.data, showQueued]);
+  }, [apps.data, queued.data, showQueued, filter]);
 
   return (
     <div className="flex h-full flex-col">
@@ -200,7 +240,7 @@ export default function Applications() {
       <div className="flex shrink-0 items-center justify-between gap-3 px-8 pb-4">
         <Segmented label="Filter applications" value={filter} onChange={setFilter}
           items={(Object.keys(FILTERS) as Filter[]).map((k) => ({ value: k, label: FILTERS[k].label }))} />
-        <span className="text-[12px] text-ink-3">Filled means the form was completed but not submitted.</span>
+        <span className="text-[12px] text-ink-3">Filled means the form was completed but not submitted (dry run).</span>
       </div>
       <div role="table" aria-label="Applications" className="flex min-h-0 flex-1 flex-col">
         <div role="row" className="grid h-9 shrink-0 items-center border-b border-line px-8" style={{ gridTemplateColumns: COLS }}>

@@ -3,8 +3,10 @@
 Writes are atomic (temp file + rename), keep the previous version in data/backups/, and are validated against the
 same Pydantic models the agent loads, so the dashboard can never save something the agent would refuse.
 
-Live submissions have their own gate: turning them on needs a typed confirmation and the operating rules below.
-Turning them off is always allowed.
+Live submissions have their own gate: turning them on needs the operating rules below, plus a typed confirmation
+when done through the raw settings API. The Auto Submit switch (side panel, Explore, Settings) is that confirmation
+itself, and it only makes submissions possible: a job is submitted only if an Apply click made while it was on
+authorized it. Turning it off is always allowed and withdraws every authorization not used yet.
 """
 from __future__ import annotations
 
@@ -102,9 +104,18 @@ def live_gate(c, proposed: Settings | None) -> list[str]:  # noqa: ANN001
         problems.append("set a daily application limit between 1 and 50")
     if s.llm.daily_budget_usd <= 0:
         problems.append("set a daily API spending limit")
-    if s.matching.auto_apply_threshold < 60:
-        problems.append("the auto-apply threshold must be at least 60")
     return problems
+
+
+def set_auto_submit(c, on: bool) -> dict[str, Any]:  # noqa: ANN001
+    """The Auto Submit switch. On: live submissions for jobs you then Apply to. Off: back to dry run, and every
+    unused authorization is withdrawn, so nothing already queued is submitted."""
+    if on:
+        problems = live_gate(c, None)
+        if problems:
+            raise ConfigError(409, {"message": "Auto Submit stays off", "reasons": problems})
+        return update_config(c, {"application": {"auto_submit": True, "dry_run": False}}, confirm=LIVE_PHRASE)
+    return update_config(c, {"application": {"auto_submit": False, "dry_run": True}})
 
 
 def update_config(c, patch: dict[str, dict[str, Any]], confirm: str | None = None) -> dict[str, Any]:  # noqa: ANN001
@@ -137,6 +148,11 @@ def update_config(c, patch: dict[str, dict[str, Any]], confirm: str | None = Non
             problems.insert(0, f"type '{LIVE_PHRASE}' to confirm")
         if problems:
             raise ConfigError(409, {"message": "live submissions stay off", "reasons": problems})
+    if was_live and not will_live:
+        # Before the file is written: an application about to click Submit re-checks its authorization.
+        n = c.db.revoke_authorizations("Auto Submit turned off")
+        if n:
+            c.db.log(f"Auto Submit off: withdrew {n} unused submit authorization(s)", "dashboard", "warn")
 
     if s.config_path:
         path = Path(s.config_path)

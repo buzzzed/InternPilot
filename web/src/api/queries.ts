@@ -40,10 +40,11 @@ export const useApplication = (id: number | null) =>
 
 export const usePipeline = () => useQuery({ queryKey: ["pipeline"], queryFn: () => api<PipelineData>("/api/pipeline") });
 
-export const useApplications = (status: string[], offset: number, limit = 50) =>
+/** Application attempts. `jobStatus` groups by where each job stands now and returns each job's latest attempt. */
+export const useApplications = (status: string[], offset: number, limit = 50, jobStatus: string[] = []) =>
   useQuery({
-    queryKey: ["applications", status, offset, limit],
-    queryFn: () => api<Page<AppRow>>(`/api/applications/page?offset=${offset}&limit=${limit}${status.length ? `&status=${status.join(",")}` : ""}`),
+    queryKey: ["applications", status, offset, limit, jobStatus],
+    queryFn: () => api<Page<AppRow>>(`/api/applications/page?offset=${offset}&limit=${limit}${status.length ? `&status=${status.join(",")}` : ""}${jobStatus.length ? `&job_status=${jobStatus.join(",")}` : ""}`),
     placeholderData: keepPreviousData,
   });
 
@@ -100,6 +101,15 @@ export const useDeleteKb = () =>
   useInvalidating((qkey: string) => del<{ ok: boolean }>(`/api/kb/${encodeURIComponent(qkey)}`), [["profile"]]);
 
 // ------------------------------------------------------------------ applying
+
+export interface AutoSubmitView { auto_submit: boolean; blocked: string[]; forced_dry_run: boolean }
+
+export const useAutoSubmit = () =>
+  useQuery({ queryKey: ["auto-submit"], queryFn: () => api<AutoSubmitView>("/api/auto-submit"), refetchInterval: 15_000 });
+
+export const useSetAutoSubmit = () =>
+  useInvalidating((on: boolean) => post<AutoSubmitView>("/api/auto-submit", { on }),
+    [["auto-submit"], ["config"], ["overview"], ["apply-preview"], ["explorer"], ["batch"]]);
 
 export interface ApplyTarget {
   ids?: string[];

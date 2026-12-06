@@ -11,6 +11,7 @@ import asyncio
 import json
 import threading
 import time
+import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -66,6 +67,10 @@ class ExtApplyIn(BaseModel):
     ids: list[str] | None = Field(None, max_length=2000)
     all: bool = False
     preview: bool = False
+
+
+class AutoSubmitIn(BaseModel):
+    on: bool
 
 
 class ImportIn(BaseModel):
@@ -298,11 +303,32 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None) -> FastAPI:  # n
         raw = db.get_state("apply_batch")
         return list(json.loads(raw).get("ids", [])) if raw else []
 
+    def auto_submit_view() -> dict[str, Any]:
+        live = is_live()
+        return {"auto_submit": live, "blocked": [] if live else manage.live_gate(c, None),
+                "forced_dry_run": bool(c.settings.forced.get("dry_run"))}
+
+    @app.get("/api/auto-submit")
+    def get_auto_submit():
+        return auto_submit_view()
+
+    @app.post("/api/auto-submit")
+    def post_auto_submit(body: AutoSubmitIn, source: str = "dashboard"):
+        """The Auto Submit switch. On: an Apply click authorizes that batch to be submitted, without a prompt
+        per application. Off: dry run, and unused authorizations are withdrawn."""
+        try:
+            manage.set_auto_submit(c, body.on)
+        except manage.ConfigError as e:
+            return JSONResponse({"detail": e.detail}, status_code=e.status)
+        db.log(f"Auto Submit turned {'on' if body.on else 'off'} from the {source}", "dashboard",
+               "warn" if body.on else "info")
+        return auto_submit_view()
+
     @app.post("/api/apply")
-    def apply(body: ApplyIn):
+    def apply(body: ApplyIn, source: str = "dashboard"):
         """Queue applications. Jobs go to the same auto-apply queue as the agent's own picks, through the same
-        lifecycle rules, so dry run, the live gate, daily limits, the duplicate check and the submit-intent log all
-        still apply. Nothing is submitted from here."""
+        lifecycle rules (daily limits, the duplicate check, the submit-intent log). With Auto Submit on, the click
+        also authorizes exactly these jobs to be submitted, recorded with the batch; nothing else ever is."""
         live = is_live()
         if body.ids is not None:
             allowed = APPLY_PICKED
@@ -312,19 +338,32 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None) -> FastAPI:  # n
             ids, rest = queries.apply_candidates(db, allowed, q=body.q, status=body.status, ats=body.ats,
                                                  min_score=body.min_score)
         already = sum(1 for i in ids if (j := db.get_job(i)) and j.status == JobStatus.QUEUED_AUTO)
-        out = {"count": len(ids), "already_queued": already, "excluded": rest, "live": live,
+        out = {"count": len(ids), "already_queued": already, "excluded": rest, "live": live, "auto_submit": live,
                "mode": c.supervisor.mode, "agent_alive": _alive()}
         if body.preview:
             return out
+        batch_id = uuid.uuid4().hex[:12]
+        if live and ids:
+            # Before the jobs are queued, so a worker that picks one up already sees its authorization.
+            db.authorize(ids, batch_id, source)
+            db.log(f"Auto Submit: authorized {len(ids)} application(s) in batch {batch_id}", "dashboard", "warn",
+                   data={"batch_id": batch_id, "count": len(ids)})
+        out["batch_id"] = batch_id if ids else None
         for jid in ids:
             j = db.get_job(jid)
             if j and j.status != JobStatus.QUEUED_AUTO:
                 set_status(jid, JobStatus.QUEUED_AUTO, "dashboard: apply")
-        prev = batch_ids()
+        raw = db.get_state("apply_batch")
+        prev_rec = json.loads(raw) if raw else {}
+        prev = list(prev_rec.get("ids", []))
         prog = queries.batch_progress(db, prev)
         keep = prev if prog["active"] else []  # a finished batch is replaced; a running one grows
         merged = keep + [i for i in ids if i not in set(keep)]
-        db.set_state("apply_batch", json.dumps({"ids": merged, "started": datetime.now(timezone.utc).isoformat()}))
+        authorized = (list(prev_rec.get("authorized", [])) if keep else []) + (ids if live else [])
+        db.set_state("apply_batch", json.dumps({
+            "ids": merged, "started": prev_rec.get("started") if keep else datetime.now(timezone.utc).isoformat(),
+            "batches": (prev_rec.get("batches", []) if keep else []) + ([batch_id] if ids else []),
+            "authorized": list(dict.fromkeys(authorized))}))
         db.log(f"User queued {len(ids)} application(s)", "dashboard", data={"count": len(ids)})
         if ids:
             resume_work()
@@ -334,8 +373,9 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None) -> FastAPI:  # n
     def batch():
         raw = db.get_state("apply_batch")
         out = queries.batch_progress(db, batch_ids())
-        out.update(live=is_live(), mode=c.supervisor.mode, agent_alive=_alive(),
-                   started=json.loads(raw).get("started") if raw else None)
+        rec = json.loads(raw) if raw else {}
+        out.update(live=is_live(), auto_submit=is_live(), mode=c.supervisor.mode, agent_alive=_alive(),
+                   started=rec.get("started"), authorized=len(rec.get("authorized", [])))
         return out
 
     def _alive() -> bool:
@@ -359,9 +399,10 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None) -> FastAPI:  # n
         return out
 
     @app.get("/api/applications/page")
-    def applications_page(status: str | None = None, offset: int = Query(0, ge=0),
+    def applications_page(status: str | None = None, job_status: str | None = None, offset: int = Query(0, ge=0),
                           limit: int = Query(50, ge=1, le=200)):
-        out = queries.applications_page(db, status.split(",") if status else None, offset, limit)
+        out = queries.applications_page(db, status.split(",") if status else None, offset, limit,
+                                        job_status.split(",") if job_status else None)
         for r in out["items"]:
             r["error"] = redactor().text(r.get("error"))
         return out
@@ -562,7 +603,7 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None) -> FastAPI:  # n
         raw = db.get_state("apply_batch")
         return {
             "agent_alive": _alive(), "mode": c.supervisor.mode, "activity": db.get_state("activity", "idle"),
-            "live": is_live(), "dry_run": c.settings.application.dry_run,
+            "live": is_live(), "dry_run": c.settings.application.dry_run, **auto_submit_view(),
             "available": db.job_counts().get(JobStatus.QUEUED_REVIEW.value, 0),
             "attention": {"count": att["counts"]["items"], "items": items[:50]},
             "batch": {**prog, "started": json.loads(raw).get("started") if raw else None},
@@ -646,10 +687,16 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None) -> FastAPI:  # n
         """Same rules as the dashboard's Apply (dry run, live gate, limits, duplicate check): nothing new here."""
         if body.all == (body.ids is not None):
             raise HTTPException(400, "send ids or all, not both")
-        out = apply(ApplyIn(ids=body.ids, q=None, status=None, ats=None, min_score=None, preview=body.preview))
+        out = apply(ApplyIn(ids=body.ids, q=None, status=None, ats=None, min_score=None, preview=body.preview),
+                    source="side panel")
         if not body.preview:
             db.log(f"Apply from the Chrome side panel ({out['count']})", "dashboard", data={"count": out["count"]})
         return out
+
+    @app.post("/api/ext/auto-submit")
+    def ext_auto_submit(body: AutoSubmitIn):
+        """The side panel's Auto Submit switch: the same switch as the dashboard's."""
+        return post_auto_submit(body, source="side panel")
 
     @app.post("/api/ext/import")
     def ext_import(body: ImportIn):

@@ -27,6 +27,7 @@ This file lets any session resume the architectural migration accurately. Update
 | 7. Final validation and docs | done | `phase7` tag (CI run 47455465212, all 4 jobs green) |
 | Frontend redesign | done | `redesign` tag (CI run 47470683635, all 4 jobs green) |
 | Audit, repair, Chrome extension, launchd service | done | `extension` tag (CI run 47481446413, all 4 jobs green) |
+| Auto Submit | built and tested on simulated portals; one real submission pending the user | this commit |
 
 ## Phase 0 audit (2026-12-04)
 
@@ -998,6 +999,91 @@ All runs in dry run on copies of the real database; nothing was submitted.
   was started.
 - GitHub Actions on 9a8271a: lint, SQLite tests, PostgreSQL tests and the Docker image all green.
 
+## Auto Submit (2026-12-05)
+
+Goal: an Apply click (side panel, Explore) authorizes the agent to fill and submit exactly those applications
+where automation is allowed, verify each one and move on. Dry run stays for testing. Built into the existing
+agent, worker pool and dashboard; no new layer.
+
+### What blocked submission (root causes)
+- **Live mode was one global switch, behind the typed phrase in Settings.** `dry_run: true` (the default) plus
+  `auto_submit` decided every job at once. Apply only queued jobs; it never authorized anything. With live mode on,
+  jobs the agent queued itself (`auto_queue`) would have been submitted too, so the gate had to stay shut.
+- **No switch where Apply happens.** The side panel and Explore could not change the mode; only
+  Settings → LiveGate could.
+- **No pre-submit validation** beyond the duplicate check and CAPTCHA detection, so turning live mode on meant
+  trusting every fill.
+- **The verdict kept no evidence**: only a confirmation number and a receipt file, nothing on what confirmed it or
+  which checks ran.
+- Not causes: the state machine (APPLYING → SUBMITTED / SUBMIT_UNCERTAIN was already allowed), submit-button
+  detection, and confidence thresholds (none gate the submit; the resolver pauses on unknowns).
+
+### What changed
+- **Per-job authorization** (`submit_authorizations` table, migration `0006_auto_submit`). With Auto Submit on,
+  `/api/apply` and `/api/ext/apply` record the batch's job IDs (with a batch ID and source) before queuing. A live
+  submit needs Auto Submit on *and* that row; `ApplicationAgent.apply_async` turns anything else into a dry run,
+  and `_click_submit` re-checks right before the click. Turning Auto Submit off revokes unused rows first, in any
+  process. `cli apply --live` authorizes its one job.
+- **Auto Submit switch** (`POST /api/auto-submit`, `/api/ext/auto-submit`): in the side panel, Explore's header
+  and Settings (replacing the typed-phrase LiveGate UI). On writes `auto_submit: true, dry_run: false`; off writes
+  the reverse. It keeps the gate rules: a dry run in the last 14 days, daily limit 1–50, API budget > 0, and no
+  forced `--dry-run`. The auto-apply-threshold rule was dropped because auto-queued jobs are never submitted now.
+  The raw `/api/config` path still needs the phrase.
+- **Pre-submit checks** (`presubmit_problems`, `ApplicationAgent._presubmit`):
+  - the posting: most of the role's words on the page, plus the employer or the posting's own site;
+  - the resume: the configured file is a PDF and is the file the form received;
+  - profile fields: name, email, phone and school match the profile;
+  - required fields: none of the readable kinds left empty;
+  - answer sources: allowed ones only; no placeholders; no generated answer on a never-generate category;
+  - assessments: an employer assessment inside the form;
+  - platforms: ones where the person must submit (Workday and other account portals, LinkedIn, Runway);
+  - duplicates and authorization.
+
+  A failure pauses only that job: NEEDS_INPUT, with a question, for empty required fields; NEEDS_HUMAN otherwise.
+  In a guided session the person reviews the form and presses Submit, and the agent records the confirmation.
+- **Evidence** (`applications.evidence`): the authorization, the posting check, the checks and their problems,
+  and the verification (verdict; kinds: confirmation_message / reference_number / confirmation_page; message,
+  URL, receipt, screenshot). An unconfirmed submit stores what the page showed, and the job stays
+  SUBMIT_UNCERTAIN (never auto-resubmitted, as before).
+- **Applications view** groups by job status: Queued, Applying, Needs Attention, Submitted, Submission Uncertain,
+  Failed, Filled (dry run). Each job's latest attempt is shown (`job_status` filter on
+  `/api/applications/page`). The detail sheet shows the submission record.
+- Simulated portals show each posting's title and employer (as real boards do). There are two new portals:
+  `/quiet` (accepts the application, confirms nothing) and `/assess` (embedded assessment).
+
+### Measured
+All against the simulated portals (`tests/test_auto_submit.py`, `tests/test_dashboard_e2e.py`):
+- **Apply → Submitted with evidence.** Auto Submit on, then Apply selected on 4 postings, plus 1 job the agent queued
+  itself. Result: 2 submitted and verified (confirmation message + reference number, receipt saved, checks passed,
+  batch ID recorded); 1 paused on an attestation (NEEDS_INPUT); 1 paused on a CAPTCHA (NEEDS_HUMAN); the
+  unauthorized job filled, not submitted. The portal received exactly 2 submissions.
+- **Paused, then resumed.** Answering the attestation in Needs Attention requeued the job; the next pass submitted
+  and verified it with no further action. The portal received 3 submissions in total; the CAPTCHA job still waits.
+- **Uncertain.** `/quiet` accepted the application but showed nothing. Result: SUBMIT_UNCERTAIN, intent
+  `uncertain`, the after-submit page saved. Apply (0 queued), retry (409), another queue pass and a direct live
+  apply (duplicate) all sent nothing more: the portal still had 1 submission.
+- **Pauses instead of submitting:** an embedded assessment, and a posting whose page shows a different role.
+  Both end NEEDS_HUMAN with no Submit click (no intent written).
+- **Revocation:** turning Auto Submit off after Apply left the job unauthorized; it was filled, not submitted, and
+  turning Auto Submit back on did not revive the old click.
+- **In a real browser:** Explore, Auto Submit switch on, Apply selected on one posting, then the running agent.
+  Result: Submitted. Applications → Submitted shows the record ("Confirmation message on the page", the SIM-
+  reference). The switch then turned off and wrote `dry_run: true`.
+
+### Verification
+- Python suite: **322 passed, 1 skipped** (PostgreSQL-only), run as two batches after the last change: the
+  affected files, then the rest. `test_assist_mode_clicks_submit_itself` (a headed browser) failed in the second
+  run of the affected files and passed in the full run before that. It fails the same way on an untouched checkout
+  of `01ea635` (the window closes as soon as it opens); CI runs it under xvfb.
+- `test_dashboard_drives_a_dry_run_end_to_end` failed once (a 90 s wall-clock wait expired 19 s into the test,
+  consistent with the Mac sleeping), then passed 3 times in a row.
+- Dashboard: typecheck and 33 unit tests. Extension: typecheck, build and 9 tests. Ruff and Mypy clean.
+  `gen_ts_types --check` up to date.
+- 13 older tests had set live mode and expected the agent's own queue to be submitted. They now authorize first,
+  as an Apply click does (`conftest.live_apply`, `authorize_queue`), and a new test checks that an unauthorized
+  queue is never submitted. Three test jobs had a title or employer that did not match the simulated posting at
+  that URL; the new posting check caught them, and they were corrected.
+
 ## Decisions (ADR log)
 - **ADR-031 Facts carry their source; the model may only cite them.** Every statement the agent can make is a
   numbered fact with a source. A model answer must name the facts it relies on, and is discarded if a cited id
@@ -1110,6 +1196,11 @@ All runs in dry run on copies of the real database; nothing was submitted.
 
 
 ## Next steps
+**Resume point (2026-12-05, Auto Submit):** Auto Submit is built and proven on the simulated portals. The user's
+`config.yaml` still has `dry_run: true`; turning Auto Submit on is the user's switch. Next: the user names one real
+Greenhouse, Lever or Ashby posting, authorizes it in chat, and that one application is submitted and its evidence
+recorded here.
+
 **Resume point (2026-12-05):** The audit, repair, Chrome extension and launchd service are done (`extension`
 tag). The user still needs to run `scripts/install.sh` and Load Unpacked `extension/dist`, then may authorize one
 real test application. `dry_run: true` stays until then.

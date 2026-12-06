@@ -114,6 +114,15 @@ export interface ApplicationView {
   fields_completed: number;
   screenshot_urls: string[];
   receipt_url: string | null;
+  evidence?: SubmitEvidence;
+}
+
+/** Auto Submit's record for one attempt: who authorized it, the pre-submit checks, and what confirmed it. */
+export interface SubmitEvidence {
+  authorization?: { batch_id: string; source: string; authorized_at: string };
+  posting?: { ok?: boolean; role_on_page?: boolean; company_on_page?: boolean; same_site?: boolean; url?: string };
+  checks?: { at: string; passed: boolean; problems: { kind: string; message: string }[] };
+  verification?: { verdict: "confirmed" | "uncertain"; kinds: string[]; message?: string; confirmation?: string | null; url?: string; at?: string };
 }
 
 export interface Question {
@@ -189,6 +198,8 @@ export interface AppRow {
   lifecycle: string | null;
   score: number | null;
   duration_s: number | null;
+  job_status?: string | null;
+  confirmation?: string | null;
 }
 
 export interface AttentionJob {
@@ -275,6 +286,8 @@ export interface Profile {
 }
 
 export interface ApplyResult {
+  auto_submit?: boolean;
+  batch_id?: string | null;
   count: number;
   already_queued: number;
   excluded: Record<string, number>;

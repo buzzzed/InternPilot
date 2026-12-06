@@ -110,6 +110,7 @@ class WorkerPool:
         queue: asyncio.Queue = asyncio.Queue(maxsize=2 * n)
         domains: dict[str, asyncio.Semaphore] = defaultdict(lambda: asyncio.Semaphore(max(1, cfg.per_domain_concurrency)))
         reserved = {"live": 0}
+        live_ids: set[str] = set()  # jobs holding a daily-cap slot: authorized for a live submit
         submit_lock = asyncio.Lock()
         last_submit = {"t": 0.0}
 
@@ -125,7 +126,8 @@ class WorkerPool:
                 for job in jobs:
                     if self.halted():
                         break
-                    if live and self.db.submitted_today() + reserved["live"] >= cfg.max_per_day:
+                    live_job = live and self.db.authorization(job.id) is not None  # only authorized jobs submit
+                    if live_job and self.db.submitted_today() + reserved["live"] >= cfg.max_per_day:
                         self.db.log(f"Daily cap of {cfg.max_per_day} applications reached", "supervisor", "warn")
                         break
                     if self.db.already_submitted(job):
@@ -135,8 +137,9 @@ class WorkerPool:
                         continue
                     if not self.db.claim_job(job.id):
                         continue  # someone else took it, or its status changed since the queue was read
-                    if live:
+                    if live_job:
                         reserved["live"] += 1
+                        live_ids.add(job.id)
                     await queue.put(job)  # blocks when workers are saturated (backpressure)
                     self.queue_depth = queue.qsize()
             finally:
@@ -186,7 +189,8 @@ class WorkerPool:
                     self.stats.busy_seconds += time.monotonic() - t0
                     self.slots[idx] = {}
                     self._publish()
-                    if live:
+                    if job.id in live_ids:
+                        live_ids.discard(job.id)
                         reserved["live"] -= 1
 
         self.running = True

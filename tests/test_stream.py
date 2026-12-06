@@ -12,6 +12,7 @@ from collections import Counter
 import httpx
 import pytest
 from conftest import LiveDashboard as Server
+from conftest import authorize_queue
 
 from internpilot.agents.discovery import build_sources
 from internpilot.events import EventDispatcher, Redactor
@@ -177,6 +178,7 @@ def _bench(c, base, n, workers):
     c.discovery.sources = build_sources(c.settings)  # the benchmark feed instead of the 12 demo postings
     c.discovery.run()
     c.matching.score_pending()
+    authorize_queue(c)  # Apply all with Auto Submit on
     jobs = c.db.list_jobs(status="queued_auto", limit=100)
     assert len(jobs) == n
     return jobs

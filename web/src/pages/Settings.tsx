@@ -66,7 +66,6 @@ function General() {
   const set = (sec: string, key: string) => (v: unknown) => setPatch((p) => ({ ...p, [sec]: { ...p[sec], [key]: v } }));
   const num = (sec: string, key: string) => Number(get(sec, key) ?? 0);
   const list = (sec: string, key: string) => (get(sec, key) as string[] | undefined) ?? [];
-  const app = cfg.settings.application ?? {};
   return (
     <div key={k}>
       <div className="mb-8 flex items-end justify-between gap-4">
@@ -82,7 +81,7 @@ function General() {
       </div>
       {save.error && <div className="mb-4"><ErrorState error={save.error} /></div>}
 
-      <div className="mb-6"><LiveGate live={cfg.live} gate={cfg.live_gate} phrase={cfg.live_phrase} dry={Boolean(app.dry_run)} auto={Boolean(app.auto_submit)} /></div>
+      <div className="mb-6"><LiveGate /></div>
 
       <Group title="Matching">
         <Row label="Minimum match score" help="Postings below this are hidden as low matches.">

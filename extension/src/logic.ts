@@ -27,6 +27,9 @@ export interface Summary {
   activity: string;
   live: boolean;
   dry_run: boolean;
+  auto_submit?: boolean; // the Auto Submit switch (same as live)
+  blocked?: string[]; // why it cannot be turned on now
+  forced_dry_run?: boolean;
   available: number;
   attention: { count: number; items: AttentionItem[] };
   batch: Batch;
@@ -130,7 +133,17 @@ export function statusText(s: Summary | null): { label: string; tone: "good" | "
   if (!s.agent_alive) return { label: "Agent not running", tone: "off" };
   if (s.mode === "stopped") return { label: "Stopped", tone: "warn" };
   if (s.mode === "paused") return { label: "Paused", tone: "warn" };
-  return { label: s.live ? "Running · live" : "Running · dry run", tone: "good" };
+  return { label: s.live ? "Running · Auto Submit" : "Running · dry run", tone: "good" };
+}
+
+/** The Auto Submit switch's caption. */
+export function autoSubmitText(s: Summary | null): { on: boolean; sub: string; disabled: boolean } {
+  if (!s) return { on: false, sub: "Not connected", disabled: true };
+  if (s.live) return { on: true, sub: "On · Apply submits each one where automation is allowed", disabled: false };
+  const why = s.blocked ?? [];
+  if (s.forced_dry_run) return { on: false, sub: "Off · dry run was forced when the agent started", disabled: true };
+  if (why.length) return { on: false, sub: `Off · first: ${why[0]}`, disabled: false };
+  return { on: false, sub: "Off · Apply fills forms without submitting (dry run)", disabled: false };
 }
 
 // ------------------------------------------------------------------ side panel
@@ -205,6 +218,6 @@ export function queuedText(r: { count: number; already_queued?: number; excluded
   const count = r.count - (r.already_queued ?? 0); // ones queued earlier are not news
   if (!count) return r.count ? "Already queued" : left ? `Nothing to queue: ${left} already applied to or waiting on you` : "Nothing to queue";
   const s = `Queued ${count} application${count === 1 ? "" : "s"}`;
-  const how = r.live ? "" : " · dry run: forms are filled, never submitted";
+  const how = r.live ? " · Auto Submit on" : " · dry run: forms are filled, never submitted";
   return s + how + (r.agent_alive ? "" : " · start the agent to begin");
 }

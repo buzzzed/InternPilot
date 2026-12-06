@@ -3,6 +3,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import { useApply, useApplyPreview, useControl, useExplorer, useJob, type ApplyTarget, type ExplorerParams } from "../api/queries";
+import { AutoSubmitSwitch } from "../components/AutoSubmit";
 import type { ApplyResult, JobRow, Overview } from "../api/types";
 import * as Icon from "../components/icons";
 import { CompanyLogo, useCompanyName } from "../components/CompanyLogo";
@@ -277,7 +278,7 @@ export default function Explore() {
     apply.mutate(t, {
       onSuccess: (r) => {
         setNotice(r.count
-          ? `Queued ${r.count} application${r.count === 1 ? "" : "s"}${excludedNote(r)}${r.agent_alive ? "" : " · start the agent to begin"}`
+          ? `Queued ${r.count} application${r.count === 1 ? "" : "s"}${r.live ? " · Auto Submit on" : " · dry run"}${excludedNote(r)}${r.agent_alive ? "" : " · start the agent to begin"}`
           : `Nothing to queue${excludedNote(r)}`);
         after?.();
       },
@@ -295,6 +296,7 @@ export default function Explore() {
   return (
     <div className="flex h-full flex-col">
       <PageHeader title="Explore" sub={res.data ? `${total.toLocaleString()} internship${total === 1 ? "" : "s"} matched to your profile` : "Internships matched to your profile"}>
+          <AutoSubmitSwitch />
           <RefreshButton onDone={setNotice} />
           {selected.size > 0 && (
             <>
@@ -312,16 +314,16 @@ export default function Explore() {
           )}>
             {(close) => (
               <div className="w-80 p-3">
-                <div className="text-[14px] font-medium tracking-[-0.01em]">Queue {allCount} internship{allCount === 1 ? "" : "s"}?</div>
+                <div className="text-[14px] font-medium tracking-[-0.01em]">{preview.data?.live ? "Apply to and submit" : "Queue"} {allCount} internship{allCount === 1 ? "" : "s"}?</div>
                 <p className="mt-1.5 text-[12.5px] leading-relaxed text-ink-2">
                   Every eligible internship you haven't applied to that matches the current filters.
                   {preview.data?.live
-                    ? " The agent submits each one where automation is allowed and sends anything it can't finish to Needs Attention."
+                    ? " Auto Submit is on: each one is checked, submitted and verified where automation is allowed; anything it can't finish goes to Needs Attention."
                     : " Dry run is on, so forms are filled and saved but nothing is submitted."}
                 </p>
                 <div className="mt-3 flex justify-end gap-1.5">
                   <Button variant="ghost" onClick={close}>Cancel</Button>
-                  <Button variant="primary" disabled={apply.isPending || !allCount} onClick={() => run(allTarget, close)}>Queue {allCount}</Button>
+                  <Button variant="primary" disabled={apply.isPending || !allCount} onClick={() => run(allTarget, close)}>{preview.data?.live ? "Submit" : "Queue"} {allCount}</Button>
                 </div>
               </div>
             )}

@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
+import { AutoSubmitSwitch } from "../../components/AutoSubmit";
 import { useConfig, useControl, useOverview, useSaveConfig } from "../../api/queries";
-import { Badge, Button, Card, cx, ErrorState, Input, KV, Loading, PageHeader } from "../../components/ui";
+import { Badge, Button, Card, ErrorState, Input, KV, Loading, PageHeader } from "../../components/ui";
 import { humanize } from "../../lib/format";
 
 type Patch = Record<string, Record<string, unknown>>;
@@ -26,7 +27,7 @@ const LABELS: Record<string, string> = {
   "targets.excluded_companies": "Excluded companies",
   "targets.interests": "Target categories",
 };
-// Live-submission switches live in their own panel with the operating-rule gate.
+// Submission switches live in their own panel: the Auto Submit switch, with its operating-rule gate.
 const GATED = new Set(["application.dry_run", "application.auto_submit"]);
 
 function Field({ path, value, onChange }: { path: string; value: unknown; onChange: (v: unknown) => void }) {
@@ -78,32 +79,10 @@ export function Controls() {
   );
 }
 
-export function LiveGate({ live, gate, phrase, dry, auto }: { live: boolean; gate: string[]; phrase: string; dry: boolean; auto: boolean }) {
-  const save = useSaveConfig();
-  const [confirm, setConfirm] = useState("");
+export function LiveGate() {
   return (
-    <Card title="Submission mode" className={cx(live && "border-bad/50")}>
-      <div className="mb-2 flex items-center gap-2 text-[12px]" title={`dry_run=${String(dry)} · auto_submit=${String(auto)}`}>
-        {live ? <Badge tone="bad">Live: real applications are submitted</Badge> : <Badge tone="info">Dry run: forms are filled, never submitted</Badge>}
-      </div>
-      {live ? (
-        <Button onClick={() => save.mutate({ patch: { application: { dry_run: true } } })} disabled={save.isPending}>Return to dry run</Button>
-      ) : (
-        <div className="space-y-2">
-          {gate.length > 0 ? (
-            <div className="rounded-md border border-line p-2 text-[12px]">
-              <div className="mb-1 text-ink-2">Live submissions stay off until these operating rules are met:</div>
-              <ul className="list-disc space-y-0.5 pl-4 text-ink-3">{gate.map((g) => <li key={g}>{g}</li>)}</ul>
-            </div>
-          ) : <p className="text-[12px] text-ink-2">All operating rules are met. Type the phrase below to enable live submissions.</p>}
-          <div className="flex gap-2">
-            <Input aria-label="Confirmation phrase" placeholder={`Type ${phrase}`} value={confirm} onChange={(e) => setConfirm(e.target.value)} className="w-72" disabled={gate.length > 0} />
-            <Button variant="danger" disabled={gate.length > 0 || confirm !== phrase || save.isPending}
-              onClick={() => save.mutate({ patch: { application: { dry_run: false, auto_submit: true } }, confirm })}>Enable live submissions</Button>
-          </div>
-        </div>
-      )}
-      {save.error && <div className="mt-2"><ErrorState error={save.error} /></div>}
+    <Card title="Submission mode">
+      <AutoSubmitSwitch detailed />
     </Card>
   );
 }
@@ -118,7 +97,6 @@ export default function Advanced() {
   if (q.error) return <ErrorState error={q.error} />;
   const cfg = q.data!;
   const set = (sec: string, key: string, v: unknown) => setPatch((p) => ({ ...p, [sec]: { ...p[sec], [key]: v } }));
-  const app = cfg.settings.application ?? {};
   return (
     <>
       <PageHeader title="All settings" sub={`Writes ${cfg.readonly.config_path ?? "config.yaml"} (a backup is kept). The agent picks changes up at its next cycle.`}
@@ -131,7 +109,7 @@ export default function Advanced() {
       <div className="grid gap-3 xl:grid-cols-2">
         <div className="space-y-3">
           <Controls />
-          <LiveGate live={cfg.live} gate={cfg.live_gate} phrase={cfg.live_phrase} dry={Boolean(app.dry_run)} auto={Boolean(app.auto_submit)} />
+          <LiveGate />
           <Card title="Fixed at startup">
             <KV items={[
               ["LLM provider", cfg.readonly.llm_provider],

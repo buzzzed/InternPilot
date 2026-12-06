@@ -22,6 +22,7 @@ import httpx
 import psutil
 import pytest
 import yaml
+from conftest import authorize_queue, live_apply
 
 from internpilot import cli
 from internpilot.agents.discovery import build_sources
@@ -76,7 +77,26 @@ def write_cfg(settings, tmp_path, base: str, n: int, **app) -> str:
             "application": application}
     p = tmp_path / "agent.yaml"
     p.write_text(yaml.safe_dump(data))
+    prequeue(str(p))
     return str(p)
+
+
+def prequeue(cfg: str) -> None:
+    """Discover and score in this process, then Apply all with Auto Submit on, before the agent process starts:
+    only an Apply click authorizes submissions, and the agent picks the authorized queue up when it starts."""
+    from internpilot.config import load_settings
+    from internpilot.container import build
+
+    s = load_settings(cfg)
+    s.llm.provider = "none"
+    c = build(s)
+    try:
+        c.discovery.run()
+        c.matching.score_pending()
+        authorize_queue(c)
+    finally:
+        c.browser.stop()
+        c.db.close()
 
 
 class Agent:
@@ -287,6 +307,7 @@ def _queue(c, base: str, n: int, workers: int = 2) -> list[Job]:
     c.discovery.sources = build_sources(c.settings)
     c.discovery.run()
     c.matching.score_pending()
+    authorize_queue(c)  # Apply all with Auto Submit on
     jobs = c.db.list_jobs(status="queued_auto", limit=100)
     assert len(jobs) == n
     return jobs
@@ -355,14 +376,14 @@ def test_expired_portal_session_pauses_then_resumes(container, submissions):
               location="Atlanta, GA", description="Python, C++, Linux", apply_url=f"{base}/session/7", ats="sim")
     c.db.save_job(job)
     _state(c.settings.storage_state_path, "expired")
-    app = c.application.apply(job, submit=True)
+    app = live_apply(c, job)
     assert app.status == AppStatus.NEEDS_LOGIN, app.error
     assert c.db.get_job(job.id).status == JobStatus.NEEDS_LOGIN
     assert submissions() == []
 
     _state(c.settings.storage_state_path, "valid")  # what `internpilot login URL` saves after you sign in
     c.db.set_job_status(job.id, JobStatus.QUEUED_AUTO, actor="user", reason="signed in again")
-    app = c.application.apply(c.db.get_job(job.id), submit=True)
+    app = live_apply(c, c.db.get_job(job.id))
     assert app.status == AppStatus.SUBMITTED, app.error
     assert len(submissions()) == 1
 

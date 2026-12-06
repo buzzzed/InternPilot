@@ -31,7 +31,7 @@ scripts/install.sh  # background service (starts at login) + Chrome extension he
 | **Decide** | Eligible postings scoring ≥ 60 wait in Explore for you to pick (≥ 85 marked priority); < 60 skip. Nothing is applied to until you press Apply. An opt-in autonomous mode (`matching.auto_queue`) queues postings ≥ 75 by itself. All thresholds are configurable. |
 | **Apply** | Playwright drives the real form. It fills the form from your profile and a growing knowledge base of answers you've verified, attaches your resume, and writes open-ended answers with Claude from verified facts only. It then confirms the submission and saves a screenshot and an HTML receipt. |
 | **Recover** | Bounded retries with exponential backoff and jitter, a per-source circuit breaker, and saved browser sessions. On a CAPTCHA, login wall, unknown question or attestation it pauses that application, notifies you, and moves on to the next. |
-| **Supervise** | Daily cap, minimum score, preferred and excluded companies, locations, search interval, LLM budget, auto-submit switch, dry run, pause/resume, and an emergency stop. |
+| **Supervise** | Daily cap, minimum score, preferred and excluded companies, locations, search interval, LLM budget, the Auto Submit switch, dry run, pause/resume, and an emergency stop. |
 
 ![What InternPilot entered on an application](docs/screenshots/06-application-detail.png)
 
@@ -156,10 +156,10 @@ Three sections, a batch indicator and a settings icon. Everything technical live
 
 | Section | What it does |
 |---|---|
-| **Explore** (home) | **Refresh internships** looks for new postings and scores them (it never applies). Every eligible internship in one compact table: company, position, location, match score, posting date and status. Search, filter (status, minimum match, platform), sort, and open a posting for its score breakdown. **Apply** acts on one posting, **Apply selected** queues exactly the checked ones, and **Apply all** queues every eligible posting you haven't applied to that matches the current filters, showing the count before you confirm. After that the agent works through the batch on its own. Submit happens only where automation is allowed and live mode is on. Duplicates, daily caps, eligibility and submit locks still apply. The header shows progress as *done / total* |
+| **Explore** (home) | **Refresh internships** looks for new postings and scores them (it never applies). Every eligible internship in one compact table: company, position, location, match score, posting date and status. Search, filter (status, minimum match, platform), sort, and open a posting for its score breakdown. **Apply** acts on one posting, **Apply selected** queues exactly the checked ones, and **Apply all** queues every eligible posting you haven't applied to that matches the current filters, showing the count before you confirm. After that the agent works through the batch on its own. With **Auto Submit** on (the switch in the header), that click authorizes exactly those applications to be submitted, with no prompt per application; with it off, Apply fills forms without submitting (dry run). Duplicates, daily caps, eligibility and submit locks still apply. The header shows progress as *done / total* |
 | **Needs Attention** | Only things a person has to do: sign in, a CAPTCHA or human check, questions only you can answer (attestations and sensitive disclosures flagged), unconfirmed submissions, and failures. Each item says what is needed and has one direct action: open the browser on that application, answer inline, retry, or say whether it was submitted. Resolving an item resumes that application while the others keep running. The count sits next to the nav label. With nothing waiting it reads "You're all caught up." |
-| **Applications** | Every application, queued, in progress, filled, submitted or failed, with date, match and status. Opening one shows the confirmation or error, the application URL, the resume used, the cover letter, open questions, and **every field exactly as entered**, each tagged with where the answer came from (profile, saved answer, rule, or written by AI). *Filled, not submitted* (dry run) is never shown as *Submitted* |
-| **Settings** | Minimum match, target roles and locations, daily limit, browser concurrency, API budget and models, and the live-submission gate. Also: profile & resume, every other setting, and **Diagnostics** (live log, workers and resources, the 17-state pipeline, analytics) |
+| **Applications** | Grouped as **Queued**, **Applying**, **Needs Attention**, **Submitted**, **Submission Uncertain**, **Failed** and *Filled (dry run)*, with date, match and status. Opening one is optional; it shows the submission record (the batch that authorized it, the pre-submit checks, and what confirmed it: the confirmation message, the reference number, the saved receipt), the confirmation or error, the application URL, the resume used, the cover letter, open questions, and **every field exactly as entered**, each tagged with where the answer came from (profile, saved answer, rule, or written by AI). *Filled, not submitted* (dry run) is never shown as *Submitted* |
+| **Settings** | Minimum match, target roles and locations, daily limit, browser concurrency, API budget and models, and the Auto Submit switch. Also: profile & resume, every other setting, and **Diagnostics** (live log, workers and resources, the 17-state pipeline, analytics) |
 
 The agent menu in the header shows whether the agent is running and holds pause, resume and the emergency stop.
 The interface is dark (true black, pure white type with 60 % / 40 % white secondary text, soft translucent
@@ -214,7 +214,9 @@ applications waiting on you.
 **Side panel.** Stays open next to whatever you're browsing. It lists your matched internships with company
 logos, match scores and statuses (*Not applied* or *All eligible*, with search). Tick some and press **Apply
 selected**, or **Apply all** to queue every eligible internship you haven't applied to (it shows the count and
-asks first). Both use the dashboard's rules: dry run, the live gate, daily limits and the duplicate check.
+asks first). The **Auto Submit** switch at the top is the same switch as the dashboard's: with it on, those
+Apply clicks authorize the agent to submit exactly the internships you picked. Both use the dashboard's rules:
+daily limits, the duplicate check and the pre-submit checks.
 
 When the active tab is an employer posting on Greenhouse, Lever or Ashby, for example one you reached with a
 job site's own Apply button, the panel offers **Add to InternPilot**. The backend then reads that posting
@@ -332,7 +334,7 @@ status change is validated and recorded in `state_transitions`, and the job deta
 ./run.sh pause | resume        # a running agent picks it up within ~2 s
 ./run.sh stop                  # emergency stop: in-flight applications abort before their next step
 ./run.sh shutdown              # ask the agent process to exit
-./run.sh apply JOB_ID [--live] # fill one application (dry run unless --live)
+./run.sh apply JOB_ID [--live] # fill one application (dry run unless --live, which authorizes that one job)
 ./run.sh assist [JOB_ID]       # you finish a CAPTCHA/emailed code in a visible browser
 ```
 
@@ -350,16 +352,32 @@ under 40% of one core). The agent never starts more workers than fit in free mem
 `data/logs/internpilot.jsonl` always gets JSON lines, rotated at 5 MB × 3. Both pass through the same redactor as
 the dashboard, and the agent's audit trail (what the dashboard log shows) is included.
 
-### Going live
+### Auto Submit
 
-New installs start in **dry-run mode**: forms are filled and screenshotted but never submitted. Check a few
-dry-run screenshots in the dashboard first. When you're satisfied, set both of these in `config.yaml`:
+New installs start in **dry run**: forms are filled and screenshotted but never submitted. Check a few dry runs
+in Applications first. Then turn on **Auto Submit** (Explore's header, the side panel, or Settings). It refuses
+until there has been a successful dry run in the last 14 days, a daily limit (1–50) and an API budget are set, and
+the agent was not started with `--dry-run`. It writes `auto_submit: true, dry_run: false` to `config.yaml`.
 
-```yaml
-application:
-  auto_submit: true
-  dry_run: false
-```
+With Auto Submit on, **Apply / Apply selected / Apply all authorize that batch**: the job IDs are recorded with
+the batch, and only those jobs are ever submitted. Jobs the agent queues itself (`auto_queue`) are filled but
+never submitted. Before each Submit the agent checks that:
+
+- the page shows this role, and the employer or the posting's own site;
+- the configured resume (a real PDF) is the file the form received;
+- name, email, phone and school match your profile;
+- every required field is filled;
+- written answers came only from your profile, your saved answers, rules or grounded writing, with no placeholders
+  and nothing the model may never answer (salary, legal statements and the like);
+- the job is still authorized and not already submitted.
+
+It pauses that one application (the rest of the batch carries on) for a CAPTCHA or other human check, a sign-in,
+an attestation or fact it has no truthful answer for, an employer assessment, a platform where you submit
+yourself (Workday and other account portals, LinkedIn, Runway), or a failed check. Answering in Needs
+Attention resumes it, through the final Submit. After Submit it looks for a confirmation message, a reference
+number or a confirmation page, and saves the receipt. If nothing confirms it, the job becomes **Submission
+Uncertain** and is never resubmitted automatically; you say whether it went through. Turning Auto Submit off
+returns to dry run and withdraws every authorization not used yet.
 
 ## Safety model
 
@@ -373,6 +391,9 @@ application:
 - **Sensitive questions are never guessed.** Demographics, disability and veteran status come straight
   from your profile; if a value is missing, the agent picks the decline option. Attestations,
   assessments, CAPTCHAs and logins pause the application for you.
+- **Submits only what you authorized.** A live Submit needs Auto Submit on *and* an Apply click that named that
+  job; the pre-submit checks run right before the click, and every Submit is written ahead to an intent log so
+  a crash mid-submit can never cause a second submission.
 - **Prompt-injection defense.** Job text is sanitized, suspicious instructions are redacted and flagged,
   and third-party text is always wrapped as untrusted data. The LLM never chooses actions: every
   navigation and submit decision is deterministic code.
@@ -392,9 +413,9 @@ pytest -q                                     # backend, simulated portals, live
 INTERNPILOT_TEST_PG=postgresql+psycopg://user@host/postgres pytest -q   # the same suite on PostgreSQL
 ```
 
-The backend suite (235 tests), 29 dashboard unit and component tests and 6 extension tests cover matching and eligibility, form filling, duplicates, verification, recovery,
+The backend suite (324 tests), 33 dashboard unit and component tests and 9 extension tests cover matching and eligibility, form filling, duplicates, verification, recovery,
 persistence and migrations, the lifecycle state machine, policy limits, concurrency, and the dashboard: API
-security, extension token rules, the native messaging host, live stream, emergency stop during a run, and a browser test that drives a dry run end to end through Explore, Apply selected, Needs Attention, Applications and Settings.
+security, extension token rules, the native messaging host, live stream, emergency stop during a run, a browser test that drives a dry run end to end through Explore, Apply selected, Needs Attention, Applications and Settings, and Auto Submit end to end (`tests/test_auto_submit.py` plus a browser test): Apply → Submitted with stored evidence, a paused application resumed through its final Submit, an unconfirmed submit left Submission Uncertain and never resubmitted, and unauthorized jobs never submitted.
 Resilience tests kill or stop a real agent process mid-run and restart it, take the portal down or make it hang
 mid-application, expire a portal session, and drop PostgreSQL connections under a running agent; they check that
 nothing is submitted twice and nothing is left stuck. `scripts/soak.py` runs the whole system for an extended

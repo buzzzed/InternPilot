@@ -42,6 +42,8 @@ class Verdict:
     outcome: str  # success | validation_error | captcha | expired | unknown
     confirmation: str | None = None
     detail: str = ""
+    # What confirmed a success: confirmation_message (the page says so), reference_number, confirmation_page (URL)
+    kinds: tuple[str, ...] = ()
 
 
 class VerificationAgent:
@@ -87,10 +89,13 @@ class VerificationAgent:
     def judge(text: str, url: str, form_still_present: bool, captcha: bool) -> Verdict:
         """Pure decision on page evidence (unit-testable without a browser)."""
         url = url.lower()
-        if SUCCESS_RX.search(text) or re.search(r"(confirmation|thank[-_]?you|/success|submitted)", url):
+        page_rx = re.search(r"(confirmation|thank[-_]?you|/success|submitted)", url)
+        if SUCCESS_RX.search(text) or page_rx:
             m = CONF_RX.search(text)
             s = SUCCESS_RX.search(text)
-            return Verdict("success", m.group(1) if m else None, s.group(0) if s else url)
+            kinds = tuple(k for k, hit in (("confirmation_message", s), ("reference_number", m),
+                                           ("confirmation_page", page_rx)) if hit)
+            return Verdict("success", m.group(1) if m else None, s.group(0) if s else url, kinds)
         if captcha:
             return Verdict("captcha", detail="verification challenge after submit")
         if m := EXPIRED_RX.search(text[:3000]):

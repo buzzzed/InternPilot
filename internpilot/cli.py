@@ -420,7 +420,13 @@ def cmd_demo(args: argparse.Namespace) -> int:
     if not args.no_dashboard:
         serve_dashboard(c)
     print(f"Simulated portals: {base}   (data: {data_dir})")
-    out = c.supervisor.run_cycle()
+    out = c.supervisor.run_cycle(apply=False)
+    # The demo stands in for you pressing Apply all with Auto Submit on (simulated portals only).
+    from .models import JobStatus
+
+    queued = [j.id for j in c.db.list_jobs(status=JobStatus.QUEUED_AUTO.value, limit=500)]
+    c.db.authorize(queued, "demo", "demo")
+    out.update(c.supervisor.run_cycle(discover=False))
     print("Cycle result:", out)
     if args.no_dashboard:
         c.browser.stop()
@@ -443,7 +449,12 @@ def cmd_apply(args: argparse.Namespace) -> int:
         print("Unknown job id")
         return 2
     try:
-        app = c.application.apply(job, submit=bool(args.live and not args.dry_run))
+        live = bool(args.live and not args.dry_run)
+        if live:  # typing `apply <id> --live` authorizes that one job, like an Apply click with Auto Submit on
+            import uuid
+
+            c.db.authorize([job.id], f"cli-{uuid.uuid4().hex[:8]}", "cli:apply")
+        app = c.application.apply(job, submit=live)
         print(app.status.value, app.error or app.confirmation or "", app.screenshots[-1:] if app.screenshots else "")
     finally:
         c.browser.stop()

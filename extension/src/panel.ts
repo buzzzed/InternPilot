@@ -6,9 +6,9 @@
 // shows it that only on employer job boards (Greenhouse, Lever, Ashby: the manifest's host permissions), so it can
 // offer to add the posting you reached through a job site's own Apply link. The backend then reads that posting
 // from the employer's public board API.
-import { applyJobs, getJobs, getLogos, getSummary, importPosting, logoUrl, NotInstalled, Offline, openDashboard, type JobsPage } from "./api.js";
+import { applyJobs, getJobs, getLogos, getSummary, importPosting, logoUrl, NotInstalled, Offline, openDashboard, setAutoSubmit, type JobsPage } from "./api.js";
 import {
-  ATS_NAME, initials, PICKABLE, postingFromUrl, progressText, queuedText, statusLabel, statusText,
+  ATS_NAME, autoSubmitText, initials, PICKABLE, postingFromUrl, progressText, queuedText, statusLabel, statusText,
   type CompanyInfo, type PanelJob, type Summary,
 } from "./logic.js";
 
@@ -78,7 +78,17 @@ function logo(company: string): HTMLElement {
 }
 
 // ------------------------------------------------------------------ rendering
+function renderAuto(): void {
+  const a = autoSubmitText(state.summary);
+  const sw = $<HTMLButtonElement>("auto-submit");
+  sw.setAttribute("aria-checked", String(a.on));
+  sw.disabled = a.disabled || state.busy;
+  $("auto-sub").textContent = a.sub;
+  $("auto-row").classList.toggle("on", a.on);
+}
+
 function renderStatus(): void {
+  renderAuto();
   const st = statusText(state.summary);
   const s = $("status");
   s.className = `status ${st.tone}`;
@@ -300,13 +310,24 @@ function showConfirm(on: boolean): void {
   $("confirm").hidden = !on;
 }
 
+$("auto-submit").addEventListener("click", () => {
+  const on = !(state.summary?.live ?? false);
+  void act(async () => {
+    const r = await setAutoSubmit(on);
+    notice(r.auto_submit
+      ? "Auto Submit is on. Apply now submits the internships you pick, checks each confirmation, and pauses anything it can't finish in Needs Attention."
+      : "Auto Submit is off. Apply fills forms without submitting; anything still queued will not be submitted.");
+  });
+});
+
 $("apply-all").addEventListener("click", () => {
   const n = state.allCount;
-  $("confirm-title").textContent = `Queue ${n} internship${n === 1 ? "" : "s"}?`;
-  $("confirm-sub").textContent = state.page?.live
-    ? "Every eligible internship you haven't applied to. Each is submitted where automation is allowed; anything it can't finish goes to Needs Attention."
+  const live = state.summary?.live ?? state.page?.live;
+  $("confirm-title").textContent = live ? `Apply to and submit ${n} internship${n === 1 ? "" : "s"}?` : `Queue ${n} internship${n === 1 ? "" : "s"}?`;
+  $("confirm-sub").textContent = live
+    ? "Auto Submit is on: every eligible internship you haven't applied to is filled, checked, submitted and verified where automation is allowed. Anything it can't finish goes to Needs Attention."
     : "Every eligible internship you haven't applied to. Dry run is on: forms are filled and saved, never submitted.";
-  $("confirm-go").textContent = `Queue ${n}`;
+  $("confirm-go").textContent = live ? `Submit ${n}` : `Queue ${n}`;
   showConfirm(true);
 });
 $("confirm-cancel").addEventListener("click", () => showConfirm(false));

@@ -41,6 +41,9 @@ applications = Table(
     Column("screenshots", Text), Column("answers", Text), Column("error", Text), Column("dry_run", Integer),
     Column("checkpoint", Text),  # 0002_lifecycle
     Column("answer_sources", Text),  # 0004_answer_sources
+    # 0006_auto_submit: the batch that authorized a live submit, the pre-submit checks, and the confirmation
+    # evidence (page URL, message, reference number, receipt) behind a Submitted / Submission Uncertain verdict.
+    Column("evidence", Text),
     **_AUTO,
 )
 Index("ix_apps_job", applications.c.job_id)
@@ -125,6 +128,15 @@ llm_cache = Table(
     Column("key", Text, primary_key=True),
     Column("purpose", Text), Column("model", Text), Column("output", Text), Column("created_at", Text),
     Column("hits", Integer, server_default=text("0")),
+)
+
+# 0006_auto_submit: jobs an Apply click authorized for live submission while Auto Submit was on. Only these are ever
+# submitted; turning Auto Submit off revokes every authorization that has not been used.
+submit_authorizations = Table(
+    "submit_authorizations", metadata,
+    Column("job_id", Text, primary_key=True),
+    Column("batch_id", Text, nullable=False), Column("source", Text), Column("authorized_at", Text),
+    Column("revoked_at", Text), Column("revoked_reason", Text),
 )
 
 # Write-ahead record of every live Submit click. A 'pending' row that outlives its process means the outcome is

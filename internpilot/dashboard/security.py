@@ -36,7 +36,8 @@ MUTATING = {"POST", "PUT", "PATCH", "DELETE"}
 EXTENSION_ID = "amjjnamlgpmgmliiafjojgdlaobcagdo"
 EXTENSION_ORIGIN = f"chrome-extension://{EXTENSION_ID}"
 EXTENSION_PATHS = {("GET", "/api/summary"), ("POST", "/api/ext/control"), ("GET", "/api/ext/jobs"),
-                   ("POST", "/api/ext/apply"), ("POST", "/api/ext/import"), ("GET", "/api/logos")}
+                   ("POST", "/api/ext/apply"), ("POST", "/api/ext/import"), ("GET", "/api/logos"),
+                   ("POST", "/api/ext/auto-submit")}
 EXTENSION_PREFIXES = {("GET", "/api/logos/")}  # the logo images themselves
 
 

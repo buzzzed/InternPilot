@@ -1,5 +1,6 @@
 """End-to-end browser tests against the simulated employer portals."""
 import pytest
+from conftest import live_apply
 
 from internpilot.models import AppStatus, Job, JobStatus
 
@@ -17,7 +18,7 @@ def mkjob(c, base, path, title="Software Engineering Intern (Summer 2027)", comp
 def test_greenhouse_style_submit(container, submissions):
     c = container
     j = mkjob(c, c.settings.discovery.fixture_url.rsplit("/api", 1)[0], "/gh/1")
-    app = c.application.apply(j, submit=True)
+    app = live_apply(c, j)
     assert app.status == AppStatus.SUBMITTED, app.error
     assert app.confirmation and app.confirmation.startswith("SIM-")
     assert app.receipt_path and app.screenshots
@@ -44,7 +45,7 @@ def test_dry_run_never_submits(container, submissions):
 def test_lever_landing_then_apply(container, submissions):
     c = container
     base = c.settings.discovery.fixture_url.rsplit("/api", 1)[0]
-    app = c.application.apply(mkjob(c, base, "/lever/2", company="Nimbus AI"), submit=True)
+    app = live_apply(c, mkjob(c, base, "/lever/2", title="AI Engineering Intern - Summer 2027", company="Nimbus AI"))
     assert app.status == AppStatus.SUBMITTED, app.error
     data = submissions()[-1]["data"]
     assert data["name"] == "Alex Rivera" and data["py"] == "Yes"
@@ -54,14 +55,14 @@ def test_multistep_pauses_on_attestation_then_resumes(container, submissions):
     c = container
     base = c.settings.discovery.fixture_url.rsplit("/api", 1)[0]
     j = mkjob(c, base, "/multi/3", title="Firmware Engineering Intern, Summer 2027", company="Siliconix")
-    app = c.application.apply(j, submit=True)
+    app = live_apply(c, j)
     assert app.status == AppStatus.NEEDS_INPUT, app.error
     qs = c.db.list_questions("open")
     assert any("certify" in q.question.lower() for q in qs)
     for q in qs:
         c.db.answer_question(q.id, "Yes")
     c.profile.invalidate_kb()
-    app2 = c.application.apply(j, submit=True)
+    app2 = live_apply(c, j)
     assert app2.status == AppStatus.SUBMITTED, app2.error
     data = submissions()[-1]["data"]
     assert data["degree"] == "Bachelor's Degree" and data["exp"] == "Yes" and data["att"] == "on"
@@ -71,21 +72,21 @@ def test_captcha_pauses_for_human(container, submissions):
     c = container
     base = c.settings.discovery.fixture_url.rsplit("/api", 1)[0]
     before = len(submissions())
-    app = c.application.apply(mkjob(c, base, "/captcha/4"), submit=True)
+    app = live_apply(c, mkjob(c, base, "/captcha/4"))
     assert app.status == AppStatus.NEEDS_HUMAN and len(submissions()) == before
 
 
 def test_login_wall_pauses(container):
     c = container
     base = c.settings.discovery.fixture_url.rsplit("/api", 1)[0]
-    app = c.application.apply(mkjob(c, base, "/login/5"), submit=True)
+    app = live_apply(c, mkjob(c, base, "/login/5"))
     assert app.status == AppStatus.NEEDS_LOGIN and "sign-in required" in app.error
 
 
 def test_flaky_portal_recovers(container, submissions):
     c = container
     base = c.settings.discovery.fixture_url.rsplit("/api", 1)[0]
-    app = c.application.apply(mkjob(c, base, "/flaky/10"), submit=True)
+    app = live_apply(c, mkjob(c, base, "/flaky/10", title="Cloud Infrastructure Intern (Summer 2027)", company="Wobbly Cloud"))
     assert app.status == AppStatus.SUBMITTED, app.error
     assert any("retry" in e["message"] for e in c.db.events())
 
@@ -93,7 +94,7 @@ def test_flaky_portal_recovers(container, submissions):
 def test_expired_posting(container):
     c = container
     base = c.settings.discovery.fixture_url.rsplit("/api", 1)[0]
-    app = c.application.apply(mkjob(c, base, "/expired/11"), submit=True)
+    app = live_apply(c, mkjob(c, base, "/expired/11"))
     assert app.status == AppStatus.EXPIRED
 
 
@@ -101,9 +102,9 @@ def test_never_applies_twice(container, submissions):
     c = container
     base = c.settings.discovery.fixture_url.rsplit("/api", 1)[0]
     j = mkjob(c, base, "/gh/1")
-    assert c.application.apply(j, submit=True).status == AppStatus.SUBMITTED
+    assert live_apply(c, j).status == AppStatus.SUBMITTED
     n = len(submissions())
-    second = c.application.apply(j, submit=True)
+    second = live_apply(c, j)
     assert second.status == AppStatus.FAILED and "already applied" in second.error and len(submissions()) == n
 
 
@@ -111,7 +112,7 @@ def test_modern_portal_real_world_quirks(container, submissions):
     """Regression test for problems found on live Greenhouse/Ashby forms (dry runs, Dec 2026)."""
     c = container
     base = c.settings.discovery.fixture_url.rsplit("/api", 1)[0]
-    app = c.application.apply(mkjob(c, base, "/modern/1", company="Skyward Autonomy"), submit=True)
+    app = live_apply(c, mkjob(c, base, "/modern/1", company="Skyward Autonomy"))
     assert app.status == AppStatus.SUBMITTED, (app.error, app.answers)
     d = submissions()[-1]["data"]
     assert d["cookie"] == "necessary"                    # privacy-preserving cookie choice
@@ -131,7 +132,8 @@ def test_assist_mode_clicks_submit_itself(container, submissions):
     c = container
     base = c.settings.discovery.fixture_url.rsplit("/api", 1)[0]
     before = len(submissions())
-    app = c.application.apply(mkjob(c, base, "/gh/7", company="Assist Co"), submit=True, human=True)
+    app = live_apply(c, mkjob(c, base, "/gh/7", title="Software Developer Intern (Summer 2027)", company="Maple Tech"),
+                     human=True)
     assert app.status == AppStatus.SUBMITTED, app.error
     assert len(submissions()) == before + 1
 
@@ -208,7 +210,7 @@ def test_lever_real_structure_dry_run(container, submissions):
 def test_lever_real_structure_submits_every_required_answer(container, submissions):
     c = container
     base = c.settings.discovery.fixture_url.rsplit("/api", 1)[0]
-    app = c.application.apply(mkjob(c, base, "/fixtures/lever-real/2", company="Lever Real"), submit=True)
+    app = live_apply(c, mkjob(c, base, "/fixtures/lever-real/2", company="Lever Real"))
     assert app.status == AppStatus.SUBMITTED, app.error
     data = submissions()[-1]["data"]
     assert data["cards[c][field2]"] == "No" and data["cards[b][field1]"] == "Yes"

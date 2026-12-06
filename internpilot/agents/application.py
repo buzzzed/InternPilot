@@ -15,6 +15,13 @@ synchronous facade (own short-lived browser) for the CLI, assist mode and tests.
 Idempotency: before a live Submit click the agent writes a submit intent (`Database.begin_submit`). The
 intent ends confirmed, not_submitted (the portal rejected the form or demanded verification first) or
 uncertain. Uncertain blocks every automatic resubmission of that role until the user resolves it.
+
+Auto Submit: a job is submitted only when submissions are live *and* an Apply click authorized that job
+(`Database.authorize`, recorded with its batch). Everything else is filled and stopped at Submit, like a dry run.
+Right before a live Submit the agent runs the pre-submit checks (`presubmit_problems`): the form is for this
+posting, the configured resume was attached, identity and education fields match the profile, every required field
+is filled, written answers came only from allowed sources, the job is still authorized and not a duplicate. Any
+failure pauses that one application (Needs Attention) and the batch carries on.
 """
 from __future__ import annotations
 
@@ -32,13 +39,123 @@ from ..config import Settings
 from ..core.lifecycle import PROTECTED, Lifecycle, retry_delay
 from ..db import Database
 from ..llm import CURRENT_JOB
-from ..models import Application, AppStatus, Job, JobStatus, PendingQuestion, utcnow
+from ..models import Application, AppStatus, Job, JobStatus, PendingQuestion, norm, norm_company, norm_title, utcnow
 from ..sources.base import ACCOUNT_REQUIRED, detect_ats
 from .profile import ProfileAgent
 from .recovery import TransientError, classify, with_retries_async
-from .resolver import QuestionResolver
+from .resolver import NEVER_LLM, QuestionResolver, categorize
 from .responses import ResponseAgent
 from .verification import CONF_RX, EXPIRED_RX, SUCCESS_RX, VerificationAgent
+
+# Portals whose terms or design call for a person to press Submit: InternPilot may fill them (a guided session),
+# never submit them on its own. Runway and LinkedIn are never automated at all.
+MANUAL_SUBMIT = ACCOUNT_REQUIRED | {"linkedin", "runway", "handshake", "indeed"}
+# An employer assessment embedded in the application (not the usual emailed link after applying).
+ASSESSMENT_RX = re.compile(r"\b(hackerrank|codility|codesignal|hirevue|pymetrics|testgorilla|karat)\b|"
+                           r"complete (the|this|an|our) (online |coding |technical )?(assessment|challenge|test) "
+                           r"(below|before submitting|to (continue|submit))", re.I)
+# Text a written answer must never contain: unfilled template slots and model refusals.
+PLACEHOLDER_RX = re.compile(r"\[(your|insert|company|name|role|position)[^\]]*\]|\{\{|lorem ipsum|as an ai\b|"
+                            r"i (cannot|can't) (answer|provide)", re.I)
+FORM_TEXT_JS = """() => { const fs = [...document.forms];
+  const roots = fs.length ? fs : [document.body];
+  return roots.map(f => f.innerText + ' ' + [...f.querySelectorAll('iframe, a')].map(e => e.src || e.href || '')
+    .join(' ')).join('\\n'); }"""
+_TITLE_STOP = {"intern", "interns", "internship", "internships", "co", "op", "coop", "and", "of", "for", "the", "a",
+               "an", "to", "in", "at", "with", "i", "ii", "iii", "student", "position", "program", "role"}
+
+
+def _words(text: str) -> set[str]:
+    return set(re.findall(r"[a-z0-9+#]+", norm(text)))
+
+
+def posting_match(text: str, page_url: str, job: Job) -> dict:
+    """Is the page in front of us the application for this posting? Pure (unit-tested). The role must appear on
+    the page (most of the title's meaningful words), and the employer must too, or the page must still be on the
+    site the posting's own application link points to."""
+    words = _words(text)
+    want = [w for w in re.findall(r"[a-z0-9+#]+", norm_title(job.title)) if w not in _TITLE_STOP]
+    hit = [w for w in want if w in words]
+    role = (len(hit) / len(want) >= 0.6) if want else bool(words & {"intern", "internship", "co", "coop"})
+    comp = norm_company(job.company)
+    compact = re.sub(r"[^a-z0-9]", "", comp)
+    company = bool(comp) and (comp in " ".join(sorted(words)) or comp in norm(text) or
+                              (len(compact) >= 4 and compact in re.sub(r"[^a-z0-9]", "", page_url.lower())))
+    expect = urlparse(application_url(job))
+    got = urlparse(page_url)
+    site = lambda h: ".".join((h or "").lower().split(".")[-2:])  # noqa: E731 - registrable domain, roughly
+    same_site = bool(got.hostname) and site(got.hostname) == site(expect.hostname)
+    return {"role_on_page": role, "role_words": f"{len(hit)}/{len(want)}", "company_on_page": company,
+            "same_site": same_site, "url": page_url[:300], "ok": role and (company or same_site)}
+
+
+# Kinds whose value the field scan reads reliably; custom comboboxes and button toggles are left to the portal's
+# own validation (a rejected Submit is caught and recorded as not submitted).
+_READABLE = {"text", "email", "tel", "url", "number", "date", "textarea", "select", "radio", "checkbox",
+             "checkbox_group", "file"}
+
+
+def required_empty(fields: list[dict]) -> list[dict]:
+    return [f for f in fields if f.get("required") and f.get("kind") in _READABLE and not f.get("value")]
+
+
+def presubmit_problems(job: Job, app: Application, profile: ProfileAgent, resume_path: str,
+                       fields: list[dict], posting: dict | None) -> list[tuple[str, str]]:
+    """Every reason not to press Submit now, as (kind, message). Pure apart from reading the resume file.
+    kinds: posting | resume | profile | required | answers."""
+    out: list[tuple[str, str]] = []
+    if not posting or not posting.get("ok"):
+        why = "the page never showed this role" if posting and not posting.get("role_on_page") else \
+              "the form is not on the posting's own site" if posting else "no application page was checked"
+        out.append(("posting", f"could not confirm the form is for {job.title} at {job.company} ({why})"))
+    # Resume: the configured file, a real PDF, and the file the form received.
+    rp = Path(resume_path)
+    try:
+        if not rp.read_bytes()[:5].startswith(b"%PDF-"):
+            out.append(("resume", f"{rp.name} is not a PDF"))
+    except OSError:
+        out.append(("resume", f"resume not found at {resume_path}"))
+    for label, value in app.answers.items():
+        if re.search(r"resume|\bcv\b|curriculum", label, re.I) and str(value).lower().endswith(
+                (".pdf", ".doc", ".docx")) and str(value) != rp.name:
+            out.append(("resume", f"'{label}' received {value}, not {rp.name}"))
+    # Identity and education fields: what was entered must be what the profile says.
+    p, e = profile.p.personal, profile.current_edu
+    end = r"\W*(\(required\))?\W*$"
+    rules = [(rf"^\W*(legal )?first name{end}", [p.first_name, p.preferred_name], False),
+             (rf"^\W*(legal )?(last name|surname|family name){end}", [p.last_name], False),
+             (rf"^\W*(full |legal )?name{end}", [f"{p.first_name} {p.last_name}",
+                                                   f"{p.preferred_name} {p.last_name}"], False),
+             (rf"^\W*e-?mail( address)?{end}", [p.email], False),
+             (rf"^\W*(phone|mobile|cell)( (phone|number))?{end}", [p.phone], True),
+             (rf"^\W*(school|university|college|institution)( name)?{end}", [e.school], False)]
+    for label, value in app.answers.items():
+        if app.answer_sources.get(label) not in {"profile", None}:
+            continue  # verified answers the person gave (kb) may differ from the profile on purpose
+        for rx, allowed, digits in rules:
+            if re.search(rx, label, re.I):
+                clean = (lambda x: re.sub(r"\D", "", x)) if digits else norm  # noqa: E731
+                v, ok = clean(str(value)), [clean(a) for a in allowed if a]
+                fits = any(v == a or (digits and len(a) >= 7 and v.endswith(a)) or
+                           (not digits and len(v) >= 3 and (a in v or v in a)) for a in ok) or \
+                    ("school" in rx and v.startswith("other"))  # school not in the portal's list
+                if ok and not fits:
+                    out.append(("profile", f"'{label}' was filled with a value that is not in your profile"))
+                break
+    # Required fields still empty on the page about to be submitted.
+    empty = [f.get("label") or f"field {f.get('id')}" for f in required_empty(fields)]
+    if empty:
+        out.append(("required", "required field(s) still empty: " + "; ".join(x[:60] for x in empty[:5])))
+    # Written answers: only from allowed sources, never a placeholder, never on a question the model may not answer.
+    for label, value in app.answers.items():
+        src = app.answer_sources.get(label)
+        if src not in {"profile", "kb", "rule", "llm", None}:
+            out.append(("answers", f"'{label[:60]}' has an unknown answer source ({src})"))
+        elif src == "llm" and categorize(label) in NEVER_LLM:
+            out.append(("answers", f"'{label[:60]}' must come from you, not a generated answer"))
+        elif PLACEHOLDER_RX.search(str(value)):
+            out.append(("answers", f"'{label[:60]}' contains placeholder text"))
+    return out
 
 
 def application_url(job: Job) -> str:
@@ -95,9 +212,19 @@ class ApplicationAgent:
         (the worker pool uses it for spacing and the daily cap)."""
         cfg = self.s.application
         do_submit = (cfg.auto_submit and not cfg.dry_run) if submit is None else submit
+        if self.s.forced.get("dry_run"):
+            do_submit = False
+        auth = self.db.authorization(job.id) if do_submit else None
+        if do_submit and auth is None:
+            # Live, but no Apply click authorized this job (e.g. the agent queued it itself): fill, never submit.
+            do_submit = False
+            self.db.log(f"{job.company}: not in an authorized Apply batch, so it is filled but not submitted",
+                        "application", job_id=job.id)
         prior = self.db.list_applications(job.id)
         app = Application(job_id=job.id, ats=detect_ats(job.apply_url or job.url), dry_run=not do_submit,
                           attempt=len(prior) + 1)
+        if auth is not None:
+            app.evidence["authorization"] = {k: auth[k] for k in ("batch_id", "source", "authorized_at")}
         self.db.save_application(app)
         stored = self.db.get_job(job.id)
         if stored is not None:
@@ -174,6 +301,7 @@ class ApplicationAgent:
                             resolver=self.resolver)
         total = FillReport()
         steps = 0
+        posting: dict | None = None
         while steps < self.s.application.max_form_steps:
             steps += 1
             self._check_halt()
@@ -204,6 +332,8 @@ class ApplicationAgent:
                     continue
                 raise Outcome(AppStatus.FAILED, "no application form found")
             self.db.checkpoint(job.id, app.id, Lifecycle.FORM_ANALYSIS, f"step {steps}: {len(fields)} fields")
+            if posting is None or not posting["ok"]:
+                posting = await self._posting(page, job, posting)
             if await self.verifier.has_captcha(page) and not human:
                 raise Outcome(AppStatus.NEEDS_HUMAN, "CAPTCHA before submit")
             rep = await filler.fill(page, job, fields)
@@ -249,6 +379,9 @@ class ApplicationAgent:
             if not submit_btn:
                 raise Outcome(AppStatus.FAILED, "could not find a submit button")
             self.db.checkpoint(job.id, app.id, Lifecycle.READY_TO_SUBMIT, f"{len(total.filled)} fields filled")
+            if do_submit:
+                posting = await self._posting(page, job, posting)
+                await self._presubmit(page, job, app, posting, human)
             await self._submit(page, job, app, submit_btn, do_submit, human, gate)
             return
         raise Outcome(AppStatus.FAILED, "too many form steps")
@@ -273,6 +406,7 @@ class ApplicationAgent:
         if gate is not None:
             await gate()
         self._check_halt()  # last point at which stopping is clean: nothing has been sent yet
+        self._check_authorized(job)
         if not self.db.begin_submit(app, job):
             raise Outcome(AppStatus.FAILED, "duplicate: role already submitted or awaiting confirmation")
         await page.locator(sel(btn["id"])).click()
@@ -282,6 +416,8 @@ class ApplicationAgent:
             png, _ = await self.verifier.save_receipt(page, app.id, "dry_run")
             app.screenshots.append(png)
             raise Outcome(AppStatus.DRY_RUN_OK, f"filled {len(app.answers)} fields; not submitted (dry run)")
+        if human and app.evidence.get("person_submits"):
+            return await self._person_submits(page, job, app)
         if human:
             # The agent clicks Submit itself; the person only completes the verification step that follows
             # (emailed code / CAPTCHA) and, if the portal asks, submits once more.
@@ -296,6 +432,7 @@ class ApplicationAgent:
                     return await self._success(page, app, v)
                 await page.wait_for_timeout(3000)
             self.db.resolve_submit(app.id, "uncertain")
+            await self._uncertain_evidence(page, app)
             raise Outcome(AppStatus.UNCERTAIN, "Submit clicked but no confirmation within the wait window; "
                                                "check your email/portal, then mark it submitted or retry")
         await self._click_submit(page, job, app, btn, gate)
@@ -317,6 +454,7 @@ class ApplicationAgent:
         if v.outcome == "validation_error":
             raise Outcome(AppStatus.NEEDS_INPUT, "portal validation: " + await self._visible_errors(page))
         self.db.resolve_submit(app.id, "uncertain")
+        await self._uncertain_evidence(page, app, v.detail)
         raise Outcome(AppStatus.UNCERTAIN, f"Submit clicked but no confirmation found: {v.detail[:150]}")
 
     async def _success(self, page, app: Application, v) -> None:
@@ -324,8 +462,120 @@ class ApplicationAgent:
         app.screenshots.append(png)
         app.receipt_path = txt
         app.confirmation = v.confirmation
+        app.evidence["verification"] = {"verdict": "confirmed", "kinds": list(v.kinds), "message": v.detail[:300],
+                                        "confirmation": v.confirmation, "url": page.url[:500], "receipt": txt,
+                                        "screenshot": png, "at": utcnow().isoformat()}
         self.db.resolve_submit(app.id, "confirmed")
         raise Outcome(AppStatus.SUBMITTED, f"confirmed: {v.detail[:120]}")
+
+    async def _uncertain_evidence(self, page, app: Application, seen: str = "") -> None:
+        """What the page showed after Submit when nothing confirmed it: kept so the person can judge."""
+        try:
+            png, txt = await self.verifier.save_receipt(page, app.id, "after_submit")
+            app.screenshots.append(png)
+            app.receipt_path = txt
+            url = page.url
+        except Exception:  # noqa: BLE001 - the page may be gone
+            png = txt = url = None
+        app.evidence["verification"] = {"verdict": "uncertain", "kinds": [], "message": (seen or "")[:300],
+                                        "url": (url or "")[:500], "receipt": txt, "screenshot": png,
+                                        "at": utcnow().isoformat()}
+
+    # ------------------------------------------------------------ Auto Submit checks
+    async def _posting(self, page, job: Job, prev: dict | None) -> dict:
+        """Check the page against the posting; a confirmation seen on an earlier step stays (wizards drop the
+        title on later steps) as long as the form is still on the same site."""
+        try:
+            text = f"{await page.title()}\n{(await page.inner_text('body'))[:20000]}"
+        except Exception:  # noqa: BLE001
+            text = ""
+        now = posting_match(text, page.url, job)
+        if prev and prev.get("ok"):
+            return {**prev, "same_site": now["same_site"], "url": now["url"],
+                    "ok": now["same_site"] or now["ok"]}
+        return now
+
+    def _check_authorized(self, job: Job) -> None:
+        """Last look before the click: turning Auto Submit off revokes authorizations, in any process."""
+        if self.s.forced.get("dry_run"):
+            raise Outcome(AppStatus.DRY_RUN_OK, "dry run was forced before Submit: filled, not submitted")
+        if self.db.authorization(job.id) is None:
+            raise Outcome(AppStatus.DRY_RUN_OK, "Auto Submit was turned off (authorization withdrawn) before "
+                                                "Submit: filled, not submitted")
+
+    async def _presubmit(self, page, job: Job, app: Application, posting: dict | None, human: bool) -> None:
+        """Run every pre-submit check; pause this application (never the batch) on the first kind that fails."""
+        fields = await page.evaluate(SCAN_JS)
+        problems = presubmit_problems(job, app, self.pa, self.s.application.resume_path, fields, posting)
+        body = ""
+        try:  # the form itself (and what it embeds or links to), not the job description around it
+            body = (await page.evaluate(FORM_TEXT_JS))[:20000]
+        except Exception:  # noqa: BLE001
+            pass
+        ats = detect_ats(job.apply_url or job.url)
+        host = urlparse(page.url).hostname or ""
+        manual = ats in MANUAL_SUBMIT or any(h in host for h in ("linkedin.", "joinrunway.", "myworkdayjobs."))
+        if manual:
+            problems.append(("manual", f"{ats if ats in MANUAL_SUBMIT else host} applications are submitted by you, "
+                                       "not automatically"))
+        if (m := ASSESSMENT_RX.search(body)) and not manual:
+            problems.append(("assessment", f"the form includes an employer assessment ({m.group(0)[:40]})"))
+        dup = self.db.already_submitted(job)
+        if dup:
+            problems.append(("duplicate", "this role was already submitted or is awaiting confirmation"))
+        if self.db.authorization(job.id) is None:
+            problems.append(("authorization", "not in an authorized Apply batch"))
+        app.evidence["posting"] = posting or {}
+        app.evidence["checks"] = {"at": utcnow().isoformat(), "passed": not problems,
+                                  "problems": [{"kind": k, "message": m} for k, m in problems]}
+        self.db.save_application(app)
+        if not problems:
+            self.db.log(f"Pre-submit checks passed for {job.company}", "application", job_id=job.id)
+            return
+        kinds = {k for k, _ in problems}
+        detail = "; ".join(m for _, m in problems)[:400]
+        if "duplicate" in kinds:
+            raise Outcome(AppStatus.FAILED, f"duplicate: {detail}")
+        if "authorization" in kinds:
+            raise Outcome(AppStatus.DRY_RUN_OK, f"filled, not submitted: {detail}")
+        if kinds == {"required"}:
+            # Something required is still blank: ask for it like any open question; answering resumes the job.
+            for f in required_empty(fields):
+                self.db.add_question(PendingQuestion(job_id=job.id, application_id=app.id,
+                                                     question=f.get("label") or "Required field",
+                                                     field_type=f.get("kind", "text"),
+                                                     options=f.get("options") or [], reason="unknown"))
+            raise Outcome(AppStatus.NEEDS_INPUT, detail)
+        if human and kinds <= {"manual", "assessment", "posting", "profile", "answers"}:
+            # The person is at the window: they look the form over (or do the assessment) and press Submit.
+            app.evidence["person_submits"] = True
+            self.db.log(f"{job.company}: {detail}. Review the form and press Submit yourself", "application",
+                        "warn", job.id)
+            return
+        raise Outcome(AppStatus.NEEDS_HUMAN, f"paused before Submit: {detail}. Open the browser from Needs "
+                                             "Attention to review and submit it")
+
+    async def _person_submits(self, page, job: Job, app: Application) -> None:
+        """Guided session where the person presses Submit: watch for the confirmation and record it."""
+        if not self.db.begin_submit(app, job):
+            raise Outcome(AppStatus.FAILED, "duplicate: role already submitted or awaiting confirmation")
+        deadline = time.time() + self.s.application.human_wait_minutes * 60
+        while time.time() < deadline:
+            try:
+                v = await self.verifier.check(page, form_still_present=True)
+                if v.outcome == "success":
+                    return await self._success(page, app, v)
+            except Outcome:
+                raise
+            except Exception:  # noqa: BLE001 - mid-navigation
+                pass
+            await page.wait_for_timeout(3000)
+        if await self._fields(page):
+            self.db.resolve_submit(app.id, "not_submitted")  # the form is still there: it was not sent
+            raise Outcome(AppStatus.NEEDS_HUMAN, "not submitted within the wait window; open the browser again")
+        self.db.resolve_submit(app.id, "uncertain")
+        await self._uncertain_evidence(page, app)
+        raise Outcome(AppStatus.UNCERTAIN, "the form was sent but no confirmation appeared; check your email")
 
     # ------------------------------------------------------------ helpers
     async def _goto(self, page, url: str):

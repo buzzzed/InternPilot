@@ -7,7 +7,7 @@ agent menu and watches results arrive over the live stream without reloading. It
 - follows the batch to completion;
 - answers the agent's question in Needs Attention, which resumes that application;
 - reads exactly what was entered in Applications;
-- checks that the live-submission gate holds in Settings and visits the diagnostics pages;
+- checks that Auto Submit is off in Settings (so all of it was a dry run) and visits the diagnostics pages;
 - presses emergency stop.
 
 Refreshing and closing the page must never interrupt the agent.
@@ -196,17 +196,12 @@ def test_dashboard_drives_a_dry_run_end_to_end(container):
             shot(page, "06-application-detail")
             page.keyboard.press("Escape")
 
-            # Settings: the live-submission gate cannot be passed without the typed phrase.
+            # Settings: the Auto Submit switch is the submission mode; it is off, so everything above was a dry run.
             page.get_by_role("link", name="Settings").click()
             expect(page.get_by_role("heading", name="General")).to_be_visible()
-            enable = page.get_by_role("button", name="Enable live submissions")
-            expect(enable).to_be_disabled()
+            expect(page.get_by_role("switch", name="Auto Submit")).to_have_attribute("aria-checked", "false")
             shot(page, "07-settings")
-            box = page.get_by_label("Confirmation phrase")
-            if box.is_enabled():
-                box.fill("enable live submissions please")
-                expect(enable).to_be_disabled()
-            assert c.settings.application.dry_run is True
+            assert c.settings.application.dry_run is True and not c.db.authorized_ids([pick])
 
             settings_nav = page.get_by_role("navigation", name="Settings")
             settings_nav.get_by_role("link", name="Profile & resume").click()
@@ -255,3 +250,66 @@ def _pick_unapplied(c) -> str:
         if j.status == JobStatus.QUEUED_REVIEW and "/gh/" in (j.apply_url or ""):
             return j.id
     raise AssertionError(f"no unapplied Greenhouse posting: {[(j.company, j.status.value) for j in jobs]}")
+
+
+def test_auto_submit_from_explore_to_submitted_with_evidence(container, submissions):
+    """Auto Submit in a real browser: switch it on in Explore, press Apply selected, and the running agent fills,
+    checks, submits and verifies that one internship; Applications shows it under Submitted with its evidence."""
+    c = container
+    c.settings.matching.auto_queue = False  # only what is picked here is applied to
+    c.settings.discovery.interval_minutes = 60
+    c.supervisor.run_cycle(apply=False)
+    acme = _id(c, "Acme Robotics")
+    c.db._exec("UPDATE jobs SET status='queued_review' WHERE id=:i", {"i": acme})
+    assert c.application.apply(c.db.get_job(acme), submit=False).status.value == "dry_run_ok"  # tested first
+    agent = threading.Thread(target=c.supervisor.run_forever, name="agent", daemon=True)
+    agent.start()
+    dash = LiveDashboard(c, poll_s=0.25)
+    errors: list[str] = []
+    before = len(submissions())
+    try:
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            page = browser.new_page(viewport={"width": 1440, "height": 900}, color_scheme="dark")
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.goto(dash.base + "/")
+            switch = page.get_by_role("switch", name="Auto Submit")
+            expect(switch).to_have_attribute("aria-checked", "false", timeout=15_000)
+            switch.click()
+            expect(switch).to_have_attribute("aria-checked", "true", timeout=10_000)
+            assert c.settings.application.auto_submit and not c.settings.application.dry_run
+
+            page.get_by_role("textbox", name="Search").fill("Acme")
+            row = rows(page).filter(has_text="Acme Robotics").first
+            expect(row).to_be_visible(timeout=10_000)
+            row.get_by_role("checkbox").check()
+            page.get_by_role("button", name=re.compile(r"Apply selected\s*1")).click()
+            expect(page.get_by_role("status")).to_contain_text("Auto Submit on", timeout=10_000)
+            wait_for(lambda: c.db.get_job(acme).status == JobStatus.SUBMITTED, timeout=120, what="Acme submitted")
+            shot(page, "09-auto-submit-explore")
+
+            nav(page).get_by_role("link", name="Applications").click()
+            page.get_by_role("tablist", name="Filter applications").get_by_role("tab", name="Submitted", exact=True).click()
+            app_row = page.get_by_role("row").filter(has_text="Acme Robotics").first
+            expect(app_row).to_be_visible(timeout=15_000)
+            app_row.click()
+            sheet = page.get_by_role("dialog")
+            expect(sheet.get_by_text("Submission record")).to_be_visible()
+            expect(sheet.get_by_text(re.compile("Confirmation message on the page"))).to_be_visible()
+            expect(sheet.get_by_text(re.compile(r"SIM-\d+")).first).to_be_visible()
+            shot(page, "10-submitted-evidence")
+            page.keyboard.press("Escape")
+
+            # Off again: back to dry run.
+            nav(page).get_by_role("link", name="Explore").click()
+            page.get_by_role("switch", name="Auto Submit").click()
+            expect(page.get_by_role("switch", name="Auto Submit")).to_have_attribute("aria-checked", "false", timeout=10_000)
+            assert c.settings.application.dry_run is True
+            browser.close()
+        assert [s["variant"] for s in submissions()[before:]] == ["gh"]
+        assert errors == [], errors
+    finally:
+        c.settings.stop_file.write_text("stop")
+        c.supervisor._wake.set()
+        agent.join(30)
+        dash.stop()

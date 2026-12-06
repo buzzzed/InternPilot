@@ -1,6 +1,6 @@
 """Full autonomous cycle against the simulated portals, policy limits, and the dashboard API."""
 import pytest
-from conftest import dashboard_client
+from conftest import authorize_queue, dashboard_client
 
 from internpilot.models import JobStatus
 
@@ -14,10 +14,26 @@ def _live(c):
     c.settings.matching.auto_apply_threshold = 65
 
 
+def _discover_then_apply_all(c) -> dict:
+    """Discover and score, then Apply all with Auto Submit on (the click authorizes the batch), then apply."""
+    out = c.supervisor.run_cycle(apply=False)
+    authorize_queue(c)
+    out.update(c.supervisor.run_cycle(discover=False))
+    return out
+
+
+def test_agent_queued_jobs_are_never_submitted_without_an_apply_click(container, submissions):
+    c = container
+    _live(c)
+    c.supervisor.run_cycle()  # auto_queue: the agent queues and applies on its own, in live mode
+    assert submissions() == []
+    assert c.db.job_counts().get("dry_run_ok", 0) >= 2
+
+
 def test_full_cycle(container, submissions):
     c = container
     _live(c)
-    out = c.supervisor.run_cycle()
+    out = _discover_then_apply_all(c)
     assert out["discovery"]["fetched"] == 12 and out["discovery"]["duplicates"] == 1
     st = {j.company: j.status for j in c.db.list_jobs(limit=100)}
     assert st["DeepThink Labs"] == JobStatus.REJECTED          # PhD
@@ -44,7 +60,7 @@ def test_daily_cap(container, submissions):
     c = container
     _live(c)
     c.settings.application.max_per_day = 1
-    c.supervisor.run_cycle()
+    _discover_then_apply_all(c)
     assert len(submissions()) == 1
     assert any("Daily cap" in e["message"] for e in c.db.events())
 

@@ -8,7 +8,10 @@ Each variant mimics a real-world pattern the agent must handle:
   /login/{id}      portal that requires an account (Workday pattern)
   /flaky/{id}      returns 503 on the first request, then works (retry/backoff)
   /expired/{id}    404 (closed posting)
-All submissions are recorded in memory and exposed at /api/submissions.
+  /quiet/{id}      accepts the application but shows no confirmation (the Submission Uncertain case)
+  /assess/{id}     embeds an employer coding assessment in the form
+Every form shows the posting's title and employer above it, as real boards do (the agent checks them before a
+live submit). All submissions are recorded in memory and exposed at /api/submissions.
 """
 from __future__ import annotations
 
@@ -142,6 +145,14 @@ def reset():
     return {"ok": True}
 
 
+def _posting(path: str) -> str:
+    """The posting header a form page shows: the job in the feed with this application URL, else a default."""
+    for j in _jobs(""):
+        if j["apply_url"] == path:
+            return f"<div class='posting'><h2>{j['title']}</h2><p>{j['company']}</p></div>"
+    return "<div class='posting'><h2>Software Engineering Intern (Summer 2027)</h2><p>Acme Robotics</p></div>"
+
+
 STYLE = """<style>body{font-family:system-ui;max-width:720px;margin:30px auto;padding:0 16px}
 label{display:block;margin-top:14px;font-weight:600}input[type=text],input[type=email],input[type=tel],
 select,textarea{width:100%;padding:6px;margin-top:4px}.err{color:#b00}.opt{font-weight:400}
@@ -149,9 +160,9 @@ select,textarea{width:100%;padding:6px;margin-top:4px}.err{color:#b00}.opt{font-
 .menu div{padding:4px 8px;cursor:pointer}</style>"""
 
 
-def _gh_form(jid: str, action: str, title: str) -> str:
+def _gh_form(jid: str, action: str, title: str, path: str = "", extra: str = "") -> str:
     return f"""<!doctype html><html><head><title>{title}</title>{STYLE}</head><body>
-<h1>{title}</h1><p>Apply for this job</p>
+<h1>{title}</h1>{_posting(path)}<p>Apply for this job</p>
 <form method="post" action="{action}" enctype="multipart/form-data">
 <label for="first_name">First Name *</label><input type="text" id="first_name" name="first_name" required>
 <label for="last_name">Last Name *</label><input type="text" id="last_name" name="last_name" required>
@@ -180,7 +191,7 @@ def _gh_form(jid: str, action: str, title: str) -> str:
 <label for="disability">Disability Status</label><select id="disability" name="disability"><option value="">Select...</option>
 <option>Yes, I have a disability (or previously had a disability)</option>
 <option>No, I do not have a disability and have not had one in the past</option><option>I do not want to answer</option></select>
-<p><button type="submit">Submit application</button></p></form></body></html>"""
+{extra}<p><button type="submit">Submit application</button></p></form></body></html>"""
 
 
 async def _record(request: Request, variant: str, jid: str, required: list[str]) -> HTMLResponse:
@@ -201,7 +212,7 @@ GH_REQUIRED = ["first_name", "last_name", "email", "phone", "resume", "school", 
 
 @app.get("/gh/{jid}", response_class=HTMLResponse)
 def gh(jid: str):
-    return _gh_form(jid, f"/gh/{jid}/submit", f"Job {jid}")
+    return _gh_form(jid, f"/gh/{jid}/submit", f"Job {jid}", f"/gh/{jid}")
 
 
 @app.post("/gh/{jid}/submit")
@@ -217,7 +228,7 @@ def lever_landing(jid: str):
 
 @app.get("/lever/{jid}/apply", response_class=HTMLResponse)
 def lever_apply(jid: str):
-    return f"""<html><head>{STYLE}</head><body><form method="post" action="/lever/{jid}/submit" enctype="multipart/form-data">
+    return f"""<html><head>{STYLE}</head><body>{_posting(f"/lever/{jid}")}<form method="post" action="/lever/{jid}/submit" enctype="multipart/form-data">
 <label>Resume/CV *<input type="file" name="resume" required></label>
 <label>Full name *<input type="text" name="name" required></label>
 <label>Email *<input type="email" name="email" required></label>
@@ -312,7 +323,7 @@ def modern(jid: str):
     """Real-world quirks seen on live Greenhouse/Ashby forms, reproduced for regression tests."""
     return f"""<!doctype html><html><head>{STYLE}<style>.lbl{{display:block;margin-top:14px;font-weight:600}}
 .cookie{{position:fixed;right:10px;bottom:10px;border:1px solid #333;background:#fff;padding:10px}}</style></head><body>
-<h1>Autonomy Software Intern</h1><div id="app"><p>Fetching application form…</p></div>
+<h1>Autonomy Software Intern</h1>{_posting(f"/modern/{jid}")}<div id="app"><p>Fetching application form…</p></div>
 <div class="cookie" id="cookie"><p>Cookie Management</p><button type="button" onclick="this.parentElement.remove();
   window.cookieChoice='all'">Accept All</button><button type="button" onclick="this.parentElement.remove();
   window.cookieChoice='necessary'">Necessary Only</button></div>
@@ -335,7 +346,7 @@ async def modern_submit(jid: str, request: Request):
 @app.get("/multi/{jid}", response_class=HTMLResponse)
 def multi(jid: str):
     # Client-side wizard: Next validates the visible step before advancing.
-    return f"""<!doctype html><html><head>{STYLE}</head><body><h1>Firmware Intern Application</h1>
+    return f"""<!doctype html><html><head>{STYLE}</head><body><h1>Firmware Intern Application</h1>{_posting(f"/multi/{jid}")}
 <form id="f" method="post" action="/multi/{jid}/submit" enctype="multipart/form-data">
 <div class="step" data-s="1">
  <label for="fn">First name *</label><input type="text" id="fn" name="fn" required>
@@ -377,7 +388,7 @@ async def multi_submit(jid: str, request: Request):
 
 @app.get("/captcha/{jid}", response_class=HTMLResponse)
 def captcha(jid: str):
-    return f"""<html><head>{STYLE}</head><body><form method="post" action="/gh/{jid}/submit">
+    return f"""<html><head>{STYLE}</head><body>{_posting(f"/captcha/{jid}")}<form method="post" action="/gh/{jid}/submit">
 <label for="n">Full name *</label><input type="text" id="n" name="n" required>
 <label for="e">Email *</label><input type="email" id="e" name="e" required>
 <label for="r">Resume *</label><input type="file" id="r" name="r" required>
@@ -418,7 +429,7 @@ def lever_real(jid: str):
         _lever_q("Will you be enrolled in a university at the time of this internship?", "cards[d][field3]", "radio",
                  ["Yes", "No"]),
     ])
-    return f"""<html><head>{STYLE}</head><body><form method="post" action="/fixtures/lever-real/{jid}/submit"
+    return f"""<html><head>{STYLE}</head><body>{_posting(f"/fixtures/lever-real/{jid}")}<form method="post" action="/fixtures/lever-real/{jid}/submit"
 enctype="multipart/form-data"><ul>
 <li class="application-question"><label>Resume/CV ✱<input type="file" name="resume" required></label></li>
 <li class="application-question"><label>Full name ✱<input type="text" name="name" required></label></li>
@@ -463,7 +474,7 @@ def session_portal(jid: str, request: Request):
     missing one is redirected to the sign-in page (what a real portal does when a saved session expires)."""
     if request.cookies.get("sim_session") != "valid":
         return RedirectResponse(f"/login/{jid}", status_code=302)
-    return HTMLResponse(_gh_form(jid, f"/gh/{jid}/submit", f"Job {jid}"))
+    return HTMLResponse(_gh_form(jid, f"/gh/{jid}/submit", f"Job {jid}", f"/session/{jid}"))
 
 
 @app.get("/flaky/{jid}")
@@ -471,7 +482,26 @@ def flaky(jid: str):
     _flaky_hits[jid] = _flaky_hits.get(jid, 0) + 1
     if _flaky_hits[jid] == 1:
         return JSONResponse({"error": "temporarily unavailable"}, status_code=503)
-    return HTMLResponse(_gh_form(jid, f"/gh/{jid}/submit", f"Job {jid}"))
+    return HTMLResponse(_gh_form(jid, f"/gh/{jid}/submit", f"Job {jid}", f"/flaky/{jid}"))
+
+
+@app.get("/quiet/{jid}", response_class=HTMLResponse)
+def quiet(jid: str):
+    return _gh_form(jid, f"/quiet/{jid}/submit", f"Job {jid}", f"/quiet/{jid}")
+
+
+@app.post("/quiet/{jid}/submit")
+async def quiet_submit(jid: str, request: Request):
+    """Records the application, then answers with a page that confirms nothing (no message, no number)."""
+    await _record(request, "quiet", jid, GH_REQUIRED)
+    return HTMLResponse("<html><body><p>Loading…</p></body></html>")
+
+
+@app.get("/assess/{jid}", response_class=HTMLResponse)
+def assess(jid: str):
+    extra = ("<h3>Technical screen</h3><p>Complete the HackerRank assessment below before submitting.</p>"
+             "<iframe title='assessment' src='about:blank' width=300 height=60></iframe>")
+    return _gh_form(jid, f"/gh/{jid}/submit", f"Job {jid}", f"/assess/{jid}", extra)
 
 
 @app.get("/expired/{jid}")

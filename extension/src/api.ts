@@ -85,13 +85,17 @@ export async function openDashboard(path = "/"): Promise<void> {
 // ------------------------------------------------------------------ side panel
 
 export interface JobsPage { total: number; items: PanelJob[]; live: boolean; mode: string; agent_alive: boolean }
-export interface ApplyResult { count: number; already_queued: number; excluded: Record<string, number>; live: boolean; mode: string; agent_alive: boolean }
+export interface ApplyResult { count: number; already_queued: number; excluded: Record<string, number>; live: boolean; auto_submit?: boolean; batch_id?: string | null; mode: string; agent_alive: boolean }
 
 export const getJobs = (view: "open" | "eligible", q = "") =>
   call<JobsPage>(`/api/ext/jobs?view=${view}${q ? `&q=${encodeURIComponent(q)}` : ""}`);
 
 export const applyJobs = (body: { ids: string[] } | { all: true }, preview = false) =>
   call<ApplyResult>("/api/ext/apply", { method: "POST", body: JSON.stringify({ ...body, preview }) });
+
+export const setAutoSubmit = (on: boolean) =>
+  call<{ auto_submit: boolean; blocked: string[]; forced_dry_run: boolean }>("/api/ext/auto-submit",
+    { method: "POST", body: JSON.stringify({ on }) });
 
 export const importPosting = (url: string) =>
   call<{ added: boolean; job: { id: string; company: string; title: string; status: string; score: number | null } }>(

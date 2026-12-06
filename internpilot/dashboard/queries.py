@@ -312,14 +312,21 @@ def application_detail(db, app_id: int) -> dict[str, Any] | None:  # noqa: ANN00
     return detail
 
 
-def applications_page(db, status: list[str] | None = None, offset: int = 0, limit: int = 50) -> dict[str, Any]:  # noqa: ANN001
+def applications_page(db, status: list[str] | None = None, offset: int = 0, limit: int = 50,  # noqa: ANN001
+                      job_status: list[str] | None = None) -> dict[str, Any]:
+    """Application attempts, newest first. `job_status` groups by where each job stands now (Submitted, Needs
+    Attention, Submission Uncertain…) and returns only each job's latest attempt."""
     A, J = applications.c, jobs.c
     q = select(A.id, A.job_id, A.status, A.started_at, A.finished_at, A.attempt, A.ats, A.error, A.dry_run,
-               A.checkpoint, J.company, J.title, J.lifecycle, J.score).select_from(
-        applications.outerjoin(jobs, J.id == A.job_id))
-    cq = select(func.count().label("n")).select_from(applications)
+               A.checkpoint, A.confirmation, J.company, J.title, J.lifecycle, J.score, J.status.label("job_status")
+               ).select_from(applications.outerjoin(jobs, J.id == A.job_id))
+    cq = select(func.count().label("n")).select_from(applications.outerjoin(jobs, J.id == A.job_id))
     if status:
         q, cq = q.where(A.status.in_(status)), cq.where(A.status.in_(status))
+    if job_status:
+        latest = select(func.max(A.id)).group_by(A.job_id)
+        q, cq = (q.where(J.status.in_(job_status), A.id.in_(latest)),
+                 cq.where(J.status.in_(job_status), A.id.in_(latest)))
     rows = db._all(q.order_by(A.id.desc()).offset(offset).limit(min(limit, 200)))
     for r in rows:
         r["duration_s"] = _seconds(r["started_at"], r["finished_at"])

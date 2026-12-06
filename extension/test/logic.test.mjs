@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { badge, diff, initials, pathFor, PICKABLE, postingFromUrl, progressText, queuedText, statusLabel, statusText } from "../dist/logic.js";
+import { autoSubmitText, badge, diff, initials, pathFor, PICKABLE, postingFromUrl, progressText, queuedText, statusLabel, statusText } from "../dist/logic.js";
 
 const base = () => ({
   agent_alive: true, mode: "running", activity: "idle", live: false, dry_run: true, available: 12,
@@ -85,8 +85,16 @@ test("initials, status words and the queued message", () => {
   assert.equal(statusLabel("something_new").label, "something new");
   assert.ok(PICKABLE.has("queued_review") && !PICKABLE.has("submitted") && !PICKABLE.has("needs_input"));
   assert.equal(queuedText({ count: 3, excluded: {}, agent_alive: true, live: false }), "Queued 3 applications · dry run: forms are filled, never submitted");
-  assert.equal(queuedText({ count: 1, excluded: {}, agent_alive: false, live: true }), "Queued 1 application · start the agent to begin");
+  assert.equal(queuedText({ count: 1, excluded: {}, agent_alive: false, live: true }), "Queued 1 application · Auto Submit on · start the agent to begin");
   assert.equal(queuedText({ count: 0, excluded: { submitted: 2 }, agent_alive: true, live: false }), "Nothing to queue: 2 already applied to or waiting on you");
-  assert.equal(queuedText({ count: 7, already_queued: 2, excluded: {}, agent_alive: true, live: true }), "Queued 5 applications");
+  assert.equal(queuedText({ count: 7, already_queued: 2, excluded: {}, agent_alive: true, live: true }), "Queued 5 applications · Auto Submit on");
   assert.equal(queuedText({ count: 2, already_queued: 2, excluded: {}, agent_alive: true, live: true }), "Already queued");
+});
+
+test("auto submit switch caption", () => {
+  assert.equal(autoSubmitText(null).disabled, true);
+  assert.deepEqual(autoSubmitText({ ...base(), live: true }).on, true);
+  assert.match(autoSubmitText(base()).sub, /dry run/);
+  assert.match(autoSubmitText({ ...base(), blocked: ["no successful dry run in the last 14 days"] }).sub, /first: no successful dry run/);
+  assert.equal(autoSubmitText({ ...base(), forced_dry_run: true }).disabled, true);
 });

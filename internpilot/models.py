@@ -124,6 +124,9 @@ class Application(BaseModel):
     error: str | None = None
     dry_run: bool = True
     checkpoint: str | None = None   # last lifecycle checkpoint reached (FORM_ANALYSIS ... READY_TO_SUBMIT)
+    # Auto Submit: {"authorization": {batch_id, source, authorized_at}, "posting": {...}, "checks": {...},
+    #               "verification": {kinds, confirmation, message, url, receipt}}
+    evidence: dict = Field(default_factory=dict)
 
 
 class PendingQuestion(BaseModel):

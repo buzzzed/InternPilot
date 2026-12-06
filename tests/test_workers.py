@@ -2,7 +2,7 @@
 from collections import Counter
 
 import pytest
-from conftest import dashboard_client
+from conftest import authorize_queue, dashboard_client
 
 from internpilot.agents.verification import Verdict, VerificationAgent
 from internpilot.core.lifecycle import InvalidTransition
@@ -21,6 +21,7 @@ def _bench(c, base, n):
     c.settings.matching.auto_apply_threshold = 60
     c.discovery.run()
     c.matching.score_pending()
+    authorize_queue(c)  # Apply all with Auto Submit on
     return c.db.list_jobs(status="queued_auto", limit=100)
 
 

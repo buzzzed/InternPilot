@@ -61,6 +61,7 @@ from .schema import (
     question_log,
     state,
     state_transitions,
+    submit_authorizations,
     submit_intents,
 )
 
@@ -405,6 +406,7 @@ class Database:
             receipt_path=r["receipt_path"], screenshots=json.loads(r["screenshots"] or "[]"),
             answers=json.loads(r["answers"] or "{}"), error=r["error"], dry_run=bool(r["dry_run"]),
             checkpoint=r["checkpoint"], answer_sources=json.loads(r.get("answer_sources") or "{}"),
+            evidence=json.loads(r.get("evidence") or "{}"),
         )
 
     def save_application(self, a: Application) -> Application:
@@ -412,7 +414,7 @@ class Database:
             job_id=a.job_id, status=a.status.value, started_at=_iso(a.started_at), finished_at=_iso(a.finished_at),
             attempt=a.attempt, ats=a.ats, confirmation=a.confirmation, receipt_path=a.receipt_path,
             screenshots=json.dumps(a.screenshots), answers=json.dumps(a.answers), error=a.error,
-            dry_run=int(a.dry_run), answer_sources=json.dumps(a.answer_sources),
+            dry_run=int(a.dry_run), answer_sources=json.dumps(a.answer_sources), evidence=json.dumps(a.evidence),
         )
         with self._tx() as conn:
             if a.id is None:
@@ -466,6 +468,43 @@ class Database:
         if conn is not None:
             return conn.execute(q).first() is not None
         return bool(self._all(q))
+
+    # ------------------------------------------------------------ Auto Submit authorizations
+    def authorize(self, job_ids: list[str], batch_id: str, source: str) -> int:
+        """Record that an Apply click (made while Auto Submit was on) authorized these jobs to be submitted.
+        A job authorized again joins the newer batch; a revoked authorization is replaced."""
+        now = _iso(utcnow())
+        rows = [dict(job_id=j, batch_id=batch_id, source=source, authorized_at=now, revoked_at=None,
+                     revoked_reason=None) for j in dict.fromkeys(job_ids)]
+        if rows:
+            self._exec(self._upsert(submit_authorizations, ("job_id",),
+                                    ("batch_id", "source", "authorized_at", "revoked_at", "revoked_reason")), rows)
+        return len(rows)
+
+    def authorization(self, job_id: str) -> dict | None:
+        """The job's live-submit authorization, or None if it has none (or it was revoked)."""
+        rows = self._all(select(submit_authorizations).where(submit_authorizations.c.job_id == job_id,
+                                                             submit_authorizations.c.revoked_at.is_(None)))
+        return rows[0] if rows else None
+
+    def revoke_authorizations(self, reason: str, job_ids: list[str] | None = None) -> int:
+        """Withdraw unused authorizations (Auto Submit turned off). Jobs already submitted keep their record."""
+        q = update(submit_authorizations).where(submit_authorizations.c.revoked_at.is_(None))
+        if job_ids is not None:
+            q = q.where(submit_authorizations.c.job_id.in_(job_ids))
+        done = select(jobs.c.id).where(jobs.c.status.in_((JobStatus.SUBMITTED.value,
+                                                          JobStatus.SUBMIT_UNCERTAIN.value)))
+        q = q.where(submit_authorizations.c.job_id.not_in(done))
+        with self._tx() as conn:
+            return conn.execute(q.values(revoked_at=_iso(utcnow()), revoked_reason=reason)).rowcount
+
+    def authorized_ids(self, job_ids: list[str]) -> set[str]:
+        out: set[str] = set()
+        for i in range(0, len(job_ids), 500):
+            part = job_ids[i:i + 500]
+            out |= {r["job_id"] for r in self._all(select(submit_authorizations.c.job_id).where(
+                submit_authorizations.c.job_id.in_(part), submit_authorizations.c.revoked_at.is_(None)))}
+        return out
 
     # ------------------------------------------------------------ idempotent submission
     def begin_submit(self, app: Application, job: Job) -> bool:

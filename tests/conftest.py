@@ -119,6 +119,21 @@ def dashboard_client(c, **kw):
     return client
 
 
+def live_apply(c, job, **kw):
+    """A live application the way Auto Submit makes one: authorized first (as an Apply click does), then applied."""
+    c.db.authorize([job.id], "test-batch", "test")
+    return c.application.apply(job, submit=True, **kw)
+
+
+def authorize_queue(c) -> list[str]:
+    """Authorize every queued job, as Apply all with Auto Submit on would."""
+    from internpilot.models import JobStatus
+
+    ids = [j.id for j in c.db.list_jobs(status=JobStatus.QUEUED_AUTO.value, limit=1000)]
+    c.db.authorize(ids, "test-batch", "test")
+    return ids
+
+
 @pytest.fixture
 def submissions(portal):
     return lambda: httpx.get(f"{portal}/api/submissions").json()
