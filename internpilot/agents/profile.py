@@ -634,6 +634,10 @@ class ProfileAgent:
         # --- address
         if has(r"address line 2", r"apt", r"suite"):
             return None
+        if has(r"^(physical|home|mailing|residential|permanent|current|full) address$") and addr.street and addr.city:
+            # One box for the whole address: the street line alone would leave out the city, state and ZIP.
+            region = " ".join(x for x in (addr.state_abbr or addr.state, addr.zip) if x)
+            return Answer(", ".join(x for x in (addr.street, addr.city, region) if x), "profile")
         if has(r"street", r"address( line)? ?1?$", r"^address"):
             return Answer(addr.street, "profile") if addr.street else None
         if has(r"\bcity\b"):

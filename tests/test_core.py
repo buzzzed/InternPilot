@@ -29,6 +29,15 @@ def test_profile_answers(profile_agent, label, expected):
     assert a is not None and a.value == expected
 
 
+def test_a_single_address_box_gets_the_whole_address(profile_agent):
+    assert profile_agent.answer("Physical Address *").value == "100 Example Ave, Atlanta, GA 30332"
+    assert profile_agent.answer("Home address").value == "100 Example Ave, Atlanta, GA 30332"
+    # split address forms keep one part per box
+    assert profile_agent.answer("Address line 1").value == "100 Example Ave"
+    assert profile_agent.answer("Street address").value == "100 Example Ave"
+    assert profile_agent.answer("Address").value == "100 Example Ave"
+
+
 def test_unknown_or_unset_fields_return_none(profile_agent):
     assert profile_agent.answer("What is your favourite colour?") is None
     assert profile_agent.answer("Desired salary") is None
