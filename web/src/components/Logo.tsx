@@ -14,9 +14,7 @@ export function Wordmark() {
   return (
     <span className="flex items-center gap-2 text-ink" aria-label="InternPilot">
       <Mark size={18} />
-      <span className="text-[15px] font-medium tracking-[-0.035em]">
-        Intern<span className="text-ink-2">Pilot</span>
-      </span>
+      <span className="text-[15px] font-semibold tracking-[-0.03em]">InternPilot</span>
     </span>
   );
 }

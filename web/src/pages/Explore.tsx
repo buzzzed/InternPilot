@@ -56,13 +56,13 @@ function Toolbar({ text, setText, group, setGroup, minScore, setMinScore, ats, s
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
   }, []);
-  const sel = "h-8 rounded-[8px] border border-transparent bg-white/[0.05] px-2.5 text-[12.5px] text-ink-2 outline-none transition-colors hover:bg-white/[0.08] hover:text-ink focus:border-line-strong";
+  const sel = "h-8 rounded-[8px] border border-transparent bg-white/[0.06] px-2.5 text-[13px] text-ink-2 outline-none transition-colors hover:bg-white/[0.08] hover:text-ink focus:border-white/25";
   return (
     <div className="flex min-w-0 flex-1 items-center gap-2">
       <label className="relative flex h-8 w-80 items-center">
         <Icon.Search size={14} className="pointer-events-none absolute left-2.5 text-ink-3" />
         <input ref={ref} aria-label="Search" placeholder="Search company, role, location" value={text} onChange={(e) => setText(e.target.value)}
-          className="h-full w-full rounded-[8px] border border-transparent bg-white/[0.05] pl-8 pr-7 text-[13px] text-ink outline-none transition-colors placeholder:text-ink-3 hover:bg-white/[0.08] focus:border-line-strong focus:bg-white/[0.06]" />
+          className="h-full w-full rounded-[8px] border border-transparent bg-white/[0.06] pl-8 pr-7 text-[13px] text-ink outline-none transition-colors placeholder:text-ink-3 hover:bg-white/[0.08] focus:border-white/25 focus:bg-white/[0.08]" />
         {text
           ? <button aria-label="Clear search" onClick={() => setText("")} className="absolute right-2 text-ink-3 hover:text-ink"><Icon.X size={12} /></button>
           : <kbd className="pointer-events-none absolute right-2.5 font-mono text-[10.5px] text-ink-3">/</kbd>}
@@ -121,8 +121,8 @@ function Row({ r, checked, onCheck, onOpen, onApply, pending }: {
   const name = useCompanyName(r.company);
   return (
     <div role="row" onClick={onOpen}
-      className={cx("group grid h-full cursor-default items-center border-b border-line px-8 text-[13px] transition-colors duration-150",
-        checked ? "bg-white/[0.045]" : "hover:bg-white/[0.025]")}
+      className={cx("group grid h-full cursor-default items-center border-b border-line px-8 text-[14px] transition-colors duration-150",
+        checked ? "bg-white/[0.06]" : "hover:bg-white/[0.04]")}
       style={{ gridTemplateColumns: COLS }}>
       <div role="cell" className="flex items-center" onClick={(e) => e.stopPropagation()}>
         <input type="checkbox" aria-label={`Select ${name} ${r.title}`} checked={checked} onChange={onCheck} />
@@ -131,9 +131,9 @@ function Row({ r, checked, onCheck, onOpen, onApply, pending }: {
         <CompanyLogo company={r.company} size={40} />
         <div className="min-w-0">
           <div className="truncate font-medium tracking-[-0.01em] text-ink" title={r.title}>{r.title}</div>
-          <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[12.5px] text-ink-2">
+          <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[13px] text-ink-2">
             <span className="truncate">{name}</span>
-            {r.priority && <span className="shrink-0 rounded-full bg-white/[0.08] px-1.5 text-[10px] font-medium leading-4 text-ink">Top match</span>}
+            {r.priority && <span className="shrink-0 rounded-full bg-white/[0.1] px-1.5 text-[10.5px] font-medium leading-[17px] text-ink">Top match</span>}
           </div>
         </div>
       </div>

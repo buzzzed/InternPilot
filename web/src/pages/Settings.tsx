@@ -13,10 +13,10 @@ type Patch = Record<string, Record<string, unknown>>;
 
 function Row({ label, help, children }: { label: string; help?: ReactNode; children: ReactNode }) {
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_260px] items-center gap-6 px-4 py-3">
+    <div className="grid grid-cols-[minmax(0,1fr)_260px] items-center gap-6 px-5 py-3.5">
       <div className="min-w-0">
-        <div className="text-[12.5px] text-ink">{label}</div>
-        {help && <div className="mt-0.5 text-[11.5px] leading-relaxed text-ink-3">{help}</div>}
+        <div className="text-[14px] text-ink">{label}</div>
+        {help && <div className="mt-0.5 text-[12.5px] leading-relaxed text-ink-2">{help}</div>}
       </div>
       <div className="flex justify-end">{children}</div>
     </div>
@@ -26,13 +26,13 @@ function Row({ label, help, children }: { label: string; help?: ReactNode; child
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="mb-6">
-      <h2 className="mb-1.5 px-1 text-[11.5px] font-medium uppercase tracking-wide text-ink-3">{title}</h2>
-      <div className="divide-y divide-line rounded-md border border-line bg-panel">{children}</div>
+      <h2 className="mb-2.5 px-1 text-[15px] font-medium tracking-[-0.02em] text-ink">{title}</h2>
+      <div className="divide-y divide-white/[0.06] rounded-[14px] bg-white/[0.03]">{children}</div>
     </section>
   );
 }
 
-const field = "h-7 rounded-[8px] border border-line-strong bg-canvas px-2 text-[12.5px] text-ink outline-none transition-colors placeholder:text-ink-3 hover:border-[#38383d] focus:border-accent/60";
+const field = "h-8 rounded-[8px] border border-transparent bg-white/[0.06] px-2.5 text-[13px] text-ink outline-none transition-colors placeholder:text-ink-3 hover:bg-white/[0.08] focus:border-white/25";
 
 function NumberField({ label, value, onChange, min, max, step = 1, suffix }: {
   label: string; value: number; onChange: (v: number) => void; min: number; max: number; step?: number; suffix?: string;
@@ -69,10 +69,10 @@ function General() {
   const app = cfg.settings.application ?? {};
   return (
     <div key={k}>
-      <div className="mb-5 flex items-end justify-between gap-4">
+      <div className="mb-8 flex items-end justify-between gap-4">
         <div>
-          <h1 className="text-[14px] font-semibold tracking-[-0.01em]">General</h1>
-          <p className="mt-0.5 text-[12.5px] text-ink-3">Sensible defaults are already set. Changes apply at the agent's next cycle.</p>
+          <h1 className="text-[28px] font-medium leading-[1.1] tracking-[-0.04em]">General</h1>
+          <p className="mt-2 text-[14px] text-ink-2">Sensible defaults are already set. Changes apply at the agent's next cycle.</p>
         </div>
         <div className="flex items-center gap-2">
           {dirty > 0 && <span className="text-[11.5px] text-ink-3">{dirty} unsaved</span>}
@@ -122,13 +122,13 @@ function General() {
 
 function Diagnostics() {
   const tab = (to: string, label: string) => (
-    <NavLink to={to} end className={({ isActive }) => cx("-mb-px border-b-2 px-2.5 pb-2 text-[12.5px] transition-colors", isActive ? "border-ink text-ink" : "border-transparent text-ink-3 hover:text-ink-2")}>{label}</NavLink>
+    <NavLink to={to} end className={({ isActive }) => cx("-mb-px border-b-2 px-2.5 pb-2.5 text-[13.5px] transition-colors", isActive ? "border-ink text-ink" : "border-transparent text-ink-2 hover:text-ink")}>{label}</NavLink>
   );
   return (
     <div>
       <div className="mb-1">
-        <h1 className="text-[14px] font-semibold tracking-[-0.01em]">Diagnostics</h1>
-        <p className="mt-0.5 text-[12.5px] text-ink-3">Technical detail for troubleshooting: the live log, workers and resources, the full lifecycle, and analytics.</p>
+        <h1 className="text-[28px] font-medium leading-[1.1] tracking-[-0.04em]">Diagnostics</h1>
+        <p className="mt-2 text-[14px] text-ink-2">Technical detail for troubleshooting: the live log, workers and resources, the full lifecycle, and analytics.</p>
       </div>
       <div className="mb-4 mt-3 flex gap-1 border-b border-line">
         {tab("/settings/diagnostics", "Activity")}
@@ -154,18 +154,18 @@ const SECTIONS = [
 export default function Settings() {
   return (
     <div className="flex min-h-full">
-      <aside className="w-48 shrink-0 border-r border-line px-2 py-4">
-        <div className="mb-2 px-2 text-[11.5px] font-medium uppercase tracking-wide text-ink-3">Settings</div>
+      <aside className="w-52 shrink-0 border-r border-line px-3 py-8">
+        <div className="mb-3 px-2.5 text-[13px] text-ink-3">Settings</div>
         <nav aria-label="Settings" className="space-y-px">
           {SECTIONS.map((s) => (
             <NavLink key={s.to} to={s.to} end={s.to === "/settings"}
-              className={({ isActive }) => cx("flex h-7 items-center rounded-[8px] px-2 text-[12.5px] transition-colors", isActive ? "bg-hover text-ink" : "text-ink-2 hover:text-ink")}>
+              className={({ isActive }) => cx("flex h-8 items-center rounded-[8px] px-2.5 text-[14px] transition-colors", isActive ? "bg-white/[0.08] text-ink" : "text-ink-2 hover:text-ink")}>
               {s.label}
             </NavLink>
           ))}
         </nav>
       </aside>
-      <div className="min-w-0 flex-1 px-8 py-6">
+      <div className="min-w-0 flex-1 px-10 py-10">
         <div className="mx-auto max-w-5xl">
           <Suspense fallback={<Loading rows={8} />}>
             <Routes>

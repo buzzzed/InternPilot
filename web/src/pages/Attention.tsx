@@ -25,7 +25,7 @@ function Section({ title, count, children }: { title: string; count: number; chi
   return (
     <section className="mb-8 animate-rise">
       <h2 className="label mb-2 flex items-center gap-2">{title}<span className="num">{count}</span></h2>
-      <div className="divide-y divide-line overflow-hidden rounded-[12px] border border-line bg-white/[0.015]">{children}</div>
+      <div className="divide-y divide-white/[0.06] overflow-hidden rounded-[14px] bg-white/[0.03]">{children}</div>
     </section>
   );
 }
@@ -41,7 +41,7 @@ function Who({ company, title, icon }: { company: string; title: string; icon: R
       </span>
       <div className="min-w-0">
         <div className="truncate text-[13.5px] font-medium tracking-[-0.01em] text-ink">{title}</div>
-        <div className="truncate text-[12.5px] text-ink-2">{name}</div>
+        <div className="truncate text-[13px] text-ink-2">{name}</div>
       </div>
     </div>
   );
@@ -113,7 +113,7 @@ function QuestionField({ q }: { q: Q }) {
   const answer = useAnswer();
   const r = REASON[q.reason] ?? REASON.unknown!;
   const submit = () => v.trim() && answer.mutate({ id: q.id, answer: v.trim() });
-  const field = "h-8 min-w-0 flex-1 rounded-[8px] border border-transparent bg-white/[0.05] px-2.5 text-[13px] text-ink outline-none transition-colors placeholder:text-ink-3 hover:bg-white/[0.08] focus:border-line-strong";
+  const field = "h-8 min-w-0 flex-1 rounded-[8px] border border-transparent bg-white/[0.06] px-2.5 text-[13px] text-ink outline-none transition-colors placeholder:text-ink-3 hover:bg-white/[0.08] focus:border-white/25";
   return (
     <div className="py-3 first:pt-2 last:pb-0">
       <div className="flex items-start justify-between gap-3">

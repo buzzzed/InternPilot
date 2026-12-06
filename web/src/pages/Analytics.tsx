@@ -54,8 +54,8 @@ export default function Analytics() {
                 <YAxis allowDecimals={false} {...axis} axisLine={false} />
                 <Tooltip cursor={{ fill: "#ffffff08" }} content={<ChartTooltip />} labelFormatter={(l) => `Score ${l}–${Number(l) + 4}`} />
                 <Legend iconType="square" iconSize={8} formatter={legendFormatter} />
-                <Bar dataKey="eligible" name="Eligible" stackId="s" fill={SERIES[0]} stroke="#111114" strokeWidth={1} />
-                <Bar dataKey="ineligible" name="Filtered out" stackId="s" fill={SERIES[6]} stroke="#111114" strokeWidth={1} radius={[3, 3, 0, 0]} />
+                <Bar dataKey="eligible" name="Eligible" stackId="s" fill={SERIES[0]} stroke="#0d0d0d" strokeWidth={1} />
+                <Bar dataKey="ineligible" name="Filtered out" stackId="s" fill={SERIES[6]} stroke="#0d0d0d" strokeWidth={1} radius={[3, 3, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           ) : <Empty>No scored jobs yet</Empty>}
@@ -98,8 +98,8 @@ export default function Analytics() {
                 <YAxis {...axis} axisLine={false} tickFormatter={(v: number) => (v >= 1000 ? `${Math.round(v / 1000)}k` : String(v))} />
                 <Tooltip cursor={{ fill: "#ffffff08" }} content={<ChartTooltip format={(v) => num(v)} />} />
                 <Legend iconType="square" iconSize={8} formatter={legendFormatter} />
-                <Bar dataKey="input" name="Input" stackId="t" fill={SERIES[0]} stroke="#111114" strokeWidth={1} />
-                <Bar dataKey="output" name="Output" stackId="t" fill={SERIES[1]} stroke="#111114" strokeWidth={1} radius={[3, 3, 0, 0]} />
+                <Bar dataKey="input" name="Input" stackId="t" fill={SERIES[0]} stroke="#0d0d0d" strokeWidth={1} />
+                <Bar dataKey="output" name="Output" stackId="t" fill={SERIES[1]} stroke="#0d0d0d" strokeWidth={1} radius={[3, 3, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           ) : <Empty>No API calls recorded</Empty>}

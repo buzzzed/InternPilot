@@ -1,28 +1,28 @@
 @import "tailwindcss";
-@import "@fontsource-variable/geist";
-@import "@fontsource-variable/geist-mono";
+@import "@fontsource-variable/inter/opsz.css";
 
 /*
- * One dark theme with an extension's restraint: a #0C0C0C canvas, off-white type with alpha-muted secondary text,
- * hairline borders instead of shadows, monochrome buttons. Colour is reserved for company logos and for status (always
+ * One dark theme in the register of a modern product site: a true-black canvas, pure white type with secondary text at
+ * 60% and 40% white, Inter (its display cut takes over at heading sizes), soft translucent surfaces instead of drawn
+ * boxes, and white primary buttons. No warm tints anywhere. Colour is reserved for company logos and for status (always
  * paired with words). Token names are shared with the diagnostic pages in Settings, so they pick the look up too.
  */
 @theme {
-  --font-sans: "Geist Variable", "Inter", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-mono: "Geist Mono Variable", ui-monospace, "SF Mono", Menlo, monospace;
+  --font-sans: "Inter Variable", "Inter", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
 
-  --color-canvas: #0c0c0c;
-  --color-panel: #121212;
-  --color-raised: #171717;
-  --color-hover: #191919;
-  --color-line: #1f1f1f;
-  --color-line-strong: #2b2b2b;
-  --color-ink: #f2f1ee;
-  --color-ink-2: #9a9a97;
-  --color-ink-3: #686866;
-  /* "Accent" is monochrome: selection, focus, progress and the primary button are off-white, not blue. */
-  --color-accent: #f2f1ee;
-  --color-accent-ink: #c9c8c4;
+  --color-canvas: #000000;
+  --color-panel: #0d0d0d;
+  --color-raised: #141414;
+  --color-hover: #1a1a1a;
+  --color-line: #1a1a1a;
+  --color-line-strong: #2a2a2a;
+  --color-ink: #ffffff;
+  --color-ink-2: #999999;
+  --color-ink-3: #666666;
+  /* "Accent" is monochrome: selection, focus, progress and the primary button are white, not blue. */
+  --color-accent: #ffffff;
+  --color-accent-ink: #cccccc;
 
   /* Status: reserved for state, always paired with a label. */
   --color-good: #2fb35a;
@@ -45,7 +45,7 @@
   --radius-xs: 4px;
   --radius-sm: 6px;
   --radius-md: 8px;
-  --radius-lg: 10px;
+  --radius-lg: 12px;
 
   --animate-fade-in: fade-in 160ms ease-out;
   --animate-slide-in: slide-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -80,12 +80,12 @@ body {
   background: var(--color-canvas);
   color: var(--color-ink);
   font-family: var(--font-sans);
-  font-size: 13px;
-  line-height: 1.45;
-  letter-spacing: -0.006em;
+  font-size: 14px;
+  line-height: 1.4;
+  letter-spacing: -0.01em;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  font-feature-settings: "ss01", "cv11";
+  font-optical-sizing: auto;
 }
 
 .num {
@@ -93,26 +93,24 @@ body {
 }
 
 ::selection {
-  background: rgba(242, 241, 238, 0.22);
+  background: rgba(255, 255, 255, 0.2);
 }
 
-/* Small uppercase mono labels for column headers and section titles. */
+/* Quiet sentence-case labels for column headers and section titles. */
 .label {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  font-weight: 500;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 450;
+  letter-spacing: -0.005em;
   color: var(--color-ink-3);
 }
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: #2b2b2b transparent;
+  scrollbar-color: #2a2a2a transparent;
 }
 
 :focus-visible {
-  outline: 2px solid rgba(242, 241, 238, 0.45);
+  outline: 2px solid rgba(255, 255, 255, 0.5);
   outline-offset: 1px;
 }
 
@@ -125,14 +123,14 @@ input[type="checkbox"] {
   margin: 0;
   vertical-align: middle;
   flex-shrink: 0;
-  border: 1px solid #3a3a3a;
+  border: 1px solid #3d3d3d;
   border-radius: 4px;
   background: transparent;
   cursor: pointer;
   transition: background-color 100ms, border-color 100ms;
 }
 input[type="checkbox"]:hover {
-  border-color: #5a5a5a;
+  border-color: #666666;
 }
 input[type="checkbox"]:checked,
 input[type="checkbox"]:indeterminate {
@@ -163,14 +161,14 @@ input[type="checkbox"]:disabled {
 select {
   appearance: none;
   padding-right: 22px !important;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23686866' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23666666' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 6px center;
   cursor: pointer;
 }
 select option {
-  background: #171717;
-  color: #f2f1ee;
+  background: #141414;
+  color: #ffffff;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -183,9 +181,9 @@ select option {
 }
 
 .recharts-cartesian-grid line {
-  stroke: #222222;
+  stroke: #1a1a1a;
 }
 .recharts-text {
-  fill: #8b8b93;
+  fill: #808080;
   font-size: 11px;
 }

@@ -9,14 +9,14 @@ export function Card({ title, actions, children, className, pad = true }: {
   title?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string; pad?: boolean;
 }) {
   return (
-    <section className={cx("rounded-md border border-line bg-panel", className)}>
+    <section className={cx("rounded-[14px] border border-white/[0.06] bg-white/[0.03]", className)}>
       {(title || actions) && (
-        <header className="flex h-9 items-center justify-between gap-3 border-b border-line px-3">
-          <h2 className="text-[12px] font-medium text-ink-2">{title}</h2>
+        <header className="flex h-11 items-center justify-between gap-3 border-b border-white/[0.06] px-4">
+          <h2 className="text-[13px] font-medium text-ink">{title}</h2>
           <div className="flex items-center gap-2">{actions}</div>
         </header>
       )}
-      <div className={pad ? "p-3" : undefined}>{children}</div>
+      <div className={pad ? "p-4" : undefined}>{children}</div>
     </section>
   );
 }
@@ -26,9 +26,9 @@ export function Stat({ label, value, sub, tone, title }: {
 }) {
   const color = tone === "good" ? "text-good-ink" : tone === "warn" ? "text-warn" : tone === "bad" ? "text-bad-ink" : tone === "muted" ? "text-ink-3" : "text-ink";
   return (
-    <div role="group" aria-label={label} className="min-w-0 rounded-lg border border-line bg-panel px-3 py-2.5" title={title}>
-      <div className="truncate text-[11px] text-ink-3">{label}</div>
-      <div className={cx("num mt-0.5 truncate text-[20px] font-semibold tracking-tight", color)}>{value}</div>
+    <div role="group" aria-label={label} className="min-w-0 rounded-[14px] bg-white/[0.04] px-4 py-3" title={title}>
+      <div className="truncate text-[12px] text-ink-3">{label}</div>
+      <div className={cx("num mt-1 truncate text-[22px] font-medium tracking-[-0.03em]", color)}>{value}</div>
       {sub !== undefined && <div className="num mt-0.5 truncate text-[11px] text-ink-3">{sub}</div>}
     </div>
   );
@@ -80,10 +80,10 @@ export function Button({ variant = "default", size = "md", className, ...rest }:
   variant?: "default" | "primary" | "danger" | "ghost"; size?: "sm" | "md";
 }) {
   const v = {
-    default: "border-transparent bg-white/[0.08] text-ink hover:bg-white/[0.13]",
-    primary: "border-transparent bg-ink text-canvas hover:bg-white",
+    default: "border-transparent bg-white/[0.1] text-ink hover:bg-white/[0.15]",
+    primary: "border-transparent bg-white text-black hover:bg-white/85",
     danger: "border-bad/50 bg-bad/10 text-bad-ink hover:bg-bad/20",
-    ghost: "border-transparent text-ink-2 hover:bg-white/[0.06] hover:text-ink",
+    ghost: "border-transparent text-ink-2 hover:bg-white/[0.08] hover:text-ink",
   }[variant];
   return (
     <button
@@ -91,7 +91,7 @@ export function Button({ variant = "default", size = "md", className, ...rest }:
       {...rest}
       className={cx(
         "inline-flex select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-[8px] border font-medium transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-40",
-        size === "sm" ? "h-7 px-2.5 text-[12px]" : "h-8 px-3 text-[13px]", v, className,
+        size === "sm" ? "h-7 px-2.5 text-[12.5px]" : "h-[34px] px-3.5 text-[14px]", v, className,
       )}
     />
   );
@@ -139,13 +139,13 @@ export function Drawer({ open, onClose, title, children, width = 640 }: {
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-40 flex justify-end" role="dialog" aria-modal="true" aria-label={typeof title === "string" ? title : "Details"}>
-      <button aria-label="Close" className="absolute inset-0 animate-fade-in bg-black/50 backdrop-blur-[1px]" onClick={onClose} />
-      <aside style={{ width }} className="relative flex h-full max-w-full animate-slide-in flex-col border-l border-line bg-[#101010] shadow-[0_0_60px_rgba(0,0,0,0.6)]">
-        <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-line px-5">
-          <div className="min-w-0 truncate text-[13px] font-medium">{title}</div>
+      <button aria-label="Close" className="absolute inset-0 animate-fade-in bg-black/60 backdrop-blur-[2px]" onClick={onClose} />
+      <aside style={{ width }} className="relative flex h-full max-w-full animate-slide-in flex-col border-l border-white/[0.08] bg-[#0d0d0d] shadow-[0_0_80px_rgba(0,0,0,0.8)]">
+        <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-white/[0.06] px-6">
+          <div className="min-w-0 truncate text-[14px] font-medium">{title}</div>
           <Button variant="ghost" size="sm" onClick={onClose} aria-label="Close panel"><kbd className="font-sans text-[11px] text-ink-3">esc</kbd></Button>
         </header>
-        <div className="min-h-0 flex-1 overflow-y-auto p-5">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto p-6">{children}</div>
       </aside>
     </div>
   );
@@ -192,7 +192,7 @@ export function Input(props: React.InputHTMLAttributes<HTMLInputElement>) {
     <input
       {...props}
       className={cx(
-        "h-7 rounded-[8px] border border-line-strong bg-canvas px-2 text-[12.5px] text-ink transition-colors placeholder:text-ink-3 hover:border-[#38383d] focus:border-accent/70 focus:outline-none",
+        "h-8 rounded-[8px] border border-transparent bg-white/[0.06] px-2.5 text-[13px] text-ink transition-colors placeholder:text-ink-3 hover:bg-white/[0.08] focus:border-white/30 focus:outline-none",
         props.className,
       )}
     />
@@ -207,7 +207,7 @@ export function Select({ value, onChange, options, label }: {
       aria-label={label}
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      className="h-7 rounded-[8px] border border-line-strong bg-canvas px-1.5 text-[12.5px] text-ink transition-colors hover:border-[#38383d] focus:border-accent/70 focus:outline-none"
+      className="h-8 rounded-[8px] border border-transparent bg-white/[0.06] px-2.5 text-[13px] text-ink transition-colors hover:bg-white/[0.08] focus:border-white/30 focus:outline-none"
     >
       {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
     </select>

@@ -162,8 +162,9 @@ Three sections, a batch indicator and a settings icon. Everything technical live
 | **Settings** | Minimum match, target roles and locations, daily limit, browser concurrency, API budget and models, and the live-submission gate. Also: profile & resume, every other setting, and **Diagnostics** (live log, workers and resources, the 17-state pipeline, analytics) |
 
 The agent menu in the header shows whether the agent is running and holds pause, resume and the emergency stop.
-The interface is dark (#0C0C0C, off-white type, hairline borders, monochrome buttons) and keyboard-friendly
-(`/` or ⌘K to search, `esc` to close a panel). It uses Geist. The InternPilot mark is in `docs/brand/`.
+The interface is dark (true black, pure white type with 60 % / 40 % white secondary text, soft translucent
+cards, white primary buttons) and keyboard-friendly (`/` or ⌘K to search, `esc` to close a panel). It uses Inter,
+bundled locally in both the dashboard and the extension. The InternPilot mark is in `docs/brand/`.
 
 **Company logos.** Every internship, in every section and in the Chrome side panel, carries its company's logo
 in a 40–48 px rounded tile (one `CompanyLogo` component). Logos come only from sources the employer controls,

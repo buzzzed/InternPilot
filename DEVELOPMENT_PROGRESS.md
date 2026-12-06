@@ -874,6 +874,19 @@ a Chrome side panel that works next to a logged-in job site, and still only thre
   `display` rules overrode `hidden`; dark logos vanished on the canvas (hairline ring added); Apply all counted
   jobs that were already queued.
 
+
+### Look, second pass (2026-12-05)
+Feedback: the first pass still read as a generic AI-assistant look (warm off-white, warm greys, Geist, uppercase
+mono labels). Changed to match the reference site's register more closely, without copying it:
+- True black canvas; pure white ink with 60 % and 40 % white for secondary text; no warm tints anywhere.
+- Inter (its display optical size at heading sizes) instead of Geist, 14 px body with slight negative tracking,
+  34 px page headings at −0.045 em. Inter is bundled with the extension (`extension/static/fonts`, OFL licence).
+- Sentence-case labels instead of uppercase mono; borderless translucent cards (3–5 % white, 12–14 px radius)
+  instead of outlined boxes; a borderless 64 px header; white primary buttons with black text, 10 % white
+  secondary buttons, 34 px tall.
+- The same tokens in the side panel and popup.
+- Verified: web tests 33 passed, extension logic tests 8 passed, `test_dashboard_e2e.py` and
+  `test_extension.py` 14 passed; screenshots in `docs/screenshots/01–08` regenerated from the synthetic run.
 ## Candidate intelligence and fewer interruptions (2026-12-05)
 
 Goal: understand the applicant well enough to answer routine form questions truthfully without asking, ask once

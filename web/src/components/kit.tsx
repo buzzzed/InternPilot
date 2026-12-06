@@ -17,7 +17,7 @@ export function Status({ s, className }: { s: string | null | undefined; classNa
   const v = statusView(s);
   const pulse = s === "applying" || s === "running";
   return (
-    <span className={cx("inline-flex items-center gap-1.5 whitespace-nowrap text-[12px]", TEXT[v.tone], className)}>
+    <span className={cx("inline-flex items-center gap-1.5 whitespace-nowrap text-[13px]", TEXT[v.tone], className)}>
       <span className="relative flex size-1.5">
         {pulse && <span className={cx("absolute inline-flex size-full animate-ping rounded-full opacity-60", DOT[v.tone])} />}
         <span className={cx("relative inline-flex size-1.5 rounded-full", DOT[v.tone])} />
@@ -39,8 +39,8 @@ export function Score({ v }: { v: number | null | undefined }) {
   const tone = v >= 80 ? "bg-ink" : v >= 60 ? "bg-ink-2" : "bg-ink-3";
   return (
     <span className="inline-flex items-center gap-2" title={`Match ${Math.round(v)} / 100`}>
-      <span className={cx("num w-6 text-right text-[13px] font-medium", v >= 80 ? "text-ink" : "text-ink-2")}>{Math.round(v)}</span>
-      <span className="h-[3px] w-12 overflow-hidden rounded-full bg-white/[0.08]">
+      <span className={cx("num w-6 text-right text-[14px] font-medium", v >= 80 ? "text-ink" : "text-ink-2")}>{Math.round(v)}</span>
+      <span className="h-1 w-12 overflow-hidden rounded-full bg-white/[0.1]">
         <span className={cx("block h-full rounded-full", tone)} style={{ width: `${fill}%` }} />
       </span>
     </span>
@@ -69,7 +69,7 @@ export function Popover({ trigger, children, align = "right", label }: {
       </button>
       {open && (
         <div role="dialog" aria-label={label}
-          className={cx("absolute top-[calc(100%+6px)] z-50 min-w-56 animate-pop rounded-[10px] border border-line-strong bg-[#151515] p-1 shadow-[0_12px_40px_rgba(0,0,0,0.6)]",
+          className={cx("absolute top-[calc(100%+6px)] z-50 min-w-56 animate-pop rounded-[12px] border border-white/[0.08] bg-[#141414] p-1 shadow-[0_16px_48px_rgba(0,0,0,0.7)]",
             align === "right" ? "right-0" : "left-0")}>
           {children(() => setOpen(false))}
         </div>
@@ -83,8 +83,8 @@ export function MenuItem({ children, onClick, danger, disabled }: {
 }) {
   return (
     <button type="button" onClick={onClick} disabled={disabled}
-      className={cx("flex h-7 w-full items-center gap-2 rounded-[6px] px-2 text-left text-[12.5px] transition-colors disabled:opacity-40",
-        danger ? "text-bad-ink hover:bg-bad/10" : "text-ink hover:bg-hover")}>
+      className={cx("flex h-8 w-full items-center gap-2 rounded-[8px] px-2.5 text-left text-[13px] transition-colors disabled:opacity-40",
+        danger ? "text-bad-ink hover:bg-bad/10" : "text-ink hover:bg-white/[0.08]")}>
       {children}
     </button>
   );
@@ -94,11 +94,11 @@ export function Segmented<T extends string>({ value, onChange, items, label }: {
   value: T; onChange: (v: T) => void; items: Array<{ value: T; label: string; count?: number }>; label: string;
 }) {
   return (
-    <div role="tablist" aria-label={label} className="inline-flex h-8 items-center gap-0.5 rounded-[8px] bg-white/[0.05] p-0.5">
+    <div role="tablist" aria-label={label} className="inline-flex h-[34px] items-center gap-0.5 rounded-[10px] bg-white/[0.06] p-[3px]">
       {items.map((it) => (
         <button key={it.value} role="tab" aria-selected={value === it.value} onClick={() => onChange(it.value)}
-          className={cx("flex h-full items-center gap-1.5 rounded-[6px] px-2.5 text-[12.5px] transition-colors duration-150",
-            value === it.value ? "bg-white/[0.1] text-ink" : "text-ink-3 hover:text-ink-2")}>
+          className={cx("flex h-full items-center gap-1.5 rounded-[7px] px-3 text-[13px] transition-colors duration-150",
+            value === it.value ? "bg-white/[0.12] text-ink" : "text-ink-2 hover:text-ink")}>
           {it.label}
           {it.count !== undefined && it.count > 0 && <span className="num text-[11px] text-ink-3">{it.count}</span>}
         </button>
@@ -110,9 +110,9 @@ export function Segmented<T extends string>({ value, onChange, items, label }: {
 export function EmptyState({ title, children, icon }: { title: string; children?: ReactNode; icon?: ReactNode }) {
   return (
     <div className="flex flex-col items-center justify-center px-6 py-20 text-center">
-      {icon && <div className="mb-4 flex size-10 items-center justify-center rounded-[10px] bg-white/[0.06] text-ink-2">{icon}</div>}
-      <div className="text-[15px] font-medium tracking-[-0.02em] text-ink">{title}</div>
-      {children && <div className="mt-1.5 max-w-sm text-[13px] leading-relaxed text-ink-2">{children}</div>}
+      {icon && <div className="mb-5 flex size-11 items-center justify-center rounded-[12px] bg-white/[0.06] text-ink-2">{icon}</div>}
+      <div className="text-[18px] font-medium tracking-[-0.03em] text-ink">{title}</div>
+      {children && <div className="mt-2 max-w-sm text-[14px] leading-relaxed text-ink-2">{children}</div>}
     </div>
   );
 }
@@ -121,13 +121,13 @@ export function Kbd({ children }: { children: ReactNode }) {
   return <kbd className="rounded-[3px] border border-line-strong px-1 font-sans text-[10.5px] text-ink-3">{children}</kbd>;
 }
 
-/** A page heading in the Framer-like register: large, tight, quiet. */
+/** A page heading: large, tight, quiet. */
 export function PageHeader({ title, sub, children }: { title: string; sub?: ReactNode; children?: ReactNode }) {
   return (
-    <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 px-8 pb-5 pt-8">
+    <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 px-8 pb-6 pt-10">
       <div className="min-w-0">
-        <h1 className="text-[28px] font-medium leading-[1.1] tracking-[-0.04em] text-ink">{title}</h1>
-        {sub && <p className="mt-1.5 text-[13.5px] text-ink-2">{sub}</p>}
+        <h1 className="text-[34px] font-medium leading-[1.05] tracking-[-0.045em] text-ink">{title}</h1>
+        {sub && <p className="mt-2 text-[15px] tracking-[-0.01em] text-ink-2">{sub}</p>}
       </div>
       {children && <div className="flex shrink-0 items-center gap-2">{children}</div>}
     </div>

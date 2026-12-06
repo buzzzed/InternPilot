@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
-// Categorical slots in fixed order (validated on the #111114 surface). Color follows the entity, never its rank.
+// Categorical slots in fixed order (validated on the #0d0d0d surface). Color follows the entity, never its rank.
 export const SERIES = ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"] as const;
 
 // Application outcomes always use the same slot, on every chart that shows them.
@@ -27,7 +27,7 @@ export function groupOutcomes(rows: Array<Record<string, string | number>>): Arr
   });
 }
 
-export const axis = { stroke: "#26262c", tickLine: false, tick: { fill: "#9c9c9c", fontSize: 11 } } as const;
+export const axis = { stroke: "#222222", tickLine: false, tick: { fill: "#9c9c9c", fontSize: 11 } } as const;
 
 export function ChartTooltip({ active, payload, label, format }: {
   active?: boolean; payload?: Array<{ name?: string; value?: number | string; color?: string }>; label?: ReactNode;
@@ -65,7 +65,7 @@ export function OutcomesChart({ data, height = 200 }: { data: Array<Record<strin
         <Tooltip cursor={{ fill: "#ffffff08" }} content={<ChartTooltip />} />
         {used.length > 1 && <Legend iconType="square" iconSize={8} formatter={legendFormatter} />}
         {used.map((g, i) => (
-          <Bar key={g.key} dataKey={g.key} name={g.label} stackId="a" fill={g.color} stroke="#111114" strokeWidth={1}
+          <Bar key={g.key} dataKey={g.key} name={g.label} stackId="a" fill={g.color} stroke="#0d0d0d" strokeWidth={1}
             radius={i === used.length - 1 ? [3, 3, 0, 0] : 0} maxBarSize={22} />
         ))}
       </BarChart>

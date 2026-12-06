@@ -49,21 +49,21 @@ const SOURCE: Record<string, { label: string; ai?: boolean }> = {
 function Banner({ a }: { a: ApplicationView }) {
   const s = a.status;
   const box = (tone: string, icon: ReactNode, title: string, body: ReactNode) => (
-    <div className={cx("flex gap-3 rounded-[10px] border px-3.5 py-3", tone)}>
+    <div className={cx("flex gap-3 rounded-[12px] px-4 py-3.5", tone)}>
       <div className="mt-0.5">{icon}</div>
       <div className="min-w-0 text-[13px]"><div className="font-medium text-ink">{title}</div><div className="mt-0.5 leading-relaxed text-ink-2">{body}</div></div>
     </div>
   );
-  if (s === "submitted") return box("border-good/30 bg-good/[0.06] text-good-ink", <Icon.Check />, "Submitted",
+  if (s === "submitted") return box("bg-good/[0.1] text-good-ink", <Icon.Check />, "Submitted",
     <>{a.confirmation ? <>Confirmation: <span className="text-ink">{a.confirmation}</span> · </> : null}{datetime(a.finished_at ?? a.started_at)}</>);
-  if (s === "dry_run_ok") return box("border-[#7aa2f7]/30 bg-[#7aa2f7]/[0.06] text-[#a3bdf5]", <Icon.Doc />, "Filled, not submitted",
+  if (s === "dry_run_ok") return box("bg-[#7aa2f7]/[0.1] text-[#a3bdf5]", <Icon.Doc />, "Filled, not submitted",
     "Every field below was entered on the real form. Submit was not clicked because dry run is on.");
-  if (["needs_input", "needs_human", "needs_login"].includes(s)) return box("border-warn/30 bg-warn/[0.06] text-warn", <Icon.Alert />, "Waiting on you",
+  if (["needs_input", "needs_human", "needs_login"].includes(s)) return box("bg-warn/[0.1] text-warn", <Icon.Alert />, "Waiting on you",
     <>This application paused for something only you can do. <Link to="/attention" className="text-ink underline underline-offset-2">Resolve it in Needs Attention</Link>.</>);
-  if (s === "uncertain") return box("border-warn/30 bg-warn/[0.06] text-warn", <Icon.Help />, "Submission unconfirmed",
+  if (s === "uncertain") return box("bg-warn/[0.1] text-warn", <Icon.Help />, "Submission unconfirmed",
     "Submit was clicked but no confirmation appeared. It won't be resubmitted until you confirm what happened.");
-  if (s === "running") return box("border-line-strong bg-raised text-ink-2", <Icon.Play />, "In progress", "The agent is filling this application now.");
-  return box("border-bad/30 bg-bad/[0.06] text-bad-ink", <Icon.Alert />, s === "expired" ? "Posting closed" : "Failed", a.error ?? "No details recorded.");
+  if (s === "running") return box("bg-white/[0.05] text-ink-2", <Icon.Play />, "In progress", "The agent is filling this application now.");
+  return box("bg-bad/[0.1] text-bad-ink", <Icon.Alert />, s === "expired" ? "Posting closed" : "Failed", a.error ?? "No details recorded.");
 }
 
 function H({ children }: { children: ReactNode }) {
@@ -112,12 +112,12 @@ function Detail({ d }: { d: JobDetail }) {
 
       {cover && <>
         <H>Cover letter</H>
-        <p className="whitespace-pre-wrap rounded-[10px] border border-line bg-canvas p-3.5 text-[13px] leading-relaxed text-ink-2">{cover[1]}</p>
+        <p className="whitespace-pre-wrap rounded-[12px] bg-white/[0.03] p-4 text-[13px] leading-relaxed text-ink-2">{cover[1]}</p>
       </>}
 
       <H>What InternPilot entered{entries.length ? ` · ${entries.length} fields` : ""}{ai.length ? ` · ${ai.length} written by AI` : ""}</H>
       {entries.length ? (
-        <div className="divide-y divide-line overflow-hidden rounded-[10px] border border-line">
+        <div className="divide-y divide-white/[0.06] overflow-hidden rounded-[12px] bg-white/[0.03]">
           {entries.map(([k, v]) => {
             const s = SOURCE[src[k] ?? ""];
             return (
@@ -146,13 +146,13 @@ function AppRowView({ l, onOpen }: { l: Line; onOpen?: () => void }) {
   const name = useCompanyName(l.company);
   return (
     <div role="row" onClick={onOpen}
-      className={cx("grid h-16 items-center border-b border-line px-8 text-[13px] transition-colors duration-150", onOpen ? "cursor-default hover:bg-white/[0.025]" : "")}
+      className={cx("grid h-16 items-center border-b border-line px-8 text-[14px] transition-colors duration-150", onOpen ? "cursor-default hover:bg-white/[0.04]" : "")}
       style={{ gridTemplateColumns: COLS }}>
       <div role="cell" className="flex min-w-0 items-center gap-3 pr-4">
         <CompanyLogo company={l.company} size={40} />
         <div className="min-w-0">
           <div className={cx("truncate font-medium tracking-[-0.01em]", onOpen ? "text-ink" : "text-ink-2")} title={l.title}>{l.title}</div>
-          <div className="mt-0.5 truncate text-[12.5px] text-ink-2">{name}</div>
+          <div className="mt-0.5 truncate text-[13px] text-ink-2">{name}</div>
         </div>
       </div>
       <div role="cell" className="num text-ink-3">{l.when ? datetime(l.when) : "Queued"}</div>
