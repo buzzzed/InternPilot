@@ -28,7 +28,7 @@ This file lets any session resume the architectural migration accurately. Update
 | Frontend redesign | done | `redesign` tag (CI run 47470683635, all 4 jobs green) |
 | Audit, repair, Chrome extension, launchd service | done | `extension` tag (CI run 47481446413, all 4 jobs green) |
 | Outreach | built; written drafts untested live (Anthropic credit ran out), template path tested on real data | `02f705c` (CI run 47684656995, all 4 jobs green) |
-| Recruiter discovery and side panel Outreach | researched and verified on 7 real companies; drafts written live; nothing sent | RR_COMMIT |
+| Recruiter discovery and side panel Outreach | researched and verified on 7 real companies; drafts written live; nothing sent | `950804d` + follow-up (CI: see below) |
 | Application obstacles | simulated portals; not yet tried on a real portal | RESULT_COMMIT |
 | Auto Submit | simulated portals; first real submission confirmed on Greenhouse (guided window) | `ccdb4f3` (CI run 47608602511, all 4 jobs green) |
 
@@ -1521,12 +1521,20 @@ chooses the badge.
   body checked), Why this person, select two, preset, **Write 2 messages** (two real drafts, student voice, "interested"
   because there is no Garmin application on record), **Copy and open profile** (opens
   `https://www.linkedin.com/in/<handle>`, never a search), **I sent it**, **Skip**, **Not relevant**, **Look again**
-  (sends `refresh: true`), History. Fixed along the way: the Explore-only "Needs you" strip covering half of
-  Outreach, list jumping to the top on every update, the status note scrolling out of view, a monospace textarea.
+  (sends `refresh: true`), History. Fixed along the way: the posting strip showing under Outreach (Needs you
+  stays in both views, since a verification waiting on the user must not go unnoticed), list jumping to the top on
+  every update, the status note scrolling out of view, a monospace textarea.
 - Tests: `tests/test_recruiter_research.py` 8 (verification keep/drop cases, a small company's head of talent, paused
   turns and cost, nudge and unavailable, the full API flow, the separate allowance, the extension-token workflow and
   the paths it must not open); `test_outreach.py` 14 + 1 opt-in; web `outreach.test.tsx` 6; extension 18 (5 new).
-- FULL_SUITE_RR
+- Full suite: the working tree with every session's edits, 384 passed, 2 skipped (20 min 29 s); commit 950804d
+  alone in a clean worktree, 380 passed, 4 skipped (19 min 44 s). Ruff and Mypy clean; web typecheck, 39 unit
+  tests and build pass; extension build and 18 tests pass.
+- CI's PostgreSQL job then failed the new extension-token test (run 47769537733). Reproduced on a local PostgreSQL
+  17: 5 of 15 runs failed. Cause: `view()` read the recruiters before the run state, so one response could say the
+  run had finished while listing recruiters read before it ended (the side panel would show a stale list until its
+  next poll). Fixed by reading the run state first; 20 of 20 runs pass. The tests now wait on a deadline, not a
+  count.
 
 ### Limitations
 - Verification can only be as current as the search engine's copy of a profile; someone who left last week can

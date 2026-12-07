@@ -1,6 +1,7 @@
 """Recruiter research: the model's report is only a claim, and plain code checks every person against the search
 results it actually received. The model is faked here (no network); the real runs are recorded in
 DEVELOPMENT_PROGRESS.md."""
+import json
 import time
 from types import SimpleNamespace as NS
 
@@ -192,12 +193,14 @@ def rc(settings):
     c.db.close()
 
 
-def _wait(client):
-    for _ in range(300):
-        r = client.get("/api/outreach/run").json()
-        if not r.get("active"):
+def _wait(client, path="/api/outreach/run", key=None):
+    """Until the background run finishes (a deadline, not a count: CI's PostgreSQL job is much slower)."""
+    end = time.monotonic() + 60
+    while time.monotonic() < end:
+        r = client.get(path).json()
+        if not (r[key] if key else r).get("active"):
             return r
-        time.sleep(0.02)
+        time.sleep(0.05)
     raise AssertionError("outreach run did not finish")
 
 
@@ -273,12 +276,10 @@ def test_side_panel_runs_the_same_workflow_with_only_the_extension_token(rc):
     assert ext.get("/api/ext/outreach/companies").json()[0]["company"] == "Acme"
     # Find never drafts on its own, even if asked to: you pick the people first.
     assert ext.post("/api/ext/outreach/find", json={"companies": ["Acme"], "preset_id": v["presets"][0]["id"]}).is_success
-    for _ in range(300):
-        v = ext.get("/api/ext/outreach").json()
-        if not v["run"]["active"]:
-            break
-        time.sleep(0.02)
-    jane = next(r for g in v["groups"] for r in g["recruiters"] if r["name"] == "Jane Doe")
+    v = _wait(ext, "/api/ext/outreach", "run")
+    found = [r for g in v["groups"] for r in g["recruiters"] if r["name"] == "Jane Doe"]
+    assert found, json.dumps(v["run"].get("results"))[:1500]
+    jane = found[0]
     assert jane["message"] is None and jane["confidence"] == "verified" and jane["checks"]
 
     d = ext.post("/api/ext/outreach/draft", json={"contact_ids": [jane["id"]], "preset_id": v["presets"][0]["id"]})

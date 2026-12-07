@@ -92,4 +92,4 @@ a.o-name:hover { text-decoration: underline; text-underline-offset: 2px; }
 .o-hist .logo { width: 32px; height: 32px; border-radius: 8px; font-size: 12px; }
 .o-link { color: var(--ink); }
 .o-notes.clamp { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer; }
-body.outreach #posting, body.outreach #needs { display: none !important; }
+body.outreach #posting { display: none !important; } /* the Explore-only posting strip; Needs you stays in both views */

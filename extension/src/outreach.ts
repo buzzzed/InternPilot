@@ -430,7 +430,7 @@ async function load(): Promise<void> {
 // ------------------------------------------------------------------ the Explore / Outreach switch
 function show(which: "explore" | "outreach"): void {
   st.shown = which === "outreach";
-  document.body.classList.toggle("outreach", st.shown); // the Explore-only strips (posting, Needs you) step aside
+  document.body.classList.toggle("outreach", st.shown); // the Explore-only posting strip steps aside; Needs you stays
   $("explore-view").hidden = st.shown;
   $("outreach-view").hidden = !st.shown;
   $("tab-explore").setAttribute("aria-selected", String(!st.shown));

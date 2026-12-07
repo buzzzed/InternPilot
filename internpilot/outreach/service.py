@@ -413,6 +413,7 @@ class Outreach:
 
     def view(self) -> dict[str, Any]:
         """Everything the Outreach page shows, in one request."""
+        run = self.run_state()  # first: a run reported finished must never come with recruiters read before it ended
         groups: dict[str, dict[str, Any]] = {}
         by = self._jobs_by_company()
         for r in self.store.contacts():
@@ -450,7 +451,7 @@ class Outreach:
                                      "dropped", "notes")}
         s = self.settings()
         return {"groups": list(groups.values()), "research": self.store.research_totals(), "presets": self.store.presets(), "settings": s,
-                "today": {"sent": self.store.sent_today(), "cap": s["daily_cap"]}, "run": self.run_state(),
+                "today": {"sent": self.store.sent_today(), "cap": s["daily_cap"]}, "run": run,
                 "channels": {k: {"label": v["label"], "max_chars": v["max_chars"]} for k, v in CHANNELS.items()}}
 
 
