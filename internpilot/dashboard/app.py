@@ -143,6 +143,10 @@ class KBIn(BaseModel):
     answer: str = Field(min_length=1, max_length=5000)
 
 
+class GmailSecretIn(BaseModel):
+    client_secret: str = Field(min_length=8, max_length=200)
+
+
 RESUME_ACTIONS = {"approve", "retry", "not_submitted"}
 EMAIL_LABEL = {"needs_attention": "Needs your attention", "interview": "Interview invitation",
                "assessment": "Assessment invitation", "recruiter_response": "Recruiter reply"}
@@ -999,7 +1003,7 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
         db.log(f"Outreach: {name} key {'saved' if body.key.strip() else 'removed'}", "dashboard")
         return outreach.settings()
 
-    # ------------------------------------------------------------ Outlook (read-only)
+    # ------------------------------------------------------------ Outlook or Gmail (read-only)
     from ..mail import Mail, MailError
 
     mail = c.mail if getattr(c, "mail", None) is not None else Mail(c.settings, db, c.llm)
@@ -1012,13 +1016,18 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
 
     @app.get("/api/mail")
     def mail_status():
-        """Whether Outlook is connected, when it last synced, and exactly what is read."""
+        """Which mailbox (Outlook or Gmail), whether it is connected, when it last synced, and exactly what is read."""
         return mail.status()
 
     @app.post("/api/mail/connect")
     def mail_connect():
-        """Start Microsoft's device-code sign-in: you open the link and type the code yourself."""
+        """Start the sign-in: Microsoft's device code, or a link to Google's page. You sign in there yourself."""
         return me(mail.connect)
+
+    @app.post("/api/mail/gmail-secret")
+    def mail_gmail_secret(body: GmailSecretIn):
+        """Keep the Google OAuth client secret in the Keychain (never config.yaml); it is never sent back."""
+        return me(mail.set_gmail_secret, body.client_secret)
 
     @app.post("/api/mail/cancel")
     def mail_cancel():

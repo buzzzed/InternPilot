@@ -4,6 +4,7 @@ Set up the app registration, start the device-code sign-in (the code is shown, n
 connected and synced, see the matched emails and a verification code next to the application paused on it.
 Needs the production bundle (cd web && npm run build)."""
 import os
+import re
 import time
 from pathlib import Path
 
@@ -100,5 +101,42 @@ def test_connect_outlook_and_see_matched_emails(settings):
             shot(page, "attention-code")
             browser.close()
     finally:
+        dash.stop()
+        c.db.close()
+
+
+def test_gmail_setup_and_google_sign_in_link(settings, monkeypatch):
+    """Switch to Gmail, save the OAuth client (the secret goes to the Keychain), and get Google's sign-in link."""
+    stored: dict[str, str] = {}
+    monkeypatch.setattr("internpilot.secrets.store_secret", lambda k, v: stored.__setitem__(k, v))
+    monkeypatch.setattr("internpilot.secrets.get_secret", lambda env, account: stored.get(account))
+    settings.mail.client_id = ""
+    c = build(settings, llm=FakeLLM(), sources=[])
+    c.mail = Mail(settings, c.db, None, tokens=DictTokens(), notifier=lambda t, m: None)
+    dash = LiveDashboard(c)
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            page = browser.new_page(viewport={"width": 1280, "height": 900})
+            page.goto(f"{dash.base}/settings/email")
+            page.get_by_role("radio", name="Gmail").click()
+            expect(page.get_by_text("Gmail sign-in goes through a Google Cloud project")).to_be_visible()
+            page.get_by_label("Google client ID").fill(
+                "123456789012-abcdefghijklmnopqrstuvwxyz012345.apps.googleusercontent.com")
+            page.get_by_label("Google client secret").fill("GOCSPX-e2e-secret")
+            shot(page, "gmail-setup")
+            page.get_by_role("button", name="Save").click()
+            page.get_by_role("button", name="Connect Gmail").click()
+            link = page.get_by_role("link", name="Open Google sign-in")
+            expect(link).to_have_attribute("href", re.compile(r"^https://accounts\.google\.com/o/oauth2/v2/auth\?"))
+            assert "gmail.readonly" in (link.get_attribute("href") or "")
+            shot(page, "gmail-sign-in")
+            page.get_by_role("button", name="Cancel").click()
+            expect(page.get_by_role("button", name="Connect Gmail")).to_be_visible()
+            assert stored == {"gmail_client_secret": "GOCSPX-e2e-secret"}
+            assert settings.mail.provider == "gmail"
+            browser.close()
+    finally:
+        c.mail.cancel_sign_in()
         dash.stop()
         c.db.close()

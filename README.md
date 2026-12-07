@@ -286,9 +286,9 @@ environment), never in a file. The Chrome side panel does not show drafts on Lin
 active tab's URL needs the `tabs` permission, which Chrome presents as reading your browsing history, and the
 copy-and-open flow already puts the note on your clipboard.
 
-### Email (Outlook, read-only)
+### Email (Gmail or Outlook, read-only)
 
-Settings › Email connects an Outlook mailbox so InternPilot notices when employers write about your applications.
+Settings › Email connects a Gmail or Outlook mailbox so InternPilot notices when employers write about your applications.
 Each email gets one of seven labels and is linked to the company and internship it is about:
 
 | Label | Example | Where it shows |
@@ -303,13 +303,16 @@ Each email gets one of seven labels and is linked to the company and internship 
 
 The Chrome extension's badge counts the Needs Attention emails too, and notifies once per email.
 
-- **Read-only.** Microsoft Graph with the delegated `Mail.Read` permission only (plus `offline_access` for a refresh
-  token and `openid profile` to show the account). The code makes two kinds of request, both GETs: list new
-  messages' sender, subject and preview, and read one message's body. It cannot send, move, flag or delete mail.
-- **You sign in yourself.** Connect starts Microsoft's device-code sign-in: the dashboard shows a short code, you
-  open microsoft.com/devicelogin in your own browser, type it and sign in there (password and MFA only on
-  Microsoft's page). The refresh token is stored in the macOS Keychain (`InternPilot` / `outlook_refresh_token`);
-  access tokens live in memory only. Disconnect deletes it.
+- **Read-only.** Gmail: the `gmail.readonly` scope only (plus `openid email` to show the account). Outlook:
+  Microsoft Graph with the delegated `Mail.Read` permission only (plus `offline_access` and `openid profile`). The
+  code makes only GET requests: list new messages (Gmail: their IDs, then each one's sender, subject and preview),
+  and read one message's body. It cannot send, move, label, flag or delete mail.
+- **You sign in yourself.** Gmail: Connect opens Google's sign-in page in your own browser; Google sends the browser
+  back to a one-shot listener on `127.0.0.1` that accepts only the sign-in it started (state check, PKCE). Outlook:
+  Microsoft's device-code sign-in (a short code you type at microsoft.com/devicelogin). Passwords and two-factor
+  prompts only ever go to Google's or Microsoft's page. The refresh token is stored in the macOS Keychain
+  (`InternPilot` / `gmail_refresh_token` or `outlook_refresh_token`); access tokens live in memory only. Disconnect
+  deletes it.
 - **Not the whole mailbox.** Only messages newer than the last check (the first sync looks back 30 days) are
   listed. A body is read only when the sender is an applicant tracking system or assessment platform (Greenhouse,
   Lever, Ashby, Workday, iCIMS, HackerRank, …) or a company you applied to, *and* the subject or preview is about an
@@ -330,7 +333,16 @@ The Chrome extension's badge counts the Needs Attention emails too, and notifies
   invitations are recorded without changing any status. With several applications at one company and no title in
   the email, the email is shown as "not linked for certain" and nothing changes.
 
-Setup needs a Microsoft app registration you own (about five minutes, once): Entra › App registrations › New
+**Gmail setup** needs a Google Cloud project you own (free, about ten minutes, once), with your Gmail account:
+create a project; enable the Gmail API; in Google Auth Platform choose Get started (audience External) and add your
+Gmail address under Audience › Test users; under Clients create one of type **Desktop app**. In Settings › Email
+choose Gmail and paste the client ID (it goes to `config.yaml` as `mail.google_client_id`, or set
+`INTERNPILOT_GMAIL_CLIENT_ID`) and the client secret (it goes to the Keychain as `gmail_client_secret`, or set
+`INTERNPILOT_GMAIL_CLIENT_SECRET`; `python -m internpilot mail gmail-secret` stores it from a hidden prompt). While the
+app is in Testing, Google ends the sign-in after 7 days and InternPilot asks you to connect again; publishing the app
+(Audience › Publish app) avoids that, and Google then shows its "unverified app" notice on your own app's sign-in.
+
+**Outlook setup** needs a Microsoft app registration you own (about five minutes, once): Entra › App registrations › New
 registration, no redirect URI; Authentication › Allow public client flows; API permissions › Microsoft Graph ›
 Delegated › `Mail.Read`. Paste its Application (client) ID in Settings › Email (it goes to `config.yaml` under
 `mail.client_id`, or set `INTERNPILOT_OUTLOOK_CLIENT_ID`). The tenant (`mail.tenant` or
@@ -343,16 +355,17 @@ app; Microsoft's page then shows a request form, and InternPilot explains the AA
 From a terminal (the same database and Keychain as the service, so no restart is needed):
 
 ```bash
-python -m internpilot mail connect   # shows the sign-in code; you sign in on Microsoft's page
+python -m internpilot mail connect   # Gmail: opens Google's page; Outlook: shows a code for Microsoft's page
 python -m internpilot mail sync      # one check now
 python -m internpilot mail recent    # the latest matched emails (no bodies)
 python -m internpilot mail status
 ```
 
-Reliability: the refresh token is renewed on every check (Microsoft rotates it) and only a revoked or expired one
-(`invalid_grant`) asks you to connect again; network errors keep it. Each check re-reads the last 15 minutes so late
-deliveries are not missed (message IDs prevent duplicates), and a 429/503 from Microsoft pauses checks for the time
-its `Retry-After` asks.
+Reliability: the access token is renewed from the refresh token on every check (Microsoft also rotates the refresh
+token) and only a revoked or expired one (`invalid_grant`) asks you to connect again; network errors keep it. Each
+check re-reads the last 15 minutes so late deliveries are not missed (message IDs prevent duplicates; Gmail messages
+already looked at are not fetched again), and a 429/503 pauses checks for the time its `Retry-After` asks. Switching
+between Gmail and Outlook keeps the emails already matched and starts the new mailbox from its 30-day look-back.
 
 ## Chrome extension
 
@@ -579,7 +592,7 @@ returns to dry run and withdraws every authorization not used yet.
 - **Prompt-injection defense.** Job text is sanitized, suspicious instructions are redacted and flagged,
   and third-party text is always wrapped as untrusted data. The LLM never chooses actions: every
   navigation and submit decision is deterministic code.
-- **Email is read, never acted on.** Outlook access is read-only (`Mail.Read`); email text is untrusted data,
+- **Email is read, never acted on.** Gmail and Outlook access is read-only (`gmail.readonly`, `Mail.Read`); email text is untrusted data,
   verification codes are shown to you and never typed, and only an exact employer confirmation changes a status.
 - **Bounded.** There's a daily application cap, a daily LLM budget, retry limits, and an emergency stop.
 - **Your data stays local.** Secrets come from environment variables or the OS keychain. Nothing personal

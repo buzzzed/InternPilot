@@ -27,10 +27,10 @@ export function KindBadge({ kind, code }: { kind: string; code?: boolean }) {
   return <Badge tone={TONE[kind] ?? "neutral"}>{code ? "Verification code" : KIND_LABEL[kind] ?? kind}</Badge>;
 }
 
-const outlookLink = (u: string | null) => (u && /^https:\/\/(outlook\.(office|office365|live)\.com)\//.test(u) ? u : null);
+const mailLink = (u: string | null) => (u && /^https:\/\/(outlook\.(office|office365|live)\.com|mail\.google\.com)\//.test(u) ? u : null);
 
 export function EmailRow({ e, showJob = true, className }: { e: MailEmail; showJob?: boolean; className?: string }) {
-  const link = outlookLink(e.web_link);
+  const link = mailLink(e.web_link);
   const who = e.company ?? e.sender_name ?? e.sender_address ?? "Unknown sender";
   return (
     <div className={cx("min-w-0 py-2.5", className)}>
@@ -48,7 +48,7 @@ export function EmailRow({ e, showJob = true, className }: { e: MailEmail; showJ
         {e.match === "none" && <span>Not linked to an application</span>}
         {e.classified_by === "llm" && <span>Labelled by the model</span>}
         {e.classified_by === "default" && <span>An email about this application</span>}
-        {link && <a href={link} target="_blank" rel="noreferrer" className="underline-offset-2 hover:text-ink hover:underline">Open in Outlook ↗</a>}
+        {link && <a href={link} target="_blank" rel="noreferrer" className="underline-offset-2 hover:text-ink hover:underline">{link.includes("mail.google.com") ? "Open in Gmail ↗" : "Open in Outlook ↗"}</a>}
       </div>
     </div>
   );

@@ -1400,6 +1400,41 @@ Needs Attention and the extension. Built on af59af6.
   the code expires. That attempt also found the single-tenant `organizations` problem fixed in de2d3cd. Rerun with
   `python -m internpilot mail connect` once approved.
 
+## Gmail as the mailbox (2026-12-06)
+
+Spec: the school tenant requires an administrator to approve Mail.Read, so the user chose to use their personal Gmail
+from now on: read Gmail (read-only), and switch the applications that were not yet submitted to the Gmail address.
+
+### What changed
+- `mail/gmail.py`: Google OAuth for installed apps (loopback redirect to a one-shot `127.0.0.1` listener, PKCE S256,
+  a random state; any request without it gets a 400) and read-only Gmail: `gmail.readonly` plus `openid email`, GETs
+  only. Message metadata is converted to the shape the Graph client returns, so rules, matching, storage and every
+  view are shared. Bodies: the text/plain part, else HTML with script/style removed and tags stripped (never
+  rendered). RFC 2047 sender names and subjects are decoded.
+- `mail.provider` (`gmail` | `outlook`), `mail.google_client_id` (validated), the client secret only in the Keychain
+  (`gmail_client_secret`) or `INTERNPILOT_GMAIL_CLIENT_SECRET`. Refresh tokens per provider in the Keychain.
+  Switching provider starts the new mailbox from its look-back window (the watermark and account are reset).
+- Gmail lists IDs newest first; the oldest unseen are read first, and IDs already looked at (kept or not) are not
+  fetched again, so the 15-minute re-read window costs one list call.
+- Settings › Email: a Gmail | Outlook switch, Gmail setup steps, client ID and secret fields (the secret is posted
+  once to `/api/mail/gmail-secret` and never returned), and an "Open Google sign-in" button while waiting.
+  `python -m internpilot mail connect` opens Google's page; `mail gmail-secret` stores the secret from a hidden prompt.
+- Google errors explained in plain words: invalid_client, invalid_grant (including the 7-day limit for apps in
+  Testing), access_denied (add yourself as a test user), org_internal, redirect_uri_mismatch.
+- Local data (not in the repository): the profile email is now the Gmail address; 172 application attempts that
+  were never submitted had the old address replaced in their stored answers (backup taken first); the 15 submitted
+  ones keep the address the employer received. `config.yaml` has `mail.provider: gmail`.
+- CI: the test and Postgres jobs had grown past their 20/25-minute limits (cancelled since 6010d16); both are 35.
+
+### Measured
+- `tests/test_gmail.py` 8 (sign-in with a real request to the loopback listener, wrong state refused, declined
+  sign-in, sync and matching, no refetch, invalid_grant, provider switch, helpers, the secret endpoint);
+  `test_mail_e2e.py` gains a Gmail settings browser test. Outlook tests unchanged and passing.
+- Full suite: 390 passed, 2 skipped, 4 failed. Three passed when re-run alone (timing under load); the fourth,
+  `test_resilience.py::test_sigkill_mid_run_then_restart_recovers`, fails the same way on the committed code
+  without these changes, so it is not from this work.
+- Real mailbox: not yet; waiting for the user's Google Cloud OAuth client.
+
 ## Recruiter discovery and the side panel Outreach section (2026-12-06)
 
 Spec: when a company is selected, find its actual recruiters independently (university, campus, early-career,

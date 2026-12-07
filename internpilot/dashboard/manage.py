@@ -40,7 +40,7 @@ EDITABLE: dict[str, set[str]] = {
     "discovery": {"interval_minutes", "greenhouse_boards", "lever_companies", "ashby_orgs", "max_age_days"},
     "targets": {"preferred_locations", "excluded_companies", "preferred_companies", "interests", "terms",
                 "target_year", "countries_allowed"},
-    "mail": {"client_id", "tenant", "poll_seconds"},
+    "mail": {"provider", "client_id", "tenant", "google_client_id", "poll_seconds"},
 }
 LIMITS = {("application", "workers"): (1, 8), ("application", "per_domain_concurrency"): (1, 4),
           ("application", "max_per_day"): (0, 100), ("application", "per_host_start_seconds"): (0, 600), ("application", "max_retries"): (0, 10),

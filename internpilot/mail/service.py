@@ -1,7 +1,8 @@
-"""Read-only Outlook: sign in with a device code, then learn from employer emails about your applications.
+"""Read-only Outlook or Gmail: sign in, then learn from employer emails about your applications.
 
-What is read: each new message's sender, subject and preview (Microsoft Graph, delegated Mail.Read), across the
-mailbox, only messages newer than the last check. Only a message that plausibly concerns an application (its sender
+Outlook signs in with a device code (Microsoft Graph, delegated Mail.Read); Gmail with Google's sign-in page and a
+one-shot 127.0.0.1 redirect (gmail.readonly). What is read: each new message's sender, subject and preview, across
+the mailbox, only messages newer than the last check. Only a message that plausibly concerns an application (its sender
 is an applicant tracking system or a company you applied to, and it talks about an application) has its body read,
 and only those are kept: a short snippet, what kind of email it is, and which application it belongs to.
 
@@ -14,6 +15,7 @@ from __future__ import annotations
 
 import json
 import logging
+import secrets
 import threading
 import time
 from collections.abc import Callable
@@ -34,12 +36,17 @@ from ..schema import applications, jobs, outreach_contacts
 from ..schema import emails as E
 from ..security import sanitize_untrusted
 from .classify import ACTIONABLE, APP_RX, ATS_DOMAINS, YOUR_APP_RX, EmailLabel, classify, llm_prompt
+from .gmail import GmailClient, LoopbackReceiver, pkce_pair
 from .graph import GraphClient, GraphError, account_from_id_token, explain
 from .match import Match, Matcher
 
 log = logging.getLogger(__name__)
 
-TOKEN_ACCOUNT = "outlook_refresh_token"
+TOKEN_ACCOUNTS = {"outlook": "outlook_refresh_token", "gmail": "gmail_refresh_token"}
+GMAIL_SECRET = ("INTERNPILOT_GMAIL_CLIENT_SECRET", "gmail_client_secret")   # (environment variable, Keychain account)
+SIGN_IN_SECONDS = 600                   # how long Google's sign-in page may take before the listener gives up
+SCOPES_SHOWN = {"outlook": ["Mail.Read (read-only)", "offline_access", "openid profile"],
+                "gmail": ["gmail.readonly (read-only)", "openid email"]}
 READS = ("InternPilot reads the sender, subject and preview of new messages to spot ones about your applications, "
          "and opens only those. It keeps a short snippet of each, never the whole mailbox. Read-only: it cannot "
          "send, move or delete mail, and it never types codes for you.")
@@ -55,6 +62,10 @@ KEPT = tuple(s.value for s in (JobStatus.SUBMITTED, JobStatus.SUBMIT_UNCERTAIN, 
                                JobStatus.RETRY_SCHEDULED, JobStatus.APPLYING))
 
 
+def secrets_token() -> str:
+    return secrets.token_urlsafe(24)
+
+
 class MailError(Exception):
     def __init__(self, status: int, detail: str):
         super().__init__(detail)
@@ -63,22 +74,26 @@ class MailError(Exception):
 
 
 class KeychainToken:
-    """The refresh token lives only in the macOS login Keychain (InternPilot / outlook_refresh_token)."""
+    """The refresh token lives only in the macOS login Keychain (InternPilot / outlook_refresh_token or
+    gmail_refresh_token, for the provider in use)."""
+
+    def __init__(self, account: Callable[[], str] = lambda: TOKEN_ACCOUNTS["outlook"]):
+        self.account = account
 
     def get(self) -> str | None:
         from ..secrets import keychain_get
 
-        return keychain_get(TOKEN_ACCOUNT)
+        return keychain_get(self.account())
 
     def set(self, value: str) -> None:
         from ..secrets import store_secret
 
-        store_secret(TOKEN_ACCOUNT, value)
+        store_secret(self.account(), value)
 
     def delete(self) -> None:
         from ..secrets import delete_secret
 
-        delete_secret(TOKEN_ACCOUNT)
+        delete_secret(self.account())
 
 
 def _iso(d: datetime) -> str:
@@ -112,7 +127,7 @@ class Mail:
         self.db = db
         self.llm = llm
         self.http = http
-        self.tokens = tokens or KeychainToken()
+        self.tokens = tokens or KeychainToken(lambda: TOKEN_ACCOUNTS[self.cfg.provider])
         self.notifier = notifier
         self.sleep = sleep
         self._lock = threading.Lock()        # one sync at a time
@@ -120,13 +135,55 @@ class Mail:
         self._access: tuple[str, float] | None = None   # (token, expires_at): memory only
         self._sign_in: dict[str, Any] | None = None     # the device-code flow in progress, if any
         self._sign_in_gen = 0
+        self._looked: set[str] = set()  # Gmail IDs already looked at this run (kept or not): never fetched twice
 
     # ------------------------------------------------------------------ state
     @property
     def cfg(self):  # noqa: ANN201 - settings are reloaded in place
         return self.s.mail
 
-    def client(self) -> GraphClient:
+    @property
+    def gmail(self) -> bool:
+        return self.cfg.provider == "gmail"
+
+    @property
+    def label(self) -> str:
+        return "Gmail" if self.gmail else "Outlook"
+
+    @property
+    def vendor(self) -> str:
+        return "Google" if self.gmail else "Microsoft"
+
+    def gmail_secret(self) -> str | None:
+        from ..secrets import get_secret
+
+        try:
+            return get_secret(*GMAIL_SECRET)
+        except Exception:  # noqa: BLE001 - no keychain here
+            return None
+
+    def set_gmail_secret(self, value: str) -> dict[str, Any]:
+        value = (value or "").strip()
+        if not 8 <= len(value) <= 200 or any(c.isspace() for c in value):
+            raise MailError(422, "That doesn't look like a Google OAuth client secret")
+        from ..secrets import store_secret
+
+        try:
+            store_secret(GMAIL_SECRET[1], value)
+        except Exception as e:  # noqa: BLE001
+            raise MailError(503, f"Couldn't use the keychain here ({type(e).__name__})") from e
+        self.db.log("Gmail: OAuth client secret saved to the Keychain", "mail")
+        return self.status()
+
+    def configured(self) -> bool:
+        if self.gmail:
+            return bool(self.cfg.google_client_id and self.gmail_secret())
+        return bool(self.cfg.client_id)
+
+    def client(self) -> Any:
+        """The provider's HTTP client: GraphClient or GmailClient (the same calls, the same message shape)."""
+        if self.gmail:
+            return GmailClient(self.cfg.google_client_id, self.gmail_secret() or "", http=self.http)
         return GraphClient(self.cfg.client_id, self.cfg.tenant, http=self.http)
 
     def connected(self) -> bool:
@@ -141,16 +198,21 @@ class Mail:
         if sign_in:
             sign_in.pop("device_code", None)
         return {
-            "configured": bool(self.cfg.client_id), "connected": self.connected(), "tenant": self.cfg.tenant,
+            "provider": self.cfg.provider, "label": self.label, "google_client_id": self.cfg.google_client_id or None,
+            "has_google_secret": bool(self.gmail and self.gmail_secret()),
+            "configured": self.configured(), "connected": self.connected(), "tenant": self.cfg.tenant,
             "account": self.db.get_state("mail_account") or None,
             "last_sync": float(last) if last else None, "last_error": self.db.get_state("mail_last_error") or None,
             "last_result": json.loads(self.db.get_state("mail_last_result") or "null"),
-            "sign_in": sign_in, "reads": READS, "scopes": ["Mail.Read (read-only)", "offline_access", "openid profile"],
+            "sign_in": sign_in, "reads": READS, "scopes": SCOPES_SHOWN[self.cfg.provider],
         }
 
     # ------------------------------------------------------------------ connect / disconnect
     def connect(self) -> dict[str, Any]:
-        """Start the device-code sign-in. The person opens the link and types the code themselves."""
+        """Start the sign-in. Outlook: a device code the person types on Microsoft's page. Gmail: a link to Google's
+        page, which sends the browser back to a one-shot listener on 127.0.0.1."""
+        if self.gmail:
+            return self._connect_gmail()
         if not self.cfg.client_id:
             raise MailError(409, "Add the Application (client) ID of your Microsoft app registration first")
         try:
@@ -170,6 +232,70 @@ class Mail:
                          name="outlook-sign-in", daemon=True).start()
         self.db.log("Outlook: sign-in started; waiting for you to enter the code on Microsoft's page", "mail")
         return self.status()
+
+    def _connect_gmail(self) -> dict[str, Any]:
+        if not self.configured():
+            raise MailError(409, "Add the client ID and client secret of your Google OAuth client (Desktop app) first")
+        state = secrets_token()
+        verifier, challenge = pkce_pair()
+        try:
+            rx = LoopbackReceiver(state)
+        except OSError as e:
+            raise MailError(503, f"Couldn't open a local port for Google's sign-in ({type(e).__name__})") from e
+        url = self.client().auth_url(rx.redirect_uri, state, challenge)
+        with self._auth_lock:
+            self._sign_in_gen += 1
+            gen = self._sign_in_gen
+            self._sign_in = {"state": "waiting", "auth_url": url, "expires_at": time.time() + SIGN_IN_SECONDS,
+                             "message": None}
+        threading.Thread(target=self._await_google, args=(gen, rx, verifier), name="gmail-sign-in",
+                         daemon=True).start()
+        self.db.log("Gmail: sign-in started; waiting for you to finish on Google's page", "mail")
+        return self.status()
+
+    def _await_google(self, gen: int, rx: LoopbackReceiver, verifier: str) -> None:
+        def cancelled() -> bool:
+            with self._auth_lock:
+                return gen != self._sign_in_gen or not self._sign_in
+        got = rx.wait(SIGN_IN_SECONDS, cancelled)
+        if cancelled():
+            return
+        if not got:
+            self._finish_sign_in(gen, "error", "Sign-in wasn't finished in time. Start again.")
+            return
+        if got.get("error") or not got.get("code"):
+            from .gmail import explain as google_explain
+
+            msg = google_explain({"error": got.get("error") or "access_denied"})
+            self._finish_sign_in(gen, "error", msg)
+            self.db.log(f"Gmail sign-in failed: {msg}", "mail", "warn")
+            return
+        try:
+            body = self.client().exchange(got["code"], verifier, rx.redirect_uri)
+        except (GraphError, httpx.HTTPError) as e:
+            msg = str(e) if isinstance(e, GraphError) else f"Couldn't reach Google: {type(e).__name__}"
+            self._finish_sign_in(gen, "error", msg)
+            self.db.log(f"Gmail sign-in failed: {msg}", "mail", "warn")
+            return
+        self._signed_in(gen, body)
+
+    def _signed_in(self, gen: int, body: dict[str, Any]) -> None:
+        self._store_tokens(body)
+        self._use_provider()
+        account = account_from_id_token(body.get("id_token"))
+        if account:
+            self.db.set_state("mail_account", account)
+        self.db.set_state("mail_last_error", "")
+        self._finish_sign_in(gen, "connected", None)
+        self.db.log(f"{self.label} connected (read-only)", "mail")
+        threading.Thread(target=self._safe_sync, name="mail-first-sync", daemon=True).start()
+
+    def _use_provider(self) -> None:
+        """Switching between Outlook and Gmail starts the new mailbox from its own look-back window."""
+        if (self.db.get_state("mail_provider") or "outlook") != self.cfg.provider:
+            self.db.set_state("mail_provider", self.cfg.provider)
+            self.db.set_state("mail_watermark", "")
+            self.db.set_state("mail_account", "")
 
     def _await_sign_in(self, gen: int, device_code: str, interval: int) -> None:
         g = self.client()
@@ -192,14 +318,7 @@ class Mail:
                 interval += 5
                 continue
             if state == "ok":
-                self._store_tokens(body)
-                account = account_from_id_token(body.get("id_token"))
-                if account:
-                    self.db.set_state("mail_account", account)
-                self.db.set_state("mail_last_error", "")
-                self._finish_sign_in(gen, "connected", None)
-                self.db.log("Outlook connected (read-only)", "mail")
-                threading.Thread(target=self._safe_sync, name="outlook-first-sync", daemon=True).start()
+                self._signed_in(gen, body)
                 return
             err = str(body.get("error") or "")
             msg = {"authorization_declined": "Sign-in was declined on Microsoft's page.",
@@ -230,12 +349,12 @@ class Mail:
         self._access = None
         for k in ("mail_account", "mail_last_error"):
             self.db.set_state(k, "")
-        self.db.log("Outlook disconnected", "mail")
+        self.db.log(f"{self.label} disconnected", "mail")
         return self.status()
 
     def _store_tokens(self, body: dict[str, Any]) -> None:
         if body.get("refresh_token"):
-            self.tokens.set(body["refresh_token"])  # Microsoft rotates it: always keep the newest
+            self.tokens.set(body["refresh_token"])  # Microsoft rotates it (Google may not): keep the newest
         self._access = (body["access_token"], time.time() + int(body.get("expires_in") or 3600) - 120)
 
     def _token(self) -> str:
@@ -243,14 +362,14 @@ class Mail:
             return self._access[0]
         refresh = self.tokens.get()
         if not refresh:
-            raise MailError(409, "Outlook is not connected")
+            raise MailError(409, f"{self.label} is not connected")
         try:
             body = self.client().refresh(refresh)
         except GraphError as e:
             if e.code in {"invalid_grant", "interaction_required"}:
                 self.tokens.delete()  # revoked, expired or password changed: sign in again
                 self.db.set_state("mail_account", "")
-                raise MailError(401, f"Outlook needs you to connect again. {e}") from e
+                raise MailError(401, f"{self.label} needs you to connect again. {e}") from e
             raise MailError(502, str(e)) from e
         self._store_tokens(body)
         return self._access[0]  # type: ignore[index]
@@ -260,11 +379,11 @@ class Mail:
         try:
             self.sync()
         except Exception as e:  # noqa: BLE001 - a background sync reports, never crashes
-            log.warning("Outlook sync failed: %s", e)
+            log.warning("%s sync failed: %s", self.label, e)
 
     def sync(self) -> dict[str, Any]:
-        if not self.cfg.client_id or not self.connected():
-            raise MailError(409, "Outlook is not connected")
+        if not self.configured() or not self.connected():
+            raise MailError(409, f"{self.label} is not connected")
         if not self._lock.acquire(blocking=False):
             return {"skipped": "a sync is already running"}
         try:
@@ -273,11 +392,11 @@ class Mail:
             self.db.set_state("mail_last_error", e.detail)
             raise
         except (GraphError, httpx.HTTPError) as e:
-            msg = str(e) if isinstance(e, GraphError) else f"Couldn't reach Microsoft: {type(e).__name__}"
+            msg = str(e) if isinstance(e, GraphError) else f"Couldn't reach {self.vendor}: {type(e).__name__}"
             if isinstance(e, GraphError) and e.retry_after:
                 # Throttled: honour Retry-After; the background loop skips syncs until then.
                 self.db.set_state("mail_backoff_until", f"{time.time() + e.retry_after:.0f}")
-                msg = f"Microsoft asked InternPilot to slow down; next check in {e.retry_after:.0f} s"
+                msg = f"{self.vendor} asked InternPilot to slow down; next check in {e.retry_after:.0f} s"
             self.db.set_state("mail_last_error", msg)
             raise MailError(502, msg) from e
         finally:
@@ -285,10 +404,14 @@ class Mail:
 
     def _sync(self) -> dict[str, Any]:
         token = self._token()
+        self._use_provider()
         g = self.client()
         mark = _parse(self.db.get_state("mail_watermark"))
         since = mark - OVERLAP if mark else utcnow() - timedelta(days=self.cfg.lookback_days)
-        listed = [m for m in g.list_messages(token, since, self.cfg.max_per_sync) if not self.seen(str(m.get("id")))]
+        # Gmail lists IDs first, so messages already looked at (kept or not) are never fetched again.
+        extra = {"skip": lambda i: i in self._looked or self.seen(i)} if self.gmail else {}
+        listed = [m for m in g.list_messages(token, since, self.cfg.max_per_sync, **extra)
+                  if not self.seen(str(m.get("id")))]
         matcher = Matcher(self.candidates())
         out = {"listed": len(listed), "relevant": 0, "stored": 0, "updated": 0, "llm": 0}
         newest = mark or since
@@ -297,6 +420,9 @@ class Mail:
             if got and got > newest:
                 newest = got
             row = self.ingest(meta, partial(g.message_text, token, str(meta.get("id") or "")), matcher, out)
+            if len(self._looked) > 20_000:
+                self._looked.clear()
+            self._looked.add(str(meta.get("id") or ""))  # only once it was fully looked at
             if row:
                 out["stored"] += 1
                 out["updated"] += int(bool(row.get("status_changed")))
@@ -306,7 +432,7 @@ class Mail:
         self.db.set_state("mail_backoff_until", "")
         self.db.set_state("mail_last_result", json.dumps(out))
         if out["stored"]:
-            self.db.log(f"Outlook: {out['stored']} new email(s) about your applications", "mail", data=out)
+            self.db.log(f"{self.label}: {out['stored']} new email(s) about your applications", "mail", data=out)
         return out
 
     def candidates(self) -> list[dict[str, Any]]:
@@ -463,16 +589,16 @@ class Mail:
     def run(self, stop: threading.Event) -> None:
         """The agent's mail thread: sync while connected, until `stop` is set."""
         while not stop.wait(max(10.0, self.interval())):
-            if not (self.cfg.client_id and self.connected()):
+            if not (self.configured() and self.connected()):
                 continue
             if float(self.db.get_state("mail_backoff_until") or 0) > time.time():
-                continue  # throttled by Microsoft: wait out its Retry-After
+                continue  # throttled: wait out the provider's Retry-After
             try:
                 self.sync()
             except MailError as e:
-                log.info("Outlook sync: %s", e.detail)
+                log.info("%s sync: %s", self.label, e.detail)
             except Exception as e:  # noqa: BLE001
-                log.warning("Outlook sync failed: %s", e)
+                log.warning("%s sync failed: %s", self.label, e)
 
     # ------------------------------------------------------------------ views
     def _rows(self, where=None, limit: int = 200) -> list[dict[str, Any]]:  # noqa: ANN001

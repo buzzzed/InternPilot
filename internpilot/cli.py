@@ -532,10 +532,11 @@ def cmd_set_api_key(args: argparse.Namespace) -> int:
 
 
 def cmd_mail(args: argparse.Namespace) -> int:
-    """Outlook from the terminal (works while the service runs: same database and Keychain, no restart needed).
+    """Outlook or Gmail from the terminal (works while the service runs: same database and Keychain, no restart).
 
-    status: connection and last sync. connect: device-code sign-in; you open the link and type the code yourself.
-    sync: one check now. recent: the latest matched emails (no bodies)."""
+    status: connection and last sync. connect: Outlook shows a device code you type on Microsoft's page; Gmail opens
+    Google's sign-in page. sync: one check now. recent: the latest matched emails (no bodies). gmail-secret: store
+    the Google OAuth client secret in the Keychain (typed at a hidden prompt)."""
     from .db import Database
     from .mail import Mail, MailError
 
@@ -543,11 +544,33 @@ def cmd_mail(args: argparse.Namespace) -> int:
     db = Database(s.db_path)
     m = Mail(s, db, None)
     try:
+        if args.action == "gmail-secret":
+            import getpass
+
+            from .mail.service import GMAIL_SECRET
+            from .secrets import store_secret
+
+            value = getpass.getpass("Google OAuth client secret (input hidden): ").strip()
+            if not value or len(value) > 200 or any(c.isspace() for c in value):
+                print("That doesn't look like a client secret; nothing was stored.")
+                return 1
+            store_secret(GMAIL_SECRET[1], value)
+            print("Stored in the Keychain (InternPilot / gmail_client_secret).")
+            return 0
         if args.action == "connect":
             st = m.connect()
             si = st["sign_in"] or {}
-            print(f"Open {si.get('verification_uri')} in your browser and enter the code {si.get('user_code')}.")
-            print("Sign in there with your school account (InternPilot never sees your password). Waiting…", flush=True)
+            if si.get("auth_url"):
+                import webbrowser
+
+                print("Opening Google's sign-in page. If it doesn't open, paste this link into your browser:")
+                print(si["auth_url"], flush=True)
+                webbrowser.open(si["auth_url"])
+                print("Sign in there and allow read-only access (InternPilot never sees your password). Waiting…",
+                      flush=True)
+            else:
+                print(f"Open {si.get('verification_uri')} in your browser and enter the code {si.get('user_code')}.")
+                print("Sign in there with your account (InternPilot never sees your password). Waiting…", flush=True)
             while True:
                 time.sleep(2)
                 st = m.status()
@@ -568,7 +591,11 @@ def cmd_mail(args: argparse.Namespace) -> int:
             return 0
         st = m.status()
         last = st["last_sync"]
-        print(f"Configured: {'yes' if st['configured'] else 'no (set mail.client_id in config.yaml)'}  tenant {st['tenant']}")
+        where = (st["google_client_id"] or "no client ID") if st["provider"] == "gmail" else f"tenant {st['tenant']}"
+        hint = ("no (set mail.google_client_id, then `mail gmail-secret`)" if st["provider"] == "gmail"
+                else "no (set mail.client_id in config.yaml)")
+        print(f"Provider:   {st['label']}")
+        print(f"Configured: {'yes' if st['configured'] else hint}  {where}")
         print(f"Connected:  {'yes' if st['connected'] else 'no'}{' as ' + st['account'] if st['account'] else ''}")
         print(f"Last sync:  {time.strftime('%Y-%m-%d %H:%M', time.localtime(last)) if last else 'never'}"
               f"{'  ' + json.dumps(st['last_result']) if st['last_result'] else ''}")
@@ -650,8 +677,8 @@ def parser() -> argparse.ArgumentParser:
     add("set-api-key", cmd_set_api_key, "store the Anthropic API key in the Keychain").add_argument(
         "--from-env", action="store_true", help="copy ANTHROPIC_API_KEY from this shell instead of prompting")
     add("import-json", cmd_import_json, "import postings from a JSON list").add_argument("file")
-    p = add("mail", cmd_mail, "read-only Outlook: status, connect, sync, recent")
-    p.add_argument("action", nargs="?", default="status", choices=["status", "connect", "sync", "recent"])
+    p = add("mail", cmd_mail, "read-only Outlook or Gmail: status, connect, sync, recent, gmail-secret")
+    p.add_argument("action", nargs="?", default="status", choices=["status", "connect", "sync", "recent", "gmail-secret"])
     p.add_argument("--limit", type=int, default=20)
     add("recheck", cmd_recheck, "re-apply eligibility rules to queued jobs")
     p = add("metrics", cmd_metrics, "how application questions were resolved (autonomy metrics)")

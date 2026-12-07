@@ -120,8 +120,12 @@ class MailConfig(BaseModel):
     (INTERNPILOT_OUTLOOK_TENANT) is "organizations" for school/work accounts, "consumers" for outlook.com, or your
     organization's domain or tenant ID, which a single-tenant registration requires."""
 
+    provider: Literal["outlook", "gmail"] = "outlook"
     client_id: str = ""
     tenant: str = "organizations"
+    # Gmail: an OAuth client of type "Desktop app" in a Google Cloud project you own. The client ID is not a secret;
+    # the client secret is kept in the Keychain (or INTERNPILOT_GMAIL_CLIENT_SECRET), never in config.yaml.
+    google_client_id: str = ""
     poll_seconds: int = 120          # how often new mail is checked while connected
     fast_poll_seconds: int = 20      # while an application is paused on an emailed code
     lookback_days: int = 30          # how far back the first sync reads
@@ -133,6 +137,14 @@ class MailConfig(BaseModel):
         v = (v or "").strip()
         if v and not re.fullmatch(r"[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}", v):
             raise ValueError("the Application (client) ID is a GUID like 00000000-0000-0000-0000-000000000000")
+        return v
+
+    @field_validator("google_client_id")
+    @classmethod
+    def _google_id(cls, v: str) -> str:
+        v = (v or "").strip()
+        if v and not re.fullmatch(r"[0-9]{6,20}-[0-9a-z]{10,64}\.apps\.googleusercontent\.com", v):
+            raise ValueError("the Google OAuth client ID looks like 123456789012-abc….apps.googleusercontent.com")
         return v
 
     @field_validator("tenant")
@@ -213,6 +225,9 @@ def load_settings(path: str | os.PathLike | None = None) -> Settings:
         s.db_path = os.environ["INTERNPILOT_DATABASE_URL"]
     if os.environ.get("INTERNPILOT_OUTLOOK_CLIENT_ID"):
         s.mail.client_id = os.environ["INTERNPILOT_OUTLOOK_CLIENT_ID"]
+    if os.environ.get("INTERNPILOT_GMAIL_CLIENT_ID"):
+        s.mail = MailConfig.model_validate({**s.mail.model_dump(), "provider": "gmail",
+                                            "google_client_id": os.environ["INTERNPILOT_GMAIL_CLIENT_ID"]})
     if os.environ.get("INTERNPILOT_OUTLOOK_TENANT"):
         s.mail = MailConfig.model_validate({**s.mail.model_dump(), "tenant": os.environ["INTERNPILOT_OUTLOOK_TENANT"]})
     if os.environ.get("INTERNPILOT_DASHBOARD_HOST"):
