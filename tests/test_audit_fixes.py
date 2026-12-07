@@ -199,3 +199,36 @@ def test_open_browser_request_left_while_agent_was_down_is_dropped(container):
         c.settings.stop_file.write_text("stop")
         c.supervisor._wake.set()
         t.join(20)
+
+
+def test_a_profile_edited_while_paused_is_reloaded_without_resuming(container):
+    """Before: the profile was re-read only before an application cycle, so while paused, Open browser, the
+    extension and Outreach kept using the old email after profile.yaml changed."""
+    import os
+    import threading
+    import time
+    from pathlib import Path
+
+    import yaml
+
+    c = container
+    c.supervisor.set_mode("paused")
+    path = Path(c.settings.profile_path)
+    raw = yaml.safe_load(path.read_text())
+    raw["personal"]["email"] = "changed@example.com"
+    t = threading.Thread(target=c.supervisor.run_forever, daemon=True)
+    t.start()
+    try:
+        path.write_text(yaml.safe_dump(raw, sort_keys=False))
+        later = time.time() + 5  # mtime resolution: make the edit unmistakably newer than the one remembered
+        os.utime(path, (later, later))
+        c.supervisor._wake.set()
+        end = time.time() + 20
+        while c.profile.p.personal.email != "changed@example.com" and time.time() < end:
+            time.sleep(0.1)
+        assert c.profile.p.personal.email == "changed@example.com"
+        assert c.supervisor.mode == "paused" and not c.db.get_state("last_cycle")
+    finally:
+        c.settings.stop_file.write_text("stop")
+        c.supervisor._wake.set()
+        t.join(20)

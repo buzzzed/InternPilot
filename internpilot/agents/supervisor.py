@@ -241,6 +241,13 @@ class Supervisor:
                         self.discover_and_score()
                     except Exception as e:  # noqa: BLE001
                         self.db.log(f"Discovery error: {type(e).__name__}: {e}", "supervisor", "error")
+                # A profile, resume facts or config edited while paused must reach Open browser, the extension
+                # and Outreach now, not at the next cycle after Resume (a stat per file; reloads only on change).
+                if self.reloader is not None:
+                    try:
+                        self.reloader()
+                    except Exception as e:  # noqa: BLE001 - a bad edit is reported, and the agent stays up
+                        self.db.log(f"Reload error: {type(e).__name__}: {e}", "supervisor", "error")
                 self.heartbeat()
                 self._wake.wait(timeout=2.0)
                 self._wake.clear()
