@@ -28,7 +28,7 @@ This file lets any session resume the architectural migration accurately. Update
 | Frontend redesign | done | `redesign` tag (CI run 47470683635, all 4 jobs green) |
 | Audit, repair, Chrome extension, launchd service | done | `extension` tag (CI run 47481446413, all 4 jobs green) |
 | Outreach | built; written drafts untested live (Anthropic credit ran out), template path tested on real data | `02f705c` (CI run 47684656995, all 4 jobs green) |
-| Recruiter discovery and side panel Outreach | researched and verified on 7 real companies; drafts written live; nothing sent | `950804d` + follow-up (CI: see below) |
+| Recruiter discovery and side panel Outreach | researched and verified on 7 real companies; drafts written live; nothing sent | `950804d`, `8bf69e8`, `e49bf9d` (CI run 47949967160, all 4 jobs green) |
 | Application obstacles | simulated portals; not yet tried on a real portal | RESULT_COMMIT |
 | Auto Submit | simulated portals; first real submission confirmed on Greenhouse (guided window) | `ccdb4f3` (CI run 47608602511, all 4 jobs green) |
 
