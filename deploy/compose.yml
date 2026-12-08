@@ -1,0 +1,53 @@
+# InternPilot on one server: the app (agent + website) and Caddy (HTTPS). Lives in /srv/internpilot.
+#
+#   /srv/internpilot/.env          settings and the secret key (root only, mode 600; never in git)
+#   /srv/internpilot/config.yaml   the agent's settings (the website edits it)
+#   /srv/internpilot/data/         database, profile, resume, receipts, encrypted secrets
+#   /srv/internpilot/backups/      encrypted nightly and pre-deploy backups
+#
+# deploy.sh sets INTERNPILOT_TAG in .env and runs `docker compose up -d`; nothing here is edited by hand.
+name: internpilot
+
+services:
+  app:
+    image: internpilot:${INTERNPILOT_TAG:?run deploy.sh}
+    init: true                    # SIGTERM reaches the agent: in-flight applications wind down cleanly
+    restart: unless-stopped       # back up after a crash or a reboot; the agent resumes its queue itself
+    stop_grace_period: 90s
+    env_file: .env
+    environment:
+      INTERNPILOT_DASHBOARD_HOST: 0.0.0.0
+      INTERNPILOT_LOG_FORMAT: json
+      FORWARDED_ALLOW_IPS: "*"     # only Caddy can reach the app (no published port): trust its client address
+    volumes:
+      - ./data:/app/data
+      - ./config.yaml:/app/config.yaml
+    expose: ["8765"]              # reachable only from Caddy on the compose network, never from the internet
+    shm_size: 1gb                 # Chromium needs more than Docker's 64 MB /dev/shm
+    mem_limit: 3200m
+    pids_limit: 1024
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "5"}
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [app]
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      INTERNPILOT_DOMAIN: ${INTERNPILOT_DOMAIN:?set INTERNPILOT_DOMAIN in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data          # certificates
+      - caddy_config:/config
+    mem_limit: 256m
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: json-file
+      options: {max-size: "5m", max-file: "3"}
+
+volumes:
+  caddy_data:
+  caddy_config:

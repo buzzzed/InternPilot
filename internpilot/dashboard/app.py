@@ -1111,6 +1111,18 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
         """Which mailbox (Outlook or Gmail), whether it is connected, when it last synced, and exactly what is read."""
         return mail.status()
 
+    @app.get("/api/mail/gmail/callback", include_in_schema=False)
+    def gmail_callback(request: Request):
+        """Google's sign-in returns here on the server (the browser carries the signed-in session)."""
+        q = {k: v for k, v in request.query_params.items() if k in ("state", "code", "error")}
+        ok = mail.gmail_callback(q)
+        msg = ("Gmail connected. You can close this tab." if ok and "code" in q else
+               "Sign-in was not completed." if ok else "This link is not from the sign-in InternPilot started.")
+        return HTMLResponse(f"<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>"
+                            f"<title>InternPilot</title><body style='background:#0c0c0c;color:#ededed;font:15px system-ui;"
+                            f"margin:3em'><p>{msg}</p><p><a href='/settings/email' style='color:#ededed'>Back to "
+                            f"InternPilot</a></p>", status_code=200 if ok else 400)
+
     @app.post("/api/mail/connect")
     def mail_connect():
         """Start the sign-in: Microsoft's device code, or a link to Google's page. You sign in there yourself."""

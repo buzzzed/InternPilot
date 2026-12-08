@@ -34,8 +34,10 @@ jobs:
       - name: Chrome extension (typecheck, build, unit tests, npm audit)
         working-directory: extension
         run: npm ci --no-audit --no-fund && npm test && npm audit --audit-level=high
-      - name: Install scripts parse
-        run: bash -n scripts/install.sh && bash -n scripts/update.sh && bash -n scripts/uninstall.sh
+      - name: Install and deploy scripts parse
+        run: |
+          bash -n scripts/install.sh && bash -n scripts/update.sh && bash -n scripts/uninstall.sh
+          for f in deploy/*.sh deploy/deploy-ssh; do bash -n "$f"; done
 
   docker:
     # The image builds, starts as a non-root user, and runs the synthetic demo end to end inside the container.
@@ -52,8 +54,27 @@ jobs:
           docker run --rm internpilot:ci python -m internpilot doctor || true
           docker run --rm --shm-size=1g internpilot:ci python -m internpilot demo --no-dashboard | tee demo.txt
           grep -q "'submitted': " demo.txt
-      - name: Compose file is valid
-        run: touch config.yaml && docker compose config -q
+      - name: Compose files are valid
+        run: |
+          touch config.yaml && docker compose config -q
+          cd deploy && touch .env config.yaml && INTERNPILOT_TAG=ci INTERNPILOT_DOMAIN=example.test docker compose -f compose.yml config -q
+      - name: The image carries the deploy files and the virtual display
+        run: docker run --rm --entrypoint sh internpilot:ci -c 'test -x /app/deploy/deploy.sh && command -v Xvfb'
+      - name: Cloud mode starts and requires sign-in
+        run: |
+          docker run -d --name cloud --shm-size=1g -e INTERNPILOT_PUBLIC_URL=https://example.test \
+            -e INTERNPILOT_SECRET_KEY=$(python3 -c 'import base64,os;print(base64.urlsafe_b64encode(os.urandom(32)).decode())') \
+            internpilot:ci sh -c 'cp profiles/example_profile.yaml data/profile.yaml && exec python -m internpilot start --skip-build'
+          for i in $(seq 1 60); do docker exec cloud python -c "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8765/api/health')" 2>/dev/null && break; sleep 2; done
+          docker exec cloud python -c "
+          import urllib.request, urllib.error
+          try:
+              urllib.request.urlopen('http://127.0.0.1:8765/api/overview'); raise SystemExit('overview open without sign-in')
+          except urllib.error.HTTPError as e:
+              assert e.code == 401, e.code
+          print('sign-in required: ok')"
+          docker exec cloud test -s /app/data/.setup_token
+          docker rm -f cloud
 
   test:
     runs-on: ubuntu-latest

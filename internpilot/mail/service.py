@@ -241,10 +241,17 @@ class Mail:
             raise MailError(409, "Add the client ID and client secret of your Google OAuth client (Desktop app) first")
         state = secrets_token()
         verifier, challenge = pkce_pair()
-        try:
-            rx = LoopbackReceiver(state)
-        except OSError as e:
-            raise MailError(503, f"Couldn't open a local port for Google's sign-in ({type(e).__name__})") from e
+        rx: Any
+        if self.s.public_url:
+            # On the server: Google returns to the website (a Web application client with this redirect URI).
+            from .gmail import WebReceiver
+
+            rx = self._web_rx = WebReceiver(state, f"{self.s.public_url}/api/mail/gmail/callback")
+        else:
+            try:
+                rx = LoopbackReceiver(state)
+            except OSError as e:
+                raise MailError(503, f"Couldn't open a local port for Google's sign-in ({type(e).__name__})") from e
         url = self.client().auth_url(rx.redirect_uri, state, challenge)
         with self._auth_lock:
             self._sign_in_gen += 1
@@ -256,7 +263,12 @@ class Mail:
         self.db.log("Gmail: sign-in started; waiting for you to finish on Google's page", "mail")
         return self.status()
 
-    def _await_google(self, gen: int, rx: LoopbackReceiver, verifier: str) -> None:
+    def gmail_callback(self, q: dict[str, str]) -> bool:
+        """Google's redirect reached the website (cloud sign-in). True when it belongs to the sign-in in progress."""
+        rx = getattr(self, "_web_rx", None)
+        return bool(rx is not None and rx.deliver(q))
+
+    def _await_google(self, gen: int, rx: Any, verifier: str) -> None:
         def cancelled() -> bool:
             with self._auth_lock:
                 return gen != self._sign_in_gen or not self._sign_in

@@ -114,6 +114,31 @@ class LoopbackReceiver:
         return self.result
 
 
+class WebReceiver:
+    """The cloud counterpart of LoopbackReceiver: Google sends the browser back to the website itself
+    (https://<site>/api/mail/gmail/callback), which hands the query to `deliver`. Same `state` check, same `wait`.
+    Needs a Google OAuth client of type Web application with that redirect URI."""
+
+    def __init__(self, state: str, redirect_uri: str):
+        self.state = state
+        self.redirect_uri = redirect_uri
+        self.result: dict[str, str] | None = None
+        self.done = threading.Event()
+
+    def deliver(self, q: dict[str, str]) -> bool:
+        if q.get("state") != self.state or not (q.get("code") or q.get("error")):
+            return False
+        self.result = q
+        self.done.set()
+        return True
+
+    def wait(self, timeout: float, cancelled: Callable[[], bool] = lambda: False) -> dict[str, str] | None:
+        deadline = datetime.now(timezone.utc).timestamp() + timeout
+        while not self.done.is_set() and not cancelled() and datetime.now(timezone.utc).timestamp() < deadline:
+            self.done.wait(1.0)
+        return self.result
+
+
 class GmailClient:
     """Stateless HTTP calls. `http` is an httpx.Client (tests pass one with a MockTransport)."""
 

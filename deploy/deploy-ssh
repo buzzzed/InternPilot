@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# The only command GitHub Actions' deploy key may run (authorized_keys: command="/srv/internpilot/bin/deploy-ssh").
+# Accepts exactly "load SHA" (image on stdin), "release SHA" and "status"; anything else is refused.
+set -euo pipefail
+read -r -a words <<<"${SSH_ORIGINAL_COMMAND:-}"
+case "${words[0]:-}" in
+  load|release)
+    [[ "${#words[@]}" -eq 2 && "${words[1]}" =~ ^[0-9a-f]{7,40}$ ]] || { echo "refused" >&2; exit 2; }
+    exec sudo /srv/internpilot/bin/deploy.sh "${words[0]}" "${words[1]}" ;;
+  status)
+    exec sudo /srv/internpilot/bin/deploy.sh status ;;
+  *) echo "refused: only load, release and status are allowed" >&2; exit 2 ;;
+esac

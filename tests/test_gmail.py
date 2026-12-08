@@ -235,3 +235,18 @@ def test_gmail_quota_403_backs_off_instead_of_failing_every_check(c, g):
         c.mail.sync()
     assert "slow down" in e.value.detail
     assert float(c.db.get_state("mail_backoff_until")) > time.time() + 30
+
+
+def test_on_the_server_google_returns_to_the_website(c, g):
+    """Cloud: no 127.0.0.1 listener; Google redirects to https://<site>/api/mail/gmail/callback."""
+    client = dashboard_client(c)  # the signed-in browser Google sends back (sign-in itself: test_cloud.py)
+    c.settings.public_url = "https://pilot.example.test"
+    st = c.mail.connect()
+    q = {k: v[0] for k, v in parse_qs(urlparse(st["sign_in"]["auth_url"]).query).items()}
+    assert q["redirect_uri"] == "https://pilot.example.test/api/mail/gmail/callback"
+    assert client.get("/api/mail/gmail/callback", params={"code": "EVIL", "state": "wrong"}).status_code == 400
+    assert c.mail.tokens.get() is None
+    ok = client.get("/api/mail/gmail/callback", params={"code": "CODE", "state": q["state"]})
+    assert ok.status_code == 200 and "Gmail connected" in ok.text
+    wait_for(lambda: c.mail.status()["connected"] and not c.mail.status()["sign_in"])
+    assert c.mail.tokens.get() == "GRT" and g.token_forms[0]["redirect_uri"] == q["redirect_uri"]

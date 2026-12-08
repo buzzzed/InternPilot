@@ -12,7 +12,9 @@ WORKDIR /app
 COPY requirements.txt .
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 # libatomic1: the Playwright driver's bundled Node needs it and the slim image lacks it.
-RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 && rm -rf /var/lib/apt/lists/* \
+# xvfb: "Open browser" sessions draw a real (headed) window on a virtual display, which the website streams.
+RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 xvfb xauth sqlite3 \
+ && rm -rf /var/lib/apt/lists/* \
  && pip install --no-cache-dir -r requirements.txt \
  && python -m playwright install --with-deps chromium
 
@@ -29,4 +31,6 @@ VOLUME ["/app/data"]
 USER internpilot
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s \
   CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/api/health', timeout=4)"
-CMD ["python", "-m", "internpilot", "start", "--skip-build"]
+# The virtual display starts first; `exec` makes the agent the process that receives SIGTERM (a clean shutdown).
+ENV DISPLAY=:99
+CMD ["sh", "-c", "Xvfb :99 -screen 0 1440x1000x24 -nolisten tcp >/dev/null 2>&1 & exec python -m internpilot start --skip-build"]

@@ -1,0 +1,18 @@
+# HTTPS for the InternPilot website. Caddy gets and renews the certificate itself (Let's Encrypt, ZeroSSL as
+# fallback) and redirects http:// to https://. No access log: request URLs can carry one-time codes.
+{
+	servers {
+		protocols h1 h2
+	}
+}
+
+{$INTERNPILOT_DOMAIN} {
+	encode zstd gzip
+	request_body {
+		max_size 12MB
+	}
+	header -Server
+	reverse_proxy app:8765 {
+		flush_interval -1 # the live event stream and the browser view are sent as they happen
+	}
+}

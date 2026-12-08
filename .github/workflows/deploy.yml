@@ -1,0 +1,53 @@
+name: Deploy
+# After CI passes on main, build the image here and ship it to the server over SSH (no registry: the repository is
+# private and the server needs no GitHub credentials). The server's deploy.sh backs up, switches, health-checks over
+# HTTPS and rolls back on failure. Does nothing until these repository secrets exist:
+#   DEPLOY_HOST          the server's address
+#   DEPLOY_SSH_KEY       a private key whose public half is in /home/deploy/.ssh/authorized_keys on the server,
+#                        restricted there to command="/srv/internpilot/bin/deploy-ssh" (load, release, status only)
+#   DEPLOY_KNOWN_HOSTS   the server's SSH host key line(s), so the connection can't be intercepted
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      HAS_TARGET: ${{ secrets.DEPLOY_HOST != '' && secrets.DEPLOY_SSH_KEY != '' && secrets.DEPLOY_KNOWN_HOSTS != '' }}
+    steps:
+      - name: Deployment configured?
+        if: env.HAS_TARGET != 'true'
+        run: echo "No deploy secrets set; skipping (see the comment at the top of deploy.yml)."
+      - uses: actions/checkout@v4
+        if: env.HAS_TARGET == 'true'
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - name: Build the image
+        if: env.HAS_TARGET == 'true'
+        run: |
+          SHA=$(git rev-parse --short=12 HEAD)
+          echo "SHA=$SHA" >> "$GITHUB_ENV"
+          docker build -t "internpilot:$SHA" .
+      - name: SSH
+        if: env.HAS_TARGET == 'true'
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+          printf '%s\n' "${{ secrets.DEPLOY_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+      - name: Ship and release (backup, switch, health check, roll back on failure)
+        if: env.HAS_TARGET == 'true'
+        run: |
+          SSH="ssh -i $HOME/.ssh/deploy -o StrictHostKeyChecking=yes deploy@${{ secrets.DEPLOY_HOST }}"
+          docker save "internpilot:$SHA" | gzip -1 | $SSH "load $SHA"
+          $SSH "release $SHA"
+          $SSH status
