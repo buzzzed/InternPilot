@@ -123,6 +123,9 @@ def build(settings: Settings, llm=None, sources=None) -> Container:
     # One resolver for every worker: shares the candidate facts, the verified answers and the embedding cache.
     resolver = QuestionResolver(profile, responses, db, llm, embedder=matching.embedder)
     application = ApplicationAgent(settings, db, profile, responses, resolver=resolver)
+    from .remote_view import RemoteViews
+
+    application.remote_views = RemoteViews()
     c = Container(settings, db, profile, llm, browser, discovery, matching, responses, application, None)  # type: ignore[arg-type]
     c.supervisor = Supervisor(settings, db, discovery, matching, application, human_runner=c.human_session)
     c.supervisor.reloader = c.refresh_if_changed

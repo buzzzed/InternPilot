@@ -739,5 +739,12 @@ def main(argv: list[str] | None = None) -> int:
         with contextlib.suppress(Exception):
             data_dir = load_settings(args.config).data_path / "logs"
     setup_logging(args.log_level, json_console=True if args.log_json else None, log_dir=data_dir)
+    from .secrets import install_backend
+
+    try:
+        secrets_dir = load_settings(args.config).data_path
+    except Exception:  # noqa: BLE001 - the command itself reports a broken config
+        secrets_dir = Path("data")
+    install_backend(secrets_dir)  # a server has no keychain: the encrypted file (a wrong key fails loudly here)
     _graceful_sigterm()
     return int(args.fn(args) or 0)

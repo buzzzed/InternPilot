@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { api } from "../api/client";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { api, post } from "../api/client";
 import { useApply, useApplyPreview, useControl, useExplorer, useJob, type ApplyTarget, type ExplorerParams } from "../api/queries";
 import { AutoSubmitSwitch } from "../components/AutoSubmit";
 import type { ApplyResult, JobRow, Overview } from "../api/types";
@@ -88,6 +88,9 @@ function Toolbar({ text, setText, group, setGroup, minScore, setMinScore, ats, s
 }
 
 const COLS = "28px minmax(260px,3fr) minmax(140px,1.2fr) 112px 84px 180px 84px";
+// Phones: select, company and role, match. Location, posted, status and the row's Apply appear from md up.
+const GRID = "[grid-template-columns:28px_minmax(0,1fr)_72px] md:[grid-template-columns:var(--cols)]";
+const WIDE = "hidden md:block";
 
 function Header({ sort, onSort, allChecked, someChecked, onAll }: {
   sort: { key: string; desc: boolean }; onSort: (k: string) => void; allChecked: boolean; someChecked: boolean; onAll: () => void;
@@ -98,19 +101,19 @@ function Header({ sort, onSort, allChecked, someChecked, onAll }: {
       {label}{sort.key === key && <Icon.Sort desc={sort.desc} />}
     </button>
   );
-  const h = (key: string, label: string) => <div role="columnheader" className="min-w-0">{b(key, label)}</div>;
+  const h = (key: string, label: string, className?: string) => <div role="columnheader" className={cx("min-w-0", className)}>{b(key, label)}</div>;
   return (
-    <div role="row" className="sticky top-0 z-10 grid h-9 items-center border-b border-line bg-canvas px-8" style={{ gridTemplateColumns: COLS }}>
+    <div role="row" className={cx("sticky top-0 z-10 grid h-9 items-center border-b border-line bg-canvas px-4 md:px-8", GRID)} style={{ "--cols": COLS } as CSSProperties}>
       <div role="columnheader" className="flex items-center">
         <input type="checkbox" aria-label="Select all on this page" checked={allChecked}
           ref={(el) => { if (el) el.indeterminate = someChecked && !allChecked; }} onChange={onAll} />
       </div>
-      <div role="columnheader" className="flex min-w-0 items-center gap-3 pl-[52px]">{b("company", "Company")}<span className="label">/</span>{b("title", "Role")}</div>
-      {h("location", "Location")}
+      <div role="columnheader" className="flex min-w-0 items-center gap-3 md:pl-[52px]">{b("company", "Company")}<span className="label">/</span>{b("title", "Role")}</div>
+      {h("location", "Location", WIDE)}
       {h("score", "Match")}
-      {h("posted_at", "Posted")}
-      {h("status", "Status")}
-      <div role="columnheader" />
+      {h("posted_at", "Posted", WIDE)}
+      {h("status", "Status", WIDE)}
+      <div role="columnheader" className={WIDE} />
     </div>
   );
 }
@@ -122,13 +125,13 @@ function Row({ r, checked, onCheck, onOpen, onApply, pending }: {
   const name = useCompanyName(r.company);
   return (
     <div role="row" onClick={onOpen}
-      className={cx("group grid h-full cursor-default items-center border-b border-line px-8 text-[14px] transition-colors duration-150",
+      className={cx("group grid h-full cursor-default items-center border-b border-line px-4 text-[14px] transition-colors duration-150 md:px-8", GRID,
         checked ? "bg-white/[0.06]" : "hover:bg-white/[0.04]")}
-      style={{ gridTemplateColumns: COLS }}>
+      style={{ "--cols": COLS } as CSSProperties}>
       <div role="cell" className="flex items-center" onClick={(e) => e.stopPropagation()}>
         <input type="checkbox" aria-label={`Select ${name} ${r.title}`} checked={checked} onChange={onCheck} />
       </div>
-      <div role="cell" className="flex min-w-0 items-center gap-3 pr-4">
+      <div role="cell" className="flex min-w-0 items-center gap-3 pr-2 md:pr-4">
         <CompanyLogo company={r.company} size={40} />
         <div className="min-w-0">
           <div className="truncate font-medium tracking-[-0.01em] text-ink" title={r.title}>{r.title}</div>
@@ -138,11 +141,11 @@ function Row({ r, checked, onCheck, onOpen, onApply, pending }: {
           </div>
         </div>
       </div>
-      <div role="cell" className="min-w-0 truncate pr-3 text-ink-2">{r.location || (r.remote ? "Remote" : "—")}</div>
+      <div role="cell" className={cx("min-w-0 truncate pr-3 text-ink-2", WIDE)}>{r.location || (r.remote ? "Remote" : "—")}</div>
       <div role="cell"><Score v={r.score} /></div>
-      <div role="cell" className="num text-ink-3" title={r.posted_at ?? r.discovered_at ?? ""}>{posted(r.posted_at ?? r.discovered_at)}</div>
-      <div role="cell" className="min-w-0 truncate"><Status s={r.status} /></div>
-      <div role="cell" className="flex justify-end" onClick={(e) => e.stopPropagation()}>
+      <div role="cell" className={cx("num text-ink-3", WIDE)} title={r.posted_at ?? r.discovered_at ?? ""}>{posted(r.posted_at ?? r.discovered_at)}</div>
+      <div role="cell" className={cx("min-w-0 truncate", WIDE)}><Status s={r.status} /></div>
+      <div role="cell" className="hidden justify-end md:flex" onClick={(e) => e.stopPropagation()}>
         {canApply && (
           <button onClick={onApply} disabled={pending}
             className="h-7 rounded-[8px] bg-white/[0.08] px-3 text-[12px] font-medium text-ink opacity-0 transition-[opacity,background-color] duration-150 hover:bg-white/[0.14] focus:opacity-100 group-hover:opacity-100 disabled:opacity-40">
@@ -297,6 +300,7 @@ export default function Explore() {
     <div className="flex h-full flex-col">
       <PageHeader title="Explore" sub={res.data ? `${total.toLocaleString()} internship${total === 1 ? "" : "s"} matched to your profile` : "Internships matched to your profile"}>
           <AutoSubmitSwitch />
+          <AddByLink onDone={setNotice} />
           <RefreshButton onDone={setNotice} />
           {selected.size > 0 && (
             <>
@@ -329,7 +333,7 @@ export default function Explore() {
             )}
           </Popover>
       </PageHeader>
-      <div className="flex shrink-0 items-center px-8 pb-4">
+      <div className="flex shrink-0 items-center px-4 pb-4 md:px-8">
         <Toolbar text={text} setText={setText} group={group} setGroup={setGroup} minScore={minScore} setMinScore={setMinScore}
           ats={ats} setAts={setAts} platforms={platforms} />
       </div>
@@ -340,7 +344,7 @@ export default function Explore() {
           <button aria-label="Dismiss" className="ml-auto text-ink-3 hover:text-ink" onClick={() => setNotice(null)}><Icon.X size={12} /></button>
         </div>
       )}
-      {res.error && <div className="px-8 pb-4"><ErrorState error={res.error} /></div>}
+      {res.error && <div className="px-4 pb-4 md:px-8"><ErrorState error={res.error} /></div>}
 
       <div role="table" aria-label="Internships" aria-rowcount={rows.length} className="flex min-h-0 flex-1 flex-col">
         <Header sort={sort} allChecked={allChecked} someChecked={pageIds.some((id) => selected.has(id))}
@@ -367,7 +371,7 @@ export default function Explore() {
         )}
       </div>
 
-      <div className="flex h-10 shrink-0 items-center justify-between border-t border-line px-8 text-[12px] text-ink-3">
+      <div className="flex h-10 shrink-0 items-center justify-between border-t border-line px-4 text-[12px] text-ink-3 md:px-8">
         <span className="num">{total ? `${(offset + 1).toLocaleString()}–${end.toLocaleString()} of ${total.toLocaleString()} internships` : "0 internships"}{selected.size ? ` · ${selected.size} selected` : ""}</span>
         {total > LIMIT && (
           <span className="flex gap-1">
@@ -378,5 +382,44 @@ export default function Explore() {
       </div>
       <JobSheet id={open} onClose={() => setOpen(null)} onApply={(id) => run({ ids: [id] })} applying={apply.isPending} />
     </div>
+  );
+}
+
+/** Add one posting from its employer link (Greenhouse, Lever, Ashby): how something found on Runway, LinkedIn or a
+ * career fair gets in. Only the public board is read, never the site the link was found on. */
+function AddByLink({ onDone }: { onDone: (s: string) => void }) {
+  const qc = useQueryClient();
+  const [url, setUrl] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  return (
+    <Popover label="Add by link" trigger={() => (
+      <span className="inline-flex h-8 items-center gap-1.5 rounded-[8px] px-3 text-[13px] text-ink-2 transition-colors hover:bg-white/[0.08] hover:text-ink">
+        <Icon.Plus size={13} /> Add
+      </span>
+    )}>
+      {(close) => (
+        <form className="w-80 p-3" onSubmit={async (e) => {
+          e.preventDefault();
+          setBusy(true); setErr(null);
+          try {
+            const r = await post<{ added: boolean; job: { company: string; title: string } }>("/api/import", { url });
+            onDone(r.added ? `Added ${r.job.title} at ${r.job.company}` : `${r.job.company} is already in Explore`);
+            setUrl(""); close();
+            void qc.invalidateQueries();
+          } catch (x) { setErr(x instanceof Error ? x.message : String(x)); } finally { setBusy(false); }
+        }}>
+          <div className="text-[14px] font-medium tracking-[-0.01em]">Add an internship by link</div>
+          <p className="mt-1 text-[12.5px] leading-relaxed text-ink-2">Paste the employer's application link (Greenhouse, Lever or Ashby). It's scored like any other posting.</p>
+          <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://job-boards.greenhouse.io/…" aria-label="Posting link" autoFocus
+            className="mt-3 h-9 w-full rounded-[10px] border border-transparent bg-white/[0.06] px-3 text-[13px] text-ink outline-none placeholder:text-ink-3 focus:border-white/25" />
+          {err && <div className="mt-2 text-[12px] text-bad-ink">{err}</div>}
+          <div className="mt-3 flex justify-end gap-1.5">
+            <Button variant="ghost" onClick={close}>Cancel</Button>
+            <Button variant="primary" type="submit" disabled={busy || url.trim().length < 8}>{busy ? "Adding…" : "Add"}</Button>
+          </div>
+        </form>
+      )}
+    </Popover>
   );
 }

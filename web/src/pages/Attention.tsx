@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { ApiError } from "../api/client";
 import { useDismissEmail } from "../api/mail";
 import { useAnswer, useAttention, useJobAction } from "../api/queries";
@@ -69,7 +69,11 @@ function Item({ id, icon, company, title, help, children, error }: {
 function JobItem({ j, kind }: { j: AttentionJob; kind: "authentication" | "verification" | "uncertain" | "failed" }) {
   const act = useJobAction();
   const [opened, setOpened] = useState(false);
-  const go = (action: string) => act.mutate({ id: j.id, action }, { onSuccess: () => action === "human" && setOpened(true) });
+  const navigate = useNavigate();
+  // Open browser: the agent opens the application in its browser, shown on the next page (on any device).
+  const go = (action: string) => act.mutate({ id: j.id, action }, {
+    onSuccess: () => { if (action === "human") { setOpened(true); navigate(`/verify/${encodeURIComponent(j.id)}`); } },
+  });
   const portal = j.ats && j.ats !== "unknown" ? j.ats[0]!.toUpperCase() + j.ats.slice(1) : "The portal";
   const err = j.last_application?.error;
   const shots = j.last_application?.screenshot_urls ?? [];
@@ -89,7 +93,7 @@ function JobItem({ j, kind }: { j: AttentionJob; kind: "authentication" | "verif
   const icon = { authentication: <Icon.Key />, verification: <Icon.Shield />, uncertain: <Icon.Help />, failed: <Icon.Alert /> }[kind];
   return (
     <Item id={j.id} icon={icon} company={j.company} title={j.title} error={act.error}
-      help={<>{help[kind]}{opened && kind !== "uncertain" && <span className="mt-1 block text-[12.5px] text-ink">A browser window opens on this Mac within a few seconds.</span>}
+      help={<>{help[kind]}{opened && kind !== "uncertain" && <span className="mt-1 block text-[12.5px] text-ink">Opening the application in the agent's browser…</span>}
         {shots.length > 0 && <span className="mt-1 flex gap-3 text-[12px]">{shots.map((u, i) => <a key={u} href={u} target="_blank" rel="noreferrer" className="text-ink-3 underline-offset-2 hover:text-ink hover:underline">Screenshot {i + 1}</a>)}</span>}</>}>
       {kind === "uncertain" ? (
         <>
@@ -207,7 +211,7 @@ export default function Attention() {
   return (
     <div className="mx-auto max-w-3xl pb-10">
       <PageHeader title="Needs Attention" sub={`${total} item${total === 1 ? "" : "s"} waiting on you. Everything else keeps running.`} />
-      <div className="px-8">
+      <div className="px-4 md:px-8">
       <Section title="From your email" count={d.emails?.length ?? 0}>{(d.emails ?? []).map((e) => <EmailItem key={e.id} e={e} />)}</Section>
       <Section title="Sign in" count={d.authentication.length}>{d.authentication.map((j) => <JobItem key={j.id} j={j} kind="authentication" />)}</Section>
       <Section title="Verification" count={d.verification.length}>{d.verification.map((j) => <JobItem key={j.id} j={j} kind="verification" />)}</Section>

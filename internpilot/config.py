@@ -75,6 +75,9 @@ class ApplicationConfig(BaseModel):
     max_per_day: int = 25
     min_seconds_between: int = 60
     headless: bool = True
+    # "Open browser" sessions draw a visible window (on a server: on the virtual display the website streams).
+    # True runs them headless too; only the tests need it.
+    assist_headless: bool = False
     resume_path: str = "data/resume.pdf"
     page_timeout_ms: int = 30_000
     max_form_steps: int = 12
@@ -165,6 +168,9 @@ class Settings(BaseModel):
     dashboard_port: int = 8765
     # Extra Host names the dashboard answers to besides localhost (e.g. a Docker service name). Keep it local.
     dashboard_allowed_hosts: list[str] = Field(default_factory=list)
+    # The site's address when it runs on a server (https://...). Set, the dashboard requires signing in with a
+    # password and an authenticator code instead of trusting whoever can reach it (see dashboard/auth.py).
+    public_url: str | None = None
     discovery: DiscoveryConfig = Field(default_factory=DiscoveryConfig)
     targets: TargetsConfig = Field(default_factory=TargetsConfig)
     matching: MatchingConfig = Field(default_factory=MatchingConfig)
@@ -232,4 +238,6 @@ def load_settings(path: str | os.PathLike | None = None) -> Settings:
         s.mail = MailConfig.model_validate({**s.mail.model_dump(), "tenant": os.environ["INTERNPILOT_OUTLOOK_TENANT"]})
     if os.environ.get("INTERNPILOT_DASHBOARD_HOST"):
         s.dashboard_host = os.environ["INTERNPILOT_DASHBOARD_HOST"]
+    if os.environ.get("INTERNPILOT_PUBLIC_URL"):
+        s.public_url = os.environ["INTERNPILOT_PUBLIC_URL"].strip().rstrip("/") or None
     return s

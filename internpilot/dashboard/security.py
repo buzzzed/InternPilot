@@ -25,12 +25,13 @@ from pathlib import Path
 from typing import Any
 
 from starlette.requests import Request
-from starlette.responses import JSONResponse, Response
+from starlette.responses import JSONResponse, RedirectResponse, Response
 
 COOKIE = "ip_session"
 CSRF_HEADER = "x-internpilot"
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1", "[::1]"}
-OPEN_PATHS = {"/api/health"}
+OPEN_PATHS = {"/api/health", "/login", "/setup", "/favicon.svg"}
+PUBLIC_PREFIXES = ("/assets/",)  # the app's static bundle: no personal data in it
 MUTATING = {"POST", "PUT", "PATCH", "DELETE"}
 # Fixed by the public key in extension/manifest.json ("key"); tests check the two agree.
 EXTENSION_ID = "amjjnamlgpmgmliiafjojgdlaobcagdo"
@@ -71,21 +72,37 @@ def set_session_cookie(resp: Response, secret: str) -> Response:
 SECURITY_HEADERS = [
     (b"x-content-type-options", b"nosniff"),
     (b"x-frame-options", b"DENY"),
-    (b"referrer-policy", b"no-referrer"),
+    (b"referrer-policy", b"same-origin"),  # never sent to other sites; same-site forms keep their Origin
     (b"content-security-policy",
      b"default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self'; "
      b"frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"),
 ]
 
 
+HSTS = [(b"strict-transport-security", b"max-age=31536000; includeSubDomains")]
+
+
 class DashboardGuard:
     """Plain ASGI middleware (streams Server-Sent Events without buffering)."""
 
-    def __init__(self, app: Any, secret: str, allowed_hosts: set[str], extension_token: str | None = None) -> None:
+    def __init__(self, app: Any, secret: str, allowed_hosts: set[str], extension_token: str | None = None,
+                 auth: Any = None) -> None:
         self.app = app
         self.secret = secret
         self.extension_token = extension_token
+        self.auth = auth  # CloudAuth when the dashboard is on the internet: sessions come only from signing in
         self.hosts = LOCAL_HOSTS | {h.lower() for h in allowed_hosts}
+        if auth is not None:
+            self.hosts.add(auth.hostname)
+
+    def _signed_in(self, request: Request) -> bool:
+        token = request.cookies.get(COOKIE, "")
+        if self.auth is not None:
+            return self.auth.check(token)
+        return hmac.compare_digest(token, self.secret)
+
+    def _client_ip(self, scope: Any) -> str:
+        return (scope.get("client") or ("?",))[0]
 
     def _extension(self, request: Request) -> JSONResponse | None:
         """None when the request is a valid extension request; a refusal otherwise."""
@@ -104,6 +121,8 @@ class DashboardGuard:
         return None
 
     async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] == "websocket":
+            return await self._websocket(scope, receive, send)
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
         request = Request(scope)
@@ -115,11 +134,16 @@ class DashboardGuard:
         else:
             path = request.url.path
             protected = (path.startswith("/api/") or path.startswith("/receipts/")) and path not in OPEN_PATHS
+            page = not protected and path not in OPEN_PATHS and not any(path.startswith(p) for p in PUBLIC_PREFIXES)
             if protected and request.headers.get("authorization"):
                 denied = self._extension(request)
+            elif self.auth is not None and page and not self._signed_in(request):
+                # On the internet every page but sign-in needs a session; the app's own pages send you there.
+                denied = RedirectResponse("/login", status_code=303)  # type: ignore[assignment]
             elif protected:
-                if not hmac.compare_digest(request.cookies.get(COOKIE, ""), self.secret):
-                    denied = JSONResponse({"detail": "open the dashboard page to start a session"}, status_code=401)
+                if not self._signed_in(request):
+                    denied = JSONResponse({"detail": "sign in again" if self.auth is not None else
+                                           "open the dashboard page to start a session"}, status_code=401)
                 elif request.method in MUTATING:
                     origin = request.headers.get("origin")
                     if request.headers.get(CSRF_HEADER) != "1":
@@ -133,7 +157,22 @@ class DashboardGuard:
             if message["type"] == "http.response.start":
                 have = {k.lower() for k, _ in message.get("headers", [])}
                 message.setdefault("headers", [])
-                message["headers"] = list(message["headers"]) + [h for h in SECURITY_HEADERS if h[0] not in have]
+                extra = SECURITY_HEADERS + (HSTS if self.auth is not None and self.auth.secure else [])
+                message["headers"] = list(message["headers"]) + [h for h in extra if h[0] not in have]
             await send(message)
 
         return await self.app(scope, receive, send_with_headers)
+
+    async def _websocket(self, scope: Any, receive: Any, send: Any) -> None:
+        """Live streams (the remote browser view) need the signed-in session and this site's own origin."""
+        from starlette.websockets import WebSocket
+
+        ws = WebSocket(scope, receive, send)
+        host = (ws.headers.get("host") or "").lower()
+        hostname = host.split("]")[0] + "]" if host.startswith("[") else host.rsplit(":", 1)[0]
+        origin = (ws.headers.get("origin") or "").lower()
+        same_origin = origin.split("://", 1)[-1] == host if origin else False
+        if hostname not in self.hosts or not same_origin or not self._signed_in(ws):  # type: ignore[arg-type]
+            await ws.close(code=4401)
+            return
+        await self.app(scope, receive, send)

@@ -204,6 +204,7 @@ class ApplicationAgent:
         self.verifier = VerificationAgent(settings.receipts_dir)
         self.inflight: set[str] = set()  # job ids being worked on in this process (restart recovery skips them)
         self.halted: Callable[[], bool] = lambda: False  # emergency stop: abort before the next step / Submit
+        self.remote_views: Any = None  # RemoteViews: an assist session's tab, shown and driven from the website
 
     # ------------------------------------------------------------ entry points
     def apply(self, job: Job, submit: bool | None = None, human: bool = False) -> Application:
@@ -211,7 +212,9 @@ class ApplicationAgent:
         return asyncio.run(self._apply_standalone(job, submit, human))
 
     async def _apply_standalone(self, job: Job, submit: bool | None, human: bool) -> Application:
-        bm = AsyncBrowserManager(self.s.storage_state_path, headless=self.s.application.headless and not human,
+        cfg = self.s.application
+        headless = cfg.assist_headless if human else cfg.headless
+        bm = AsyncBrowserManager(self.s.storage_state_path, headless=headless,
                                  timeout_ms=self.s.application.page_timeout_ms)
         try:
             return await self.apply_async(job, bm, submit=submit, human=human)
@@ -270,6 +273,8 @@ class ApplicationAgent:
                 async with browser.context() as ctx:
                     try:
                         page = await ctx.new_page()
+                        if human and self.remote_views is not None:
+                            await self.remote_views.attach(job.id, ctx, page)
                         await self._run(page, job, app, do_submit, human, gate)
                         raise Outcome(AppStatus.FAILED, "flow ended without a verdict")
                     except Outcome as o:
@@ -315,6 +320,8 @@ class ApplicationAgent:
         finally:
             CURRENT_JOB.reset(ctx_token)
             self.inflight.discard(job.id)
+            if human and self.remote_views is not None:
+                await self.remote_views.detach(job.id)
 
     # ------------------------------------------------------------ flow
     async def _run(self, page, job: Job, app: Application, do_submit: bool, human: bool, gate) -> None:

@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useApplication, useApplications, useExplorer } from "../api/queries";
 import type { AppRow, ApplicationView, JobDetail } from "../api/types";
@@ -24,6 +24,9 @@ const FILTERS: Record<Filter, { label: string; jobs: string[] }> = {
 const NOT_STARTED = new Set(["queued", "applying"]); // jobs here may have no attempt yet: listed from the queue
 const APP_STATUS: Record<string, string> = { running: "applying", uncertain: "submit_uncertain" };
 const COLS = "minmax(260px,3fr) 140px 96px 190px minmax(150px,1.2fr)";
+// Phones: company and role, status. Applied, match and the latest email appear from md up.
+const GRID = "[grid-template-columns:minmax(0,1fr)_auto] md:[grid-template-columns:var(--cols)]";
+const WIDE = "hidden md:flex";
 
 interface Line {
   key: string;
@@ -192,8 +195,8 @@ function AppRowView({ l, onOpen }: { l: Line; onOpen?: () => void }) {
   const name = useCompanyName(l.company);
   return (
     <div role="row" onClick={onOpen}
-      className={cx("grid h-16 items-center border-b border-line px-8 text-[14px] transition-colors duration-150", onOpen ? "cursor-default hover:bg-white/[0.04]" : "")}
-      style={{ gridTemplateColumns: COLS }}>
+      className={cx("grid h-16 items-center gap-x-2 border-b border-line px-4 text-[14px] transition-colors duration-150 md:gap-x-0 md:px-8", GRID, onOpen ? "cursor-default hover:bg-white/[0.04]" : "")}
+      style={{ "--cols": COLS } as CSSProperties}>
       <div role="cell" className="flex min-w-0 items-center gap-3 pr-4">
         <CompanyLogo company={l.company} size={40} />
         <div className="min-w-0">
@@ -201,13 +204,13 @@ function AppRowView({ l, onOpen }: { l: Line; onOpen?: () => void }) {
           <div className="mt-0.5 truncate text-[13px] text-ink-2">{name}</div>
         </div>
       </div>
-      <div role="cell" className="num text-ink-3">{l.when ? datetime(l.when) : "Queued"}</div>
-      <div role="cell"><Score v={l.score} /></div>
+      <div role="cell" className={cx("num items-center text-ink-3", WIDE)}>{l.when ? datetime(l.when) : "Queued"}</div>
+      <div role="cell" className={cx("items-center", WIDE)}><Score v={l.score} /></div>
       <div role="cell" className="flex min-w-0 items-center gap-2">
         <Status s={l.status} />
         {l.attempts > 1 && <span className="num text-[11px] text-ink-3">×{l.attempts}</span>}
       </div>
-      <div role="cell" className="flex min-w-0 items-center gap-2" title={l.email?.subject ?? undefined}>
+      <div role="cell" className={cx("min-w-0 items-center gap-2", WIDE)} title={l.email?.subject ?? undefined}>
         {l.email ? <><KindBadge kind={l.email.kind} /><span className="truncate text-[12px] text-ink-3">{ago(l.email.received_at)}</span></> : <span className="text-[12px] text-ink-3">–</span>}
       </div>
     </div>
@@ -247,18 +250,18 @@ export default function Applications() {
   return (
     <div className="flex h-full flex-col">
       <PageHeader title="Applications" sub="Completed forms, the answers InternPilot entered, resumes and confirmations." />
-      <div className="flex shrink-0 items-center justify-between gap-3 px-8 pb-4">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 overflow-x-auto px-4 pb-4 md:px-8">
         <Segmented label="Filter applications" value={filter} onChange={setFilter}
           items={(Object.keys(FILTERS) as Filter[]).map((k) => ({ value: k, label: FILTERS[k].label }))} />
-        <span className="text-[12px] text-ink-3">Filled means the form was completed but not submitted (dry run).</span>
+        <span className="hidden text-[12px] text-ink-3 md:inline">Filled means the form was completed but not submitted (dry run).</span>
       </div>
       <div role="table" aria-label="Applications" className="flex min-h-0 flex-1 flex-col">
-        <div role="row" className="grid h-9 shrink-0 items-center border-b border-line px-8" style={{ gridTemplateColumns: COLS }}>
-          <div role="columnheader" className="label pl-[52px]">Company / Role</div><div role="columnheader" className="label">Applied</div>
-          <div role="columnheader" className="label">Match</div><div role="columnheader" className="label">Status</div>
-          <div role="columnheader" className="label">Latest email</div>
+        <div role="row" className={cx("grid h-9 shrink-0 items-center gap-x-2 border-b border-line px-4 md:gap-x-0 md:px-8", GRID)} style={{ "--cols": COLS } as CSSProperties}>
+          <div role="columnheader" className="label md:pl-[52px]">Company / Role</div><div role="columnheader" className={cx("label", WIDE)}>Applied</div>
+          <div role="columnheader" className={cx("label", WIDE)}>Match</div><div role="columnheader" className="label">Status</div>
+          <div role="columnheader" className={cx("label", WIDE)}>Latest email</div>
         </div>
-        {apps.isLoading ? <div className="px-8 py-4"><Loading rows={8} /></div> : apps.error ? <div className="px-8 py-4"><ErrorState error={apps.error} /></div> : lines.length === 0 ? (
+        {apps.isLoading ? <div className="px-4 py-4 md:px-8"><Loading rows={8} /></div> : apps.error ? <div className="px-4 py-4 md:px-8"><ErrorState error={apps.error} /></div> : lines.length === 0 ? (
           <EmptyState title="No applications yet">Pick internships in Explore and press Apply. They show up here as the agent works through them.</EmptyState>
         ) : (
           <div className="min-h-0 flex-1 overflow-y-auto">

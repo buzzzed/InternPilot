@@ -8,6 +8,7 @@ manage.py.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import threading
 import time
@@ -17,7 +18,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
+from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile, WebSocket
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -28,8 +29,9 @@ from ..events import EventDispatcher, Redactor, profile_secrets, sse
 from ..logos import LogoStore, company_key, display_name
 from ..models import JobStatus
 from . import manage, queries
+from .auth import CloudAuth, TooManyAttempts, login_page, setup_page
 from .metrics import MetricsSampler
-from .security import DashboardGuard, load_secret, set_session_cookie
+from .security import COOKIE, DashboardGuard, load_secret, set_session_cookie
 
 STATIC = Path(__file__).parent / "static"
 DIST = STATIC / "dist"
@@ -195,8 +197,10 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
 
     app = FastAPI(title="InternPilot", docs_url="/api/docs", openapi_url="/api/openapi.json", lifespan=lifespan)
     app.state.dispatcher = dispatcher
+    cloud = CloudAuth(c.settings.data_path, c.settings.public_url) if c.settings.public_url else None
+    app.state.cloud_auth = cloud
     app.add_middleware(DashboardGuard, secret=secret, allowed_hosts=set(c.settings.dashboard_allowed_hosts),
-                       extension_token=load_secret(c.settings.data_path, ".extension_token"))
+                       extension_token=load_secret(c.settings.data_path, ".extension_token"), auth=cloud)
 
     def heartbeat() -> float | None:
         hb = db.get_state("agent_heartbeat")
@@ -217,11 +221,17 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
     def spa() -> HTMLResponse:
         index = DIST / "index.html"
         html = index.read_text() if index.exists() else FALLBACK
-        return set_session_cookie(HTMLResponse(html, headers={"Cache-Control": "no-store"}), secret)  # type: ignore[return-value]
+        resp = HTMLResponse(html, headers={"Cache-Control": "no-store"})
+        if cloud is not None:
+            return resp  # on a server the session comes only from signing in
+        return set_session_cookie(resp, secret)  # type: ignore[return-value]
 
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
     def index():
         return spa()
+
+    if cloud is not None:
+        _cloud_routes(app, cloud)
 
     if (DIST / "assets").exists():
         app.mount("/assets", StaticFiles(directory=DIST / "assets"), name="assets")
@@ -789,6 +799,87 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
 
     GUIDED = {JobStatus.NEEDS_HUMAN, JobStatus.NEEDS_LOGIN}
 
+    # ------------------------------------------------------------ connected accounts (Settings -> Accounts)
+    @app.get("/api/accounts")
+    def accounts():
+        """What each connection is, whether it works, and how it is made. Nothing secret is returned."""
+        from ..secrets import key_source
+
+        cloud = app.state.cloud_auth
+        m = mail.status()
+        src = key_source()
+        return {
+            "sign_in": {"cloud": cloud is not None, "sessions": len(cloud.sessions()) if cloud else None,
+                        "url": cloud.public_url if cloud else None},
+            "ai": {"connected": src != "none", "source": src, "model": c.settings.llm.model,
+                   "fast_model": c.settings.llm.fast_model, "daily_budget_usd": c.settings.llm.daily_budget_usd},
+            "email": {"connected": bool(m.get("connected")), "provider": m.get("provider"), "label": m.get("label"),
+                      "account": m.get("account"), "last_sync": m.get("last_sync"), "last_error": m.get("last_error"),
+                      "configured": bool(m.get("configured"))},
+            # LinkedIn offers individuals no API for finding people or sending messages. Recruiters are found
+            # with web search and checked; their profile links open in your own signed-in browser.
+            "linkedin": {"connected": False, "method": "profile_links"},
+            # Runway has no public API and its terms forbid automated access, so it is never scraped.
+            "runway": {"connected": False, "enabled": bool(c.settings.discovery.runway.enabled),
+                       "method": "manual_import"},
+        }
+
+    # ------------------------------------------------------------ the assist browser, inside the website
+    @app.get("/api/remote")
+    def remote_sessions():
+        views = c.application.remote_views
+        return {"active": views.active() if views else [], "session": db.get_state("human_session") or None}
+
+    @app.websocket("/api/remote/{job_id}/ws")
+    async def remote_ws(ws: WebSocket, job_id: str):
+        """Frames of the assist tab out (JSON header, then the JPEG), your input in. The guard has already
+        checked the signed-in session and that the page is this site's own."""
+        views = c.application.remote_views
+        await ws.accept()
+        session = None
+        for i in range(180):  # Open browser was just pressed: the agent starts the session within seconds
+            session = views.get(job_id) if views else None
+            if session is not None or db.get_job(job_id) is None:
+                break
+            if i % 10 == 0:
+                await ws.send_json({"type": "status", "state": "starting"})
+            await asyncio.sleep(0.5)
+        if session is None:
+            await ws.send_json({"type": "status", "state": "unavailable"})
+            await ws.close()
+            return
+        queue = session.subscribe()
+
+        async def frames() -> None:
+            while True:
+                f = await queue.get()
+                if f is None:
+                    j = db.get_job(job_id)
+                    await ws.send_json({"type": "status", "state": "ended",
+                                        "status": j.status.value if j else None})
+                    return
+                await ws.send_json({"type": "frame", "w": f.width, "h": f.height, "url": session.url[:300]})
+                await ws.send_bytes(f.jpeg)
+
+        async def inputs() -> None:
+            while True:
+                msg = await ws.receive_json()
+                if isinstance(msg, dict):
+                    try:
+                        await session.act(msg)
+                    except Exception as e:  # noqa: BLE001 - a click on a page mid-navigation: say so, carry on
+                        await ws.send_json({"type": "status", "state": "input_error", "detail": type(e).__name__})
+
+        tasks = [asyncio.create_task(frames()), asyncio.create_task(inputs())]
+        try:
+            await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for task in tasks:
+                task.cancel()
+            session.unsubscribe(queue)
+            with contextlib.suppress(Exception):
+                await ws.close()
+
     @app.get("/api/ext/attention")
     def ext_attention():
         """Applications only you can move on: a human-verification step (CAPTCHA, emailed code) or a sign-in. Each
@@ -833,6 +924,7 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
         db.log(f"Verify from the Chrome side panel: {j.company}", "dashboard", job_id=j.id)
         return {"ok": True, "job_id": j.id}
 
+    @app.post("/api/import")
     @app.post("/api/ext/import")
     def ext_import(body: ImportIn):
         """Add the employer posting open in the active tab (reached, for example, from a job site's Apply link)
@@ -851,7 +943,7 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
             if j is not None and j.status == JobStatus.NEW:
                 c.matching.apply_result(j, c.matching.score(j))
             existing = db.get_job(job.id)
-            db.log(f"Added from the Chrome side panel: {found.company}", "dashboard", job_id=job.id)
+            db.log(f"Added from its link: {found.company}", "dashboard", job_id=job.id)
             added = True
         else:
             added = False
@@ -1096,3 +1188,73 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
         return spa()
 
     return app
+
+
+def _cloud_routes(app: FastAPI, cloud: CloudAuth) -> None:
+    """Sign-in pages and session management, present only when the dashboard is on the internet."""
+    from fastapi import Form
+    from fastapi.responses import RedirectResponse
+
+    def ip(request: Request) -> str:
+        return request.client.host if request.client else "?"
+
+    def same_site(request: Request) -> bool:
+        origin = request.headers.get("origin")
+        return origin is None or origin.lower() == cloud.origin
+
+    def page(html: str, status: int = 200) -> HTMLResponse:
+        return HTMLResponse(html, status_code=status, headers={"Cache-Control": "no-store"})
+
+    def signed_in(token: str) -> RedirectResponse:
+        resp = RedirectResponse("/", status_code=303)
+        resp.set_cookie(value=token, **cloud.cookie_kwargs())
+        return resp
+
+    @app.get("/login", include_in_schema=False)
+    def login_form(request: Request):
+        if not cloud.configured():
+            return page(login_page("This account isn't set up yet. Open the setup link from the server."))
+        if cloud.check(request.cookies.get(COOKIE)):
+            return RedirectResponse("/", status_code=303)
+        return page(login_page())
+
+    @app.post("/login", include_in_schema=False)
+    def login(request: Request, password: str = Form(""), code: str = Form("")):
+        if not same_site(request):
+            return page(login_page("Refused: that request came from another site."), 403)
+        try:
+            token = cloud.sign_in(password, code, ip(request), request.headers.get("user-agent", ""))
+        except TooManyAttempts as e:
+            return page(login_page(str(e)), 429)
+        except ValueError as e:
+            return page(login_page(str(e)), 401)
+        return signed_in(token)
+
+    @app.get("/setup", include_in_schema=False)
+    def setup_form(token: str = ""):
+        return page(setup_page(cloud, token))
+
+    @app.post("/setup", include_in_schema=False)
+    def setup(request: Request, token: str = Form(""), password: str = Form(""), password2: str = Form(""),
+              code: str = Form("")):
+        if not same_site(request):
+            return page(setup_page(cloud, token, "Refused: that request came from another site."), 403)
+        try:
+            session = cloud.complete_setup(token, password, password2, code, ip(request))
+        except TooManyAttempts as e:
+            return page(setup_page(cloud, token, str(e)), 429)
+        except ValueError as e:
+            return page(setup_page(cloud, token, str(e)), 400)
+        return signed_in(session)
+
+    @app.get("/api/auth/sessions")
+    def auth_sessions():
+        return {"sessions": cloud.sessions(), "public_url": cloud.public_url}
+
+    @app.post("/api/auth/logout")
+    def logout(request: Request, body: dict[str, Any] | None = None):
+        cloud.sign_out(request.cookies.get(COOKIE), everywhere=bool((body or {}).get("everywhere")))
+        resp = JSONResponse({"ok": True})
+        resp.delete_cookie(COOKIE, path="/")
+        return resp
+

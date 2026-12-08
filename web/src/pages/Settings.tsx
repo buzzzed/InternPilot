@@ -9,6 +9,7 @@ const Monitor = lazy(() => import("./Monitor"));
 const Pipeline = lazy(() => import("./Pipeline"));
 const Analytics = lazy(() => import("./Analytics"));
 const Email = lazy(() => import("./settings/Email"));
+const Accounts = lazy(() => import("./settings/Accounts"));
 
 type Patch = Record<string, Record<string, unknown>>;
 
@@ -146,6 +147,7 @@ function Diagnostics() {
 
 const SECTIONS = [
   { to: "/settings", label: "General" },
+  { to: "/settings/accounts", label: "Accounts" },
   { to: "/settings/profile", label: "Profile & resume" },
   { to: "/settings/email", label: "Email" },
   { to: "/settings/advanced", label: "All settings" },
@@ -154,24 +156,25 @@ const SECTIONS = [
 
 export default function Settings() {
   return (
-    <div className="flex min-h-full">
-      <aside className="w-52 shrink-0 border-r border-line px-3 py-8">
-        <div className="mb-3 px-2.5 text-[13px] text-ink-3">Settings</div>
-        <nav aria-label="Settings" className="space-y-px">
+    <div className="flex min-h-full flex-col md:flex-row">
+      <aside className="shrink-0 border-b border-line px-3 py-3 md:w-52 md:border-b-0 md:border-r md:py-8">
+        <div className="mb-3 hidden px-2.5 text-[13px] text-ink-3 md:block">Settings</div>
+        <nav aria-label="Settings" className="flex gap-1 overflow-x-auto md:block md:space-y-px">
           {SECTIONS.map((s) => (
             <NavLink key={s.to} to={s.to} end={s.to === "/settings"}
-              className={({ isActive }) => cx("flex h-8 items-center rounded-[8px] px-2.5 text-[14px] transition-colors", isActive ? "bg-white/[0.08] text-ink" : "text-ink-2 hover:text-ink")}>
+              className={({ isActive }) => cx("flex h-8 shrink-0 items-center whitespace-nowrap rounded-[8px] px-2.5 text-[14px] transition-colors", isActive ? "bg-white/[0.08] text-ink" : "text-ink-2 hover:text-ink")}>
               {s.label}
             </NavLink>
           ))}
         </nav>
       </aside>
-      <div className="min-w-0 flex-1 px-10 py-10">
+      <div className="min-w-0 flex-1 px-4 py-6 md:px-10 md:py-10">
         <div className="mx-auto max-w-5xl">
           <Suspense fallback={<Loading rows={8} />}>
             <Routes>
               <Route index element={<div className="max-w-3xl"><General /></div>} />
               <Route path="profile" element={<Profile />} />
+              <Route path="accounts" element={<Accounts />} />
               <Route path="email" element={<div className="max-w-3xl"><Email /></div>} />
               <Route path="advanced" element={<Advanced />} />
               <Route path="diagnostics/*" element={<Diagnostics />} />

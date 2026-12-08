@@ -667,7 +667,7 @@ export default function Outreach() {
         {v && <Sources view={v} />}
         <Button variant="primary" onClick={() => setComposing(true)} disabled={!v || !!run?.active}><Icon.Search size={13} /> Find recruiters</Button>
       </PageHeader>
-      <div className="px-8">
+      <div className="px-4 md:px-8">
         {q.isLoading ? <Loading rows={6} /> : q.error ? <ErrorState error={q.error} /> : v && (
           <>
             <div className="mb-5">

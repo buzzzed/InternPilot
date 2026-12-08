@@ -15,6 +15,7 @@ const Attention = lazy(() => import("./pages/Attention"));
 const Applications = lazy(() => import("./pages/Applications"));
 const Outreach = lazy(() => import("./pages/Outreach"));
 const Settings = lazy(() => import("./pages/Settings"));
+const Verify = lazy(() => import("./pages/Verify"));
 
 function NavItem({ to, label, count }: { to: string; label: string; count?: number }) {
   return (
@@ -172,9 +173,9 @@ export function App() {
   const a = useAttention();
   return (
     <div className="flex h-full flex-col">
-      <header className="relative z-30 flex h-16 shrink-0 items-center gap-8 bg-black/80 px-6 backdrop-blur-md">
+      <header className="relative z-30 flex h-14 shrink-0 items-center gap-4 bg-black/80 px-4 backdrop-blur-md md:h-16 md:gap-8 md:px-6">
         <Link to="/" className="shrink-0 rounded-[6px]"><Wordmark /></Link>
-        <nav aria-label="Main" className="flex items-center gap-0.5">
+        <nav aria-label="Main" className="hidden items-center gap-0.5 md:flex">
           <NavItem to="/" label="Explore" />
           <NavItem to="/attention" label="Needs Attention" count={attentionCount(a.data?.counts)} />
           <NavItem to="/applications" label="Applications" />
@@ -182,7 +183,7 @@ export function App() {
         </nav>
         <div className="ml-auto flex items-center gap-1.5">
           <BatchProgress />
-          <ModeChip />
+          <span className="hidden sm:contents"><ModeChip /></span>
           <AgentMenu />
           <NavLink to="/settings" aria-label="Settings" title="Settings"
             className={({ isActive }) => cx("flex size-8 items-center justify-center rounded-[8px] transition-colors", isActive ? "bg-white/[0.1] text-ink" : "text-ink-2 hover:bg-white/[0.08] hover:text-ink")}>
@@ -190,7 +191,7 @@ export function App() {
           </NavLink>
         </div>
       </header>
-      <main className="min-h-0 flex-1 overflow-y-auto">
+      <main className="min-h-0 flex-1 overflow-y-auto pb-14 md:pb-0">
         <Suspense fallback={<div className="p-6"><Loading rows={6} /></div>}>
           <Routes>
             <Route path="/" element={<Explore />} />
@@ -198,10 +199,32 @@ export function App() {
             <Route path="/applications" element={<Applications />} />
             <Route path="/outreach" element={<Outreach />} />
             <Route path="/settings/*" element={<Settings />} />
+            <Route path="/verify/:jobId" element={<Verify />} />
             <Route path="*" element={<div className="p-6"><ErrorState error="Page not found" /></div>} />
           </Routes>
         </Suspense>
       </main>
+      <MobileNav attention={attentionCount(a.data?.counts)} />
     </div>
+  );
+}
+
+/** Phones: the four sections as a bottom tab bar (the header has no room for them). */
+function MobileNav({ attention }: { attention: number }) {
+  const tab = (to: string, label: string, count?: number) => (
+    <NavLink to={to} end={to === "/"}
+      className={({ isActive }) => cx("relative flex flex-1 flex-col items-center justify-center gap-0.5 text-[11px] transition-colors",
+        isActive ? "text-ink" : "text-ink-3")}>
+      {label}
+      {count ? <span className="num absolute right-[18%] top-1.5 rounded-full bg-warn/20 px-1 text-[10px] leading-[14px] text-warn">{count}</span> : null}
+    </NavLink>
+  );
+  return (
+    <nav aria-label="Sections" className="fixed inset-x-0 bottom-0 z-30 flex h-14 border-t border-line bg-black/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden">
+      {tab("/", "Explore")}
+      {tab("/attention", "Attention", attention)}
+      {tab("/applications", "Applications")}
+      {tab("/outreach", "Outreach")}
+    </nav>
   );
 }

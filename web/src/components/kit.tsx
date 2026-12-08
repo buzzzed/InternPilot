@@ -124,12 +124,12 @@ export function Kbd({ children }: { children: ReactNode }) {
 /** A page heading: large, tight, quiet. */
 export function PageHeader({ title, sub, children }: { title: string; sub?: ReactNode; children?: ReactNode }) {
   return (
-    <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 px-8 pb-6 pt-10">
+    <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 px-4 pb-5 pt-6 md:px-8 md:pb-6 md:pt-10">
       <div className="min-w-0">
-        <h1 className="text-[34px] font-medium leading-[1.05] tracking-[-0.045em] text-ink">{title}</h1>
-        {sub && <p className="mt-2 text-[15px] tracking-[-0.01em] text-ink-2">{sub}</p>}
+        <h1 className="text-[28px] font-medium leading-[1.05] tracking-[-0.045em] text-ink md:text-[34px]">{title}</h1>
+        {sub && <p className="mt-2 text-[14px] tracking-[-0.01em] text-ink-2 md:text-[15px]">{sub}</p>}
       </div>
-      {children && <div className="flex shrink-0 items-center gap-2">{children}</div>}
+      {children && <div className="flex flex-wrap items-center gap-2 md:shrink-0">{children}</div>}
     </div>
   );
 }
