@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import html
+import json
 import re
 import secrets
 import threading
@@ -149,8 +150,11 @@ class GmailClient:
         if r.status_code != 200:
             e = body.get("error") or {}
             msg = e.get("message") if isinstance(e, dict) else str(e)
+            # Per-user quota: Google answers 429, or 403 with rateLimitExceeded / "Quota exceeded"; wait a minute.
+            quota = r.status_code == 429 or (r.status_code == 403 and re.search(
+                r"rate ?limit|quota", f"{msg} {json.dumps(e)[:2000]}", re.I) is not None)
             raise GraphError(f"Gmail returned {r.status_code}: {(msg or 'request failed')[:300]}", str(r.status_code),
-                             r.status_code, _retry_after(r) or (60.0 if r.status_code == 429 else None))
+                             r.status_code, _retry_after(r) or (60.0 if quota else None))
         return body
 
     def list_messages(self, token: str, since: datetime, limit: int,

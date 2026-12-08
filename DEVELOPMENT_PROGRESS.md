@@ -1435,6 +1435,42 @@ from now on: read Gmail (read-only), and switch the applications that were not y
   without these changes, so it is not from this work.
 - Real mailbox: not yet; waiting for the user's Google Cloud OAuth client.
 
+## Gmail on the real mailbox (2026-12-07)
+
+Spec: connect the user's Gmail, read it, and check every result against the actual emails.
+
+### Setup found on the way
+- Google shows an OAuth client secret once; afterwards only `****abcd`. The guide now says to use **Add secret**.
+- Two paste mistakes at the hidden prompt: the client ID pasted as the secret (Google: `invalid_client`), and the
+  secret pasted twice. `mail gmail-secret` and the dashboard refuse the first and keep one copy of the second.
+- An app in Testing with no test users gives `Error 403: access_denied`; the error text names Audience › Test users.
+- `mail connect` exited while its own first sync ran in the background (daemon thread), cutting it short; it now
+  waits for that sync.
+- Gmail's per-user quota answered 403 "Quota exceeded … Units per minute per user" after ~600 metadata reads in a
+  minute. A 403 quota/rate error is now a 60 s backoff like 429, instead of an error on every check.
+
+### Measured on the real mailbox (30 days, no company names here)
+- ~1,080 messages listed (metadata only), 6 kept after the fixes below, every one checked by reading it.
+- Labels: 4/5 right at first. A rejection ("made the decision to not move you forward") was labelled a confirmation:
+  the rejection rule required "move forward" with nothing between. Fixed (also "not move your application
+  forward", "unable to move … forward", "decision not to …"). Now 6/6.
+- Links: 2/5 right at first. (a) A company with one real (submitted) application and several dry runs: the plain
+  "Thank you for applying" and its security-code email were "ambiguous" and pinned to a dry-run job, which then
+  showed them as its latest email. Dry runs never reach the employer, so only real applications (a live attempt or
+  marked submitted) count; an ambiguous email is now linked to no job. (b) A rejection for a role applied to outside
+  InternPilot was pinned to an unrelated application at that company; an email that names a different role than the
+  only real application stays unlinked. Now 6/6 (3 linked to the right application, 3 correctly unlinked: companies
+  or roles InternPilot never applied to).
+- Missed: a search of the same 30 days for application-like subjects and ATS senders found 23 messages; 18 not kept.
+  17 were right to skip (job alerts, shopping "offers", account notices, a careers-portal account email). One was a
+  real confirmation from a company's own careers domain for a role applied to outside InternPilot. A subject that
+  says it is about an internship application ("Thank you for applying" + "Intern") is now relevant on its own; card
+  offers ("Thank you for applying for the Platinum card") and job alerts are still dropped.
+- `mail rematch` re-labels and re-links stored emails with the current rules (from their snippets; no status change);
+  it fixed the stored rows after these rule changes.
+- Corpus: 39 labels, 32 links, all right (new cases for each fix above, with made-up companies).
+- Full suite: 397 passed, 2 skipped; Ruff and Mypy clean.
+
 ## Recruiter discovery and the side panel Outreach section (2026-12-06)
 
 Spec: when a company is selected, find its actual recruiters independently (university, campus, early-career,

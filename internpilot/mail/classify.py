@@ -52,10 +52,27 @@ APP_RX = re.compile(
     r"assessment|coding challenge|security code|verification code|one[- ]time (pass)?code|recruit\w*|hiring|"
     r"next steps|thank you for your interest|offer|opportunity|resume|résumé)\b", re.I)
 
+# A subject that on its own says it is about your application to an internship (relevant even from a sender
+# InternPilot doesn't know, e.g. a company you applied to outside it). Both parts are required: "thank you for
+# applying" alone is also how card offers and newsletters begin.
+STRONG_SUBJECT_RX = re.compile(
+    r"(thank(s| you) for (applying|your application|your interest)|application (received|confirmation|submitted|"
+    r"status|update)|your application|update (on|regarding) your|interview (invitation|request|confirmation)|"
+    r"(security|verification) code)", re.I)
+INTERNSHIP_RX = re.compile(r"\b(intern|interns|internship|internships|co-?op)\b", re.I)
+
+
+def strong_subject(subject: str, preview: str) -> bool:
+    return bool(STRONG_SUBJECT_RX.search(subject) and INTERNSHIP_RX.search(f"{subject} {preview}"))
+
+
 CODE_RX = re.compile(r"\b(security|verification|confirmation|one[- ]time|access|login)\s*(pass)?code\b|\bpasscode\b|"
                      r"\b(OTP)\b", re.I)
 REJECT_RX = re.compile(
-    r"(unfortunately|regret to (inform|let you know)|not (be )?(moving|move|proceed|proceeding) forward|"
+    r"(unfortunately|regret to (inform|let you know)|"
+    r"not (to )?(be )?(moving|move|proceed|proceeding|advancing|advance|going) (you |your (application|candidacy) )?"
+    r"(forward|further)|(unable|not able) to (move|proceed|advance) (you |your (application|candidacy) )?forward|"
+    r"decision (not to|to not) (move|proceed|advance|pursue)|"
     r"decided (not )?to (move|proceed|pursue|go) (forward )?with (other|another|different) candidates?|"
     r"will not be (moving|proceeding|advancing)|(no longer|not) (being )?considered|position has been filled|"
     r"not (been )?selected|other candidates whose|we('re| are) unable to offer|decided to pursue other|"

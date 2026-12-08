@@ -215,5 +215,23 @@ def test_dashboard_saves_the_secret_to_the_keychain_only(c, monkeypatch):
         assert r.status_code == 200 and "GOCSPX" not in r.text
         assert stored == {"gmail_client_secret": "GOCSPX-new-secret"}
         assert client.post("/api/mail/gmail-secret", json={"client_secret": "has space in it"}).status_code == 422
+        r = client.post("/api/mail/gmail-secret", json={"client_secret": GOOGLE_ID})  # the ID pasted by mistake
+        assert r.status_code == 422 and "client ID" in r.json()["detail"]
         st = client.get("/api/mail").json()
         assert st["provider"] == "gmail" and st["configured"] and st["google_client_id"] == GOOGLE_ID
+
+
+def test_gmail_quota_403_backs_off_instead_of_failing_every_check(c, g):
+    c.mail.tokens.set("GRT")
+    real = g.handler
+
+    def limited(req):
+        if req.url.path.endswith("/messages"):
+            return httpx.Response(403, json={"error": {"code": 403, "message": "Quota exceeded for quota metric "
+                                                       "'Total Query Cost' and limit 'Units per minute per user'"}})
+        return real(req)
+    c.mail.http = httpx.Client(transport=httpx.MockTransport(limited))
+    with pytest.raises(MailError) as e:
+        c.mail.sync()
+    assert "slow down" in e.value.detail
+    assert float(c.db.get_state("mail_backoff_until")) > time.time() + 30

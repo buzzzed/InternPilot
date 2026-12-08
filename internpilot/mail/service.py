@@ -35,7 +35,7 @@ from ..notify import notify
 from ..schema import applications, jobs, outreach_contacts
 from ..schema import emails as E
 from ..security import sanitize_untrusted
-from .classify import ACTIONABLE, APP_RX, ATS_DOMAINS, YOUR_APP_RX, EmailLabel, classify, llm_prompt
+from .classify import ACTIONABLE, APP_RX, ATS_DOMAINS, YOUR_APP_RX, EmailLabel, classify, llm_prompt, strong_subject
 from .gmail import GmailClient, LoopbackReceiver, pkce_pair
 from .graph import GraphClient, GraphError, account_from_id_token, explain
 from .match import Match, Matcher
@@ -55,6 +55,7 @@ CODE_FRESH = timedelta(minutes=60)      # a verification code older than this is
 INVITE_FRESH = timedelta(days=14)
 LLM_PER_SYNC = 20
 OVERLAP = timedelta(minutes=15)         # re-list this much before the watermark: late-delivered mail is not missed
+SENT = (JobStatus.SUBMITTED.value, JobStatus.SUBMIT_UNCERTAIN.value)   # the employer has (or may have) the application
 # Jobs an email may be about besides those with an application: ones you kept or applied to outside InternPilot.
 KEPT = tuple(s.value for s in (JobStatus.SUBMITTED, JobStatus.SUBMIT_UNCERTAIN, JobStatus.DRY_RUN_OK,
                                JobStatus.QUEUED_REVIEW, JobStatus.QUEUED_AUTO, JobStatus.NEEDS_INPUT,
@@ -166,6 +167,8 @@ class Mail:
         value = (value or "").strip()
         if not 8 <= len(value) <= 200 or any(c.isspace() for c in value):
             raise MailError(422, "That doesn't look like a Google OAuth client secret")
+        if value.endswith(".apps.googleusercontent.com"):
+            raise MailError(422, "That is the client ID, not the client secret (the secret usually starts with GOCSPX-)")
         from ..secrets import store_secret
 
         try:
@@ -439,13 +442,17 @@ class Mail:
         """What an email can be about: every application InternPilot made (latest first), then jobs you kept."""
         A, J = applications.c, jobs.c
         cols = (J.id.label("job_id"), J.company, J.title, J.status, J.apply_url, J.url, J.external_id)
-        out = self.db._all(select(A.id.label("application_id"), A.started_at, *cols)
+        # Live attempts first within each job, so the attempt an email is linked to is one the employer received.
+        out = self.db._all(select(A.id.label("application_id"), A.started_at, A.dry_run, *cols)
                            .select_from(applications.join(jobs, J.id == A.job_id))
-                           .order_by(desc(A.id)).limit(3000))
+                           .order_by(A.dry_run, desc(A.id)).limit(3000))
+        live = {r["job_id"] for r in out if not r["dry_run"]}
         have = {r["job_id"] for r in out}
         for r in self.db._all(select(*cols).where(J.status.in_(KEPT)).order_by(desc(J.discovered_at)).limit(3000)):
             if r["job_id"] not in have:
-                out.append({**r, "application_id": None, "started_at": None})
+                out.append({**r, "application_id": None, "started_at": None, "dry_run": None})
+        for r in out:  # did the employer receive anything? (dry runs never reach them)
+            r["real"] = r["job_id"] in live or r["status"] in SENT
         return out
 
     def _contacts(self) -> dict[str, str]:
@@ -478,7 +485,8 @@ class Mail:
         ats = is_ats(addr)
         contact = self._contacts().get(addr) if addr else None
         first = matcher.match(name, addr, subject, preview)
-        if not contact and (not (ats or first.kind != "none") or not APP_RX.search(f"{subject} {preview}")):
+        known = ats or first.kind != "none" or strong_subject(subject, preview)
+        if not contact and (not known or not APP_RX.search(f"{subject} {preview}")):
             return None
         counters["relevant"] = counters.get("relevant", 0) + 1
         text, _ = sanitize_untrusted(fetch_text() or preview, 20_000)
@@ -635,6 +643,31 @@ class Mail:
             for r in self.db._all(select(E.c.id, E.c.job_id, E.c.kind, E.c.subject, E.c.received_at, E.c.match)
                                   .where(E.c.job_id.in_(part)).order_by(desc(E.c.received_at))):
                 out.setdefault(r["job_id"], r)
+        return out
+
+    def rematch(self) -> dict[str, int]:
+        """Label and link stored emails again with the current rules (after a rule fix). Uses the stored subject and
+        snippet only (the mailbox is not read again); labels from the model and codes are kept; statuses never
+        change here."""
+        matcher = Matcher(self.candidates())
+        out = {"checked": 0, "relabelled": 0, "relinked": 0}
+        for r in self.db._all(select(E)):
+            out["checked"] += 1
+            text = r["snippet"] or ""
+            values: dict[str, Any] = {}
+            if r["classified_by"] in {"rules", "default"} and not r["code"]:
+                kind, _ = classify(r["subject"] or "", text, r["sender_address"] or "", is_ats(r["sender_address"] or ""))
+                if kind and kind != "other" and kind != r["kind"]:
+                    values["kind"] = kind
+                    out["relabelled"] += 1
+            m = matcher.match(r["sender_name"] or "", r["sender_address"] or "", r["subject"] or "", text)
+            if m.kind != "none" and (m.kind, m.job_id) != (r["match"], r["job_id"]):
+                values.update(match=m.kind, company=m.company, job_id=m.job_id, application_id=m.application_id)
+                if m.kind == "ambiguous":
+                    values["action"] = None
+                out["relinked"] += 1
+            if values:
+                self.db._exec(update(E).where(E.c.id == r["id"]).values(**values))
         return out
 
     def dismiss(self, email_id: int) -> bool:

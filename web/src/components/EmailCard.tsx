@@ -44,7 +44,7 @@ export function EmailRow({ e, showJob = true, className }: { e: MailEmail; showJ
       {e.code && <div className="mt-1.5"><CodeChip code={e.code} /></div>}
       <div className="mt-1 flex flex-wrap gap-x-3 text-[11.5px] text-ink-3">
         {e.action && <span className="text-ink-2">{e.action}</span>}
-        {e.match === "ambiguous" && <span>Several applications at this company; not linked for certain</span>}
+        {e.match === "ambiguous" && <span>Company recognised; not linked to one application</span>}
         {e.match === "none" && <span>Not linked to an application</span>}
         {e.classified_by === "llm" && <span>Labelled by the model</span>}
         {e.classified_by === "default" && <span>An email about this application</span>}

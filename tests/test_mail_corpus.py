@@ -38,6 +38,13 @@ JOBS = {  # key: (company, title, apply_url, status, has_application)
     "stark-pe": ("Stark Industries", "Power Electronics Intern", "https://stark.example/careers/pe-intern",
                  JobStatus.SUBMITTED, False),  # applied outside InternPilot
     "acmefoods-data": ("Acme Foods", "Data Intern", "https://acmefoods.example/jobs/data-intern", JobStatus.QUEUED_REVIEW, False),
+    # Several dry runs at one company (never sent) and one real submission: a plain "thanks" is about the real one.
+    "vortex-fw": ("Vortex Photonics", "Firmware Intern", "https://boards.greenhouse.io/vortex/jobs/8100001",
+                  JobStatus.SUBMITTED, True),
+    "vortex-analog": ("Vortex Photonics", "Analog Engineering Intern", "https://boards.greenhouse.io/vortex/jobs/8100002",
+                      JobStatus.DRY_RUN_OK, "dry"),
+    "vortex-layout": ("Vortex Photonics", "Photonics Layout Intern", "https://boards.greenhouse.io/vortex/jobs/8100003",
+                      JobStatus.DRY_RUN_OK, "dry"),
 }
 
 GH = "no-reply@us.greenhouse-mail.io"
@@ -108,6 +115,28 @@ CORPUS = [
      "We received your application for the Latex Intern role.", "confirmation", None),
     ("Acme Robotics Recruiting", "talent@acme-robotics.com", "Interview: Firmware Engineer Intern",
      "We'd like to invite you to a technical interview.", "interview", "acme-fw"),
+    ("Workday", "initech@myworkday.com", "An Update on Your Application to Initech",
+     "On behalf of Initech, I would like to thank you for your interest in the Hardware Intern position. After careful "
+     "review of our candidate pool for this role, we have made the decision to not move you forward in our recruitment "
+     "process.", "rejection", "initech-hw"),
+    ("Vortex Photonics", "no-reply@vortexphotonics.example", "Thank you for applying to Vortex Photonics",
+     "Hi, thank you for applying for a job at Vortex Photonics. We're changing computing history!", "confirmation",
+     "vortex-fw"),
+    ("Vortex Photonics", GH, "Security code for your application to Vortex Photonics",
+     "Copy and paste this code into the security code field on your application: Qm4TzR8k", "needs_attention",
+     "vortex-fw"),
+    # A role you applied to outside InternPilot at a company where InternPilot only did dry runs: company, no job.
+    ("Vortex Photonics", GH, "Update from Vortex Photonics",
+     "Thank you for applying to our Ground Software Intern role. We have decided to move forward with other "
+     "candidates.", "rejection", "?Vortex Photonics"),
+    # Applied outside InternPilot to a company it doesn't know, from that company's own domain: kept, not linked.
+    ("Cyberdyne Careers", "careers@careers.cyberdyne.example",
+     "Thank You for Applying to the Software Engineering Intern at Cyberdyne.",
+     "Thank you for your interest in Cyberdyne. We have received your application.", "confirmation", None),
+    ("LinkedIn Jobs", "jobs-noreply@linkedin.com", "Alex, apply to Summer Internship Program 2027 - Infrastructure",
+     "Apply now to this role at Initrode and 9 more internship opportunities.", None, None),
+    ("Bank of Example", "offers@bankofexample.example", "Thank you for applying for the Platinum card",
+     "Your application is being reviewed. Enjoy 0% intro APR.", None, None),
     ("Hooli", GH, "Your Hooli application",
      "Your application for Machine Learning Intern has been withdrawn as requested.", "status_update", "hooli-ml"),
 ]
@@ -123,8 +152,9 @@ def world(settings):
         c.db.save_job(job)
         ids[key] = job.id
         if has_app:
-            c.db.save_application(Application(job_id=job.id, status=AppStatus.SUBMITTED, dry_run=False,
-                                              started_at=utcnow() - timedelta(days=2)))
+            dry = has_app == "dry"
+            c.db.save_application(Application(job_id=job.id, status=AppStatus.DRY_RUN_OK if dry else AppStatus.SUBMITTED,
+                                              dry_run=dry, started_at=utcnow() - timedelta(days=2)))
     c.db._exec(insert(outreach_contacts), dict(contact_key="wayne|janesmith", company="Wayne Enterprises",
                                                company_key="wayne-enterprises", name="Jane Smith",
                                                email="jane.smith@wayneenterprises.com", source="manual"))
@@ -153,7 +183,7 @@ def test_corpus_accuracy(world, capsys):
         if want_job is None:
             ok = row["job_id"] is None
         elif want_job.startswith("?"):
-            ok = row["match"] == "ambiguous" and row["company"] == want_job[1:]
+            ok = row["match"] == "ambiguous" and row["company"] == want_job[1:] and row["job_id"] is None
         else:
             ok = row["job_id"] == ids[want_job] and row["match"] in {"exact", "company"}
         job_ok += ok

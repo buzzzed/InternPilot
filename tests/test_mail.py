@@ -13,6 +13,7 @@ from datetime import timedelta
 import httpx
 import pytest
 from conftest import dashboard_client
+from sqlalchemy import text
 
 from internpilot.container import build
 from internpilot.core import lifecycle
@@ -30,7 +31,7 @@ GH_CODE = ("Hi Alex,\n\nCopy and paste this code into the security code field on
 GH_CODE_LONE = "Your security code is below.\n\n   4QKZ81PM\n\nIt expires in 15 minutes."
 CONFIRM = ("Hi Alex,\n\nThank you for applying to the Firmware Engineering Intern position at Acme Robotics. "
            "We have received your application and our team will review it.\n\nAcme Robotics Recruiting")
-REJECT = ("Thank you for your interest in the Software Engineering Intern role. Unfortunately, we have decided to "
+REJECT = ("Thank you for your interest in the Hardware Intern role. Unfortunately, we have decided to "
           "move forward with other candidates at this time.")
 INTERVIEW = "We'd like to invite you to a technical interview for the Hardware Intern role. Please share your availability."
 ASSESS = "As a next step, please complete the online assessment on HackerRank within 7 days."
@@ -84,9 +85,15 @@ def test_match_by_title_company_and_domain():
     m = match(CANDS, "Acme Robotics Hiring Team", "no-reply@us.greenhouse-mail.io", "Thank you for applying", CONFIRM)
     assert (m.kind, m.job_id, m.application_id) == ("exact", "j1", 11)
     m = match(CANDS, "Recruiting", "talent@initech.com", "Your application", REJECT)
-    assert (m.kind, m.job_id) == ("company", "j3")  # one job at that company, found by its domain
+    assert (m.kind, m.job_id) == ("exact", "j3")  # found by its domain, then its title
+    other = REJECT.replace("Hardware Intern", "Software Engineering Intern")  # names a role not applied to here
+    m = match(CANDS, "Recruiting", "talent@initech.com", "Your application", other)
+    assert (m.kind, m.job_id, m.company) == ("ambiguous", None, "Initech")
     m = match(CANDS, "Acme Robotics", "jobs@acme-robotics.example", "Update", "Thanks for your interest.")
-    assert m.kind == "ambiguous" and m.job_id == "j1"  # two Acme jobs, no title: the latest, flagged
+    assert m.kind == "ambiguous" and m.job_id is None and m.company == "Acme Robotics"  # two Acme jobs, no title
+    dry = [{**c, "real": c["job_id"] == "j2"} for c in CANDS]  # j1 was only a dry run: the employer never saw it
+    m = match(dry, "Acme Robotics", "jobs@acme-robotics.example", "Update", "Thanks for your interest.")
+    assert (m.kind, m.job_id) == ("company", "j2")
     assert match(CANDS, "Newsletter", "news@other.example", "Hello", "Nothing here").kind == "none"
 
 
@@ -355,3 +362,15 @@ def test_tenant_from_environment_and_single_tenant_help(monkeypatch, tmp_path):
     with pytest.raises(ValueError):
         load_settings(tmp_path / "none.yaml")
     assert "not organizations" in AADSTS_HELP["50194"]
+
+
+def test_rematch_applies_fixed_rules_to_stored_emails(c, ms):
+    job = applied(c, "Initech", "Hardware Intern", JobStatus.SUBMITTED)
+    c.mail.tokens.value = "RT"
+    ms.add("r1", "Initech Careers", "careers@initech.com", "Your application to Initech", REJECT)
+    c.mail.sync()
+    c.db._exec(text("update emails set kind='confirmation', match='none', job_id=NULL, company=NULL"))  # as if old rules
+    assert c.mail.rematch() == {"checked": 1, "relabelled": 1, "relinked": 1}
+    row = c.mail.recent()[0]
+    assert (row["kind"], row["job_id"]) == ("rejection", job.id)
+    assert c.db.get_job(job.id).status == JobStatus.SUBMITTED

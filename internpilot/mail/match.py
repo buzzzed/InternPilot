@@ -1,7 +1,9 @@
 """Which company and internship an employer email is about.
 
 Candidates are jobs InternPilot applied to (its application history), then other jobs you kept (queued, filled,
-submitted elsewhere). Signals, strongest first:
+submitted elsewhere). A job is "real" when the employer actually received something: a live (not dry-run) attempt,
+or it is marked submitted. Dry runs never reach the employer, so they never explain an email on their own.
+Signals, strongest first:
 
     posting   the posting's own job ID or link appears in the email (Greenhouse/Lever/Ashby IDs, Workday R-numbers)
     company   the company's name in the sender or subject, its own email domain (acme.com for Acme), or its ATS
@@ -9,8 +11,9 @@ submitted elsewhere). Signals, strongest first:
     title     the posting title in the subject or body, tolerant of "Engineer"/"Engineering", season and year
 
     exact      the posting is identified (its ID/link, or its title among that company's jobs)
-    company    the company is identified and InternPilot knows one job there
-    ambiguous  the company is identified, several jobs, nothing singles one out (linked to the latest, flagged)
+    company    the company is identified and it has exactly one real application
+    ambiguous  the company is identified but no single application is (several, or none InternPilot sent); the
+               email is shown with the company and is not linked to a job
     none       no company found
 """
 from __future__ import annotations
@@ -59,6 +62,21 @@ def _stem(t: str) -> str:
 def title_tokens(title: str) -> set[str]:
     toks = re.sub(r"[^a-z0-9]+", " ", norm_title(title)).split()
     return {_stem(t) for t in toks if t not in _TITLE_NOISE and not t.isdigit() and len(t) > 1}
+
+
+# A role named in an email: capitalised words ending in Intern / Internship / Co-op ("our Ground Software Intern role").
+_W = r"(?:[A-Z][\w&+/.'-]*|of|and|&|-|,|\(|\))"
+_ROLE = re.compile(rf"({_W}(?:\s+{_W}){{0,8}}\s+(?:Intern|Internship|Co-?op)s?)\b")
+
+
+def named_roles(subject: str, body: str) -> list[set[str]]:
+    """Title tokens of each role the email names (generic ones like "Summer Internship" are left out)."""
+    out = []
+    for m in _ROLE.finditer(f"{subject}\n{body[:4000]}"):
+        toks = title_tokens(m.group(1))
+        if toks and toks not in out:
+            out.append(toks)
+    return out
 
 
 def posting_ids(apply_url: str | None, url: str | None, external_id: str | None) -> tuple[set[str], set[str]]:
@@ -165,9 +183,10 @@ class Matcher:
             return Match("none", signals=[f"several companies named: {len(tops)}"])
         key = tops[0]
         jobs = self.by_company[key]
-        applied = [c for c in jobs if c.get("application_id")] or jobs
-        # 3. The posting title among that company's jobs (applied ones first).
-        for pool in (applied, jobs):
+        real = [c for c in jobs if c.get("real", bool(c.get("application_id")))]
+        applied = [c for c in jobs if c.get("application_id")]
+        # 3. The posting title among that company's jobs (real applications first, then any attempt, then any job).
+        for pool in (real, applied, jobs):
             titled = [c for c in pool if self.title_found(c, subject, body)]
             if len(titled) > 1:  # "Hardware Intern" and "Senior Hardware Intern": the most specific title wins
                 most = max(len(c["_tokens"]) for c in titled)
@@ -175,11 +194,14 @@ class Matcher:
             if len(titled) == 1:
                 c = titled[0]
                 return Match("exact", c["company"], c["job_id"], c.get("application_id"), c, ["company", "title"])
-        if len(applied) == 1:
-            c = applied[0]
+        if len(real) == 1:
+            c = real[0]
+            roles = named_roles(subject, body)
+            if roles and not any(r <= c["_tokens"] or c["_tokens"] <= r for r in roles):
+                # The email names a role, and it isn't this application's: a role applied to some other way.
+                return Match("ambiguous", c["company"], signals=["company", "names another role"])
             return Match("company", c["company"], c["job_id"], c.get("application_id"), c, ["company"])
-        c = sorted(applied, key=lambda x: x.get("started_at") or "", reverse=True)[0]
-        return Match("ambiguous", c["company"], c["job_id"], c.get("application_id"), c, ["company"])
+        return Match("ambiguous", jobs[0]["company"], signals=["company", f"{len(real)} real applications there"])
 
 
 def _tenants(local: str, links: list[str]) -> set[str]:

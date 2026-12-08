@@ -535,7 +535,8 @@ def cmd_mail(args: argparse.Namespace) -> int:
     """Outlook or Gmail from the terminal (works while the service runs: same database and Keychain, no restart).
 
     status: connection and last sync. connect: Outlook shows a device code you type on Microsoft's page; Gmail opens
-    Google's sign-in page. sync: one check now. recent: the latest matched emails (no bodies). gmail-secret: store
+    Google's sign-in page. sync: one check now. recent: the latest matched emails (no bodies). rematch: label and
+    link stored emails again with the current rules (from their snippets; no status changes). gmail-secret: store
     the Google OAuth client secret in the Keychain (typed at a hidden prompt)."""
     from .db import Database
     from .mail import Mail, MailError
@@ -551,8 +552,16 @@ def cmd_mail(args: argparse.Namespace) -> int:
             from .secrets import store_secret
 
             value = getpass.getpass("Google OAuth client secret (input hidden): ").strip()
+            half = len(value) // 2
+            if value.count("GOCSPX-") == 2 and value[:half] == value[half:]:
+                value = value[:half]  # pasted twice at the hidden prompt: keep one copy
+                print("It was pasted twice; keeping one copy.")
             if not value or len(value) > 200 or any(c.isspace() for c in value):
                 print("That doesn't look like a client secret; nothing was stored.")
+                return 1
+            if value.endswith(".apps.googleusercontent.com"):
+                print("That is the client ID, not the secret. Copy the Client secret (it usually starts with "
+                      "GOCSPX-); nothing was stored.")
                 return 1
             store_secret(GMAIL_SECRET[1], value)
             print("Stored in the Keychain (InternPilot / gmail_client_secret).")
@@ -576,13 +585,22 @@ def cmd_mail(args: argparse.Namespace) -> int:
                 st = m.status()
                 if st["connected"] and not st["sign_in"]:
                     print(f"Connected{' as ' + st['account'] if st['account'] else ''}. First sync:", flush=True)
-                    print(json.dumps(m.sync()))
+                    out = m.sync()
+                    for _ in range(300):  # the sign-in started a first sync in the background: wait for it here
+                        if "skipped" not in out:
+                            break
+                        time.sleep(2)
+                        out = m.sync()
+                    print(json.dumps(out))
                     return 0
                 if st["sign_in"] and st["sign_in"].get("state") == "error":
                     print(st["sign_in"]["message"])
                     return 1
         if args.action == "sync":
             print(json.dumps(m.sync()))
+            return 0
+        if args.action == "rematch":
+            print(json.dumps(m.rematch()))
             return 0
         if args.action == "recent":
             for e in m.recent(args.limit):
@@ -677,8 +695,8 @@ def parser() -> argparse.ArgumentParser:
     add("set-api-key", cmd_set_api_key, "store the Anthropic API key in the Keychain").add_argument(
         "--from-env", action="store_true", help="copy ANTHROPIC_API_KEY from this shell instead of prompting")
     add("import-json", cmd_import_json, "import postings from a JSON list").add_argument("file")
-    p = add("mail", cmd_mail, "read-only Outlook or Gmail: status, connect, sync, recent, gmail-secret")
-    p.add_argument("action", nargs="?", default="status", choices=["status", "connect", "sync", "recent", "gmail-secret"])
+    p = add("mail", cmd_mail, "read-only Outlook or Gmail: status, connect, sync, recent, rematch, gmail-secret")
+    p.add_argument("action", nargs="?", default="status", choices=["status", "connect", "sync", "recent", "rematch", "gmail-secret"])
     p.add_argument("--limit", type=int, default=20)
     add("recheck", cmd_recheck, "re-apply eligibility rules to queued jobs")
     p = add("metrics", cmd_metrics, "how application questions were resolved (autonomy metrics)")

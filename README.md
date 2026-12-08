@@ -316,7 +316,8 @@ The Chrome extension's badge counts the Needs Attention emails too, and notifies
 - **Not the whole mailbox.** Only messages newer than the last check (the first sync looks back 30 days) are
   listed. A body is read only when the sender is an applicant tracking system or assessment platform (Greenhouse,
   Lever, Ashby, Workday, iCIMS, HackerRank, …) or a company you applied to, *and* the subject or preview is about an
-  application. Only those are kept, as a 600-character snippet. Checks run every 2 minutes, every 20 seconds while
+  application, or the subject itself says it is about an internship application ("Thank you for applying to the
+  … Intern", from a company you applied to some other way). Only those are kept, as a 600-character snippet. Checks run every 2 minutes, every 20 seconds while
   an application is paused on its verification step.
 - **Email is untrusted.** Deterministic rules label each message first; the inexpensive model is a fallback that may
   only pick a label (its input is sanitized and wrapped as untrusted `<page>` data). A verification code is only
@@ -326,7 +327,10 @@ The Chrome extension's badge counts the Needs Attention emails too, and notifies
   Ashby posting IDs, Workday R-numbers); then the company, from the sender or subject, its own email domain, or its
   ATS tenant (`acme@myworkday.com`, `boards.greenhouse.io/acme`); then the posting title among that company's jobs,
   tolerant of "Engineer"/"Engineering", season and year, preferring the most specific title. Jobs you applied to
-  outside InternPilot (kept or marked submitted) are candidates too, after InternPilot's own applications.
+  outside InternPilot (kept or marked submitted) are candidates too, after InternPilot's own applications. Dry runs
+  never reached the employer, so a company-only email ("Thanks for applying to Acme") is linked only when there is
+  exactly one real application there (a live attempt, or marked submitted), and not when the email names a different
+  role. Otherwise it is shown with the company and linked to no application.
 - **Status updates only when unambiguous.** An employer confirmation that names the company *and* the posting
   title (or the only application at that company, within 3 days) settles a Submission Uncertain, or a submission
   paused on its verification step, as Submitted; the application keeps the email as evidence. Rejections and
@@ -358,6 +362,7 @@ From a terminal (the same database and Keychain as the service, so no restart is
 python -m internpilot mail connect   # Gmail: opens Google's page; Outlook: shows a code for Microsoft's page
 python -m internpilot mail sync      # one check now
 python -m internpilot mail recent    # the latest matched emails (no bodies)
+python -m internpilot mail rematch   # label and link stored emails again after a rule change (no status changes)
 python -m internpilot mail status
 ```
 
