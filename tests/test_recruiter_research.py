@@ -116,14 +116,17 @@ class ResearchLLM(FakeLLM):
         super().__init__(db)
         self._client = object()
         self.turns = list(turns)
+        self.by_company = {}  # company -> its own scripted turns, for runs that research companies in parallel
         self.requests = []
         self.cfg = NS(web_search_per_k=10.0)
 
     def tool_turn(self, purpose, system, messages, tools, effort="medium", max_tokens=16000, allowance=None):
         self.requests.append({"purpose": purpose, "messages": list(messages), "tools": tools, "allowance": allowance})
-        if not self.turns:
+        first = str(messages[0]["content"])
+        queue = next((q for name, q in self.by_company.items() if name in first and q), self.turns)
+        if not queue:
             raise LLMUnavailable("no more scripted turns")
-        t = self.turns.pop(0)
+        t = queue.pop(0)
         if isinstance(t, Exception):
             raise t
         return t
@@ -206,8 +209,9 @@ def _wait(client, path="/api/outreach/run", key=None):
 
 def test_find_recruiters_verify_pick_and_draft(rc):
     c, client, llm = rc
-    llm.turns = acme_turns() + [response([block("tool_use", name="report_recruiters",
-                                                input={"notes": "Nobody current.", "recruiters": []})], "tool_use", 3)]
+    # Researched in parallel, so each company gets its own script (a shared queue would depend on thread timing).
+    llm.by_company = {"Acme": acme_turns(), "Initrode": [response([block(
+        "tool_use", name="report_recruiters", input={"notes": "Nobody current.", "recruiters": []})], "tool_use", 3)]}
     assert client.get("/api/outreach").json()["settings"]["research"] is True
     r = client.post("/api/outreach/start", json={"companies": ["Acme", "  Initrode  "]})
     assert r.status_code == 200 and r.json()["preset_id"] is None

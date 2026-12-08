@@ -1535,6 +1535,10 @@ chooses the badge.
   run had finished while listing recruiters read before it ended (the side panel would show a stale list until its
   next poll). Fixed by reading the run state first; 20 of 20 runs pass. The tests now wait on a deadline, not a
   count.
+- The next CI run (47945857687) failed the API-flow test on SQLite: two companies are researched in parallel and
+  the fake model served one shared script, so which company got which report depended on thread timing (a test
+  bug, not the service). The fake now keeps a script per company; 15 of 15 runs pass on SQLite and 12 of 12 on
+  PostgreSQL.
 
 ### Limitations
 - Verification can only be as current as the search engine's copy of a profile; someone who left last week can
