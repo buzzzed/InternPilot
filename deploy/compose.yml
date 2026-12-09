@@ -24,7 +24,7 @@ services:
       - ./config.yaml:/app/config.yaml
     expose: ["8765"]              # reachable only from Caddy on the compose network, never from the internet
     shm_size: 1gb                 # Chromium needs more than Docker's 64 MB /dev/shm
-    mem_limit: 3200m
+    mem_limit: ${INTERNPILOT_MEM_LIMIT:-3200m}   # 2 GB servers: 1400m (set in .env)
     pids_limit: 1024
     security_opt: ["no-new-privileges:true"]
     logging:

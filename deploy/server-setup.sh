@@ -33,12 +33,17 @@ ufw --force enable >/dev/null
 
 echo "== SSH: keys only"
 mkdir -p /etc/ssh/sshd_config.d
-cat >/etc/ssh/sshd_config.d/50-internpilot.conf <<'EOF'
+# sshd keeps the FIRST value it reads, and cloud images ship 50-cloud-init.conf with passwords on: sort before it.
+rm -f /etc/ssh/sshd_config.d/50-internpilot.conf
+cat >/etc/ssh/sshd_config.d/01-internpilot.conf <<'EOF'
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 PermitRootLogin prohibit-password
 EOF
 systemctl reload ssh || systemctl reload sshd || true
+if /usr/sbin/sshd -T | grep -qi '^passwordauthentication yes'; then
+  echo "SSH still accepts passwords: check /etc/ssh/sshd_config.d" >&2; exit 1
+fi
 systemctl enable --now fail2ban
 
 echo "== swap (2 GB): headroom for browser peaks"
