@@ -22,7 +22,8 @@ def cfg(settings, tmp_path, reset_portal):
     """A config file pointing at a throwaway data dir and the simulated portal."""
     data = {"data_dir": settings.data_dir, "profile_path": settings.profile_path, "db_path": settings.db_path,
             "llm": {"provider": "none"}, "matching": {"embedder": "hashing", "auto_queue": True},  # autonomous mode
-            "discovery": {"fixture_url": f"{reset_portal}/api/jobs", "interval_minutes": 60},
+            "discovery": {"fixture_url": f"{reset_portal}/api/jobs", "interval_minutes": 60, "directory": False,
+                          "community": False},
             "application": {"resume_path": settings.application.resume_path, "dry_run": True, "auto_submit": True,
                             "min_seconds_between": 0, "per_host_start_seconds": 0}}
     p = tmp_path / "config.yaml"

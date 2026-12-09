@@ -10,6 +10,7 @@ const Pipeline = lazy(() => import("./Pipeline"));
 const Analytics = lazy(() => import("./Analytics"));
 const Email = lazy(() => import("./settings/Email"));
 const Accounts = lazy(() => import("./settings/Accounts"));
+const Sources = lazy(() => import("./settings/Sources"));
 
 type Patch = Record<string, Record<string, unknown>>;
 
@@ -148,6 +149,7 @@ function Diagnostics() {
 const SECTIONS = [
   { to: "/settings", label: "General" },
   { to: "/settings/accounts", label: "Accounts" },
+  { to: "/settings/sources", label: "Sources" },
   { to: "/settings/profile", label: "Profile & resume" },
   { to: "/settings/email", label: "Email" },
   { to: "/settings/advanced", label: "All settings" },
@@ -175,6 +177,7 @@ export default function Settings() {
               <Route index element={<div className="max-w-3xl"><General /></div>} />
               <Route path="profile" element={<Profile />} />
               <Route path="accounts" element={<Accounts />} />
+              <Route path="sources" element={<div className="max-w-4xl"><Sources /></div>} />
               <Route path="email" element={<div className="max-w-3xl"><Email /></div>} />
               <Route path="advanced" element={<Advanced />} />
               <Route path="diagnostics/*" element={<Diagnostics />} />

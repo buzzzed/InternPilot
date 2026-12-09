@@ -117,23 +117,34 @@ class Supervisor:
         self.db.set_state("last_cycle", str(time.time()))
         return out
 
-    def discover_and_score(self) -> dict:
+    def discover_and_score(self, full: bool = False) -> dict:
         """Find and score new postings without applying to anything (the Discover button). Runs even while
         applying is paused; an emergency stop or shutdown still prevents it."""
         if self.shutdown.is_set() or self.mode == "stopped":
             return {}
         out: dict = {}
+        self.db.set_state("last_discovery_attempt", str(time.time()))  # a failing pass waits for the next interval
         try:
             if self.reloader is not None:
                 self.reloader()
             self.db.set_state("activity", "discovering")
-            out["discovery"] = self.discovery.run()
+            out["discovery"] = self.discovery.run(full=full)
             self.db.set_state("activity", "scoring")
             out["scoring"] = self.matching.score_pending()
             self.db.set_state("last_discovery", str(time.time()))
         finally:
             self.db.set_state("activity", "idle")
         return out
+
+    def _discovery_due(self) -> bool:
+        if not self.s.discovery.discover_while_paused:
+            return False
+        try:
+            last = max(float(self.db.get_state("last_discovery") or 0),
+                       float(self.db.get_state("last_discovery_attempt") or 0))
+        except ValueError:
+            last = 0.0
+        return time.time() - last >= self.s.discovery.interval_minutes * 60
 
     def _discover_requested(self) -> bool:
         if self.db.get_state("discover_now") == "1":
@@ -236,11 +247,19 @@ class Supervisor:
             else:
                 # Paused or stopped from the dashboard: stay alive (the dashboard keeps working) and idle
                 # until resumed. Checked every 2 s, so a dashboard in another process can resume it too.
-                if self._discover_requested():
+                # Discover when asked, and on schedule while paused: pausing stops applying, not finding internships.
+                asked = self._discover_requested()
+                if asked or (self.mode == "paused" and self._discovery_due()):
                     try:
-                        self.discover_and_score()
+                        self.discover_and_score(full=asked)
                     except Exception as e:  # noqa: BLE001
                         self.db.log(f"Discovery error: {type(e).__name__}: {e}", "supervisor", "error")
+                if self.db.get_state("score_now") == "1":  # a company you just added: score its postings now
+                    self.db.set_state("score_now", "0")
+                    try:
+                        self.matching.score_pending()
+                    except Exception as e:  # noqa: BLE001
+                        self.db.log(f"Scoring error: {type(e).__name__}: {e}", "supervisor", "error")
                 # A profile, resume facts or config edited while paused must reach Open browser, the extension
                 # and Outreach now, not at the next cycle after Resume (a stat per file; reloads only on change).
                 if self.reloader is not None:

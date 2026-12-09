@@ -1,16 +1,16 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { api, post } from "../api/client";
-import { useApply, useApplyPreview, useControl, useExplorer, useJob, type ApplyTarget, type ExplorerParams } from "../api/queries";
+import { post } from "../api/client";
+import { useApply, useApplyPreview, useDiscovery, useExplorer, useJob, type ApplyTarget, type ExplorerParams } from "../api/queries";
 import { AutoSubmitSwitch } from "../components/AutoSubmit";
-import type { ApplyResult, JobRow, Overview } from "../api/types";
+import type { ApplyResult, Discovery, JobRow } from "../api/types";
 import * as Icon from "../components/icons";
 import { CompanyLogo, useCompanyName } from "../components/CompanyLogo";
-import { EmptyState, PageHeader, Popover, Score, Status } from "../components/kit";
+import { Dot, EmptyState, PageHeader, Popover, Score, Status } from "../components/kit";
 import { ScoreBreakdown } from "../components/JobDrawer";
 import { Button, cx, Drawer, ErrorState, Loading } from "../components/ui";
-import { date } from "../lib/format";
+import { ago, date } from "../lib/format";
 import { APPLYABLE, STATUS_GROUPS, statusView } from "../lib/status";
 
 const LIMIT = 200;
@@ -42,9 +42,27 @@ function excludedNote(r: ApplyResult): string {
   return ` · left out ${parts.join(", ")}`;
 }
 
-function Toolbar({ text, setText, group, setGroup, minScore, setMinScore, ats, setAts, platforms }: {
-  text: string; setText: (v: string) => void; group: string; setGroup: (v: string) => void; minScore: string;
-  setMinScore: (v: string) => void; ats: string; setAts: (v: string) => void; platforms: string[];
+export const ROLES: Array<[string, string]> = [
+  ["", "All roles"], ["software", "Software"], ["hardware", "Hardware"], ["embedded", "Embedded & firmware"],
+  ["ai_ml", "AI & ML"], ["robotics", "Robotics"], ["architecture", "Architecture & performance"],
+  ["quant", "Quant & fintech"], ["systems", "Systems & test"], ["data", "Data"],
+];
+export const LOCATIONS: Array<[string, string]> = [
+  ["", "Any location"], ["remote", "Remote"], ["atlanta|georgia|, ga", "Atlanta / Georgia"],
+  ["california|, ca|san francisco|bay area|san jose|santa clara|los angeles|san diego", "California"],
+  ["new york|, ny|nyc", "New York"], ["texas|, tx|austin|dallas|houston", "Texas"],
+  ["washington|seattle|redmond|, wa", "Washington"], ["massachusetts|boston|cambridge|, ma", "Massachusetts"],
+  ["colorado|, co|denver|boulder", "Colorado"], ["north carolina|raleigh|durham|, nc", "North Carolina"],
+];
+const POSTED: Array<[number | null, string]> = [[null, "Any time"], [1, "24h"], [3, "3 days"], [7, "7 days"]];
+
+export interface Filt {
+  text: string; group: string; minScore: string; ats: string; role: string; location: string; season: string;
+  postedDays: number | null; sortKey: string;
+}
+
+function Toolbar({ f, set, platforms, seasons }: {
+  f: Filt; set: (patch: Partial<Filt>) => void; platforms: string[]; seasons: string[];
 }) {
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -57,32 +75,58 @@ function Toolbar({ text, setText, group, setGroup, minScore, setMinScore, ats, s
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
   }, []);
-  const sel = "h-8 rounded-[8px] border border-transparent bg-white/[0.06] px-2.5 text-[13px] text-ink-2 outline-none transition-colors hover:bg-white/[0.08] hover:text-ink focus:border-white/25";
+  const sel = "h-8 shrink-0 rounded-[8px] border border-transparent bg-white/[0.06] px-2.5 text-[13px] text-ink-2 outline-none transition-colors hover:bg-white/[0.08] hover:text-ink focus:border-white/25";
   return (
-    <div className="flex min-w-0 flex-1 items-center gap-2">
-      <label className="relative flex h-8 w-80 items-center">
-        <Icon.Search size={14} className="pointer-events-none absolute left-2.5 text-ink-3" />
-        <input ref={ref} aria-label="Search" placeholder="Search company, role, location" value={text} onChange={(e) => setText(e.target.value)}
-          className="h-full w-full rounded-[8px] border border-transparent bg-white/[0.06] pl-8 pr-7 text-[13px] text-ink outline-none transition-colors placeholder:text-ink-3 hover:bg-white/[0.08] focus:border-white/25 focus:bg-white/[0.08]" />
-        {text
-          ? <button aria-label="Clear search" onClick={() => setText("")} className="absolute right-2 text-ink-3 hover:text-ink"><Icon.X size={12} /></button>
-          : <kbd className="pointer-events-none absolute right-2.5 font-mono text-[10.5px] text-ink-3">/</kbd>}
-      </label>
-      <select aria-label="Status" value={group} onChange={(e) => setGroup(e.target.value)} className={sel}>
-        {STATUS_GROUPS.map((g) => <option key={g.value} value={g.value}>{g.label}</option>)}
-      </select>
-      <select aria-label="Minimum match" value={minScore} onChange={(e) => setMinScore(e.target.value)} className={sel}>
-        <option value="">Any match</option>
-        <option value="60">60+ match</option>
-        <option value="70">70+ match</option>
-        <option value="80">80+ match</option>
-      </select>
-      {platforms.length > 1 && (
-        <select aria-label="Platform" value={ats} onChange={(e) => setAts(e.target.value)} className={sel}>
-          <option value="">All platforms</option>
-          {platforms.map((p) => <option key={p} value={p}>{p[0]!.toUpperCase() + p.slice(1)}</option>)}
+    <div className="flex min-w-0 flex-1 flex-col gap-2">
+      <div className="flex min-w-0 items-center gap-2 overflow-x-auto pb-0.5">
+        <label className="relative flex h-8 w-full max-w-80 shrink-0 items-center sm:w-80">
+          <Icon.Search size={14} className="pointer-events-none absolute left-2.5 text-ink-3" />
+          <input ref={ref} aria-label="Search" placeholder="Search company, role, location" value={f.text} onChange={(e) => set({ text: e.target.value })}
+            className="h-full w-full rounded-[8px] border border-transparent bg-white/[0.06] pl-8 pr-7 text-[13px] text-ink outline-none transition-colors placeholder:text-ink-3 hover:bg-white/[0.08] focus:border-white/25 focus:bg-white/[0.08]" />
+          {f.text
+            ? <button aria-label="Clear search" onClick={() => set({ text: "" })} className="absolute right-2 text-ink-3 hover:text-ink"><Icon.X size={12} /></button>
+            : <kbd className="pointer-events-none absolute right-2.5 font-mono text-[10.5px] text-ink-3">/</kbd>}
+        </label>
+        <select aria-label="Sort" value={f.sortKey} onChange={(e) => set({ sortKey: e.target.value })} className={sel}>
+          <option value="score">Best match</option>
+          <option value="posted_at">Newest</option>
         </select>
-      )}
+        <div role="group" aria-label="Posted within" className="flex h-8 shrink-0 items-center rounded-[8px] bg-white/[0.06] p-0.5">
+          {POSTED.map(([d, label]) => (
+            <button key={label} onClick={() => set({ postedDays: d })} aria-pressed={f.postedDays === d}
+              className={cx("h-7 rounded-[6px] px-2.5 text-[12.5px] transition-colors", f.postedDays === d ? "bg-white/[0.12] text-ink" : "text-ink-3 hover:text-ink")}>
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="flex min-w-0 items-center gap-2 overflow-x-auto pb-0.5">
+        <select aria-label="Status" value={f.group} onChange={(e) => set({ group: e.target.value })} className={sel}>
+          {STATUS_GROUPS.map((g) => <option key={g.value} value={g.value}>{g.label}</option>)}
+        </select>
+        <select aria-label="Role" value={f.role} onChange={(e) => set({ role: e.target.value })} className={sel}>
+          {ROLES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+        </select>
+        <select aria-label="Location" value={f.location} onChange={(e) => set({ location: e.target.value })} className={sel}>
+          {LOCATIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+        </select>
+        <select aria-label="Season" value={f.season} onChange={(e) => set({ season: e.target.value })} className={sel}>
+          <option value="">Any season</option>
+          {seasons.map((s) => <option key={s} value={s}>{s}</option>)}
+        </select>
+        <select aria-label="Minimum match" value={f.minScore} onChange={(e) => set({ minScore: e.target.value })} className={sel}>
+          <option value="">Any match</option>
+          <option value="60">60+ match</option>
+          <option value="70">70+ match</option>
+          <option value="80">80+ match</option>
+        </select>
+        {platforms.length > 1 && (
+          <select aria-label="Platform" value={f.ats} onChange={(e) => set({ ats: e.target.value })} className={sel}>
+            <option value="">All platforms</option>
+            {platforms.map((p) => <option key={p} value={p}>{p[0]!.toUpperCase() + p.slice(1)}</option>)}
+          </select>
+        )}
+      </div>
     </div>
   );
 }
@@ -143,7 +187,10 @@ function Row({ r, checked, onCheck, onOpen, onApply, pending }: {
       </div>
       <div role="cell" className={cx("min-w-0 truncate pr-3 text-ink-2", WIDE)}>{r.location || (r.remote ? "Remote" : "—")}</div>
       <div role="cell"><Score v={r.score} /></div>
-      <div role="cell" className={cx("num text-ink-3", WIDE)} title={r.posted_at ?? r.discovered_at ?? ""}>{posted(r.posted_at ?? r.discovered_at)}</div>
+      <div role="cell" className={cx("num text-ink-3", WIDE)}
+        title={r.posted_at ? `Posted ${date(r.posted_at)} · found ${date(r.discovered_at)}` : `Posting date not given · found ${date(r.discovered_at)}`}>
+        {posted(r.posted_at)}
+      </div>
       <div role="cell" className={cx("min-w-0 truncate", WIDE)}><Status s={r.status} /></div>
       <div role="cell" className="hidden justify-end md:flex" onClick={(e) => e.stopPropagation()}>
         {canApply && (
@@ -161,7 +208,24 @@ function SheetCompany({ company }: { company: string }) {
   return <div className="mt-0.5 text-[13px] text-ink-2">{useCompanyName(company)}</div>;
 }
 
-function JobSheet({ id, onClose, onApply, applying }: { id: string | null; onClose: () => void; onApply: (id: string) => void; applying: boolean }) {
+function sourceLabel(source: string): string {
+  if (source.startsWith("community:")) return "Community list (MIT), employer link";
+  const [ats] = source.split(":");
+  return ats ? `${ats[0]!.toUpperCase()}${ats.slice(1)} (employer's job board)` : source;
+}
+
+function Fact({ k, v }: { k: string; v: string | null | undefined }) {
+  return (
+    <div className="min-w-0">
+      <div className="text-[11.5px] text-ink-3">{k}</div>
+      <div className={cx("truncate text-[13px]", v ? "text-ink" : "text-ink-3")} title={v ?? ""}>{v || "Not stated"}</div>
+    </div>
+  );
+}
+
+function JobSheet({ id, onClose, onApply, applying, onCompany }: {
+  id: string | null; onClose: () => void; onApply: (id: string) => void; applying: boolean; onCompany: (c: string) => void;
+}) {
   const q = useJob(id);
   const j = q.data?.job;
   return (
@@ -178,11 +242,22 @@ function JobSheet({ id, onClose, onApply, applying }: { id: string | null; onClo
                 <SheetCompany company={j.company} />
               </div>
             </div>
-            <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-ink-3">
-              <span>{j.location || "Location not listed"}</span>
-              <span>Posted {posted(j.posted_at ?? j.discovered_at)}</span>
-              <span className="capitalize">{j.ats}</span>
+            <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 rounded-[10px] bg-white/[0.03] p-3 sm:grid-cols-3">
+              <Fact k="Location" v={j.location} />
+              <Fact k="Workplace" v={j.workplace ? j.workplace[0]!.toUpperCase() + j.workplace.slice(1) : null} />
+              <Fact k="Season" v={j.season} />
+              <Fact k="Pay" v={j.compensation} />
+              <Fact k="Posted by employer" v={j.posted_at ? date(j.posted_at) : null} />
+              <Fact k="Found by InternPilot" v={j.discovered_at ? date(j.discovered_at) : null} />
+              <Fact k="Last confirmed open" v={j.closed_at ? `Closed ${date(j.closed_at)}` : j.last_seen_at ? ago(j.last_seen_at) : null} />
+              <Fact k="Apply on" v={j.ats && j.ats !== "unknown" ? j.ats[0]!.toUpperCase() + j.ats.slice(1) : null} />
+              <Fact k="Source" v={sourceLabel(j.source)} />
+            </div>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
               <Status s={j.status} />
+              <button onClick={() => onCompany(j.company)} className="text-[12.5px] text-ink-3 underline-offset-2 hover:text-ink hover:underline">
+                More from this company
+              </button>
             </div>
             <div className="mt-3 flex gap-2">
               {APPLYABLE.has(j.status) && <Button variant="primary" disabled={applying} onClick={() => onApply(j.id)}>Apply</Button>}
@@ -198,7 +273,9 @@ function JobSheet({ id, onClose, onApply, applying }: { id: string | null; onClo
           </section>
           <section>
             <h3 className="label mb-2.5">Description</h3>
-            <p className="whitespace-pre-wrap text-[13px] leading-relaxed text-ink-2">{j.description || "No description stored."}</p>
+            <p className="whitespace-pre-wrap text-[13px] leading-relaxed text-ink-2">
+              {j.description || "This source doesn't provide a description. Open the posting to read it; the agent reads the page itself when applying."}
+            </p>
           </section>
         </div>
       )}
@@ -206,68 +283,113 @@ function JobSheet({ id, onClose, onApply, applying }: { id: string | null; onClo
   );
 }
 
-/** Looks for new postings and scores them. Never applies: only what you queue gets applied to. */
-export function RefreshButton({ onDone }: { onDone: (msg: string) => void }) {
+/** Discovery's state in one line: when it last finished, or how far the current pass is. */
+function DiscoveryLine({ d }: { d: Discovery | undefined }) {
+  if (!d) return null;
+  const p = d.progress;
+  if (p?.running) {
+    const what = p.phase === "employer boards" && p.total ? `Checking employers ${p.done.toLocaleString()}/${p.total.toLocaleString()}`
+      : p.phase === "community list" ? "Reading the community list" : "Looking for internships";
+    return <span className="inline-flex items-center gap-1.5"><Dot tone="good" />{what}{p.new ? ` · ${p.new} new` : ""}</span>;
+  }
+  if (d.pending) return <span className="inline-flex items-center gap-1.5"><Dot tone="muted" />Refresh starting…</span>;
+  const last = d.last_success;
+  const stale = !last || Date.now() / 1000 - last > d.interval_minutes * 60 * 3;
+  const failed = d.last_run && !d.last_run.ok;
+  if (stale || failed) {
+    return (
+      <a href="/settings/sources" className="inline-flex items-center gap-1.5 text-warn-ink hover:underline">
+        <Dot tone="warn" />{last ? `Last updated ${ago(last)}` : "Not updated yet"}{failed ? " · some sources failed" : ""} · details
+      </a>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1.5" title={`${d.directory.employers.toLocaleString()} employers checked directly, every ${d.interval_minutes} min or less`}>
+      <Dot tone="good" />Updated {ago(last)} · {d.directory.employers.toLocaleString()} employers
+    </span>
+  );
+}
+
+/** Refresh internships: every employer board is read now and new postings are scored. Never applies. */
+export function RefreshButton({ onDone, d }: { onDone: (msg: string) => void; d: Discovery | undefined }) {
   const qc = useQueryClient();
-  const control = useControl();
-  const [since, setSince] = useState<number | null>(null); // last_discovery when the button was pressed
-  const ov = useQuery({ queryKey: ["overview"], queryFn: () => api<Overview>("/api/overview"), refetchInterval: since !== null ? 1500 : false });
-  const d = ov.data;
-  const working = since !== null || control.isPending;
+  const [startedAt, setStartedAt] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const running = !!d?.progress?.running || !!d?.pending;
 
   useEffect(() => {
-    if (since === null || !d) return;
-    if ((d.last_discovery ?? 0) > since) {
-      setSince(null);
+    if (startedAt === null || !d) return;
+    if (!running && (d.last_run?.finished ?? 0) > startedAt) {
+      setStartedAt(null);
       void qc.invalidateQueries({ queryKey: ["explorer"] });
       void qc.invalidateQueries({ queryKey: ["apply-preview"] });
-      onDone("Internships refreshed");
-    } else if (d.mode === "stopped") {
-      setSince(null);
-      onDone("Refresh needs the agent: it was stopped. Resume it from the Agent menu.");
+      const r = d.last_run;
+      onDone(r ? `Internships refreshed: ${r.new} new, ${r.changed} updated, ${r.expired} closed` : "Internships refreshed");
     }
-  }, [d, since, qc, onDone]);
+  }, [d, startedAt, running, qc, onDone]);
 
-  const start = () => {
-    if (d && !d.agent_alive) { onDone("The agent isn't running, so it can't look for internships right now."); return; }
-    if (d?.mode === "stopped") { onDone("The agent is stopped. Resume it from the Agent menu to refresh."); return; }
-    const base = d?.last_discovery ?? 0;
-    control.mutate("discover", { onSuccess: () => setSince(base), onError: (e) => onDone(e instanceof Error ? e.message : String(e)) });
+  const start = async () => {
+    setBusy(true);
+    try {
+      await post("/api/discovery/run", {});
+      setStartedAt(Date.now() / 1000);
+      void qc.invalidateQueries({ queryKey: ["discovery"] });
+    } catch (e) { onDone(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
   };
 
   return (
-    <Button disabled={working} onClick={start} title="Look for new internships and score them. Nothing is applied to.">
-      <Icon.Retry size={13} className={cx(working && "animate-spin")} />
-      {working ? (d?.activity === "scoring" ? "Scoring…" : "Refreshing…") : "Refresh internships"}
+    <Button disabled={busy || running} onClick={start} title="Check every employer for new internships now and score them. Nothing is applied to.">
+      <Icon.Retry size={13} className={cx((busy || running) && "animate-spin")} />
+      {running ? "Refreshing…" : "Refresh internships"}
     </Button>
   );
 }
 
+const VISIT_KEY = "internpilot.lastVisit";
+
 export default function Explore() {
-  const [text, setText] = useState("");
-  const q = useDebounced(text);
-  const [group, setGroup] = useState("eligible");
-  const [minScore, setMinScore] = useState("");
-  const [ats, setAts] = useState("");
+  const [f, setF] = useState<Filt>({ text: "", group: "eligible", minScore: "", ats: "", role: "", location: "", season: "",
+                                      postedDays: null, sortKey: "score" });
+  const set = (patch: Partial<Filt>) => setF((x) => ({ ...x, ...patch }));
+  const q = useDebounced(f.text);
   const [sort, setSort] = useState({ key: "score", desc: true });
+  const [company, setCompany] = useState("");
+  const [onlyNew, setOnlyNew] = useState(false);
   const [offset, setOffset] = useState(0);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const apply = useApply();
+  // "New since your last visit": the previous visit's time, kept for this whole visit; the next visit starts from now.
+  const [lastVisit] = useState<string | null>(() => {
+    const prev = localStorage.getItem(VISIT_KEY);
+    localStorage.setItem(VISIT_KEY, new Date().toISOString());
+    return prev;
+  });
+  const disc = useDiscovery(lastVisit);
+  useEffect(() => { setSort({ key: f.sortKey, desc: true }); }, [f.sortKey]);
 
-  const statuses = STATUS_GROUPS.find((g) => g.value === group)!.statuses;
+  const statuses = STATUS_GROUPS.find((g) => g.value === f.group)!.statuses;
+  const foundAfter = onlyNew ? lastVisit : null;
   const params: ExplorerParams = {
-    q, status: statuses, ats: ats ? [ats] : [], minScore: minScore ? Number(minScore) : null, sort: sort.key, desc: sort.desc,
-    offset, limit: LIMIT,
+    q, status: statuses, ats: f.ats ? [f.ats] : [], minScore: f.minScore ? Number(f.minScore) : null, company: company || undefined,
+    role: f.role || undefined, location: f.location || undefined, season: f.season || undefined, postedDays: f.postedDays,
+    foundAfter, sort: sort.key, desc: sort.desc, offset, limit: LIMIT,
   };
-  useEffect(() => { setOffset(0); }, [q, group, ats, minScore, sort.key, sort.desc]);
+  useEffect(() => { setOffset(0); }, [q, f.group, f.ats, f.minScore, f.role, f.location, f.season, f.postedDays, company, onlyNew, sort.key, sort.desc]);
   const res = useExplorer(params);
   const rows = useMemo(() => res.data?.items ?? [], [res.data]);
   const total = res.data?.total ?? 0;
   const platforms = useMemo(() => Object.keys(res.data?.facets?.ats ?? {}).filter((p) => p !== "unknown").sort(), [res.data?.facets?.ats]);
+  const seasons = useMemo(() => Object.entries(res.data?.facets?.season ?? {}).sort((a, b) => b[1] - a[1]).map(([s]) => s).slice(0, 12),
+    [res.data?.facets?.season]);
+  const filtered = !!(q || f.minScore || f.ats || f.role || f.location || f.season || f.postedDays || company || onlyNew);
 
-  const allTarget: ApplyTarget = { q: q || undefined, status: statuses.length ? statuses : undefined, ats: ats ? [ats] : undefined, min_score: minScore ? Number(minScore) : null };
+  const allTarget: ApplyTarget = {
+    q: q || undefined, status: statuses.length ? statuses : undefined, ats: f.ats ? [f.ats] : undefined,
+    min_score: f.minScore ? Number(f.minScore) : null, company: company || undefined, role: f.role || undefined,
+    location: f.location || undefined, season: f.season || undefined, posted_days: f.postedDays, found_after: foundAfter,
+  };
   const preview = useApplyPreview(allTarget);
   const allCount = preview.data?.count ?? 0;
 
@@ -298,10 +420,14 @@ export default function Explore() {
 
   return (
     <div className="flex h-full flex-col">
-      <PageHeader title="Explore" sub={res.data ? `${total.toLocaleString()} internship${total === 1 ? "" : "s"} matched to your profile` : "Internships matched to your profile"}>
+      <PageHeader title="Explore" sub={
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span>{res.data ? `${total.toLocaleString()} internship${total === 1 ? "" : "s"}${filtered ? " match these filters" : " matched to your profile"}` : "Internships matched to your profile"}</span>
+          <span className="text-[13px] text-ink-3"><DiscoveryLine d={disc.data} /></span>
+        </span>}>
           <AutoSubmitSwitch />
           <AddByLink onDone={setNotice} />
-          <RefreshButton onDone={setNotice} />
+          <RefreshButton onDone={setNotice} d={disc.data} />
           {selected.size > 0 && (
             <>
               <button className="px-1 text-[12.5px] text-ink-3 transition-colors hover:text-ink" onClick={() => setSelected(new Set())}>Clear</button>
@@ -333,9 +459,25 @@ export default function Explore() {
             )}
           </Popover>
       </PageHeader>
-      <div className="flex shrink-0 items-center px-4 pb-4 md:px-8">
-        <Toolbar text={text} setText={setText} group={group} setGroup={setGroup} minScore={minScore} setMinScore={setMinScore}
-          ats={ats} setAts={setAts} platforms={platforms} />
+      <div className="flex shrink-0 flex-col gap-2 px-4 pb-4 md:px-8">
+        <Toolbar f={f} set={set} platforms={platforms} seasons={seasons} />
+        {(company || (lastVisit && (disc.data?.new_since ?? 0) > 0) || onlyNew) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {lastVisit && ((disc.data?.new_since ?? 0) > 0 || onlyNew) && (
+              <button onClick={() => setOnlyNew((v) => !v)} aria-pressed={onlyNew}
+                className={cx("inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-[12.5px] transition-colors",
+                  onlyNew ? "bg-ink text-canvas" : "bg-white/[0.08] text-ink hover:bg-white/[0.12]")}>
+                <Dot tone="good" />{(disc.data?.new_since ?? 0).toLocaleString()} new since your last visit
+                {onlyNew && <Icon.X size={11} />}
+              </button>
+            )}
+            {company && (
+              <button onClick={() => setCompany("")} className="inline-flex h-7 items-center gap-1.5 rounded-full bg-white/[0.08] px-3 text-[12.5px] text-ink hover:bg-white/[0.12]">
+                {company} <Icon.X size={11} />
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {notice && (
@@ -351,8 +493,9 @@ export default function Explore() {
           onAll={() => setSelected((s) => { const n = new Set(s); if (allChecked) pageIds.forEach((id) => n.delete(id)); else pageIds.forEach((id) => n.add(id)); return n; })}
           onSort={(k) => setSort((s) => ({ key: k, desc: s.key === k ? !s.desc : k === "score" || k === "posted_at" }))} />
         {res.isLoading ? <div className="px-8 py-4"><Loading rows={10} /></div> : rows.length === 0 ? (
-          <EmptyState title={q || minScore || ats ? "No internships match these filters" : "No internships yet"}>
-            {q || minScore || ats ? "Try a broader search or a lower minimum match." : "Press Refresh internships to look for new postings."}
+          <EmptyState title={filtered ? "No internships match these filters" : "No internships yet"}>
+            {filtered ? (f.postedDays ? "Try a longer posting window or clear a filter." : "Try a broader search or clear a filter.")
+              : "Press Refresh internships to check every employer now."}
           </EmptyState>
         ) : (
           <div ref={scroller} className={cx("min-h-0 flex-1 overflow-y-auto transition-opacity", res.isFetching && !res.isLoading && "opacity-70")}>
@@ -380,7 +523,8 @@ export default function Explore() {
           </span>
         )}
       </div>
-      <JobSheet id={open} onClose={() => setOpen(null)} onApply={(id) => run({ ids: [id] })} applying={apply.isPending} />
+      <JobSheet id={open} onClose={() => setOpen(null)} onApply={(id) => run({ ids: [id] })} applying={apply.isPending}
+        onCompany={(c) => { setCompany(c); setOpen(null); }} />
     </div>
   );
 }

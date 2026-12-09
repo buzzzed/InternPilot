@@ -79,9 +79,10 @@ export default function AccountsPage() {
           terms. Outreach finds recruiters with web search, checks them, and gives direct profile links that open in your
           own signed-in browser, with your message copied and ready to send.
         </Row>
-        <Row name="Runway" tone="muted" status={a.runway.enabled ? "Enabled" : "Import only"}>
-          Runway has no public API and its terms forbid automated access, so InternPilot never signs in to it. Add any
-          posting you find there (or anywhere) with Import in Explore, or with the optional Chrome extension.
+        <Row name="Internship discovery" tone="good" status="Built in" action={<Link to="/settings/sources" className="text-[12.5px] text-ink-2 hover:text-ink">Sources</Link>}>
+          InternPilot finds internships itself, directly from employers' public job boards, on the server. No Runway account or
+          subscription is needed (InternPilot never signs in to Runway). A posting you find anywhere else can still be added with Add in
+          Explore.
         </Row>
       </div>
     </div>

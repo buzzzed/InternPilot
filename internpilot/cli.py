@@ -103,6 +103,8 @@ def demo_settings(base: str, data_dir: Path) -> Settings:
                  db_path=str(data_dir / "demo.db"))
     s.discovery.fixture_url = f"{base}/api/jobs"
     s.discovery.interval_minutes = 10
+    s.discovery.directory = False        # the demo reads only the simulated portal, never real employers
+    s.discovery.community = False
     s.application.resume_path = str(data_dir / "resume.pdf")
     s.application.auto_submit = True     # submissions only ever reach the local simulated portal
     s.application.dry_run = False

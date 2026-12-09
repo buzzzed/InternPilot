@@ -128,8 +128,16 @@ def test_expired_detection(settings, db):
     b = Job(source="s", external_id="2", company="B", title="Intern B", location="Y")
     DiscoveryAgent(settings, db, [Src([a, b])]).run()
     db._exec("UPDATE jobs SET last_seen_at='2000-01-01T00:00:00+00:00'")
+    # One successful read that misses a posting is not enough (a source can return a partial list) ...
     stats = DiscoveryAgent(settings, db, [Src([a])]).run()
-    assert stats["expired"] == 1 and db.get_job(b.id).status == JobStatus.EXPIRED
+    assert stats["expired"] == 0 and db.get_job(b.id).status != JobStatus.EXPIRED
+    assert db.get_job(b.id).missing_count == 1
+    # ... the second miss in a row, six hours or more after it was last seen, closes it.
+    stats = DiscoveryAgent(settings, db, [Src([a])]).run()
+    assert stats["expired"] == 1 and db.get_job(b.id).status == JobStatus.EXPIRED and db.get_job(b.id).closed_at
+    # It comes back if the employer lists it again.
+    DiscoveryAgent(settings, db, [Src([a, b])]).run()
+    assert db.get_job(b.id).status == JobStatus.NEW and db.get_job(b.id).closed_at is None
 
 
 def test_db_roundtrip_and_usage(tmp_path):

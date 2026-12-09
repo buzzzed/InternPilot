@@ -242,11 +242,14 @@ class MatchingAgent:
         self._exp_chunks = [c for c in profile.chunks if c.kind in {"experience", "project"}]
         self._P: np.ndarray | None = None  # profile chunk matrix (semantic), built lazily
         self._job_vecs: dict[str, np.ndarray] = {}
+        self._vectors_on = True  # off during the quick (rules-only) pass of score_pending
 
     # ------------------------------------------------------------ semantic stage
     @staticmethod
     def job_text(job: Job) -> str:
-        return f"{job.title}\n{job.description}"
+        # The title and the opening of the description (the role summary and first requirements) carry the
+        # signal; the full text costs ~2x to embed for little gain at discovery's volume.
+        return f"{job.title}\n{job.description[:1200]}"
 
     def _profile_matrix(self) -> np.ndarray:
         if self._P is None:
@@ -268,9 +271,9 @@ class MatchingAgent:
         n_jobs = self.db.job_count()
         if raw:
             lo, hi, n = (float(x) for x in raw.split(","))
-            if n_jobs < 2 * n or n >= 1000:
+            if n_jobs < 2 * n or n >= 300:
                 return lo, hi
-        sample = [j for j in self.db.list_jobs(order="discovered_at DESC", limit=1000) if len(j.description) > 300]
+        sample = [j for j in self.db.list_jobs(order="discovered_at DESC", limit=400) if len(j.description) > 300][:300]
         if len(sample) < 50:
             return 0.639, 0.711  # measured on a real 358-posting corpus (DEVELOPMENT_PROGRESS.md, Phase 2)
         J = self.embedder.embed_many([self.job_text(j) for j in sample])
@@ -290,12 +293,44 @@ class MatchingAgent:
         self._job_vecs.clear()
 
     # ------------------------------------------------------------ public
-    def score_pending(self, limit: int = 1000) -> dict:
+    def score_pending(self, limit: int = 5000) -> dict:
+        """Score new postings in three stages, cheapest first:
+        1. rules only, for every posting (no model, no cost): clear rejections and clearly weak fits are final;
+        2. the semantic stage for the rest (a local model; vectors cached by content);
+        3. the AI review for at most `llm_reviews_per_pass` of those, best first; the others keep the stage-2 score.
+        Unchanged postings are never rescored: only status NEW is pending (discovery resets it on real changes)."""
+        m = self.s.matching
         counts: dict[str, int] = {}
         pending = self.db.list_jobs(status=JobStatus.NEW.value, order="discovered_at DESC", limit=limit)
-        self.prepare(pending)
-        for job in pending:
-            res = self.score(job)
+        if not pending:
+            return counts
+        floor = m.review_threshold - m.quick_margin
+        close: list[Job] = []
+        self._vectors_on = False
+        try:
+            for job in pending:
+                res = self.score(job, use_llm=False)
+                if res.rejected or res.score < floor:
+                    res.reasons.append("quick check: rules only")
+                    self.apply_result(job, res)
+                    counts[job.status.value] = counts.get(job.status.value, 0) + 1
+                else:
+                    close.append(job)
+        finally:
+            self._vectors_on = True
+        self.prepare(close)
+        scored = [(job, self.score(job, use_llm=False)) for job in close]
+        scored.sort(key=lambda x: x[1].score, reverse=True)
+        reviews = m.llm_reviews_per_pass if (m.use_llm and self.llm is not None) else 0
+        for job, res in scored:
+            if (reviews > 0 and not res.rejected and m.llm_band_low <= res.score <= m.llm_band_high
+                    and len(job.description) > 200):
+                reviews -= 1
+                tok = CURRENT_JOB.set(job.id)
+                try:
+                    self._llm_review(job, res)
+                finally:
+                    CURRENT_JOB.reset(tok)
             self.apply_result(job, res)
             counts[job.status.value] = counts.get(job.status.value, 0) + 1
         self.release()
@@ -462,7 +497,7 @@ class MatchingAgent:
 
     def _experience(self, text: str, reasons: list[str], job: Job | None = None) -> float:
         base = 0.35  # has real SWE internship + shipped projects
-        if self.semantic and job is not None and self._exp_chunks:
+        if self.semantic and self._vectors_on and job is not None and self._exp_chunks:
             v = self._job_vecs.get(job.id)
             if v is None:
                 v = self.embedder.embed(self.job_text(job))
@@ -650,6 +685,13 @@ class MatchingAgent:
         elif re.search(r"\bco-?op\b", title, re.I) and not terms_in_title and wanted == {"summer"}:
             # Co-ops run 4-8 months (often June-December), which overlaps the fall semester.
             rejections.append("co-op term (runs past summer)")
+        elif not terms_in_title and job.season:
+            # The title names no term, but the posting states one ("Fall 2026" in the description or the source).
+            s_term, _, s_year = job.season.lower().partition(" ")
+            if s_term in TERM_RX and s_term not in wanted:
+                rejections.append(f"term {s_term} (want {', '.join(sorted(wanted))}; stated in the posting)")
+            elif s_year.isdigit() and int(s_year) < t.target_year and s_term in wanted:
+                rejections.append(f"past cycle ({s_year}; stated in the posting)")
         years = [int(y) for y in re.findall(r"\b(20\d\d)\b", title)]
         if years and t.target_year not in years and all(y < t.target_year for y in years):
             rejections.append(f"past cycle ({max(years)})")

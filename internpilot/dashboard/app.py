@@ -61,7 +61,27 @@ class ApplyIn(BaseModel):
     status: list[str] | None = None
     ats: list[str] | None = None
     min_score: float | None = None
+    company: str | None = Field(None, max_length=200)
+    role: str | None = Field(None, max_length=40)
+    location: str | None = Field(None, max_length=200)
+    season: str | None = Field(None, max_length=40)
+    posted_days: int | None = Field(None, ge=1, le=365)
+    found_after: str | None = Field(None, max_length=40)
     preview: bool = False
+
+    def filters(self):  # noqa: ANN201
+        return queries.Filters(q=self.q, status=self.status, ats=self.ats, min_score=self.min_score,
+                               company=self.company, role=self.role, location=self.location, season=self.season,
+                               posted_days=self.posted_days, found_after=self.found_after)
+
+
+class EmployerIn(BaseModel):
+    """A company to watch: a link to one of its job postings or its job board, or just its name."""
+    query: str = Field(..., min_length=2, max_length=500)
+
+
+class EmployerToggle(BaseModel):
+    enabled: bool
 
 
 class ExtApplyIn(BaseModel):
@@ -289,11 +309,93 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
     def explorer(q: str | None = Query(None, max_length=200), status: str | None = None,
                  lifecycle_state: str | None = Query(None, alias="lifecycle"), ats: str | None = None,
                  min_score: float | None = None, max_score: float | None = None, sort: str = "score",
-                 desc: bool = True, offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=200)):
+                 desc: bool = True, offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=200),
+                 company: str | None = Query(None, max_length=200), role: str | None = Query(None, max_length=40),
+                 location: str | None = Query(None, max_length=200), season: str | None = Query(None, max_length=40),
+                 posted_days: int | None = Query(None, ge=1, le=365),
+                 found_after: str | None = Query(None, max_length=40)):
         split = lambda v: [x for x in v.split(",") if x] if v else None  # noqa: E731
-        return queries.jobs_page(db, q=q, status=split(status), lifecycle=split(lifecycle_state), ats=split(ats),
-                                 min_score=min_score, max_score=max_score, sort=sort, desc=desc, offset=offset,
-                                 limit=limit)
+        f = queries.Filters(q=q, status=split(status), ats=split(ats), min_score=min_score, company=company, role=role,
+                            location=location, season=season, posted_days=posted_days, found_after=found_after)
+        return queries.jobs_page(db, lifecycle=split(lifecycle_state), max_score=max_score, sort=sort, desc=desc,
+                                 offset=offset, limit=limit, f=f)
+
+    # ------------------------------------------------------------ discovery (independent; no Runway needed)
+    @app.get("/api/discovery")
+    def discovery_status(since: str | None = Query(None, max_length=40)):
+        """Is discovery current? Last successful pass, the pass running now (progress), source health, and how many
+        eligible internships were first found after `since` (the time of your last visit)."""
+        def js(key: str) -> Any:
+            try:
+                return json.loads(db.get_state(key) or "null")
+            except ValueError:
+                return None
+
+        last_ok = db.get_state("discovery_last_success")
+        out: dict[str, Any] = {
+            "interval_minutes": c.settings.discovery.interval_minutes,
+            "last_success": float(last_ok) if last_ok else None,
+            "last_run": js("discovery_last_run"),
+            "progress": js("discovery_progress"),
+            "pending": db.get_state("discover_now") == "1",
+            "mode": c.supervisor.mode,
+            "directory": c.discovery.directory.summary(),
+            "community": {"enabled": c.discovery.community is not None,
+                          "last_read": float(db.get_state("community_last_read") or 0) or None,
+                          "error": db.get_state("community_last_error") or None, "stats": js("community_stats")},
+        }
+        if since:
+            out["new_since"] = len(queries.apply_candidates(db, set(queries.ELIGIBLE), f=queries.Filters(
+                status=queries.ELIGIBLE, found_after=since), cap=100000)[0])
+        return out
+
+    @app.post("/api/discovery/run")
+    def discovery_run():
+        """Refresh internships now: every employer board is read (not only the due ones), then new postings are
+        scored. Runs in the agent; nothing is applied to."""
+        if c.supervisor.mode == "stopped":
+            raise HTTPException(409, "The agent is stopped. Resume it to look for internships.")
+        db.set_state("discover_now", "1")
+        c.supervisor._wake.set()
+        return {"ok": True}
+
+    @app.get("/api/employers")
+    def employer_list(q: str = Query("", max_length=200), problems: bool = False, offset: int = Query(0, ge=0),
+                      limit: int = Query(100, ge=1, le=500)):
+        return c.discovery.directory.page(q=q, problems=problems, offset=offset, limit=limit)
+
+    @app.post("/api/employers")
+    def employer_add(body: EmployerIn):
+        """Watch a company: find its public job board from a link or its name, verify it answers, add it to the
+        directory, and read it now."""
+        from ..sources import employer_lookup
+
+        try:
+            found = employer_lookup.find_board(body.query, c.discovery.wanted)
+        except employer_lookup.NotFound as e:
+            raise HTTPException(404, str(e)) from e
+        added = c.discovery.directory.add(found.board.ats, found.board.token, found.board.name, origin="user")
+        rows = c.discovery.directory.page(q=found.board.token)["items"]
+        emp = next((r for r in rows if r["ats"] == found.board.ats and r["token"].lower() == found.board.token.lower()),
+                   None)
+        stats: dict[str, int] = {"new": 0, "boards": 0, "board_errors": 0, "fetched": 0, "expired": 0}
+        if emp is not None:
+            c.discovery._finish_board(emp, found.result, None, stats,
+                                      timedelta(minutes=c.settings.discovery.interval_minutes))
+            db.set_state("score_now", "1")
+            c.supervisor._wake.set()
+        db.log(f"Employer directory: {'added' if added else 'already watching'} {found.board.name or found.board.token}"
+               f" ({found.board.ats})", "dashboard")
+        return {"added": added, "ats": found.board.ats, "token": found.board.token,
+                "name": found.result.company or found.board.name or found.board.token,
+                "internships": len(found.result.jobs) + len(found.result.unchanged), "new": stats.get("new", 0)}
+
+    @app.post("/api/employers/{emp_id}")
+    def employer_toggle(emp_id: int, body: EmployerToggle):
+        if c.discovery.directory.get(emp_id) is None:
+            raise HTTPException(404, "No such employer")
+        c.discovery.directory.set_enabled(emp_id, body.enabled)
+        return {"ok": True}
 
     @app.get("/api/jobs")
     def jobs(status: str | None = None, company: str | None = None, q: str | None = None,
@@ -409,8 +511,7 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
             ids, rest = queries.apply_candidates(db, allowed, ids=body.ids[:2000])
         else:
             allowed = APPLY_ALL | ({JobStatus.DRY_RUN_OK.value} if live else set())
-            ids, rest = queries.apply_candidates(db, allowed, q=body.q, status=body.status, ats=body.ats,
-                                                 min_score=body.min_score)
+            ids, rest = queries.apply_candidates(db, allowed, f=body.filters())
         already = sum(1 for i in ids if (j := db.get_job(i)) and j.status == JobStatus.QUEUED_AUTO)
         out = {"count": len(ids), "already_queued": already, "excluded": rest, "live": live, "auto_submit": live,
                "mode": c.supervisor.mode, "agent_alive": _alive()}
@@ -724,11 +825,12 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
     warming = threading.Lock()
 
     def companies() -> dict[str, list[dict[str, Any]]]:
+        # Employers of postings you can act on (matches, applications), not the thousands ruled out by the rules:
+        # with discovery reading hundreds of employers, every posting would make this slow and fetch logos nobody sees.
         by: dict[str, list[dict[str, Any]]] = {}
-        for j in db.list_jobs(limit=5000):
-            if j.status != JobStatus.DUPLICATE:
-                by.setdefault(j.company, []).append(
-                    {"apply_url": j.apply_url, "url": j.url, "description": j.description})
+        for j in db.list_jobs(status=[*queries.ELIGIBLE, JobStatus.NEW.value], limit=5000):
+            by.setdefault(j.company, []).append(
+                {"apply_url": j.apply_url, "url": j.url, "description": j.description[:2000]})
         return by
 
     def warm(by: dict[str, list[dict[str, Any]]]) -> None:
@@ -786,7 +888,7 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
         """Same rules as the dashboard's Apply (dry run, live gate, limits, duplicate check): nothing new here."""
         if body.all == (body.ids is not None):
             raise HTTPException(400, "send ids or all, not both")
-        out = apply(ApplyIn(ids=body.ids, q=None, status=None, ats=None, min_score=None, preview=body.preview),
+        out = apply(ApplyIn.model_validate({"ids": body.ids, "preview": body.preview}),
                     source="side panel")
         if not body.preview:
             db.log(f"Apply from the Chrome side panel ({out['count']})", "dashboard", data={"count": out["count"]})

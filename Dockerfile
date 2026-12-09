@@ -25,7 +25,8 @@ RUN useradd --create-home --uid 10001 internpilot && mkdir -p /app/data && chown
 # Inside the container the dashboard listens on all interfaces; publish it to the host's loopback only
 # (docker run -p 127.0.0.1:8765:8765 ...) and add the host name to dashboard_allowed_hosts if you change it.
 ENV INTERNPILOT_DASHBOARD_HOST=0.0.0.0 \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    INTERNPILOT_MODEL_CACHE=/app/data/models
 EXPOSE 8765
 VOLUME ["/app/data"]
 USER internpilot

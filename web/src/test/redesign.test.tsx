@@ -116,24 +116,33 @@ describe("Explore · Apply all", () => {
 
 describe("Explore · Refresh internships", () => {
   it("asks the agent to discover (never to apply) and reports when the new list is in", async () => {
-    const controls: string[] = [];
-    let last = 100;
+    const calls: string[] = [];
+    let finished = 100;
+    let running = false;
+    const status = () => ({
+      interval_minutes: 60, last_success: finished, pending: false, mode: "paused",
+      last_run: { ok: true, finished, seconds: 3, new: 4, changed: 1, expired: 0, boards: 10, board_errors: 0, errors: 0, fetched: 40 },
+      progress: { running, phase: running ? "employer boards" : "done", done: 3, total: 10, new: 1, started: 0 },
+      directory: { employers: 10, failing: 0, disabled: 0, with_internships: 8, never_read: 0, by_ats: {} },
+      community: { enabled: false, last_read: null, error: null, stats: null },
+    });
     mockApi({
       "/api/explorer": () => ({ items: [], total: 0, offset: 0, limit: 200, facets: { ats: {} } }),
-      "/api/apply": () => ({ count: 0, already_queued: 0, excluded: {}, live: false, mode: "paused", agent_alive: true }),
-      "/api/overview": () => ({ agent_alive: true, mode: "paused", activity: controls.length ? "discovering" : "idle", last_discovery: last }),
-      "/api/control": (init) => {
-        controls.push(JSON.parse(String(init!.body)).action);
-        setTimeout(() => { last = 200; }, 50); // the agent finishes discovering and scoring
-        return { mode: "paused" };
+      "/api/apply": (init) => { if (!JSON.parse(String(init!.body)).preview) calls.push("apply"); return { count: 0, already_queued: 0, excluded: {}, live: false, mode: "paused", agent_alive: true }; },
+      "/api/discovery": () => status(),
+      "/api/discovery/run": () => {
+        calls.push("discover");
+        running = true;
+        setTimeout(() => { running = false; finished = Date.now() / 1000 + 5; }, 50); // the agent finishes discovering and scoring
+        return { ok: true };
       },
     });
     wrap(<Explore />);
     const btn = await screen.findByRole("button", { name: /Refresh internships/ });
     await waitFor(() => expect(btn).toBeEnabled());
     await userEvent.click(btn);
-    expect(controls).toEqual(["discover"]);
-    expect(await screen.findByRole("status", {}, { timeout: 5000 })).toHaveTextContent("Internships refreshed");
+    expect(calls).toEqual(["discover"]);
+    expect(await screen.findByRole("status", {}, { timeout: 8000 })).toHaveTextContent("Internships refreshed: 4 new");
     expect(screen.getByRole("button", { name: /Refresh internships/ })).toBeEnabled();
   });
 });

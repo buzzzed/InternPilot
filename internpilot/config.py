@@ -30,7 +30,16 @@ class DiscoveryConfig(BaseModel):
     greenhouse_boards: list[str] = Field(default_factory=list)
     lever_companies: list[str] = Field(default_factory=list)
     ashby_orgs: list[str] = Field(default_factory=list)
+    smartrecruiters_companies: list[str] = Field(default_factory=list)
     import_files: list[str] = Field(default_factory=list)
+    # Independent discovery (employer directory). Boards with open internships are read every interval_minutes,
+    # quiet ones up to 6x less often; a pass reads at most max_boards_per_run due boards, concurrency at a time.
+    directory: bool = True
+    community: bool = True                 # grow the directory from the MIT-licensed community internship list
+    community_interval_minutes: int = 180
+    concurrency: int = 8
+    max_boards_per_run: int = 600
+    discover_while_paused: bool = True     # pausing stops applying, not finding internships
     fixture_url: str | None = None  # simulated portal job feed (demo/tests)
     runway: RunwayConfig = Field(default_factory=RunwayConfig)
     title_must_match: str = r"\b(intern|interns|internship|co-?op)\b"
@@ -67,6 +76,11 @@ class MatchingConfig(BaseModel):
     llm_band_low: int = 55
     llm_band_high: int = 100
     max_llm_adjust: int = 10
+    # Discovery can bring thousands of postings at once. A pass scores them all with the rules first (no model, no
+    # cost); only postings that pass and come within `quick_margin` of the review line get the semantic stage, and at
+    # most `llm_reviews_per_pass` of those (best first) get the AI review.
+    quick_margin: int = 20
+    llm_reviews_per_pass: int = 40
 
 
 class ApplicationConfig(BaseModel):

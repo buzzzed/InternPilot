@@ -47,6 +47,7 @@ def settings_for(data_dir: Path, db: str | None):
     s.application.resume_path = str(data_dir / "resume.pdf")
     s.llm.provider = "none"
     s.matching.embedder = "hashing"
+    s.discovery.directory = s.discovery.community = False  # synthetic data only, no real employers
     return s
 
 

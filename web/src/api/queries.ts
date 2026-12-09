@@ -1,7 +1,8 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, del, post, put } from "./client";
 import type {
-  Analytics, ApplyResult, AppRow, Attention, Batch, ConfigView, EventRow, JobDetail, JobRow, Overview, Page, PipelineData,
+  Analytics, ApplyResult, AppRow, Attention, Batch, ConfigView, Discovery, EventRow, JobDetail, JobRow, Overview, Page,
+  PipelineData,
   Profile,
 } from "./types";
 
@@ -13,6 +14,12 @@ export interface ExplorerParams {
   lifecycle?: string[];
   ats?: string[];
   minScore?: number | null;
+  company?: string;
+  role?: string;
+  location?: string;
+  season?: string;
+  postedDays?: number | null;
+  foundAfter?: string | null;
   sort: string;
   desc: boolean;
   offset: number;
@@ -26,8 +33,22 @@ export function explorerUrl(p: ExplorerParams): string {
   if (p.lifecycle?.length) u.set("lifecycle", p.lifecycle.join(","));
   if (p.ats?.length) u.set("ats", p.ats.join(","));
   if (p.minScore !== null && p.minScore !== undefined) u.set("min_score", String(p.minScore));
+  if (p.company) u.set("company", p.company);
+  if (p.role) u.set("role", p.role);
+  if (p.location) u.set("location", p.location);
+  if (p.season) u.set("season", p.season);
+  if (p.postedDays) u.set("posted_days", String(p.postedDays));
+  if (p.foundAfter) u.set("found_after", p.foundAfter);
   return `/api/explorer?${u}`;
 }
+
+/** Discovery status. Polls every 2 s while a pass runs, otherwise every minute. */
+export const useDiscovery = (since?: string | null) =>
+  useQuery({
+    queryKey: ["discovery", since ?? null],
+    queryFn: () => api<Discovery>(`/api/discovery${since ? `?since=${encodeURIComponent(since)}` : ""}`),
+    refetchInterval: (q) => (q.state.data?.progress?.running || q.state.data?.pending ? 2_000 : 60_000),
+  });
 
 export const useExplorer = (p: ExplorerParams) =>
   useQuery({ queryKey: ["explorer", p], queryFn: () => api<Page<JobRow>>(explorerUrl(p)), placeholderData: keepPreviousData });
@@ -117,6 +138,12 @@ export interface ApplyTarget {
   status?: string[];
   ats?: string[];
   min_score?: number | null;
+  company?: string;
+  role?: string;
+  location?: string;
+  season?: string;
+  posted_days?: number | null;
+  found_after?: string | null;
 }
 
 /** How many jobs an Apply All would queue right now (no side effects). */

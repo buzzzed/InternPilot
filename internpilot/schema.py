@@ -25,8 +25,31 @@ jobs = Table(
     # 0002_lifecycle
     Column("lifecycle", Text), Column("retry_count", Integer, server_default=text("0")),
     Column("next_attempt_at", Text),
+    # 0010_discovery_engine: when the posting's content last changed (not when it was last fetched), when it was
+    # seen closed, how many successful fetches in a row missed it, and facts the source states (never guessed).
+    Column("updated_at", Text), Column("content_hash", Text), Column("closed_at", Text),
+    Column("missing_count", Integer, server_default=text("0")), Column("season", Text), Column("compensation", Text),
+    Column("workplace", Text),
 )
 Index("ix_jobs_status", jobs.c.status)
+Index("ix_jobs_posted", jobs.c.posted_at)                # 0010
+Index("ix_jobs_source", jobs.c.source)                   # 0010
+
+# 0010_discovery_engine: the employer directory. One row per employer job board (ATS + board id); discovery asks
+# each board on its own schedule and records its health, so a failing source shows in Settings, not as stale data.
+employers = Table(
+    "employers", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("name", Text, nullable=False), Column("ats", Text, nullable=False), Column("token", Text, nullable=False),
+    Column("careers_url", Text), Column("origin", Text),        # config | community | user | directory
+    Column("enabled", Integer, server_default=text("1")),
+    Column("created_at", Text), Column("last_attempt_at", Text), Column("last_success_at", Text),
+    Column("next_sync_at", Text), Column("failures", Integer, server_default=text("0")), Column("last_error", Text),
+    Column("postings", Integer), Column("internships", Integer),
+    **_AUTO,
+)
+Index("ux_employers_board", employers.c.ats, employers.c.token, unique=True)
+Index("ix_employers_next", employers.c.next_sync_at)
 Index("ix_jobs_dedupe", jobs.c.dedupe_key)
 Index("ix_jobs_apply", jobs.c.apply_url)
 Index("ix_jobs_lifecycle", jobs.c.lifecycle)          # 0003_dashboard_indexes

@@ -84,6 +84,10 @@ def settings(tmp_path, db_url):
     s.llm.provider = "none"
     s.matching.embedder = "hashing"  # deterministic and model-free; the semantic path has its own test
     s.matching.auto_queue = True  # these tests exercise the autonomous queue; test_auto_queue_off covers the default
+    # Offline: the employer directory and community list read real sites; tests/test_discovery_engine.py covers them
+    # against a fake employer API.
+    s.discovery.directory = False
+    s.discovery.community = False
     return s
 
 

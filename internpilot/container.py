@@ -60,6 +60,11 @@ class Container:
         if self.discovery.sources_browser is not None:  # type: ignore[attr-defined]
             self.discovery.sources = build_sources(self.settings,
                                                    browser_factory=self.discovery.sources_browser)  # type: ignore[attr-defined]
+        if self.discovery.use_directory:
+            import re
+
+            self.discovery.wanted = re.compile(self.settings.discovery.title_must_match, re.I)
+            self.discovery.seed_directory()  # boards added to config.yaml join the directory
 
     def reload_profile(self) -> None:
         """Re-read profile.yaml: rebuild retrieval chunks and the matcher's view of the candidate."""
@@ -115,7 +120,14 @@ def build(settings: Settings, llm=None, sources=None) -> Container:
     # Runway reads via its own short-lived browser so it never shares a thread with applications.
     runway_browser = BrowserManager(settings.storage_state_path, headless=True)
     srcs = sources if sources is not None else build_sources(settings, browser_factory=runway_browser.context)
-    discovery = DiscoveryAgent(settings, db, srcs)
+    if sources is None and settings.discovery.directory:
+        from .sources.community import CommunityList
+
+        discovery = DiscoveryAgent(settings, db, srcs, directory=True,
+                                   community=CommunityList(settings.data_path) if settings.discovery.community else None)
+        discovery.seed_directory()
+    else:
+        discovery = DiscoveryAgent(settings, db, srcs)
     # None when sources were injected (tests): a settings reload then leaves them alone.
     discovery.sources_browser = runway_browser.context if sources is None else None  # type: ignore[attr-defined]
     matching = MatchingAgent(settings, db, profile, llm)

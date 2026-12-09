@@ -123,7 +123,7 @@ class SemanticEmbedder:
         self.name = model_name.split("/")[-1]
         self.db = db
         self.max_chars = max_chars
-        self.cache_dir = cache_dir or os.path.expanduser("~/.cache/internpilot/models")
+        self.cache_dir = cache_dir or os.environ.get("INTERNPILOT_MODEL_CACHE") or os.path.expanduser("~/.cache/internpilot/models")
         self._model: Any = None  # fastembed.TextEmbedding, loaded lazily
         self._lock = threading.Lock()
         self.hits = 0
@@ -143,7 +143,8 @@ class SemanticEmbedder:
                 from fastembed import TextEmbedding
 
                 Path(self.cache_dir).mkdir(parents=True, exist_ok=True)
-                self._model = TextEmbedding(self.model_name, cache_dir=self.cache_dir, threads=2)
+                self._model = TextEmbedding(self.model_name, cache_dir=self.cache_dir,
+                                            threads=max(1, min(2, os.cpu_count() or 1)))
         return self._model
 
     def _key(self, text: str) -> str:

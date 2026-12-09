@@ -300,6 +300,9 @@ class Database:
             flags=json.loads(r["flags"] or "[]"), dedupe_key=r["dedupe_key"], duplicate_of=r["duplicate_of"],
             lifecycle=r["lifecycle"] or "", retry_count=r["retry_count"] or 0,
             next_attempt_at=_dt(r["next_attempt_at"]),
+            updated_at=_dt(r.get("updated_at")), content_hash=r.get("content_hash") or "",
+            closed_at=_dt(r.get("closed_at")), missing_count=r.get("missing_count") or 0,
+            season=r.get("season") or "", compensation=r.get("compensation") or "", workplace=r.get("workplace") or "",
         )
 
     def save_job(self, j: Job, actor: str = "system", reason: str = "") -> None:
@@ -311,6 +314,9 @@ class Database:
             score_breakdown=json.dumps(j.score_breakdown), explanation=j.explanation, flags=json.dumps(j.flags),
             dedupe_key=j.dedupe_key, duplicate_of=j.duplicate_of, retry_count=j.retry_count,
             next_attempt_at=_iso(j.next_attempt_at),
+            updated_at=_iso(j.updated_at or j.discovered_at), content_hash=j.content_hash or None,
+            closed_at=_iso(j.closed_at), missing_count=j.missing_count, season=j.season or None,
+            compensation=j.compensation or None, workplace=j.workplace or None,
         )
         with self._tx() as conn:
             old, old_lc = self._status_of(conn, j.id)

@@ -87,6 +87,15 @@ class Job(BaseModel):
     lifecycle: str = ""                    # spec lifecycle state, maintained by the database layer
     retry_count: int = 0                   # transient failures retried so far
     next_attempt_at: datetime | None = None
+    # Discovery facts (0010). posted_at is the employer's own date; discovered_at is when InternPilot first saw the
+    # posting; updated_at is when its content last changed; last_seen_at is when a source last confirmed it is open.
+    updated_at: datetime | None = None
+    content_hash: str = ""
+    closed_at: datetime | None = None
+    missing_count: int = 0
+    season: str = ""                       # as the posting states it (e.g. "Summer 2027"), else ""
+    compensation: str = ""                 # as the source states it, else "" (never estimated)
+    workplace: str = ""                    # remote | hybrid | onsite when the source says, else ""
 
     def model_post_init(self, __context) -> None:  # noqa: D401
         if not self.dedupe_key:

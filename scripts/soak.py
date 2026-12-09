@@ -188,7 +188,8 @@ def main() -> int:
     cfg = {"data_dir": str(tmp), "profile_path": str(tmp / "profile.yaml"), "db_path": db_url,
            "dashboard_port": dash_port, "llm": {"provider": "none"},
            "matching": {"embedder": "hashing", "auto_apply_threshold": 60},
-           "discovery": {"fixture_url": f"{base}/api/jobs?bench={a.per_cycle}&fresh=1", "interval_minutes": 1},
+           "discovery": {"fixture_url": f"{base}/api/jobs?bench={a.per_cycle}&fresh=1", "interval_minutes": 1,
+                         "directory": False, "community": False},
            "application": {"resume_path": str(tmp / "resume.pdf"), "dry_run": False, "auto_submit": True,
                            "min_seconds_between": 0, "per_host_start_seconds": 0, "workers": a.workers, "per_domain_concurrency": a.workers,
                            "max_per_day": 100_000}}

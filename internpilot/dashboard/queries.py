@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import re
 import time
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -145,19 +146,53 @@ def overview(db, settings, started_at: float | None, heartbeat: float | None) ->
 
 # ------------------------------------------------------------------ explorer
 
+# Role families for the Explore filter: matched on the title (what the employer calls the role).
+ROLES: dict[str, tuple[str, ...]] = {
+    "software": ("software", "swe", "developer", "full stack", "full-stack", "backend", "back-end", "frontend",
+                 "front-end", "mobile", "web", "platform", "infrastructure", "devops", "cloud", "site reliability"),
+    "hardware": ("hardware", "electrical", "circuit", "pcb", "analog", "rf ", "power electronics", "asic", "fpga",
+                 "verification", "validation", "silicon", "chip", "soc", "vlsi", "physical design", "layout"),
+    "embedded": ("embedded", "firmware", "low-level", "kernel", "driver", "bsp", "rtos", "microcontroller"),
+    "ai_ml": ("machine learning", "ml ", " ml", "ai ", " ai", "artificial intelligence", "deep learning",
+              "computer vision", "nlp", "llm", "perception", "data scien", "research scien"),
+    "robotics": ("robot", "autonomy", "autonomous", "controls", "mechatronic", "motion", "drone", "uav"),
+    "architecture": ("architecture", "cpu", "gpu", "performance", "compiler", "risc", "computer engineer"),
+    "quant": ("quant", "trading", "trader", "fintech", "financial engineer", "algorithmic"),
+    "systems": ("systems", "system engineer", "integration", "test engineer", "reliability", "networking", "security"),
+    "data": ("data engineer", "analytics", "data analyst", "database"),
+}
+
 SORTS = {"company": jobs.c.company, "title": jobs.c.title, "location": jobs.c.location, "score": jobs.c.score,
          "posted_at": jobs.c.posted_at, "discovered_at": jobs.c.discovered_at, "status": jobs.c.status,
          "ats": jobs.c.ats, "lifecycle": jobs.c.lifecycle}
 LIST_COLS = [jobs.c.id, jobs.c.company, jobs.c.title, jobs.c.location, jobs.c.remote, jobs.c.score, jobs.c.posted_at,
              jobs.c.discovered_at, jobs.c.status, jobs.c.lifecycle, jobs.c.ats, jobs.c.apply_url, jobs.c.url,
-             jobs.c.explanation, jobs.c.score_breakdown, jobs.c.retry_count, jobs.c.source]
+             jobs.c.explanation, jobs.c.score_breakdown, jobs.c.retry_count, jobs.c.source, jobs.c.season,
+             jobs.c.workplace, jobs.c.compensation, jobs.c.last_seen_at, jobs.c.updated_at, jobs.c.closed_at]
+
+
+@dataclass
+class Filters:
+    """Explore's filters. Every Apply-all uses the same object, so it acts on exactly what the list shows."""
+    q: str | None = None
+    status: list[str] | None = None
+    ats: list[str] | None = None
+    min_score: float | None = None
+    company: str | None = None
+    role: str | None = None
+    location: str | None = None
+    season: str | None = None
+    posted_days: int | None = None
+    found_after: str | None = None   # ISO time: postings InternPilot first found after it ("new since last visit")
 
 
 def jobs_page(db, q: str | None = None, status: list[str] | None = None, lifecycle: list[str] | None = None,  # noqa: ANN001
               ats: list[str] | None = None, min_score: float | None = None, max_score: float | None = None,
-              sort: str = "score", desc: bool = True, offset: int = 0, limit: int = 50) -> dict[str, Any]:
+              sort: str = "score", desc: bool = True, offset: int = 0, limit: int = 50,
+              f: Filters | None = None) -> dict[str, Any]:
     J = jobs.c
-    cond = _job_filters(q, status, ats, min_score)
+    f = f or Filters(q=q, status=status, ats=ats, min_score=min_score)
+    cond = _job_filters(f)
     if lifecycle:
         cond.append(J.lifecycle.in_(lifecycle))
     if max_score is not None:
@@ -183,33 +218,59 @@ def jobs_page(db, q: str | None = None, status: list[str] | None = None, lifecyc
     facets = {
         "status": {r["status"]: r["n"] for r in db._all(select(J.status, func.count().label("n")).group_by(J.status))},
         "ats": {r["ats"] or "unknown": r["n"] for r in db._all(select(J.ats, func.count().label("n")).group_by(J.ats))},
+        "season": {r["season"]: r["n"] for r in db._all(
+            select(J.season, func.count().label("n")).where(J.season.is_not(None), J.season != "",
+                                                             J.status.in_(ELIGIBLE)).group_by(J.season))},
     }
     return {"total": db._one(count_q)["n"], "offset": offset, "limit": limit, "items": items, "facets": facets}
 
 
-def _job_filters(q: str | None = None, status: list[str] | None = None, ats: list[str] | None = None,
-                 min_score: float | None = None) -> list:
+ELIGIBLE = ["queued_review", "queued_auto", "applying", "retry_scheduled", "dry_run_ok", "submitted", "needs_input",
+            "needs_human", "needs_login", "submit_uncertain", "failed"]
+
+
+def _job_filters(f: Filters) -> list:
     J = jobs.c
     cond: list = []
-    if q:
-        pat = f"%{q.lower()}%"
+    if f.q:
+        pat = f"%{f.q.lower()}%"
         cond.append(or_(func.lower(J.company).like(pat), func.lower(J.title).like(pat), func.lower(J.location).like(pat)))
-    if status:
-        cond.append(J.status.in_(status))
-    if ats:
-        cond.append(J.ats.in_(ats))
-    if min_score is not None:
-        cond.append(J.score >= min_score)
+    if f.status:
+        cond.append(J.status.in_(f.status))
+    if f.ats:
+        cond.append(J.ats.in_(f.ats))
+    if f.min_score is not None:
+        cond.append(J.score >= f.min_score)
+    if f.company:
+        cond.append(func.lower(J.company) == f.company.lower())
+    if f.role and f.role in ROLES:
+        t = func.lower(" " + J.title + " ")
+        cond.append(or_(*[t.like(f"%{k}%") for k in ROLES[f.role]]))
+    if f.location:
+        if f.location == "remote":
+            cond.append(or_(J.workplace == "remote", J.remote == 1))
+        else:
+            cond.append(or_(*[func.lower(J.location).like(f"%{x.strip().lower()}%") for x in f.location.split("|")
+                              if x.strip()]))
+    if f.season:
+        cond.append(J.season == f.season)
+    if f.posted_days:
+        # The employer's own posting date. Postings without one are left out rather than shown as new.
+        cond.append(J.posted_at >= (datetime.now(timezone.utc) - timedelta(days=f.posted_days)).isoformat())
+    if f.found_after:
+        cond.append(J.discovered_at > f.found_after)
     return cond
 
 
 def apply_candidates(db, allowed: set[str], ids: list[str] | None = None, q: str | None = None,  # noqa: ANN001
                      status: list[str] | None = None, ats: list[str] | None = None,
-                     min_score: float | None = None, cap: int = 2000) -> tuple[list[str], dict[str, int]]:
+                     min_score: float | None = None, cap: int = 2000,
+                     f: Filters | None = None) -> tuple[list[str], dict[str, int]]:
     """Jobs an Apply action would queue: the given ids, or everything matching the filters, limited to the statuses
     in `allowed`. Returns (ids to queue, counts of the rest by status) so the caller can say what was left out."""
     J = jobs.c
-    cond = [J.id.in_(ids)] if ids is not None else _job_filters(q, status, ats, min_score)
+    f = f or Filters(q=q, status=status, ats=ats, min_score=min_score)
+    cond = [J.id.in_(ids)] if ids is not None else _job_filters(f)
     rows = db._all(select(J.id, J.status).where(and_(*cond)).order_by(J.score.desc().nulls_last(), J.id)
                    if cond else select(J.id, J.status).order_by(J.score.desc().nulls_last(), J.id))
     take = [r["id"] for r in rows if r["status"] in allowed][:cap]

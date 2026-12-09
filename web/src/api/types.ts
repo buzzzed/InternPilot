@@ -56,6 +56,12 @@ export interface JobRow {
   url: string | null;
   retry_count: number | null;
   source: string;
+  season?: string | null;
+  workplace?: string | null;
+  compensation?: string | null;
+  last_seen_at?: string | null;
+  updated_at?: string | null;
+  closed_at?: string | null;
   matched: string[];
   missing: string[];
   rejections: string[];
@@ -67,7 +73,29 @@ export interface Page<T> {
   offset?: number;
   limit?: number;
   items: T[];
-  facets?: { status: Record<string, number>; ats: Record<string, number> };
+  facets?: { status: Record<string, number>; ats: Record<string, number>; season?: Record<string, number> };
+}
+
+/** Is discovery current? From GET /api/discovery. */
+export interface Discovery {
+  interval_minutes: number;
+  last_success: number | null;
+  last_run: { ok: boolean; finished: number; seconds: number; new: number; boards: number; board_errors: number;
+              errors: number; fetched: number; expired: number; changed: number } | null;
+  progress: { running: boolean; phase: string; done: number; total: number; new: number; started: number } | null;
+  pending: boolean;
+  mode: string;
+  directory: { employers: number; failing: number; disabled: number; with_internships: number; never_read: number;
+               by_ats: Record<string, number> };
+  community: { enabled: boolean; last_read: number | null; error: string | null;
+               stats: { listings: number; boards: number; postings: number; unresolved: number } | null };
+  new_since?: number;
+}
+
+export interface Employer {
+  id: number; name: string; ats: string; token: string; origin: string | null; enabled: number;
+  last_success_at: string | null; last_attempt_at: string | null; next_sync_at: string | null; failures: number | null;
+  last_error: string | null; postings: number | null; internships: number | null;
 }
 
 export interface Explain {
@@ -163,6 +191,13 @@ export interface Job {
   retry_count: number;
   next_attempt_at: string | null;
   flags: string[];
+  source: string;
+  season: string;
+  workplace: string;
+  compensation: string;
+  last_seen_at: string | null;
+  updated_at: string | null;
+  closed_at: string | null;
 }
 
 export interface JobDetail {
