@@ -29,7 +29,7 @@ This file lets any session resume the architectural migration accurately. Update
 | Audit, repair, Chrome extension, launchd service | done | `extension` tag (CI run 47481446413, all 4 jobs green) |
 | Outreach | built; written drafts untested live (Anthropic credit ran out), template path tested on real data | `02f705c` (CI run 47684656995, all 4 jobs green) |
 | Recruiter discovery and side panel Outreach | researched and verified on 7 real companies; drafts written live; nothing sent | `950804d`, `8bf69e8`, `e49bf9d` (CI run 47949967160, all 4 jobs green) |
-| Application obstacles | simulated portals; not yet tried on a real portal | RESULT_COMMIT |
+| Application obstacles | simulated portals; not yet tried on a real portal | `6010d16` + test config fix (CI below) |
 | Auto Submit | simulated portals; first real submission confirmed on Greenhouse (guided window) | `ccdb4f3` (CI run 47608602511, all 4 jobs green) |
 
 ## Phase 0 audit (2026-12-04)
@@ -1351,6 +1351,11 @@ Every non-submitted real application was read back (`applications.error`, `evide
   display (known issue; CI runs it under xvfb). The committed tree alone (other sessions' uncommitted work removed):
   Ruff and Mypy clean, extension build and 12 logic tests pass, 23 of the 24 targeted tests pass (the 24th is
   the fixture fix above).
+- CI run 47715392601 (commit 6010d16): lint, postgres and docker green; the test job hit its 20-minute timeout.
+  The CLI and resilience tests (and `scripts/soak.py`) write their own agent config, which lacked the new
+  `per_host_start_seconds: 0`, so every simulated application (all on one local host) waited 20 s. Later runs passed
+  only after the timeout was raised to 35 minutes, at about 24 minutes. Fixed in those configs; locally
+  `tests/test_cli.py` and `tests/test_resilience.py`: 27 passed, 1 skipped (6 min 52 s).
 - **Not yet verified on a real portal.** The four misclassified Ashby jobs and the three paused ones can be
   requeued or verified from the side panel to test it for real.
 

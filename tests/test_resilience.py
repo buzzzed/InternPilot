@@ -68,7 +68,7 @@ def counts(db: Database) -> Counter:
 
 def write_cfg(settings, tmp_path, base: str, n: int, **app) -> str:
     application = {"resume_path": settings.application.resume_path, "dry_run": False, "auto_submit": True,
-                   "min_seconds_between": 0, "workers": 2, "per_domain_concurrency": 2, "page_timeout_ms": 15000,
+                   "min_seconds_between": 0, "per_host_start_seconds": 0, "workers": 2, "per_domain_concurrency": 2, "page_timeout_ms": 15000,
                    "max_per_day": 500}
     application.update(app)
     data = {"data_dir": settings.data_dir, "profile_path": settings.profile_path, "db_path": settings.db_path,

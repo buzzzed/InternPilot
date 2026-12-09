@@ -190,7 +190,7 @@ def main() -> int:
            "matching": {"embedder": "hashing", "auto_apply_threshold": 60},
            "discovery": {"fixture_url": f"{base}/api/jobs?bench={a.per_cycle}&fresh=1", "interval_minutes": 1},
            "application": {"resume_path": str(tmp / "resume.pdf"), "dry_run": False, "auto_submit": True,
-                           "min_seconds_between": 0, "workers": a.workers, "per_domain_concurrency": a.workers,
+                           "min_seconds_between": 0, "per_host_start_seconds": 0, "workers": a.workers, "per_domain_concurrency": a.workers,
                            "max_per_day": 100_000}}
     (tmp / "config.yaml").write_text(yaml.safe_dump(cfg))
     log = open(tmp / "agent.out", "wb")  # noqa: SIM115
