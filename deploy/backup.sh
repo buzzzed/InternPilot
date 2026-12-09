@@ -29,7 +29,7 @@ tar -C "$TMP" -cf - . | gpg --batch --yes --quiet --pinentry-mode loopback --pas
 chmod 600 "$OUT"
 
 prune() {  # keep the newest $2 backups with label $1
-  ls -1t "$ROOT/backups/"*-"$1".tar.gpg 2>/dev/null | tail -n +"$(( $2 + 1 ))" | xargs -r rm -f
+  { ls -1t "$ROOT/backups/"*-"$1".tar.gpg 2>/dev/null || true; } | tail -n +"$(( $2 + 1 ))" | xargs -r rm -f
 }
 prune nightly 14
 prune pre-deploy 6

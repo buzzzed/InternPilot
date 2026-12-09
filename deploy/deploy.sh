@@ -90,7 +90,7 @@ case "$cmd" in
     tar -C "$ROOT/src/$sha" -xzf -
     say "building internpilot:$sha"
     docker build -q -t "internpilot:$sha" "$ROOT/src/$sha" >/dev/null
-    ls -1dt "$ROOT"/src/*/ | tail -n +3 | xargs -r rm -rf
+    { ls -1dt "$ROOT"/src/*/ 2>/dev/null || true; } | tail -n +3 | xargs -r rm -rf
     say "built internpilot:$sha" ;;
   load)
     sha=${2:?SHA}; valid_sha "$sha"
