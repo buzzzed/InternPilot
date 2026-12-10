@@ -123,7 +123,7 @@ export default function Verify() {
       </div>
 
       <div tabIndex={0} onKeyDown={onKeyDown} onPaste={onPaste} aria-label="Application browser"
-        className="relative min-h-[320px] flex-1 overflow-hidden rounded-[14px] bg-white/[0.03] outline-none ring-white/20 focus:ring-1">
+        className="relative min-h-[320px] flex-1 overflow-hidden surface outline-none ring-white/20 focus:ring-1">
         {src && state !== "ended" ? (
           <img src={src} alt="The application page" draggable={false}
             onPointerUp={onPointerUp} onWheel={onWheel} onTouchStart={onTouchStart} onTouchMove={onTouchMove}
@@ -159,7 +159,7 @@ export default function Verify() {
         <input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); sendText(); } }}
           disabled={!live} placeholder="Type into the selected field (codes, names)…" aria-label="Type into the page"
           autoCapitalize="off" autoCorrect="off" spellCheck={false}
-          className="h-9 min-w-0 flex-1 rounded-[10px] border border-transparent bg-white/[0.06] px-3 text-[13.5px] text-ink outline-none placeholder:text-ink-3 focus:border-white/25" />
+          className="h-9 min-w-0 flex-1 rounded-[10px] border border-transparent bg-white/[0.06] px-3 text-[13.5px] text-ink outline-none placeholder:text-ink-3 focus:border-champagne/50" />
         <Button size="sm" variant="primary" disabled={!live || !text} onClick={sendText}>Type</Button>
         {(["Tab", "Enter", "Backspace"] as const).map((k) => (
           <Button key={k} size="sm" variant="ghost" disabled={!live} onClick={() => send({ type: "key", key: k })}>{k === "Backspace" ? "⌫" : k}</Button>

@@ -1,4 +1,4 @@
-/* Same look as the dashboard (web/src/index.css): true black, pure white type, Inter, white primary buttons. */
+/* The dashboard's earlier look (before the warm redesign in web/src/index.css): true black, pure white type, Inter, white primary buttons. */
 @font-face {
   font-family: "Inter Variable"; font-style: normal; font-display: swap; font-weight: 100 900;
   src: url("fonts/inter.woff2") format("woff2-variations");

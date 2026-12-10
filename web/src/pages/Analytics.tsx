@@ -52,10 +52,10 @@ export default function Analytics() {
                 <CartesianGrid vertical={false} />
                 <XAxis dataKey="bin" {...axis} interval={1} />
                 <YAxis allowDecimals={false} {...axis} axisLine={false} />
-                <Tooltip cursor={{ fill: "#ffffff08" }} content={<ChartTooltip />} labelFormatter={(l) => `Score ${l}–${Number(l) + 4}`} />
+                <Tooltip cursor={{ fill: "#fff7ec0a" }} content={<ChartTooltip />} labelFormatter={(l) => `Score ${l}–${Number(l) + 4}`} />
                 <Legend iconType="square" iconSize={8} formatter={legendFormatter} />
-                <Bar dataKey="eligible" name="Eligible" stackId="s" fill={SERIES[0]} stroke="#0d0d0d" strokeWidth={1} />
-                <Bar dataKey="ineligible" name="Filtered out" stackId="s" fill={SERIES[6]} stroke="#0d0d0d" strokeWidth={1} radius={[3, 3, 0, 0]} />
+                <Bar dataKey="eligible" name="Eligible" stackId="s" fill={SERIES[0]} stroke="#181512" strokeWidth={1} />
+                <Bar dataKey="ineligible" name="Filtered out" stackId="s" fill={SERIES[6]} stroke="#181512" strokeWidth={1} radius={[3, 3, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           ) : <Empty>No scored jobs yet</Empty>}
@@ -83,7 +83,7 @@ export default function Analytics() {
                 <CartesianGrid vertical={false} />
                 <XAxis dataKey="day" {...axis} />
                 <YAxis {...axis} axisLine={false} tickFormatter={(v: number) => `$${v.toFixed(2)}`} />
-                <Tooltip cursor={{ fill: "#ffffff08" }} content={<ChartTooltip format={(v) => usd(v)} />} />
+                <Tooltip cursor={{ fill: "#fff7ec0a" }} content={<ChartTooltip format={(v) => usd(v)} />} />
                 <Bar dataKey="usd" name="Spend" fill={SERIES[0]} radius={[3, 3, 0, 0]} maxBarSize={22} />
               </BarChart>
             </ResponsiveContainer>
@@ -96,10 +96,10 @@ export default function Analytics() {
                 <CartesianGrid vertical={false} />
                 <XAxis dataKey="day" {...axis} />
                 <YAxis {...axis} axisLine={false} tickFormatter={(v: number) => (v >= 1000 ? `${Math.round(v / 1000)}k` : String(v))} />
-                <Tooltip cursor={{ fill: "#ffffff08" }} content={<ChartTooltip format={(v) => num(v)} />} />
+                <Tooltip cursor={{ fill: "#fff7ec0a" }} content={<ChartTooltip format={(v) => num(v)} />} />
                 <Legend iconType="square" iconSize={8} formatter={legendFormatter} />
-                <Bar dataKey="input" name="Input" stackId="t" fill={SERIES[0]} stroke="#0d0d0d" strokeWidth={1} />
-                <Bar dataKey="output" name="Output" stackId="t" fill={SERIES[1]} stroke="#0d0d0d" strokeWidth={1} radius={[3, 3, 0, 0]} />
+                <Bar dataKey="input" name="Input" stackId="t" fill={SERIES[0]} stroke="#181512" strokeWidth={1} />
+                <Bar dataKey="output" name="Output" stackId="t" fill={SERIES[1]} stroke="#181512" strokeWidth={1} radius={[3, 3, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           ) : <Empty>No API calls recorded</Empty>}

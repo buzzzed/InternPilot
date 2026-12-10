@@ -26,8 +26,8 @@ function Section({ title, count, children }: { title: string; count: number; chi
   if (!count) return null;
   return (
     <section className="mb-8 animate-rise">
-      <h2 className="label mb-2 flex items-center gap-2">{title}<span className="num">{count}</span></h2>
-      <div className="divide-y divide-white/[0.06] overflow-hidden rounded-[14px] bg-white/[0.03]">{children}</div>
+      <h2 className="mb-3 flex items-baseline gap-2 px-1 font-display text-[22px] leading-none text-ink">{title}<span className="num font-sans text-[12px] text-ink-3">{count}</span></h2>
+      <div className="divide-y divide-white/[0.06] overflow-hidden surface">{children}</div>
     </section>
   );
 }
@@ -39,7 +39,7 @@ function Who({ company, title, icon }: { company: string; title: string; icon: R
     <div className="flex min-w-0 items-center gap-3">
       <span className="relative shrink-0">
         <CompanyLogo company={company} size={40} />
-        <span className="absolute -bottom-1 -right-1 flex size-[18px] items-center justify-center rounded-full bg-[#1a1a1a] text-ink-2 shadow-[0_0_0_2px_var(--color-canvas)] [&_svg]:size-[11px]">{icon}</span>
+        <span className="absolute -bottom-1 -right-1 flex size-[18px] items-center justify-center rounded-full bg-raised text-ink-2 shadow-[0_0_0_2px_var(--color-canvas)] [&_svg]:size-[11px]">{icon}</span>
       </span>
       <div className="min-w-0">
         <div className="truncate text-[13.5px] font-medium tracking-[-0.01em] text-ink">{title}</div>
@@ -54,9 +54,9 @@ function Item({ id, icon, company, title, help, children, error }: {
 }) {
   return (
     <div data-job={id} className="px-4 py-4 transition-colors duration-500">
-      <div className="flex items-center justify-between gap-4">
-        <Who company={company} title={title} icon={icon} />
-        <div className="flex shrink-0 items-center gap-1.5">{children}</div>
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5">
+        <div className="min-w-0 basis-full sm:basis-auto sm:flex-1"><Who company={company} title={title} icon={icon} /></div>
+        <div className="flex shrink-0 items-center gap-1.5 pl-[52px] sm:pl-0">{children}</div>
       </div>
       <div className="min-w-0 pl-[52px]">
         <div className="mt-2 text-[13px] leading-relaxed text-ink-2">{help}</div>
@@ -78,7 +78,7 @@ function JobItem({ j, kind }: { j: AttentionJob; kind: "authentication" | "verif
   const err = j.last_application?.error;
   const shots = j.last_application?.screenshot_urls ?? [];
   const browser = (
-    <Button variant={opened ? "default" : "primary"} disabled={act.isPending} onClick={() => go("human")}>
+    <Button variant={opened ? "default" : "accent"} disabled={act.isPending} onClick={() => go("human")}>
       <Icon.Window size={13} /> {opened ? "Opening…" : "Open browser"}
     </Button>
   );
@@ -97,12 +97,12 @@ function JobItem({ j, kind }: { j: AttentionJob; kind: "authentication" | "verif
         {shots.length > 0 && <span className="mt-1 flex gap-3 text-[12px]">{shots.map((u, i) => <a key={u} href={u} target="_blank" rel="noreferrer" className="text-ink-3 underline-offset-2 hover:text-ink hover:underline">Screenshot {i + 1}</a>)}</span>}</>}>
       {kind === "uncertain" ? (
         <>
-          <Button variant="primary" disabled={act.isPending} onClick={() => go("mark_submitted")}>It was submitted</Button>
+          <Button variant="accent" disabled={act.isPending} onClick={() => go("mark_submitted")}>It was submitted</Button>
           <Button disabled={act.isPending} onClick={() => go("not_submitted")}>It wasn't</Button>
         </>
       ) : kind === "failed" ? (
         <>
-          <Button variant="primary" disabled={act.isPending} onClick={() => go("retry")}><Icon.Retry size={13} /> Retry</Button>
+          <Button variant="accent" disabled={act.isPending} onClick={() => go("retry")}><Icon.Retry size={13} /> Retry</Button>
           <Button disabled={act.isPending} onClick={() => go("human")}><Icon.Window size={13} /> Browser</Button>
           <Button variant="ghost" disabled={act.isPending} onClick={() => go("skip")}>Skip</Button>
         </>
@@ -121,7 +121,7 @@ function QuestionField({ q }: { q: Q }) {
   const answer = useAnswer();
   const r = REASON[q.reason] ?? REASON.unknown!;
   const submit = () => v.trim() && answer.mutate({ id: q.id, answer: v.trim() });
-  const field = "h-8 min-w-0 flex-1 rounded-[8px] border border-transparent bg-white/[0.06] px-2.5 text-[13px] text-ink outline-none transition-colors placeholder:text-ink-3 hover:bg-white/[0.08] focus:border-white/25";
+  const field = "h-8 min-w-0 flex-1 rounded-[8px] border border-transparent bg-white/[0.06] px-2.5 text-[13px] text-ink outline-none transition-colors placeholder:text-ink-3 hover:bg-white/[0.08] focus:border-champagne/50";
   return (
     <div className="py-3 first:pt-2 last:pb-0">
       <div className="flex items-start justify-between gap-3">
@@ -140,7 +140,7 @@ function QuestionField({ q }: { q: Q }) {
           <input id={`q${q.id}`} aria-label={q.question} value={v} onChange={(e) => setV(e.target.value)} onKeyDown={(e) => e.key === "Enter" && submit()}
             placeholder="Your answer" className={field} />
         )}
-        <Button variant="primary" disabled={!v.trim() || answer.isPending} onClick={submit}>Save</Button>
+        <Button variant="accent" disabled={!v.trim() || answer.isPending} onClick={submit}>Save</Button>
       </div>
       {answer.error && <div className="mt-1.5"><ErrorState error={answer.error} /></div>}
     </div>

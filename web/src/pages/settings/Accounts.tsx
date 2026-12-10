@@ -45,9 +45,9 @@ export default function AccountsPage() {
   const sourceLabel = { environment: "server environment", keychain: "secure storage", none: "not set" }[a.ai.source] ?? a.ai.source;
   return (
     <div className="max-w-3xl">
-      <h1 className="text-[28px] font-medium leading-[1.1] tracking-[-0.04em]">Accounts</h1>
+      <h1 className="font-display text-[40px] leading-none">Accounts</h1>
       <p className="mb-8 mt-2 text-[14px] text-ink-2">Every connection InternPilot uses, and whether it's working.</p>
-      <div className="divide-y divide-white/[0.06] rounded-[14px] bg-white/[0.03]">
+      <div className="divide-y divide-white/[0.06] surface">
         <Row name="InternPilot sign-in" tone="good" status={a.sign_in.cloud ? "Signed in" : "This computer only"}
           action={a.sign_in.cloud ? (
             <>

@@ -7,7 +7,7 @@ import { AutoSubmitSwitch } from "../components/AutoSubmit";
 import type { ApplyResult, Discovery, JobRow } from "../api/types";
 import * as Icon from "../components/icons";
 import { CompanyLogo, useCompanyName } from "../components/CompanyLogo";
-import { Dot, EmptyState, PageHeader, Popover, Score, Status } from "../components/kit";
+import { Dot, EmptyState, PageHeader, Popover, Score, Status, SuccessCheck } from "../components/kit";
 import { ScoreBreakdown } from "../components/JobDrawer";
 import { Button, cx, Drawer, ErrorState, Loading } from "../components/ui";
 import { ago, date } from "../lib/format";
@@ -75,14 +75,14 @@ function Toolbar({ f, set, platforms, seasons }: {
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
   }, []);
-  const sel = "h-8 shrink-0 rounded-[8px] border border-transparent bg-white/[0.06] px-2.5 text-[13px] text-ink-2 outline-none transition-colors hover:bg-white/[0.08] hover:text-ink focus:border-white/25";
+  const sel = "h-8 shrink-0 rounded-full border border-transparent bg-white/[0.05] pl-3.5 text-[13px] text-ink-2 shadow-[inset_0_0_0_1px_rgb(255_236_214/0.06)] outline-none transition-colors hover:bg-white/[0.08] hover:text-ink focus:border-champagne/50";
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-2">
       <div className="flex min-w-0 items-center gap-2 overflow-x-auto pb-0.5">
         <label className="relative flex h-8 w-full max-w-80 shrink-0 items-center sm:w-80">
-          <Icon.Search size={14} className="pointer-events-none absolute left-2.5 text-ink-3" />
+          <Icon.Search size={14} className="pointer-events-none absolute left-3.5 text-ink-3" />
           <input ref={ref} aria-label="Search" placeholder="Search company, role, location" value={f.text} onChange={(e) => set({ text: e.target.value })}
-            className="h-full w-full rounded-[8px] border border-transparent bg-white/[0.06] pl-8 pr-7 text-[13px] text-ink outline-none transition-colors placeholder:text-ink-3 hover:bg-white/[0.08] focus:border-white/25 focus:bg-white/[0.08]" />
+            className="h-full w-full rounded-full border border-transparent bg-white/[0.05] pl-9 pr-7 text-[13px] text-ink shadow-[inset_0_0_0_1px_rgb(255_236_214/0.07)] outline-none transition-[background-color,border-color,box-shadow] duration-200 placeholder:text-ink-3 hover:bg-white/[0.08] focus:border-champagne/50 focus:bg-white/[0.08] focus:shadow-[0_0_0_4px_rgb(233_200_150/0.08)]" />
           {f.text
             ? <button aria-label="Clear search" onClick={() => set({ text: "" })} className="absolute right-2 text-ink-3 hover:text-ink"><Icon.X size={12} /></button>
             : <kbd className="pointer-events-none absolute right-2.5 font-mono text-[10.5px] text-ink-3">/</kbd>}
@@ -91,10 +91,10 @@ function Toolbar({ f, set, platforms, seasons }: {
           <option value="score">Best match</option>
           <option value="posted_at">Newest</option>
         </select>
-        <div role="group" aria-label="Posted within" className="flex h-8 shrink-0 items-center rounded-[8px] bg-white/[0.06] p-0.5">
+        <div role="group" aria-label="Posted within" className="flex h-8 shrink-0 items-center rounded-full bg-white/[0.05] p-0.5 shadow-[inset_0_0_0_1px_rgb(255_236_214/0.06)]">
           {POSTED.map(([d, label]) => (
             <button key={label} onClick={() => set({ postedDays: d })} aria-pressed={f.postedDays === d}
-              className={cx("h-7 rounded-[6px] px-2.5 text-[12.5px] transition-colors", f.postedDays === d ? "bg-white/[0.12] text-ink" : "text-ink-3 hover:text-ink")}>
+              className={cx("h-7 rounded-full px-3 text-[12.5px] transition-[background-color,color] duration-200", f.postedDays === d ? "bg-white/[0.12] text-ink shadow-[inset_0_1px_0_rgb(255_247_236/0.1)]" : "text-ink-3 hover:text-ink")}>
               {label}
             </button>
           ))}
@@ -147,7 +147,7 @@ function Header({ sort, onSort, allChecked, someChecked, onAll }: {
   );
   const h = (key: string, label: string, className?: string) => <div role="columnheader" className={cx("min-w-0", className)}>{b(key, label)}</div>;
   return (
-    <div role="row" className={cx("sticky top-0 z-10 grid h-9 items-center border-b border-line bg-canvas px-4 md:px-8", GRID)} style={{ "--cols": COLS } as CSSProperties}>
+    <div role="row" className={cx("sticky top-0 z-10 grid h-9 items-center border-b border-line px-4 md:px-8", GRID)} style={{ "--cols": COLS } as CSSProperties}>
       <div role="columnheader" className="flex items-center">
         <input type="checkbox" aria-label="Select all on this page" checked={allChecked}
           ref={(el) => { if (el) el.indeterminate = someChecked && !allChecked; }} onChange={onAll} />
@@ -169,19 +169,20 @@ function Row({ r, checked, onCheck, onOpen, onApply, pending }: {
   const name = useCompanyName(r.company);
   return (
     <div role="row" onClick={onOpen}
-      className={cx("group grid h-full cursor-default items-center border-b border-line px-4 text-[14px] transition-colors duration-150 md:px-8", GRID,
-        checked ? "bg-white/[0.06]" : "hover:bg-white/[0.04]")}
+      className={cx("group relative grid h-full cursor-default items-center border-b border-line px-4 text-[14px] transition-[background-color,box-shadow] duration-200 md:px-8", GRID,
+        checked ? "bg-[linear-gradient(90deg,rgb(233_200_150/0.1),rgb(233_200_150/0.03)_60%,transparent)] shadow-[inset_2px_0_0_var(--color-accent)]"
+          : "hover:bg-[linear-gradient(90deg,rgb(255_236_214/0.05),rgb(255_236_214/0.02)_70%,transparent)]")}
       style={{ "--cols": COLS } as CSSProperties}>
       <div role="cell" className="flex items-center" onClick={(e) => e.stopPropagation()}>
         <input type="checkbox" aria-label={`Select ${name} ${r.title}`} checked={checked} onChange={onCheck} />
       </div>
       <div role="cell" className="flex min-w-0 items-center gap-3 pr-2 md:pr-4">
-        <CompanyLogo company={r.company} size={40} />
+        <CompanyLogo company={r.company} size={40} className="transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.04]" />
         <div className="min-w-0">
           <div className="truncate font-medium tracking-[-0.01em] text-ink" title={r.title}>{r.title}</div>
           <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[13px] text-ink-2">
             <span className="truncate">{name}</span>
-            {r.priority && <span className="shrink-0 rounded-full bg-white/[0.1] px-1.5 text-[10.5px] font-medium leading-[17px] text-ink">Top match</span>}
+            {r.priority && <span className="shrink-0 rounded-full bg-champagne/10 px-2 text-[10.5px] font-medium leading-[17px] text-accent-ink shadow-[inset_0_0_0_1px_rgb(233_200_150/0.22)]">Top match</span>}
           </div>
         </div>
       </div>
@@ -195,7 +196,7 @@ function Row({ r, checked, onCheck, onOpen, onApply, pending }: {
       <div role="cell" className="hidden justify-end md:flex" onClick={(e) => e.stopPropagation()}>
         {canApply && (
           <button onClick={onApply} disabled={pending}
-            className="h-7 rounded-[8px] bg-white/[0.08] px-3 text-[12px] font-medium text-ink opacity-0 transition-[opacity,background-color] duration-150 hover:bg-white/[0.14] focus:opacity-100 group-hover:opacity-100 disabled:opacity-40">
+            className="btn-copper h-7 translate-x-1 rounded-full px-3.5 text-[12px] font-medium opacity-0 transition-[opacity,transform] duration-200 focus:translate-x-0 focus:opacity-100 group-hover:translate-x-0 group-hover:opacity-100 disabled:opacity-40">
             Apply
           </button>
         )}
@@ -238,11 +239,11 @@ function JobSheet({ id, onClose, onApply, applying, onCompany }: {
             <div className="flex items-start gap-3.5">
               <CompanyLogo company={j.company} size={48} />
               <div className="min-w-0">
-                <h2 className="text-[18px] font-medium leading-snug tracking-[-0.025em]">{j.title}</h2>
+                <h2 className="font-display text-[26px] leading-[1.1]">{j.title}</h2>
                 <SheetCompany company={j.company} />
               </div>
             </div>
-            <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 rounded-[10px] bg-white/[0.03] p-3 sm:grid-cols-3">
+            <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 rounded-[14px] bg-white/[0.035] p-3.5 shadow-[inset_0_0_0_1px_rgb(255_236_214/0.05)] sm:grid-cols-3">
               <Fact k="Location" v={j.location} />
               <Fact k="Workplace" v={j.workplace ? j.workplace[0]!.toUpperCase() + j.workplace.slice(1) : null} />
               <Fact k="Season" v={j.season} />
@@ -262,7 +263,7 @@ function JobSheet({ id, onClose, onApply, applying, onCompany }: {
             <div className="mt-3 flex gap-2">
               {APPLYABLE.has(j.status) && <Button variant="primary" disabled={applying} onClick={() => onApply(j.id)}>Apply</Button>}
               <a href={j.apply_url || j.url} target="_blank" rel="noreferrer"
-                className="inline-flex h-8 items-center gap-1 rounded-[8px] bg-white/[0.08] px-3 text-[13px] font-medium text-ink transition-colors hover:bg-white/[0.13]">
+                className="inline-flex h-[34px] items-center gap-1 rounded-full bg-white/[0.08] px-4 text-[13.5px] font-medium text-ink transition-colors hover:bg-white/[0.13]">
                 Open posting <Icon.ArrowUpRight size={12} />
               </a>
             </div>
@@ -431,20 +432,21 @@ export default function Explore() {
           {selected.size > 0 && (
             <>
               <button className="px-1 text-[12.5px] text-ink-3 transition-colors hover:text-ink" onClick={() => setSelected(new Set())}>Clear</button>
-              <Button disabled={apply.isPending} onClick={() => run({ ids: [...selected] }, () => setSelected(new Set()))}>
-                Apply selected <span className="num text-ink-3">{selected.size}</span>
-              </Button>
+              <button disabled={apply.isPending} onClick={() => run({ ids: [...selected] }, () => setSelected(new Set()))}
+                className="btn-copper inline-flex h-[34px] animate-pop items-center gap-1.5 rounded-full px-4 text-[13.5px] font-medium disabled:opacity-40">
+                Apply selected <span key={selected.size} className="num animate-pop rounded-full bg-white/[0.12] px-1.5 text-[11.5px] leading-[18px]">{selected.size}</span>
+              </button>
             </>
           )}
           <Popover label="Apply all" trigger={() => (
-            <span className={cx("inline-flex h-8 items-center gap-1.5 rounded-[8px] bg-ink px-3 text-[13px] font-medium text-canvas transition-colors duration-150 hover:bg-white",
+            <span className={cx("btn-primary inline-flex h-[34px] items-center gap-1.5 rounded-full px-4 text-[13.5px] font-medium",
               (!allCount || apply.isPending) && "pointer-events-none opacity-40")} data-testid="apply-all">
               Apply all <span className="num opacity-60">{preview.isLoading ? "…" : allCount}</span>
             </span>
           )}>
             {(close) => (
               <div className="w-80 p-3">
-                <div className="text-[14px] font-medium tracking-[-0.01em]">{preview.data?.live ? "Apply to and submit" : "Queue"} {allCount} internship{allCount === 1 ? "" : "s"}?</div>
+                <div role="heading" aria-level={2} className="font-display text-[22px] leading-tight">{preview.data?.live ? "Apply to and submit" : "Queue"} <span className="num text-gradient">{allCount}</span> internship{allCount === 1 ? "" : "s"}?</div>
                 <p className="mt-1.5 text-[12.5px] leading-relaxed text-ink-2">
                   Every eligible internship you haven't applied to that matches the current filters.
                   {preview.data?.live
@@ -452,7 +454,7 @@ export default function Explore() {
                     : " Dry run is on, so forms are filled and saved but nothing is submitted."}
                 </p>
                 {(preview.data?.profile_missing?.length ?? 0) > 0 && (
-                  <div className="mt-2 rounded-[8px] bg-warn/10 px-2.5 py-2 text-[12px] leading-relaxed">
+                  <div className="mt-2 rounded-[12px] bg-warn/10 px-3 py-2 text-[12px] leading-relaxed">
                     <span className="text-warn-ink">Your profile is missing {preview.data!.profile_missing!.map((m) => m.label.toLowerCase()).slice(0, 3).join(", ")}
                       {preview.data!.profile_missing!.length > 3 ? ` and ${preview.data!.profile_missing!.length - 3} more` : ""}.</span>{" "}
                     <a href="/profile" className="text-ink underline-offset-2 hover:underline">Fill it in once</a>
@@ -474,7 +476,7 @@ export default function Explore() {
             {lastVisit && ((disc.data?.new_since ?? 0) > 0 || onlyNew) && (
               <button onClick={() => setOnlyNew((v) => !v)} aria-pressed={onlyNew}
                 className={cx("inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-[12.5px] transition-colors",
-                  onlyNew ? "bg-ink text-canvas" : "bg-white/[0.08] text-ink hover:bg-white/[0.12]")}>
+                  onlyNew ? "bg-ink text-canvas" : "bg-good/10 text-ink shadow-[inset_0_0_0_1px_rgb(77_185_141/0.25)] hover:bg-good/15")}>
                 <Dot tone="good" />{(disc.data?.new_since ?? 0).toLocaleString()} new since your last visit
                 {onlyNew && <Icon.X size={11} />}
               </button>
@@ -489,8 +491,8 @@ export default function Explore() {
       </div>
 
       {notice && (
-        <div role="status" className="mx-8 mb-3 flex h-9 shrink-0 animate-rise items-center gap-2 rounded-[8px] bg-white/[0.05] px-3 text-[12.5px] text-ink">
-          <Icon.Check size={13} className="text-good-ink" /> {notice}
+        <div role="status" className="glass mx-4 mb-3 flex min-h-10 shrink-0 animate-rise items-center gap-2.5 rounded-full py-1.5 pl-2 pr-4 text-[13px] text-ink md:mx-8">
+          <SuccessCheck key={notice} /> {notice}
           <button aria-label="Dismiss" className="ml-auto text-ink-3 hover:text-ink" onClick={() => setNotice(null)}><Icon.X size={12} /></button>
         </div>
       )}
@@ -522,7 +524,7 @@ export default function Explore() {
         )}
       </div>
 
-      <div className="flex h-10 shrink-0 items-center justify-between border-t border-line px-4 text-[12px] text-ink-3 md:px-8">
+      <div className="flex h-10 shrink-0 items-center justify-between border-t border-line bg-canvas/40 px-4 text-[12px] text-ink-3 backdrop-blur-md md:px-8">
         <span className="num">{total ? `${(offset + 1).toLocaleString()}–${end.toLocaleString()} of ${total.toLocaleString()} internships` : "0 internships"}{selected.size ? ` · ${selected.size} selected` : ""}</span>
         {total > LIMIT && (
           <span className="flex gap-1">
@@ -546,7 +548,7 @@ function AddByLink({ onDone }: { onDone: (s: string) => void }) {
   const [err, setErr] = useState<string | null>(null);
   return (
     <Popover label="Add by link" trigger={() => (
-      <span className="inline-flex h-8 items-center gap-1.5 rounded-[8px] px-3 text-[13px] text-ink-2 transition-colors hover:bg-white/[0.08] hover:text-ink">
+      <span className="inline-flex h-[34px] items-center gap-1.5 rounded-full px-3.5 text-[13.5px] text-ink-2 transition-colors hover:bg-white/[0.08] hover:text-ink">
         <Icon.Plus size={13} /> Add
       </span>
     )}>
@@ -561,10 +563,10 @@ function AddByLink({ onDone }: { onDone: (s: string) => void }) {
             void qc.invalidateQueries();
           } catch (x) { setErr(x instanceof Error ? x.message : String(x)); } finally { setBusy(false); }
         }}>
-          <div className="text-[14px] font-medium tracking-[-0.01em]">Add an internship by link</div>
+          <div className="font-display text-[22px] leading-tight">Add an internship by link</div>
           <p className="mt-1 text-[12.5px] leading-relaxed text-ink-2">Paste the employer's application link (Greenhouse, Lever or Ashby). It's scored like any other posting.</p>
           <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://job-boards.greenhouse.io/…" aria-label="Posting link" autoFocus
-            className="mt-3 h-9 w-full rounded-[10px] border border-transparent bg-white/[0.06] px-3 text-[13px] text-ink outline-none placeholder:text-ink-3 focus:border-white/25" />
+            className="mt-3 h-9 w-full rounded-[12px] border border-transparent bg-white/[0.06] px-3 text-[13px] text-ink outline-none placeholder:text-ink-3 focus:border-champagne/50" />
           {err && <div className="mt-2 text-[12px] text-bad-ink">{err}</div>}
           <div className="mt-3 flex justify-end gap-1.5">
             <Button variant="ghost" onClick={close}>Cancel</Button>

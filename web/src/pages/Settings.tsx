@@ -28,13 +28,13 @@ function Row({ label, help, children }: { label: string; help?: ReactNode; child
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="mb-6">
-      <h2 className="mb-2.5 px-1 text-[15px] font-medium tracking-[-0.02em] text-ink">{title}</h2>
-      <div className="divide-y divide-white/[0.06] rounded-[14px] bg-white/[0.03]">{children}</div>
+      <h2 className="mb-3 px-1 font-display text-[22px] leading-none text-ink">{title}</h2>
+      <div className="divide-y divide-white/[0.06] surface">{children}</div>
     </section>
   );
 }
 
-const field = "h-8 rounded-[8px] border border-transparent bg-white/[0.06] px-2.5 text-[13px] text-ink outline-none transition-colors placeholder:text-ink-3 hover:bg-white/[0.08] focus:border-white/25";
+const field = "h-8 rounded-[10px] border border-transparent bg-white/[0.06] px-2.5 text-[13px] text-ink outline-none transition-colors placeholder:text-ink-3 hover:bg-white/[0.08] focus:border-champagne/50";
 
 function NumberField({ label, value, onChange, min, max, step = 1, suffix }: {
   label: string; value: number; onChange: (v: number) => void; min: number; max: number; step?: number; suffix?: string;
@@ -72,7 +72,7 @@ function General() {
     <div key={k}>
       <div className="mb-8 flex items-end justify-between gap-4">
         <div>
-          <h1 className="text-[28px] font-medium leading-[1.1] tracking-[-0.04em]">General</h1>
+          <h1 className="font-display text-[40px] leading-none">General</h1>
           <p className="mt-2 text-[14px] text-ink-2">Sensible defaults are already set. Changes apply at the agent's next cycle.</p>
         </div>
         <div className="flex items-center gap-2">
@@ -128,7 +128,7 @@ function Diagnostics() {
   return (
     <div>
       <div className="mb-1">
-        <h1 className="text-[28px] font-medium leading-[1.1] tracking-[-0.04em]">Diagnostics</h1>
+        <h1 className="font-display text-[40px] leading-none">Diagnostics</h1>
         <p className="mt-2 text-[14px] text-ink-2">Technical detail for troubleshooting: the live log, workers and resources, the full lifecycle, and analytics.</p>
       </div>
       <div className="mb-4 mt-3 flex gap-1 border-b border-line">

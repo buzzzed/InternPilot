@@ -27,7 +27,7 @@ export function groupOutcomes(rows: Array<Record<string, string | number>>): Arr
   });
 }
 
-export const axis = { stroke: "#222222", tickLine: false, tick: { fill: "#9c9c9c", fontSize: 11 } } as const;
+export const axis = { stroke: "#2b2622", tickLine: false, tick: { fill: "#a39889", fontSize: 11 } } as const;
 
 export function ChartTooltip({ active, payload, label, format }: {
   active?: boolean; payload?: Array<{ name?: string; value?: number | string; color?: string }>; label?: ReactNode;
@@ -62,10 +62,10 @@ export function OutcomesChart({ data, height = 200 }: { data: Array<Record<strin
         <CartesianGrid vertical={false} />
         <XAxis dataKey="day" {...axis} />
         <YAxis allowDecimals={false} {...axis} axisLine={false} />
-        <Tooltip cursor={{ fill: "#ffffff08" }} content={<ChartTooltip />} />
+        <Tooltip cursor={{ fill: "#fff7ec0a" }} content={<ChartTooltip />} />
         {used.length > 1 && <Legend iconType="square" iconSize={8} formatter={legendFormatter} />}
         {used.map((g, i) => (
-          <Bar key={g.key} dataKey={g.key} name={g.label} stackId="a" fill={g.color} stroke="#0d0d0d" strokeWidth={1}
+          <Bar key={g.key} dataKey={g.key} name={g.label} stackId="a" fill={g.color} stroke="#181512" strokeWidth={1}
             radius={i === used.length - 1 ? [3, 3, 0, 0] : 0} maxBarSize={22} />
         ))}
       </BarChart>
@@ -84,7 +84,7 @@ export function RankBars({ data, nameKey, valueKey, height, color = SERIES[0], f
         <CartesianGrid horizontal={false} />
         <XAxis type="number" allowDecimals={false} {...axis} tickFormatter={format} />
         <YAxis type="category" dataKey={nameKey} width={150} {...axis} axisLine={false} interval={0} />
-        <Tooltip cursor={{ fill: "#ffffff08" }} content={<ChartTooltip format={format} />} />
+        <Tooltip cursor={{ fill: "#fff7ec0a" }} content={<ChartTooltip format={format} />} />
         <Bar dataKey={valueKey} name={valueKey === "count" ? "Applications" : valueKey} fill={color} radius={[0, 3, 3, 0]} maxBarSize={14} />
       </BarChart>
     </ResponsiveContainer>

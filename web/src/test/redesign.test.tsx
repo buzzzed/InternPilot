@@ -102,7 +102,7 @@ describe("Explore · Apply all", () => {
     expect(applyBodies.every((b) => b.preview === true)).toBe(true);
 
     await userEvent.click(trigger);
-    expect(screen.getByText("Queue 7 internships?")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Queue 7 internships?" })).toBeInTheDocument();
     expect(screen.getByText(/Dry run is on/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Queue 7" }));
 

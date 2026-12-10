@@ -35,7 +35,7 @@ function Field({ path, value, onChange }: { path: string; value: unknown; onChan
   const [text, setText] = useState(() => (Array.isArray(value) ? value.join(", ") : typeof value === "object" && value !== null ? JSON.stringify(value) : String(value ?? "")));
   let input: React.ReactNode;
   if (typeof value === "boolean") {
-    input = <input type="checkbox" aria-label={label} checked={value} onChange={(e) => onChange(e.target.checked)} className="accent-[#338ced]" />;
+    input = <input type="checkbox" aria-label={label} checked={value} onChange={(e) => onChange(e.target.checked)} className="accent-[#e9c896]" />;
   } else if (typeof value === "number") {
     input = <Input type="number" aria-label={label} value={text} className="w-28" step="any"
       onChange={(e) => { setText(e.target.value); if (e.target.value !== "" && !Number.isNaN(Number(e.target.value))) onChange(Number(e.target.value)); }} />;

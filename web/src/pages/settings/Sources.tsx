@@ -47,7 +47,7 @@ function AddCompany() {
       </p>
       <div className="mt-3 flex gap-2">
         <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Company name or job link" aria-label="Company name or job link"
-          className="h-9 min-w-0 flex-1 rounded-[10px] border border-transparent bg-white/[0.06] px-3 text-[13px] text-ink outline-none placeholder:text-ink-3 focus:border-white/25" />
+          className="h-9 min-w-0 flex-1 rounded-[10px] border border-transparent bg-white/[0.06] px-3 text-[13px] text-ink outline-none placeholder:text-ink-3 focus:border-champagne/50" />
         <Button variant="primary" type="submit" disabled={busy || query.trim().length < 2}>{busy ? "Looking…" : "Add"}</Button>
       </div>
       {msg && <div className={cx("mt-2 text-[12.5px]", msg.ok ? "text-good-ink" : "text-bad-ink")}>{msg.text}</div>}
@@ -101,7 +101,7 @@ export default function Sources() {
   return (
     <div className="space-y-8">
       <div>
-        <h2 className="text-[20px] font-medium tracking-[-0.03em]">Internship sources</h2>
+        <h2 className="font-display text-[28px] leading-none">Internship sources</h2>
         <p className="mt-1.5 max-w-2xl text-[13.5px] leading-relaxed text-ink-2">
           InternPilot reads each employer's own public job board (Greenhouse, Lever, Ashby, SmartRecruiters) every {s.interval_minutes} minutes for
           employers with open internships, and less often for quiet ones. It runs on the server, so it keeps going when your computer is off.
@@ -109,7 +109,7 @@ export default function Sources() {
         </p>
       </div>
 
-      <section className="rounded-[14px] border border-line bg-white/[0.02] p-5">
+      <section className="surface p-5">
         <div className="grid grid-cols-2 gap-5 sm:grid-cols-4">
           <Stat k="employers watched" v={s.directory.employers.toLocaleString()} />
           <Stat k="with open internships" v={s.directory.with_internships.toLocaleString()} />
@@ -125,7 +125,7 @@ export default function Sources() {
         </div>
       </section>
 
-      <section className="divide-y divide-line rounded-[14px] border border-line bg-white/[0.02]">
+      <section className="divide-y divide-line surface">
         <div className="px-5 py-4">
           <div className="flex items-center gap-2 text-[14px] text-ink">Community internship list
             <span className="flex items-center gap-1.5 text-[12px] text-ink-3"><Dot tone={!c.enabled ? "muted" : c.error ? "warn" : "good"} />
@@ -142,11 +142,11 @@ export default function Sources() {
         <AddCompany />
       </section>
 
-      <section className="rounded-[14px] border border-line bg-white/[0.02]">
+      <section className="surface">
         <div className="flex flex-wrap items-center gap-2 border-b border-line px-5 py-3">
           <div className="mr-auto text-[14px] text-ink">Employers</div>
           <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Search employers" aria-label="Search employers"
-            className="h-8 w-56 rounded-[8px] border border-transparent bg-white/[0.06] px-2.5 text-[13px] text-ink outline-none placeholder:text-ink-3 focus:border-white/25" />
+            className="h-8 w-56 rounded-[8px] border border-transparent bg-white/[0.06] px-2.5 text-[13px] text-ink outline-none placeholder:text-ink-3 focus:border-champagne/50" />
           <button onClick={() => setProblems((v) => !v)} aria-pressed={problems}
             className={cx("h-8 rounded-[8px] px-2.5 text-[12.5px] transition-colors", problems ? "bg-white/[0.12] text-ink" : "bg-white/[0.06] text-ink-2 hover:text-ink")}>
             Problems only

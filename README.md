@@ -164,9 +164,12 @@ Four sections, a batch indicator and a settings icon. Everything technical lives
 | **Settings** | Minimum match, target roles and locations, daily limit, browser concurrency, API budget and models, and the Auto Submit switch. Also every other setting, and **Diagnostics** (live log, workers and resources, the 17-state pipeline, analytics) |
 
 The agent menu in the header shows whether the agent is running and holds pause, resume and the emergency stop.
-The interface is dark (true black, pure white type with 60 % / 40 % white secondary text, soft translucent
-cards, white primary buttons) and keyboard-friendly (`/` or ⌘K to search, `esc` to close a panel). It uses Inter,
-bundled locally in both the dashboard and the extension. The InternPilot mark is in `docs/brand/`.
+The interface is warm and dark: a charcoal canvas lit by slow ambient copper, champagne and sage light, ivory
+type, frosted glass for the navigation, menus, drawers and toasts, and solid panels for listings so they stay easy
+to read. Titles use Instrument Serif and everything else Inter, both bundled locally. Match quality, selection and
+status use restrained colour, always alongside a number or a word. It is keyboard-friendly (`/` or ⌘K to search,
+`esc` to close a panel) and respects reduced-motion settings. The InternPilot mark (colour and one-colour versions)
+is in `docs/brand/`. The Chrome extension still uses the earlier black-and-white look.
 
 **Company logos.** Every internship, in every section and in the Chrome side panel, carries its company's logo
 in a 40–48 px rounded tile (one `CompanyLogo` component). Logos come only from sources the employer controls,

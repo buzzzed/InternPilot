@@ -67,7 +67,7 @@ function Banner({ a }: { a: ApplicationView }) {
   );
   if (s === "submitted") return box("bg-good/[0.1] text-good-ink", <Icon.Check />, "Submitted",
     <>{a.confirmation ? <>Confirmation: <span className="text-ink">{a.confirmation}</span> · </> : null}{datetime(a.finished_at ?? a.started_at)}</>);
-  if (s === "dry_run_ok") return box("bg-[#7aa2f7]/[0.1] text-[#a3bdf5]", <Icon.Doc />, "Filled, not submitted",
+  if (s === "dry_run_ok") return box("bg-info/[0.12] text-info-ink", <Icon.Doc />, "Filled, not submitted",
     a.error ?? "Every field below was entered on the real form. Submit was not clicked: Auto Submit was off for this application.");
   if (["needs_input", "needs_human", "needs_login"].includes(s)) return box("bg-warn/[0.1] text-warn", <Icon.Alert />, "Waiting on you",
     <>This application paused for something only you can do. <Link to="/attention" className="text-ink underline underline-offset-2">Resolve it in Needs Attention</Link>.</>);

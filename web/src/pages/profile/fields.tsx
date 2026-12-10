@@ -52,7 +52,9 @@ export function useAutosave<T>(section: string, initial: T, delay = 700, url?: s
 export function SaveBadge({ state, error }: { state: SaveState; error: string | null }) {
   if (state === "idle") return null;
   return (
-    <span role="status" className={cx("text-[12px]", state === "error" ? "text-bad-ink" : "text-ink-3")} title={error ?? ""}>
+    <span role="status" className={cx("inline-flex items-center gap-1.5 text-[12px]", state === "error" ? "text-bad-ink" : state === "saved" ? "text-good-ink" : "text-ink-3")} title={error ?? ""}>
+      {state === "saving" && <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-accent" />}
+      {state === "saved" && <Icon.Check size={12} className="animate-pop" />}
       {state === "saving" ? "Saving…" : state === "saved" ? "Saved" : `Not saved: ${error}`}
     </span>
   );
@@ -65,13 +67,13 @@ export function Section({ id, title, summary, open, onToggle, badge, children }:
   return (
     <section id={`section-${id}`} className="scroll-mt-20 border-b border-line last:border-b-0">
       <button onClick={onToggle} aria-expanded={open} aria-controls={`panel-${id}`}
-        className="flex w-full items-center gap-3 px-5 py-4 text-left transition-colors hover:bg-white/[0.02]">
-        <Icon.ChevronRight size={14} className={cx("shrink-0 text-ink-3 transition-transform duration-150", open && "rotate-90")} />
-        <span className="text-[15px] font-medium tracking-[-0.01em] text-ink">{title}</span>
+        className="group flex w-full items-center gap-3 px-5 py-4 text-left transition-colors duration-200 hover:bg-white/[0.025]">
+        <Icon.ChevronRight size={14} className={cx("shrink-0 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]", open ? "rotate-90 text-accent-ink" : "text-ink-3 group-hover:text-ink-2")} />
+        <span className="font-display text-[21px] leading-none text-ink">{title}</span>
         <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink-3">{summary}</span>
         {badge}
       </button>
-      {open && <div id={`panel-${id}`} className="px-5 pb-6 pl-12">{children}</div>}
+      {open && <div id={`panel-${id}`} className="animate-rise px-5 pb-6 pl-12">{children}</div>}
     </section>
   );
 }
@@ -86,7 +88,7 @@ export function Field({ label, hint, children, wide }: { label: string; hint?: R
   );
 }
 
-export const inputCls = "h-9 w-full min-w-0 rounded-[9px] border border-transparent bg-white/[0.05] px-3 text-[13px] text-ink outline-none transition-colors placeholder:text-ink-3 hover:bg-white/[0.07] focus:border-white/25 focus:bg-white/[0.07]";
+export const inputCls = "h-9 w-full min-w-0 rounded-[11px] border border-transparent bg-white/[0.05] px-3 text-[13px] text-ink shadow-[inset_0_0_0_1px_rgb(255_236_214/0.05)] outline-none transition-[background-color,border-color,box-shadow] duration-200 placeholder:text-ink-3 hover:bg-white/[0.07] focus:border-champagne/50 focus:bg-white/[0.07] focus:shadow-[0_0_0_4px_rgb(233_200_150/0.07)]";
 
 export function Text({ value, onChange, placeholder, type = "text", label }: {
   value: string | null | undefined; onChange: (v: string) => void; placeholder?: string; type?: string; label?: string;
@@ -99,7 +101,7 @@ export function Area({ value, onChange, placeholder, rows = 4, label }: {
 }) {
   return (
     <textarea aria-label={label} value={value} rows={rows} placeholder={placeholder} onChange={(e) => onChange(e.target.value)}
-      className="w-full min-w-0 resize-y rounded-[9px] border border-transparent bg-white/[0.05] px-3 py-2 text-[13px] leading-relaxed text-ink outline-none transition-colors placeholder:text-ink-3 hover:bg-white/[0.07] focus:border-white/25" />
+      className="w-full min-w-0 resize-y rounded-[9px] border border-transparent bg-white/[0.05] px-3 py-2 text-[13px] leading-relaxed text-ink outline-none transition-colors placeholder:text-ink-3 hover:bg-white/[0.07] focus:border-champagne/50" />
   );
 }
 
@@ -150,7 +152,7 @@ export function Lines({ value, onChange, placeholder, rows = 4, label }: {
   return (
     <textarea aria-label={label} value={text} rows={rows} placeholder={placeholder}
       onChange={(e) => { setText(e.target.value); onChange(e.target.value.split("\n").map((x) => x.trim()).filter(Boolean)); }}
-      className="w-full min-w-0 resize-y rounded-[9px] border border-transparent bg-white/[0.05] px-3 py-2 text-[13px] leading-relaxed text-ink outline-none transition-colors placeholder:text-ink-3 hover:bg-white/[0.07] focus:border-white/25" />
+      className="w-full min-w-0 resize-y rounded-[9px] border border-transparent bg-white/[0.05] px-3 py-2 text-[13px] leading-relaxed text-ink outline-none transition-colors placeholder:text-ink-3 hover:bg-white/[0.07] focus:border-champagne/50" />
   );
 }
 

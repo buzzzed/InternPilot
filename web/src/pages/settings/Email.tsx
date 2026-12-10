@@ -7,7 +7,7 @@ import * as Icon from "../../components/icons";
 import { Button, cx, ErrorState, Loading } from "../../components/ui";
 import { ago } from "../../lib/format";
 
-const field = "h-8 rounded-[8px] border border-transparent bg-white/[0.06] px-2.5 text-[13px] text-ink outline-none transition-colors placeholder:text-ink-3 hover:bg-white/[0.08] focus:border-white/25";
+const field = "h-8 rounded-[8px] border border-transparent bg-white/[0.06] px-2.5 text-[13px] text-ink outline-none transition-colors placeholder:text-ink-3 hover:bg-white/[0.08] focus:border-champagne/50";
 
 function Panel({ title, children, actions }: { title: string; children: ReactNode; actions?: ReactNode }) {
   return (
@@ -16,7 +16,7 @@ function Panel({ title, children, actions }: { title: string; children: ReactNod
         <h2 className="text-[15px] font-medium tracking-[-0.02em] text-ink">{title}</h2>
         {actions}
       </div>
-      <div className="rounded-[14px] bg-white/[0.03] px-5 py-4">{children}</div>
+      <div className="surface px-5 py-4">{children}</div>
     </section>
   );
 }
@@ -148,7 +148,7 @@ export default function Email() {
   return (
     <div>
       <div className="mb-8">
-        <h1 className="text-[28px] font-medium leading-[1.1] tracking-[-0.04em]">Email</h1>
+        <h1 className="font-display text-[40px] leading-none">Email</h1>
         <p className="mt-2 max-w-2xl text-[14px] text-ink-2">Connect Gmail or Outlook so InternPilot notices application confirmations, rejections, interview invitations and verification codes, and links each one to its application.</p>
       </div>
 

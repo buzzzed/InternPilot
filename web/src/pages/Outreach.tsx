@@ -123,12 +123,12 @@ function MessageBox({ r, presets }: { r: Recruiter; presets: Preset[] }) {
       {err && <div className="mt-2"><ErrorState error={err} /></div>}
       <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
         {!opened ? (
-          <Button variant="primary" size="sm" disabled={over || open.isPending} onClick={copyAndOpen}>
+          <Button variant="accent" size="sm" disabled={over || open.isPending} onClick={copyAndOpen}>
             <Icon.Copy size={12} /> {m.channel === "email" ? "Copy and open email" : r.linkedin_url ? "Copy and open profile" : "Copy and find on LinkedIn"}
           </Button>
         ) : (
           <>
-            <Button variant="primary" size="sm" disabled={status.isPending} onClick={() => status.mutate({ id: m.id, status: "sent" }, { onError: (e) => setErr(errText(e)) })}>
+            <Button variant="accent" size="sm" disabled={status.isPending} onClick={() => status.mutate({ id: m.id, status: "sent" }, { onError: (e) => setErr(errText(e)) })}>
               <Icon.Check size={12} /> I sent it
             </Button>
             <Button size="sm" disabled={open.isPending} onClick={copyAndOpen}>{copied ? "Copy and open again" : "Copy and open"}</Button>
@@ -270,7 +270,7 @@ function AddRecruiter({ company, presetId, onDone }: { company: string; presetId
   const [name, setName] = useState("");
   const [title, setTitle] = useState("");
   const nameTouched = useRef(false);
-  const field = "h-8 w-full rounded-[8px] border border-transparent bg-white/[0.06] px-2.5 text-[13px] text-ink outline-none placeholder:text-ink-3 focus:border-white/25";
+  const field = "h-8 w-full rounded-[8px] border border-transparent bg-white/[0.06] px-2.5 text-[13px] text-ink outline-none placeholder:text-ink-3 focus:border-champagne/50";
   return (
     <form className="grid gap-2 border-t border-white/[0.06] px-4 py-3 sm:grid-cols-[1.4fr_1fr_1fr_auto]"
       onSubmit={(e) => {
@@ -283,7 +283,7 @@ function AddRecruiter({ company, presetId, onDone }: { company: string; presetId
         onChange={(e) => { nameTouched.current = true; setName(e.target.value); }} />
       <input aria-label="Title" placeholder="Title, e.g. University Recruiter" value={title} className={field} onChange={(e) => setTitle(e.target.value)} />
       <div className="flex gap-1.5">
-        <Button type="submit" variant="primary" size="sm" className="h-8" disabled={add.isPending || name.trim().split(/\s+/).length < 2}>
+        <Button type="submit" variant="accent" size="sm" className="h-8" disabled={add.isPending || name.trim().split(/\s+/).length < 2}>
           {add.isPending ? "Writing…" : "Add"}
         </Button>
         <Button variant="ghost" size="sm" className="h-8" onClick={onDone}>Cancel</Button>
@@ -306,7 +306,7 @@ function CompanyCard({ g, result, presets, defaultPreset, research, busy, select
   const notes = (result?.notes ?? []).filter((n) => !/^Hunter found|^Public search found/.test(n) || result?.kept === 0);
   const rs = g.research;
   return (
-    <section className="animate-rise overflow-hidden rounded-[14px] bg-white/[0.03]" data-company={g.company}>
+    <section className="animate-rise overflow-hidden surface" data-company={g.company}>
       <header className="flex items-center gap-3 px-4 pb-1 pt-4">
         <CompanyLogo company={g.company} size={36} />
         <div className="min-w-0 flex-1">
@@ -432,7 +432,7 @@ function FindRecruiters({ open, onClose, view }: { open: boolean; onClose: () =>
           )}
         </section>
         {start.error ? <ErrorState error={errText(start.error)} /> : null}
-        <div className="sticky bottom-0 -mx-6 -mb-6 flex items-center justify-between gap-3 border-t border-white/[0.06] bg-[#0d0d0d] px-6 py-4">
+        <div className="sticky bottom-0 -mx-6 -mb-6 flex items-center justify-between gap-3 border-t border-white/[0.06] bg-panel/95 backdrop-blur-md px-6 py-4">
           <span className="text-[12.5px] text-ink-3">
             {view.settings.research
               ? <>About {Math.round(est)}s and $0.50 per company, three at a time. Nothing is sent.</>
@@ -457,7 +457,7 @@ function SelectionBar({ ids, view, onClear }: { ids: number[]; view: OutreachVie
   if (!ids.length) return null;
   return (
     <div role="region" aria-label="Write messages" className="fixed inset-x-0 bottom-5 z-30 flex justify-center px-4">
-      <div className="flex max-w-3xl flex-wrap items-center gap-2.5 rounded-[14px] border border-white/[0.08] bg-[#141414]/95 px-4 py-2.5 shadow-2xl backdrop-blur">
+      <div className="flex max-w-3xl flex-wrap items-center gap-2.5 glass-strong rounded-full px-4 py-2.5">
         <span className="text-[13px] text-ink">{ids.length} selected</span>
         <select aria-label="Preset" value={preset ?? ""} onChange={(e) => setPreset(Number(e.target.value))}
           className="h-8 max-w-[260px] rounded-[8px] bg-white/[0.08] px-2.5 text-[13px] text-ink outline-none">
@@ -488,9 +488,9 @@ function PresetEditor({ p, onDone }: { p?: Preset; onDone?: () => void }) {
   const [guidance, setGuidance] = useState(p?.guidance ?? "");
   const [channel, setChannel] = useState<Channel>(p?.channel ?? "linkedin_note");
   const dirty = !p || name !== p.name || guidance !== p.guidance || channel !== p.channel;
-  const field = "rounded-[8px] border border-transparent bg-white/[0.06] px-2.5 text-[13px] text-ink outline-none placeholder:text-ink-3 focus:border-white/25";
+  const field = "rounded-[8px] border border-transparent bg-white/[0.06] px-2.5 text-[13px] text-ink outline-none placeholder:text-ink-3 focus:border-champagne/50";
   return (
-    <div className="rounded-[14px] bg-white/[0.03] p-4">
+    <div className="surface p-4">
       <div className="flex items-center gap-2">
         <input aria-label="Preset name" placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} className={cx(field, "h-8 min-w-0 flex-1 font-medium")} />
         <select aria-label="Kind of message" value={channel} onChange={(e) => setChannel(e.target.value as Channel)} className={cx(field, "h-8 shrink-0")}>
@@ -536,7 +536,7 @@ function History() {
   if (h.error) return <ErrorState error={h.error} />;
   if (!h.data?.length) return <EmptyState title="Nothing sent yet" icon={<Icon.Message size={18} />}>Messages you send show up here, so nobody gets a second one.</EmptyState>;
   return (
-    <div className="divide-y divide-white/[0.06] overflow-hidden rounded-[14px] bg-white/[0.03]">
+    <div className="divide-y divide-white/[0.06] overflow-hidden surface">
       {h.data.map((m) => (
         <div key={m.id} className="flex items-start gap-3 px-4 py-3.5">
           <CompanyLogo company={m.company} size={32} />
@@ -600,7 +600,7 @@ function Sources({ view }: { view: OutreachView }) {
                 <form className="mt-2 flex gap-1.5" onSubmit={(e) => { e.preventDefault(); key.mutate({ name: k, key: val }, { onSuccess: () => setWhich(null) }); }}>
                   <input type="password" autoFocus aria-label={`${SRC[k].name} API key`} placeholder="API key" value={val} onChange={(e) => setVal(e.target.value)}
                     className="h-7 min-w-0 flex-1 rounded-[7px] bg-white/[0.06] px-2 text-[12.5px] text-ink outline-none placeholder:text-ink-3" />
-                  <Button type="submit" size="sm" variant="primary" disabled={!val.trim() || key.isPending}>Save</Button>
+                  <Button type="submit" size="sm" variant="accent" disabled={!val.trim() || key.isPending}>Save</Button>
                 </form>
               )}
               {which === k && !s.sources[k] && <a className="mt-1 inline-block text-[11.5px] text-ink-3 hover:text-ink" href={SRC[k].url} target="_blank" rel="noopener noreferrer">Get a key ↗</a>}
@@ -676,7 +676,7 @@ export default function Outreach() {
                 { value: "presets", label: "Presets" }]} />
             </div>
             {run?.active && (
-              <div role="status" className="mb-4 flex items-center gap-3 rounded-[14px] bg-white/[0.04] px-4 py-3 text-[13.5px]">
+              <div role="status" className="mb-4 flex items-center gap-3 surface px-4 py-3 text-[13.5px]">
                 <span className="relative flex size-2"><span className="absolute inline-flex size-full animate-ping rounded-full bg-white opacity-50" /><span className="relative inline-flex size-2 rounded-full bg-white" /></span>
                 <span className="text-ink">
                   Researching{(run.researching?.length ?? 0) > 0

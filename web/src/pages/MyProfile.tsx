@@ -471,11 +471,13 @@ function Completeness({ data, onGo }: { data: Profile; onGo: (s: Sec) => void })
     </button>
   );
   return (
-    <div className="rounded-[14px] border border-line bg-white/[0.02] p-5">
+    <div className="surface p-5">
       <div className="flex flex-wrap items-center gap-4">
-        <div className="num text-[28px] font-medium tracking-[-0.03em] text-ink">{c.score}%</div>
+        <div className="num font-display text-[44px] leading-none text-ink"><span className={c.ready ? "text-gradient" : undefined}>{c.score}</span><span className="text-[26px] text-ink-3">%</span></div>
         <div className="min-w-0 flex-1">
-          <div className="h-1.5 overflow-hidden rounded-full bg-white/[0.08]"><div className="h-full rounded-full bg-ink transition-[width] duration-500" style={{ width: `${c.score}%` }} /></div>
+          <div className="h-1.5 overflow-hidden rounded-full bg-white/[0.07]">
+            <div className="h-full rounded-full bg-[linear-gradient(90deg,#d0855a,#e9c896_55%,#a6ba9e)] shadow-[0_0_12px_rgb(233_200_150/0.45)] transition-[width] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]" style={{ width: `${c.score}%` }} />
+          </div>
           <div className="mt-1.5 text-[12.5px] text-ink-3">
             {c.ready ? "Everything applications need is here." : `${missing.length} thing${missing.length === 1 ? "" : "s"} applications need`}
             {c.recurring_questions.length > 0 && ` · ${c.recurring_questions.length} question${c.recurring_questions.length === 1 ? "" : "s"} from paused applications`}
@@ -567,7 +569,7 @@ export default function MyProfile() {
       {!data.encrypted && (
         <p className="mt-3 text-[12px] text-ink-3">Work authorization and self-identification are encrypted as soon as you fill them in.</p>
       )}
-      <div className="mt-6 rounded-[14px] border border-line bg-white/[0.01]">
+      <div className="mt-6 surface">
         {ORDER.map((s) => (
           <Section key={s} id={s} title={TITLES[s]} summary={summary(s, data)} open={open.has(s)} onToggle={() => toggle(s)}
             badge={missingIn(s) ? <span className="num rounded-full bg-warn/15 px-2 text-[11px] leading-[18px] text-warn-ink">{missingIn(s)} needed</span> : undefined}>

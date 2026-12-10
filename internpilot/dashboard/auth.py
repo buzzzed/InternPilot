@@ -266,34 +266,52 @@ class CloudAuth:
 
 # ------------------------------------------------------------ pages (no scripts: the CSP allows none inline)
 _STYLE = """
+@font-face{font-family:"Instrument Serif";src:url(/assets/brand/instrument-serif.woff2) format("woff2");font-display:swap}
 :root{color-scheme:dark}*{box-sizing:border-box}
-body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0c0c0c;color:#ededed;
-font:14px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
-main{width:min(380px,calc(100vw - 32px))}
-.mark{display:flex;align-items:center;gap:8px;margin-bottom:28px;font-size:15px;font-weight:600;letter-spacing:-.03em}
-h1{font-size:22px;font-weight:500;letter-spacing:-.03em;margin:0 0 6px}
-p{color:#a1a1a1;margin:0 0 20px}
-label{display:block;font-size:12.5px;color:#a1a1a1;margin:14px 0 6px}
-input{width:100%;height:40px;border-radius:10px;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.04);
-color:#ededed;padding:0 12px;font:inherit;outline:none}
-input:focus{border-color:rgba(255,255,255,.35)}
-button{margin-top:22px;width:100%;height:40px;border:0;border-radius:10px;background:#ededed;color:#0c0c0c;
-font:inherit;font-weight:500;cursor:pointer}
-button:hover{background:#fff}
-.err{margin-top:14px;padding:10px 12px;border-radius:10px;background:rgba(229,72,77,.12);color:#ff9592;font-size:13px}
-.qr{display:block;width:180px;height:180px;margin:6px 0 10px;border-radius:12px;background:#fff;padding:6px}
-code{font:12px ui-monospace,SFMono-Regular,Menlo,monospace;color:#ededed;word-break:break-all}
-small{display:block;color:#707070;font-size:12px;margin-top:18px}
+body{margin:0;min-height:100vh;display:grid;place-items:center;color:#f6eee4;background:#110f0d;
+font:14px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased;
+background-image:radial-gradient(42% 38% at 16% 10%,rgba(208,133,90,.32),transparent 70%),
+radial-gradient(30% 26% at 50% 0%,rgba(233,200,150,.14),transparent 72%),
+radial-gradient(38% 40% at 90% 30%,rgba(111,169,162,.2),transparent 70%),
+radial-gradient(40% 40% at 80% 96%,rgba(166,186,158,.16),transparent 70%),
+radial-gradient(36% 36% at 6% 92%,rgba(213,156,152,.13),transparent 70%)}
+main{width:min(400px,calc(100vw - 32px));padding:32px 30px 30px;border-radius:24px;
+background:linear-gradient(180deg,rgba(255,244,230,.075),rgba(255,244,230,.035));
+-webkit-backdrop-filter:blur(24px) saturate(150%);backdrop-filter:blur(24px) saturate(150%);
+border:1px solid rgba(255,236,214,.1);box-shadow:inset 0 1px 0 rgba(255,247,236,.09),0 30px 80px -30px rgba(0,0,0,.8)}
+.mark{display:flex;align-items:center;gap:9px;margin-bottom:30px;font:22px/1 "Instrument Serif",ui-serif,Georgia,serif}
+h1{font:400 38px/1.05 "Instrument Serif",ui-serif,Georgia,serif;letter-spacing:-.01em;margin:0 0 8px}
+p{color:#b5aa9e;margin:0 0 22px}
+label{display:block;font-size:12.5px;color:#b5aa9e;margin:16px 0 7px}
+input{width:100%;height:42px;border-radius:12px;border:1px solid rgba(255,236,214,.1);background:rgba(255,244,230,.05);
+color:#f6eee4;padding:0 13px;font:inherit;outline:none;transition:border-color .2s,box-shadow .2s}
+input:focus{border-color:rgba(233,200,150,.55);box-shadow:0 0 0 4px rgba(233,200,150,.08)}
+button{margin-top:24px;width:100%;height:44px;border:0;border-radius:999px;color:#1c140e;font:inherit;font-weight:600;cursor:pointer;
+background:linear-gradient(135deg,#f4dfbb 0%,#ebbd8c 48%,#d8915f 100%);
+box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 12px 30px -12px rgba(216,145,95,.75);transition:filter .2s,box-shadow .2s,transform .15s}
+button:hover{filter:brightness(1.05);box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 16px 38px -10px rgba(216,145,95,.9)}
+button:active{transform:scale(.98)}
+:focus-visible{outline:2px solid rgba(233,200,150,.7);outline-offset:2px}
+.err{margin-top:14px;padding:10px 12px;border-radius:12px;background:rgba(226,100,92,.12);color:#f29b93;font-size:13px}
+.qr{display:block;width:180px;height:180px;margin:6px 0 10px;border-radius:14px;background:#fff;padding:6px}
+code{font:12px ui-monospace,SFMono-Regular,Menlo,monospace;color:#f1d8b2;word-break:break-all}
+small{display:block;color:#8c8277;font-size:12px;margin-top:18px}
+a{color:#f1d8b2}
 """
 
-_LOGO = ('<svg width="20" height="20" viewBox="0 0 32 32" aria-hidden="true">'  # the mark from web/src/components/Logo.tsx
-         '<path d="M28 4 4 15.6l11.2 3Z" fill="#ededed"/><path d="M28 4 17.2 20.4 14.6 28Z" fill="#ededed" opacity=".62"/></svg>')
+_LOGO = ('<svg width="22" height="22" viewBox="0 0 32 32" aria-hidden="true">'  # the colour mark from web/src/components/Logo.tsx
+         '<defs><linearGradient id="a" x1="28" y1="4" x2="6" y2="17" gradientUnits="userSpaceOnUse">'
+         '<stop offset="0" stop-color="#f7e4c4"/><stop offset=".55" stop-color="#e9b789"/><stop offset="1" stop-color="#cf7f52"/>'
+         '</linearGradient><linearGradient id="b" x1="28" y1="4" x2="15" y2="28" gradientUnits="userSpaceOnUse">'
+         '<stop offset="0" stop-color="#c9d6bd"/><stop offset="1" stop-color="#5f9a92"/></linearGradient></defs>'
+         '<path d="M28 4 4 15.6l11.2 3Z" fill="url(#a)"/><path d="M28 4 17.2 20.4 14.6 28Z" fill="url(#b)"/></svg>')
 
 
 def _page(title: str, body: str) -> str:
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8">'
             f'<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">'
-            f"<title>{html.escape(title)} · InternPilot</title><style>{_STYLE}</style></head><body><main>"
+            f'<title>{html.escape(title)} · InternPilot</title><link rel="icon" type="image/svg+xml" href="/favicon.svg">'
+            f"<style>{_STYLE}</style></head><body><main>"
             f'<div class="mark">{_LOGO}InternPilot</div>{body}</main></body></html>')
 
 
@@ -311,7 +329,7 @@ def setup_page(auth: CloudAuth, token: str, error: str | None = None) -> str:
     pending = auth.pending_setup(token)
     if pending is None:
         return _page("Setup", "<h1>This link has expired</h1><p>The account is already set up. "
-                              '<a href="/login" style="color:#ededed">Sign in</a>.</p>')
+                              '<a href="/login">Sign in</a>.</p>')
     uri = otpauth_uri(pending["totp"], auth.hostname)
     qr = qr_svg_data_uri(uri)
     qr_html = f'<img class="qr" src="{qr}" alt="QR code for your authenticator app">' if qr else ""
@@ -326,7 +344,7 @@ app (iPhone Passwords, Google Authenticator, 1Password…).</p>
 <label for="pw2">Repeat password</label>
 <input id="pw2" name="password2" type="password" autocomplete="new-password" minlength="{MIN_PASSWORD}" required>
 <label>Scan with your authenticator app</label>{qr_html}
-<small style="margin-top:0">On this phone? <a href="{html.escape(uri)}" style="color:#ededed">Add to authenticator</a>.
+<small style="margin-top:0">On this phone? <a href="{html.escape(uri)}">Add to authenticator</a>.
 Or enter the key by hand: <code>{pending["totp"]}</code></small>
 <label for="code">Code shown by the app</label>
 <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]*" maxlength="7" required>

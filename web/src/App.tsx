@@ -1,5 +1,5 @@
-import { lazy, Suspense, useState } from "react";
-import { Link, NavLink, Route, Routes } from "react-router-dom";
+import { lazy, Suspense, useLayoutEffect, useRef, useState } from "react";
+import { Link, NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { useAttention, useBatch, useControl, useOverview } from "./api/queries";
 import type { Batch } from "./api/types";
 import * as Icon from "./components/icons";
@@ -20,14 +20,47 @@ const Verify = lazy(() => import("./pages/Verify"));
 
 function NavItem({ to, label, count }: { to: string; label: string; count?: number }) {
   return (
-    <NavLink to={to} end={to === "/"}
+    <NavLink to={to} end={to === "/"} data-nav={to}
       className={({ isActive }) => cx(
-        "flex h-8 items-center gap-1.5 rounded-[8px] px-3 text-[14px] transition-colors duration-150",
+        "relative z-10 flex h-8 items-center gap-1.5 rounded-full px-3.5 text-[13.5px] transition-colors duration-200",
         isActive ? "text-ink" : "text-ink-2 hover:text-ink",
       )}>
       {label}
-      {count ? <span className="num rounded-full bg-warn/15 px-1.5 text-[11px] font-medium leading-[18px] text-warn">{count}</span> : null}
+      {count ? <span className="num rounded-full bg-warn/15 px-1.5 text-[11px] font-medium leading-[18px] text-warn-ink">{count}</span> : null}
     </NavLink>
+  );
+}
+
+const SECTIONS = ["/attention", "/applications", "/outreach", "/profile"];
+const section = (path: string) => SECTIONS.find((s) => path === s || path.startsWith(s + "/")) ?? (path === "/" ? "/" : null);
+
+/** The main sections in one glass capsule; a lit pill glides to the section you are in. */
+function MainNav({ attention }: { attention: number }) {
+  const loc = useLocation();
+  const ref = useRef<HTMLElement>(null);
+  const [pill, setPill] = useState<{ x: number; w: number } | null>(null);
+  const active = section(loc.pathname);
+  useLayoutEffect(() => {
+    const measure = () => {
+      const el = active ? ref.current?.querySelector<HTMLElement>(`[data-nav="${active}"]`) : null;
+      setPill(el ? { x: el.offsetLeft, w: el.offsetWidth } : null);
+    };
+    measure();
+    void document.fonts?.ready.then(measure);
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [active, attention]);
+  return (
+    <nav ref={ref} aria-label="Main" className="glass relative hidden items-center gap-0.5 rounded-full p-1 md:flex">
+      <span aria-hidden className={cx("absolute top-1 h-8 rounded-full bg-white/[0.1] shadow-[inset_0_1px_0_rgb(255_247_236/0.12),0_6px_18px_-8px_rgb(208_133_90/0.55)] transition-[transform,width,opacity] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]",
+        pill ? "opacity-100" : "opacity-0")}
+        style={{ width: pill?.w ?? 0, transform: `translateX(${(pill?.x ?? 4) - 4}px)`, left: 4 }} />
+      <NavItem to="/" label="Explore" />
+      <NavItem to="/attention" label="Needs Attention" count={attention} />
+      <NavItem to="/applications" label="Applications" />
+      <NavItem to="/outreach" label="Outreach" />
+      <NavItem to="/profile" label="My Profile" />
+    </nav>
   );
 }
 
@@ -58,7 +91,7 @@ function AgentMenu() {
   const tone = !alive ? "muted" : mode === "running" ? "good" : mode === "paused" ? "warn" : "bad";
   return (
     <Popover label="Agent" trigger={(open) => (
-      <span className={cx("flex h-8 items-center gap-1.5 rounded-[8px] px-3 text-[13.5px] transition-colors", open ? "bg-white/[0.1] text-ink" : "text-ink-2 hover:bg-white/[0.08] hover:text-ink")}>
+      <span className={cx("flex h-8 items-center gap-1.5 rounded-full px-3 text-[13px] transition-colors", open ? "bg-white/[0.1] text-ink" : "text-ink-2 hover:bg-white/[0.07] hover:text-ink")}>
         <Dot tone={tone} />
         <span data-testid="agent-state">{label}</span>
         <Icon.ChevronDown size={12} className="text-ink-3" />
@@ -93,9 +126,14 @@ function Ring({ value, total }: { value: number; total: number }) {
   const r = 6, c = 2 * Math.PI * r, p = total ? value / total : 0;
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden className="-rotate-90">
+      <defs>
+        <linearGradient id="ring-grad" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#f4dfbb" /><stop offset="1" stopColor="#d0855a" />
+        </linearGradient>
+      </defs>
       <circle cx="8" cy="8" r={r} fill="none" stroke="var(--color-line-strong)" strokeWidth="2" />
-      <circle cx="8" cy="8" r={r} fill="none" stroke="var(--color-accent)" strokeWidth="2" strokeLinecap="round"
-        strokeDasharray={c} strokeDashoffset={c * (1 - p)} style={{ transition: "stroke-dashoffset 400ms ease" }} />
+      <circle cx="8" cy="8" r={r} fill="none" stroke="url(#ring-grad)" strokeWidth="2" strokeLinecap="round"
+        strokeDasharray={c} strokeDashoffset={c * (1 - p)} style={{ transition: "stroke-dashoffset 600ms cubic-bezier(0.22,1,0.36,1)" }} />
     </svg>
   );
 }
@@ -122,7 +160,7 @@ function BatchProgress() {
   const waiting = !done && (!b.agent_alive || b.mode !== "running");
   return (
     <Popover label="Application progress" trigger={(open) => (
-      <span data-testid="batch-progress" className={cx("flex h-8 items-center gap-1.5 rounded-[8px] px-3 text-[13.5px] transition-colors", open ? "bg-white/[0.1]" : "hover:bg-white/[0.08]")}>
+      <span data-testid="batch-progress" className={cx("flex h-8 items-center gap-1.5 rounded-full px-3 text-[13px] transition-colors", open ? "bg-white/[0.1]" : "hover:bg-white/[0.07]")}>
         {done ? <Icon.Check size={13} className="text-good-ink" /> : waiting ? <Icon.Pause size={13} className="text-warn" /> : <Ring value={b.done} total={b.total} />}
         <span className="num text-ink-2"><span className="text-ink">{b.done}</span> / {b.total}</span>
       </span>
@@ -160,73 +198,81 @@ function ModeChip() {
   const ov = useOverview();
   if (!ov.data) return null;
   return ov.data.live_submissions ? (
-    <span className="flex h-8 items-center gap-1.5 rounded-[8px] bg-bad/15 px-3 text-[13px] font-medium text-bad-ink" title="Real applications are submitted">
+    <span className="flex h-8 items-center gap-1.5 rounded-full bg-bad/15 px-3 text-[13px] font-medium text-bad-ink" title="Real applications are submitted">
       <Dot tone="bad" /> Live
     </span>
   ) : (
-    <Link to="/settings" className="flex h-8 items-center gap-1.5 rounded-[8px] bg-white/[0.08] px-3 text-[13px] text-ink-2 transition-colors hover:bg-white/[0.12] hover:text-ink" title="Forms are filled but never submitted. Change in Settings.">
-      Dry run
+    <Link to="/settings" className="flex h-8 items-center gap-1.5 rounded-full px-3 text-[13px] text-ink-2 shadow-[inset_0_0_0_1px_rgb(255_236_214/0.12)] transition-colors hover:bg-white/[0.07] hover:text-ink" title="Forms are filled but never submitted. Change in Settings.">
+      <span aria-hidden className="size-1.5 rounded-full bg-sage" />Dry run
     </Link>
   );
 }
 
+/** Re-keys the page on a section change so it rises into place; tabs inside a section do not re-animate. */
+function PageTransition({ children }: { children: React.ReactNode }) {
+  const loc = useLocation();
+  const key = "/" + (loc.pathname.split("/")[1] ?? "");
+  return <div key={key} className="h-full animate-page">{children}</div>;
+}
+
 export function App() {
   const a = useAttention();
+  const attention = attentionCount(a.data?.counts);
   return (
-    <div className="flex h-full flex-col">
-      <header className="relative z-30 flex h-14 shrink-0 items-center gap-4 bg-black/80 px-4 backdrop-blur-md md:h-16 md:gap-8 md:px-6">
-        <Link to="/" className="shrink-0 rounded-[6px]"><Wordmark /></Link>
-        <nav aria-label="Main" className="hidden items-center gap-0.5 md:flex">
-          <NavItem to="/" label="Explore" />
-          <NavItem to="/attention" label="Needs Attention" count={attentionCount(a.data?.counts)} />
-          <NavItem to="/applications" label="Applications" />
-          <NavItem to="/outreach" label="Outreach" />
-          <NavItem to="/profile" label="Profile" />
-        </nav>
-        <div className="ml-auto flex items-center gap-1.5">
-          <BatchProgress />
-          <span className="hidden sm:contents"><ModeChip /></span>
-          <AgentMenu />
-          <NavLink to="/settings" aria-label="Settings" title="Settings"
-            className={({ isActive }) => cx("flex size-8 items-center justify-center rounded-[8px] transition-colors", isActive ? "bg-white/[0.1] text-ink" : "text-ink-2 hover:bg-white/[0.08] hover:text-ink")}>
-            <Icon.Gear size={15} />
-          </NavLink>
-        </div>
-      </header>
-      <main className="min-h-0 flex-1 overflow-y-auto pb-14 md:pb-0">
-        <Suspense fallback={<div className="p-6"><Loading rows={6} /></div>}>
-          <Routes>
-            <Route path="/" element={<Explore />} />
-            <Route path="/attention" element={<Attention />} />
-            <Route path="/applications" element={<Applications />} />
-            <Route path="/outreach" element={<Outreach />} />
-            <Route path="/profile" element={<MyProfile />} />
-            <Route path="/settings/*" element={<Settings />} />
-            <Route path="/verify/:jobId" element={<Verify />} />
-            <Route path="*" element={<div className="p-6"><ErrorState error="Page not found" /></div>} />
-          </Routes>
-        </Suspense>
-      </main>
-      <MobileNav attention={attentionCount(a.data?.counts)} />
-    </div>
+    <>
+      <div aria-hidden className="ambient" />
+      <div aria-hidden className="grain" />
+      <div className="relative z-10 flex h-full flex-col">
+        <header className="relative z-30 flex h-14 shrink-0 items-center gap-4 whitespace-nowrap px-4 md:grid md:h-[72px] md:grid-cols-[1fr_auto_1fr] md:gap-6 md:px-6">
+          <Link to="/" className="shrink-0 justify-self-start rounded-[6px]"><Wordmark /></Link>
+          <div className="hidden md:block"><MainNav attention={attention} /></div>
+          <div className="ml-auto flex items-center gap-1 justify-self-end md:ml-0">
+            <BatchProgress />
+            <span className="hidden sm:contents"><ModeChip /></span>
+            <AgentMenu />
+            <NavLink to="/settings" aria-label="Settings" title="Settings"
+              className={({ isActive }) => cx("flex size-8 items-center justify-center rounded-full transition-colors", isActive ? "bg-white/[0.1] text-ink" : "text-ink-2 hover:bg-white/[0.07] hover:text-ink")}>
+              <Icon.Gear size={15} />
+            </NavLink>
+          </div>
+        </header>
+        <main className="min-h-0 flex-1 overflow-y-auto pb-24 md:pb-0">
+          <Suspense fallback={<div className="p-6"><Loading rows={6} /></div>}>
+            <PageTransition>
+              <Routes>
+                <Route path="/" element={<Explore />} />
+                <Route path="/attention" element={<Attention />} />
+                <Route path="/applications" element={<Applications />} />
+                <Route path="/outreach" element={<Outreach />} />
+                <Route path="/profile" element={<MyProfile />} />
+                <Route path="/settings/*" element={<Settings />} />
+                <Route path="/verify/:jobId" element={<Verify />} />
+                <Route path="*" element={<div className="p-6"><ErrorState error="Page not found" /></div>} />
+              </Routes>
+            </PageTransition>
+          </Suspense>
+        </main>
+        <MobileNav attention={attention} />
+      </div>
+    </>
   );
 }
 
-/** Phones: the four sections as a bottom tab bar (the header has no room for them). */
+/** Phones: the sections as a floating glass tab bar (the header has no room for them). */
 function MobileNav({ attention }: { attention: number }) {
   const tab = (to: string, label: string, count?: number) => (
     <NavLink to={to} end={to === "/"}
-      className={({ isActive }) => cx("relative flex flex-1 flex-col items-center justify-center gap-0.5 text-[11px] transition-colors",
-        isActive ? "text-ink" : "text-ink-3")}>
+      className={({ isActive }) => cx("relative flex flex-1 flex-col items-center justify-center rounded-[16px] text-[11.5px] transition-colors duration-200",
+        isActive ? "bg-white/[0.1] text-ink" : "text-ink-3")}>
       {label}
-      {count ? <span className="num absolute right-[18%] top-1.5 rounded-full bg-warn/20 px-1 text-[10px] leading-[14px] text-warn">{count}</span> : null}
+      {count ? <span className="num absolute right-[12%] top-1 rounded-full bg-warn/20 px-1 text-[10px] leading-[14px] text-warn-ink">{count}</span> : null}
     </NavLink>
   );
   return (
-    <nav aria-label="Sections" className="fixed inset-x-0 bottom-0 z-30 flex h-14 border-t border-line bg-black/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden">
+    <nav aria-label="Sections" className="glass fixed !bg-panel/75 inset-x-3 bottom-[calc(10px+env(safe-area-inset-bottom))] z-30 flex h-14 gap-0.5 rounded-[22px] p-1 md:hidden">
       {tab("/", "Explore")}
       {tab("/attention", "Attention", attention)}
-      {tab("/applications", "Applications")}
+      {tab("/applications", "Applied")}
       {tab("/outreach", "Outreach")}
       {tab("/profile", "Profile")}
     </nav>

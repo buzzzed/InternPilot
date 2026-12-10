@@ -74,7 +74,7 @@ export function DataTable<T>({
                 >
                   {onToggle && (
                     <input type="checkbox" aria-label="Select row" checked={selected?.has(k) ?? false}
-                      onClick={(e) => e.stopPropagation()} onChange={() => onToggle(row)} className="accent-[#338ced]" />
+                      onClick={(e) => e.stopPropagation()} onChange={() => onToggle(row)} className="accent-[#e9c896]" />
                   )}
                   {columns.map((c) => (
                     <div key={c.key} role="cell" className={cx("min-w-0 truncate pr-3", c.align === "right" && "num text-right")}>{c.render(row)}</div>
