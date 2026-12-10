@@ -15,6 +15,7 @@ const Attention = lazy(() => import("./pages/Attention"));
 const Applications = lazy(() => import("./pages/Applications"));
 const Outreach = lazy(() => import("./pages/Outreach"));
 const Settings = lazy(() => import("./pages/Settings"));
+const MyProfile = lazy(() => import("./pages/MyProfile"));
 const Verify = lazy(() => import("./pages/Verify"));
 
 function NavItem({ to, label, count }: { to: string; label: string; count?: number }) {
@@ -180,6 +181,7 @@ export function App() {
           <NavItem to="/attention" label="Needs Attention" count={attentionCount(a.data?.counts)} />
           <NavItem to="/applications" label="Applications" />
           <NavItem to="/outreach" label="Outreach" />
+          <NavItem to="/profile" label="Profile" />
         </nav>
         <div className="ml-auto flex items-center gap-1.5">
           <BatchProgress />
@@ -198,6 +200,7 @@ export function App() {
             <Route path="/attention" element={<Attention />} />
             <Route path="/applications" element={<Applications />} />
             <Route path="/outreach" element={<Outreach />} />
+            <Route path="/profile" element={<MyProfile />} />
             <Route path="/settings/*" element={<Settings />} />
             <Route path="/verify/:jobId" element={<Verify />} />
             <Route path="*" element={<div className="p-6"><ErrorState error="Page not found" /></div>} />
@@ -225,6 +228,7 @@ function MobileNav({ attention }: { attention: number }) {
       {tab("/attention", "Attention", attention)}
       {tab("/applications", "Applications")}
       {tab("/outreach", "Outreach")}
+      {tab("/profile", "Profile")}
     </nav>
   );
 }

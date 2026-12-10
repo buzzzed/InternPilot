@@ -91,6 +91,9 @@ kb_answers = Table(
     # scope is "general" (any employer) or "company:<normalized name>" (only that employer).
     Column("category", Text), Column("scope", Text, server_default=text("'general'")),
     Column("reusable", Integer, server_default=text("1")), Column("context", Text), Column("verified_at", Text),
+    # 0011_candidate_profile: sensitive answers never reach a model; disabled ones are kept but unused.
+    Column("sensitive", Integer, server_default=text("0")), Column("enabled", Integer, server_default=text("1")),
+    Column("expires_at", Text),
 )
 
 # 0005_candidate_memory: how every form field was resolved (verified memory, profile rule, retrieval, LLM
@@ -260,3 +263,14 @@ emails = Table(
 )
 Index("ix_emails_job", emails.c.job_id, emails.c.received_at)
 Index("ix_emails_kind", emails.c.kind, emails.c.received_at)
+
+# 0011_candidate_profile: every resume uploaded, which one applications attach, and what was read from it.
+resumes = Table(
+    "resumes", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("sha256", Text, nullable=False), Column("filename", Text), Column("stored", Text),
+    Column("bytes", Integer), Column("uploaded_at", Text), Column("active", Integer, server_default=text("0")),
+    Column("extracted", Text), Column("extracted_at", Text), Column("extract_model", Text), Column("extract_error", Text),
+    **_AUTO,
+)
+Index("ix_resumes_sha", resumes.c.sha256)

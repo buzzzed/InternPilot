@@ -55,6 +55,8 @@ class Container:
         new.apply_forced()
         for name in ("discovery", "targets", "matching", "application", "llm", "mail"):
             setattr(self.settings, name, getattr(new, name))
+        object.__setattr__(self.settings, "_config_targets", None)
+        apply_profile_targets(self.settings, self.profile.p)
         if self.llm is not None and hasattr(self.llm, "cfg"):
             self.llm.cfg = self.settings.llm
         if self.discovery.sources_browser is not None:  # type: ignore[attr-defined]
@@ -69,6 +71,7 @@ class Container:
     def reload_profile(self) -> None:
         """Re-read profile.yaml: rebuild retrieval chunks and the matcher's view of the candidate."""
         self.profile.p = CandidateProfile.load(self.settings.profile_path)
+        apply_profile_targets(self.settings, self.profile.p)
         self.profile.facts_path = self.settings.candidate_facts_path
         self.profile.resume_path = self.settings.application.resume_path
         self.profile.chunks = self.profile._build_chunks()
@@ -109,10 +112,41 @@ class Container:
         self.application.apply(job, submit=live, human=True)
 
 
+def apply_profile_targets(settings: Settings, profile: CandidateProfile) -> None:
+    """Career preferences from the profile drive discovery and matching; config.yaml `targets` remain the defaults
+    for anything the profile leaves empty."""
+    import re
+
+    base = getattr(settings, "_config_targets", None)
+    if base is None:
+        base = settings.targets.model_copy(deep=True)
+        object.__setattr__(settings, "_config_targets", base)
+    t = base.model_copy(deep=True)
+    pr = profile.preferences
+    if pr.roles:
+        t.interests = list(pr.roles)
+    if pr.locations:
+        t.preferred_locations = list(pr.locations)
+    if pr.companies:
+        t.preferred_companies = list(pr.companies)
+    if pr.excluded_companies:
+        t.excluded_companies = sorted({*t.excluded_companies, *pr.excluded_companies})
+    if pr.target_terms:
+        seasons = sorted({m.group(1).lower() for x in pr.target_terms
+                          if (m := re.match(r"\s*(summer|fall|autumn|spring|winter)", x, re.I))})
+        years = [int(y) for x in pr.target_terms for y in re.findall(r"\b(20\d\d)\b", x)]
+        if seasons:
+            t.terms = seasons
+        if years:
+            t.target_year = min(years)
+    settings.targets = t
+
+
 def build(settings: Settings, llm=None, sources=None) -> Container:
     db = Database(settings.db_path)
     profile = ProfileAgent(CandidateProfile.load(settings.profile_path), db, settings.candidate_facts_path,
                            settings.application.resume_path)
+    apply_profile_targets(settings, profile.p)
     if llm is None:
         llm = LLM(settings.llm, db) if settings.llm.provider != "none" else None
     browser = BrowserManager(settings.storage_state_path, headless=settings.application.headless,

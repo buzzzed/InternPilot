@@ -15,6 +15,12 @@ import uvicorn
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+# Encrypted profile sections use a throwaway key: tests must never read or write the real Keychain.
+if not os.environ.get("INTERNPILOT_PROFILE_KEY"):
+    from cryptography.fernet import Fernet
+
+    os.environ["INTERNPILOT_PROFILE_KEY"] = Fernet.generate_key().decode()
+
 from internpilot.agents.profile import CandidateProfile, ProfileAgent  # noqa: E402
 from internpilot.config import Settings  # noqa: E402
 from internpilot.container import build  # noqa: E402

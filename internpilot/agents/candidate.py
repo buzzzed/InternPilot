@@ -153,14 +153,24 @@ class CandidateKB:
         add("credentials.certifications", "Holds no professional certifications (none listed on the resume)",
             "resume (inferred)")
 
+        # Work authorization: only what the person stated (never inferred). These facts are left out of the
+        # default prompt block (see `block`): forms answer them locally from the profile.
         wa = p.work_authorization
         if wa.us_citizen is not None:
             add("work_auth.citizenship", "U.S. citizen" if wa.us_citizen else "Not a U.S. citizen", "profile")
-        add("work_auth.authorized", ("Authorized" if wa.authorized_us else "Not authorized") + " to work in the U.S.; "
-            + ("needs" if wa.needs_sponsorship else "does not need") + " visa sponsorship now or in the future",
-            "profile")
-        add("work_auth.clearance", "Holds a security clearance" if wa.has_clearance
-            else "Holds no security clearance (none current or past)", "profile")
+        if wa.authorized_us is not None:
+            add("work_auth.authorized", ("Authorized" if wa.authorized_us else "Not authorized") + " to work in the U.S.",
+                "profile")
+        if wa.needs_sponsorship is not None:
+            add("work_auth.sponsorship_now", ("Needs" if wa.needs_sponsorship else "Does not need")
+                + " visa sponsorship now", "profile")
+        if wa.sponsorship_future is not None:
+            add("work_auth.sponsorship_future", ("Will" if wa.sponsorship_future else "Will not")
+                + " need visa sponsorship in the future", "profile")
+        if wa.has_clearance is not None:
+            add("work_auth.clearance", (f"Holds a security clearance{f' ({wa.clearance_level})' if wa.clearance_level else ''}"
+                                        if wa.has_clearance else "Holds no security clearance (none current or past)"),
+                "profile")
         if wa.willing_to_obtain_clearance is not None:
             add("work_auth.clearance_willing", ("Willing" if wa.willing_to_obtain_clearance else "Not willing")
                 + " to obtain a security clearance", "profile")
@@ -181,6 +191,15 @@ class CandidateKB:
         if wa.willing_onsite is not None:
             add("location.onsite", ("Willing" if wa.willing_onsite else "Not willing")
                 + " to work fully on-site / in person at any U.S. office", "profile")
+        if per.languages:
+            add("languages.profile", "Spoken languages: " + ", ".join(
+                f"{lang.name}" + (f" ({lang.proficiency})" if lang.proficiency else "") for lang in per.languages),
+                "profile")
+        if p.certifications:
+            out[:] = [f for f in out if f.topic != "credentials.certifications"]
+            add("credentials.certifications", "Certifications: " + ", ".join(p.certifications), "resume")
+        if p.achievements:
+            add("achievements", "Honors and achievements: " + "; ".join(p.achievements), "resume")
         for f in st.facts:
             if f.topic.startswith(("languages", "interests", "location.", "preferences", "other")) \
                     and f.topic not in {"location.relocation", "location.onsite"}:
@@ -205,9 +224,13 @@ class CandidateKB:
     def find(self, prefix: str) -> list[Fact]:
         return [f for f in self.facts if f.topic == prefix or f.topic.startswith(prefix + ".")]
 
-    def block(self) -> str:
-        """The facts block for prompts: one line per fact with its id and source."""
-        return "<candidate>\n" + "\n".join(f"[{f.id}] ({f.source}) {f.text}" for f in self.facts) + "\n</candidate>"
+    SENSITIVE_TOPICS = ("work_auth.",)
+
+    def block(self, sensitive: bool = False) -> str:
+        """The facts block for prompts: one line per fact with its id and source. Work authorization is included
+        only when `sensitive` (a work-authorization question the local rules could not answer)."""
+        facts = [f for f in self.facts if sensitive or not f.topic.startswith(self.SENSITIVE_TOPICS)]
+        return "<candidate>\n" + "\n".join(f"[{f.id}] ({f.source}) {f.text}" for f in facts) + "\n</candidate>"
 
     def snapshot(self, path: str | Path) -> None:
         Path(path).write_text(json.dumps({"generated": self.today.isoformat(),

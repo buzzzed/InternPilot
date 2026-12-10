@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from ..db import Database, qkey
 from ..embeddings import SYNONYMS, cosine, embed, similarity
@@ -33,58 +33,103 @@ class Address(BaseModel):
     country: str = "United States"
 
 
+class Language(BaseModel):
+    name: str
+    proficiency: str = ""   # native | fluent | professional | conversational | basic
+
+
 class Personal(BaseModel):
-    first_name: str
-    last_name: str
+    first_name: str = ""     # legal first name
+    middle_name: str = ""
+    last_name: str = ""      # legal last name
     preferred_name: str = ""
-    email: str
+    email: str = ""
     phone: str = ""
     address: Address = Field(default_factory=Address)
     current_location: str = ""
-    pronouns: str = ""
-    links: dict[str, str] = Field(default_factory=dict)
+    pronouns: str = ""       # kept for old files; voluntary self-identification lives in the private store
+    links: dict[str, str] = Field(default_factory=dict)   # linkedin, github, portfolio, ...
+    languages: list[Language] = Field(default_factory=list)
 
 
 class WorkAuth(BaseModel):
-    authorized_us: bool = True
+    """Only what the person said. None means "not provided": nothing here is ever inferred from a resume, name,
+    address or school. Stored encrypted (see private_store); never sent to an AI provider by default."""
+    authorized_us: bool | None = None
     us_citizen: bool | None = None
-    needs_sponsorship: bool = False
-    has_clearance: bool = False
+    status: str = ""                         # e.g. "U.S. citizen", "Permanent resident" (voluntary)
+    countries: list[str] = Field(default_factory=list)   # countries where authorized to work
+    needs_sponsorship: bool | None = None    # now
+    needs_sponsorship_future: bool | None = None
+    has_clearance: bool | None = None
+    clearance_level: str = ""
     willing_to_relocate: bool | None = None
     over_18: bool | None = None
     willing_to_obtain_clearance: bool | None = None
     willing_onsite: bool | None = None       # in-person / on-site work at any US office
 
+    @model_validator(mode="before")
+    @classmethod
+    def _legacy_sponsorship(cls, data: Any) -> Any:
+        # Profiles written before the split had one field that meant "now or in the future" (the facts said so).
+        if isinstance(data, dict) and "needs_sponsorship" in data and "needs_sponsorship_future" not in data:
+            data = {**data, "needs_sponsorship_future": data["needs_sponsorship"]}
+        return data
+
+    @property
+    def sponsorship_future(self) -> bool | None:
+        """'Now or in the future': yes if either is yes; no only when both are known to be no."""
+        now, fut = self.needs_sponsorship, self.needs_sponsorship_future
+        if now or fut:
+            return True
+        if now is False and fut is False:
+            return False
+        return None
+
 
 class EEO(BaseModel):
+    """Voluntary self-identification, filled in memory from the private store only for answers the person chose to
+    share (policy "answer"). Never part of the facts block, matching, outreach or writing."""
     gender: str | None = None
     race: str | None = None
     hispanic_latino: bool | None = None
     veteran: bool | None = None
     disability: bool | None = None
+    pronouns: str | None = None
+    ask: list[str] = Field(default_factory=list)   # items the person wants to answer themselves each time
 
 
 class Education(BaseModel):
-    school: str
-    degree: str
-    major: str
+    school: str = ""
+    degree: str = ""          # e.g. "B.S."
+    major: str = ""
+    minor: str = ""
+    concentration: str = ""
     start: str = ""
-    end: str = ""
-    grad_month: str = ""
+    end: str = ""             # graduation or transfer date ("May 2029", "Aug 2025")
+    grad_month: str = ""      # expected graduation month (current school)
     grad_year: int | None = None
+    status: str = ""          # enrolled | transferred | graduated | withdrawn
+    standing: str = ""        # academic standing, when stated ("Good standing", "Dean's List")
     gpa: str | None = None
+    gpa_scale: str = ""       # "4.0" when unstated
+    gpa_status: str = ""      # "" (use gpa) | not_established | prefer_not
     current: bool = False
+    honors: list[str] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
     coursework: list[str] = Field(default_factory=list)
 
 
 class Experience(BaseModel):
-    title: str
-    company: str
+    title: str = ""
+    company: str = ""
+    employment_type: str = ""   # internship | full-time | part-time | research | leadership | volunteer ...
     location: str = ""
     start: str = ""
     end: str = ""
+    current: bool = False
     bullets: list[str] = Field(default_factory=list)
+    reason_for_leaving: str = ""   # only when the person volunteers it
 
 
 class Project(BaseModel):
@@ -97,10 +142,32 @@ class Project(BaseModel):
 
 
 class Preferences(BaseModel):
-    start_date: str = ""
+    start_date: str = ""                 # earliest start
+    end_date: str = ""                   # latest end
+    duration: str = ""                   # e.g. "10-12 weeks"
     hear_about: str = "Online job board"
     degree_level: str = "Bachelor's"
     target_terms: list[str] = Field(default_factory=lambda: ["Summer 2027"])
+    # What to look for. When set, these drive discovery and matching (they override config.yaml `targets`).
+    roles: list[str] = Field(default_factory=list)          # interest categories, strongest first (swe, embedded...)
+    titles: list[str] = Field(default_factory=list)         # preferred job titles
+    industries: list[str] = Field(default_factory=list)
+    companies: list[str] = Field(default_factory=list)      # preferred
+    excluded_companies: list[str] = Field(default_factory=list)
+    locations: list[str] = Field(default_factory=list)
+    workplace: list[str] = Field(default_factory=list)      # remote | hybrid | onsite
+    compensation: str = ""          # only used when an application asks; never inferred
+    travel: str = ""
+    schedule: str = ""              # full-time | part-time
+
+
+class Writing(BaseModel):
+    """How written answers should sound. Samples are the person's own writing; used as style reference only."""
+    voice: str = ""          # e.g. "a motivated Georgia Tech Computer Engineering undergraduate"
+    tone: str = ""           # e.g. "plain, specific, conversational but professional"
+    avoid: list[str] = Field(default_factory=list)   # phrases never to use
+    samples: list[str] = Field(default_factory=list)
+    max_words: int | None = None
 
 
 class HighSchool(BaseModel):
@@ -115,22 +182,34 @@ class KBEntry(BaseModel):
 
 
 class CandidateProfile(BaseModel):
-    personal: Personal
+    personal: Personal = Field(default_factory=Personal)
     work_authorization: WorkAuth = Field(default_factory=WorkAuth)
     eeo: EEO = Field(default_factory=EEO)
-    education: list[Education]
+    education: list[Education] = Field(default_factory=list)
     experience: list[Experience] = Field(default_factory=list)
     projects: list[Project] = Field(default_factory=list)
     skills: dict[str, list[str]] = Field(default_factory=dict)
+    certifications: list[str] = Field(default_factory=list)
+    achievements: list[str] = Field(default_factory=list)
     interests: list[str] = Field(default_factory=list)
     summary: str = ""
     preferences: Preferences = Field(default_factory=Preferences)
+    writing: Writing = Field(default_factory=Writing)
     high_school: HighSchool = Field(default_factory=HighSchool)
     answers: list[KBEntry] = Field(default_factory=list)
 
     @classmethod
     def load(cls, path: str | Path) -> CandidateProfile:
-        return cls.model_validate(yaml.safe_load(Path(path).read_text()))
+        """profile.yaml plus the encrypted private sections (work authorization, self-identification) kept next
+        to it. A missing file is an empty profile: a new account starts here and onboarding fills it in."""
+        path = Path(path)
+        raw = (yaml.safe_load(path.read_text()) or {}) if path.exists() else {}
+        from ..private_store import PrivateStore
+
+        store = PrivateStore.for_profile(path)
+        if store is not None:
+            raw = store.merge(raw)
+        return cls.model_validate(raw)
 
 
 @dataclass
@@ -211,7 +290,7 @@ class ProfileAgent:
         """Short hash of everything the agent knows about the candidate: the facts block (profile.yaml and
         candidate.yaml) and the resume file. Generated answers are cached under it, so editing the profile or
         replacing the resume, by any route, retires answers written from the old version."""
-        h = hashlib.sha256(self.facts.block().encode())
+        h = hashlib.sha256(self.facts.block(sensitive=True).encode())
         h.update((self.resume_sha256() or "").encode())
         return h.hexdigest()[:12]
 
@@ -221,7 +300,7 @@ class ProfileAgent:
         for e in self.p.education:
             if e.current:
                 return e
-        return self.p.education[0]
+        return self.p.education[0] if self.p.education else Education()
 
     @property
     def grad_year(self) -> int | None:
@@ -293,7 +372,7 @@ class ProfileAgent:
             if self.db:
                 # Only answers that hold for any employer: an answer given for one company ("why us?", "which of
                 # our offices?") must never be offered to another one by a fuzzy match.
-                entries += [(r["question"], r["answer"]) for r in self.db.kb_all()
+                entries += [(r["question"], r["answer"]) for r in self.db.kb_all(usable_only=True)
                             if (r.get("scope") or "general") == "general" and r.get("reusable", 1)]
             self._kb_cache = [(q, a, embed(q)) for q, a in entries]
         return self._kb_cache
@@ -444,8 +523,19 @@ class ProfileAgent:
         if has(r"portfolio", r"personal (web)?site", r"^website", r"other website", r"\burl\b"):
             v = links.get("website") or links.get("portfolio") or links.get("github")
             return Answer(v, "profile") if v else None
+        # --- voluntary self-identification: only what the person chose to share; an item they asked to answer
+        # themselves goes to them; anything not provided is declined (never assumed either way).
+        asks = set(eeo.ask)
         if has(r"pronoun"):
-            return Answer(p.personal.pronouns, "profile") if p.personal.pronouns else None
+            if "pronouns" in asks:
+                return None
+            v = eeo.pronouns or p.personal.pronouns
+            return Answer(v, "profile") if v else Answer(DECLINE[0], "profile", DECLINE)
+        for item, pats in (("hispanic_latino", (r"hispanic", r"latin[oxa]")),
+                           ("race", (r"\brace\b", r"ethnicity", r"racial")), ("gender", (r"\bgender\b", r"\bsex\b")),
+                           ("veteran", (r"veteran",)), ("disability", (r"disabilit",))):
+            if item in asks and has(*pats):
+                return None
 
         # --- EEO / demographics (only what the user explicitly provided)
         if has(r"hispanic", r"latin[oxa]"):
@@ -498,14 +588,25 @@ class ProfileAgent:
             # Export-control definition (citizen, national, green card, refugee, asylee). Its fine print mentions
             # visas, so it must be decided before the sponsorship rule. A citizen is one; anyone else is asked.
             return _yn(True) if wa.us_citizen else None
+        # "Authorized to work ... without (visa) sponsorship?" is an authorization question: yes only when the person
+        # is authorized and needs no sponsorship now or later. It must not fall to the sponsorship rule, which would
+        # answer "do you need sponsorship?" and invert it.
+        if has(r"authori[sz]ed|eligible|right|able|permitted") and \
+                has(r"without (the need for |requiring |needing |any )?(current or future |future )?(visa |employer )?"
+                    r"sponsorship", r"without (requiring|needing) (a )?(visa|sponsor)"):
+            if wa.authorized_us is None or wa.needs_sponsorship is None:
+                return None
+            return _yn(bool(wa.authorized_us and not wa.needs_sponsorship and wa.sponsorship_future is not True))
         if has(r"sponsor", r"\bvisa\b", r"h-?1b", r"immigration"):
+            if has(r"future", r"now or", r"at any (point|time)", r"will you", r"eventually", r"later"):
+                return _yn(wa.sponsorship_future)
             return _yn(wa.needs_sponsorship)
         if has(r"authori[sz]ed to work", r"legally (authorized|eligible|able) to work", r"eligible to work",
                r"right to work", r"work authori[sz]ation"):
             return _yn(wa.authorized_us)
         if has(r"u\.?s\.? citizen", r"citizenship", r"us person", r"u\.s\. person"):
             return _yn(wa.us_citizen)
-        if has(r"clearance (status|level)", r"(current|most recent).{0,20}clearance") and not wa.has_clearance:
+        if has(r"clearance (status|level)", r"(current|most recent).{0,20}clearance") and wa.has_clearance is False:
             return Answer("None", "profile", ["None", "No clearance", "No Clearance", "N/A", "Not applicable",
                                               "I do not have a clearance", "No"])
         if has(r"(active|current).*clearance", r"hold.*clearance", r"possess.*clearance"):
@@ -605,6 +706,13 @@ class ProfileAgent:
             if e.grad_year and years and int(e.grad_year) > max(years):
                 return _yn(True)
             return None
+        # Before the school-name rule: "Current year in school" asks for a class year, not the school.
+        if has(r"class standing", r"year in (school|college|university)", r"current (academic |school )?year",
+               r"class year", r"class level", r"year of study"):
+            st = self.class_standing().capitalize()
+            return Answer(st, "profile", [st, f"{st} year", st[:2]])
+        if has(r"academic standing", r"good standing"):
+            return Answer(e.standing, "profile") if e.standing else None  # only what the person stated
         if has(r"school", r"university", r"college", r"institution") and not YES_NO_START.match(lab):
             return Answer(e.school, "profile", [e.school, e.school.replace("Institute of Technology", "Tech")])
         if has(r"\bdegree\b", r"level of education", r"highest education"):
@@ -634,9 +742,6 @@ class ProfileAgent:
             terms = [t.split()[0] for t in p.preferences.target_terms] or ["Summer"]
             return Answer(terms if field_type == "checkbox_group" else terms[0], "profile",
                           [*p.preferences.target_terms, *terms])
-        if has(r"class standing", r"year in school", r"current year", r"academic standing", r"class year"):
-            st = self.class_standing().capitalize()
-            return Answer(st, "profile", [st, f"{st} year", st[:2]])
 
         # --- availability outside the stated internship window (a full-time student until graduation)
         off = self._off_cycle(lab)

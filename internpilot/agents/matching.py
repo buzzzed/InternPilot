@@ -293,7 +293,7 @@ class MatchingAgent:
         self._job_vecs.clear()
 
     # ------------------------------------------------------------ public
-    def score_pending(self, limit: int = 5000) -> dict:
+    def score_pending(self, limit: int = 5000, jobs: list[Job] | None = None) -> dict:
         """Score new postings in three stages, cheapest first:
         1. rules only, for every posting (no model, no cost): clear rejections and clearly weak fits are final;
         2. the semantic stage for the rest (a local model; vectors cached by content);
@@ -301,7 +301,9 @@ class MatchingAgent:
         Unchanged postings are never rescored: only status NEW is pending (discovery resets it on real changes)."""
         m = self.s.matching
         counts: dict[str, int] = {}
-        pending = self.db.list_jobs(status=JobStatus.NEW.value, order="discovered_at DESC", limit=limit)
+        # `jobs`: re-score these in place after a profile change (they keep their status until the new score lands).
+        pending = jobs if jobs is not None else self.db.list_jobs(status=JobStatus.NEW.value, order="discovered_at DESC",
+                                                                  limit=limit)
         if not pending:
             return counts
         floor = m.review_threshold - m.quick_margin

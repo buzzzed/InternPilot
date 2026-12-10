@@ -87,7 +87,9 @@ class ResponseAgent:
         kb = self.pa.kb_lookup(question)
         if kb:
             return kb
-        if NO_AI_POLICY.search(job.description or ""):
+        if self.pa.p.writing.max_words:
+            max_words = min(max_words, self.pa.p.writing.max_words)
+        if NO_AI_POLICY.search(job.description or "") or NO_AI_POLICY.search(question or ""):
             self.db.log(f"{job.company} asks applicants not to use AI-generated content; leaving this for you",
                         "responses", "info", job.id)
             return None
@@ -173,12 +175,7 @@ class ResponseAgent:
             "- Prefer facts whose source is the resume. A project sourced from a GitHub repository is real but not "
             "on the resume: use it only when nothing on the resume fits, or when the question asks about something "
             "that is not on the resume.\n"
-            "- Voice: a motivated undergraduate engineering student writing in their own words, the way they would "
-            "explain it to an engineer they respect. Plain, specific, first person, conversational but professional. "
-            "No exaggerated enthusiasm, buzzwords or cliches ('passionate', 'leverage', 'cutting-edge', 'thrilled', "
-            "'I am excited to', 'aligns perfectly', 'deeply'), no em dashes, and no repeated sentence openings. Don't "
-            "open by restating the question or the company's name ('I want to join X because...'); start with the "
-            "substance. Vary sentence length.\n"
+            f"{self.voice_rules()}"
             "- Never invent experience, results, numbers, dates, employers, courses or feelings about events the "
             "facts do not describe. Every number you write must appear in the facts.\n"
             "- Keep schools straight: the current school is the one marked Current; never attribute the previous "
@@ -192,6 +189,26 @@ class ResponseAgent:
             "only applies to a different earlier answer, output exactly NO_ANSWER. (Something not on the resume: "
             "a GitHub-sourced project counts, if there is one.)"
         )
+
+    BANNED = ["passionate", "leverage", "cutting-edge", "thrilled", "I am excited to", "aligns perfectly", "deeply"]
+
+    def voice_rules(self) -> str:
+        """The applicant's writing preferences (My Profile > Writing), or the default voice. Samples are style
+        reference only: never a source of facts."""
+        w = self.pa.p.writing
+        voice = w.voice or "a motivated undergraduate engineering student"
+        tone = w.tone or "plain, specific, first person, conversational but professional"
+        avoid = [*self.BANNED, *[a for a in w.avoid if a]]
+        out = (f"- Voice: {voice}, writing in their own words, the way they would explain it to an engineer they "
+               f"respect. Tone: {tone}. No exaggerated enthusiasm, buzzwords or cliches ("
+               + ", ".join(f"'{a}'" for a in avoid) + "), no em dashes, and no repeated sentence openings. Don't open "
+               "by restating the question or the company's name ('I want to join X because...'); start with the "
+               "substance. Vary sentence length.\n")
+        samples = [s.strip() for s in w.samples if s and s.strip()][:2]
+        if samples:
+            out += ("- How the applicant writes (match the rhythm and word choice; take no facts from these):\n"
+                    + "\n".join(f"<writing_sample>{s[:1200]}</writing_sample>" for s in samples) + "\n")
+        return out
 
     # Kinds of role, so the applicant's own "which experience to lead with" notes (data/candidate.yaml,
     # `evidence:`) can be matched to a posting. The notes themselves stay local; only the role families live here.

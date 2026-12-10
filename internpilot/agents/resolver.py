@@ -94,7 +94,9 @@ COMPANY_SCOPED = {"legal_attestation", "privacy_ack", "motivation", "location", 
 SINGLE_TOPIC = {"compensation", "relatives", "background", "offers", "languages", "marketing"}
 # Never answered by the model: verified memory or the person.
 NEVER_LLM = {"compensation", "relatives", "legal_attestation", "privacy_ack", "background", "criminal", "offers",
-             "referral", "accommodation"}
+             "referral", "accommodation", "eeo"}
+# Work-authorization facts reach the model only for these questions, and only after the local rules failed.
+SENSITIVE_LLM = {"work_auth", "clearance"}
 # Verified answers that go stale.
 EXPIRES_DAYS = {"offers": 30}
 
@@ -249,7 +251,7 @@ class QuestionResolver:
 
     # ------------------------------------------------------------ 1-2. verified memory
     def _memory_rows(self) -> list[dict]:
-        rows = [dict(r) for r in self.db.kb_all()]
+        rows = [dict(r) for r in self.db.kb_all(usable_only=True)]  # switched off or expired: never used
         for e in self.pa.p.answers:  # answers kept in profile.yaml are verified and general
             rows.append({"qkey": qkey(e.q), "question": e.q, "answer": e.a, "source": "profile", "category": None,
                          "scope": "general", "reusable": 1, "verified_at": None})
@@ -373,7 +375,10 @@ class QuestionResolver:
         cscope = f"company:{norm_company(company)}" if company else ""
         # Only answers on the same topic: a verified internship-term answer must not be offered as evidence for a
         # location question (seen in a replay: the model copied "Summer (May - August)" into a location field).
-        rows = [r for r in self._memory_rows() if r["scope"] in {"general", cscope} and r["category"] == q.category]
+        # Sensitive answers (self-identification, work authorization...) are used only by exact or local matching,
+        # never shown to a model.
+        rows = [r for r in self._memory_rows() if r["scope"] in {"general", cscope} and r["category"] == q.category
+                and not r.get("sensitive")]
         rows.sort(key=lambda r: self.similarity(q.clean, r["question"]), reverse=True)
         ids: dict[str, str] = {}
         lines = []
@@ -425,7 +430,8 @@ class QuestionResolver:
                      if hint is not None and hint.value not in ("", None) else "")
         limit = q.maxlength or (300 if q.kind == "text" else 600)
         prompt = (
-            f"Today is {date.today():%B %-d, %Y}.\n{self.pa.facts.block()}\n{verified}\n\n"
+            f"Today is {date.today():%B %-d, %Y}.\n{self.pa.facts.block(sensitive=q.category in SENSITIVE_LLM)}\n"
+            f"{verified}\n\n"
             f"Employer: {job.company}\nRole: {job.title}\n{wrap_untrusted(posting)}\n\n"
             f"{wrap_untrusted(q_clean, 'form_question')}\n"
             f"Field type: {q.kind}{' (multi-select)' if q.kind == 'checkbox_group' else ''}; "
@@ -527,7 +533,7 @@ class QuestionResolver:
             if not okv:
                 return False, None, why
         flat = value if isinstance(value, str) else " ".join(value)
-        facts_text = " ".join(texts) if texts else self.pa.facts.block()
+        facts_text = " ".join(texts) if texts else self.pa.facts.block(sensitive=True)
         t = date.today()  # a signature "Date" field takes today's date, which the prompt states
         today = f"{t:%m/%d/%Y} {t:%Y-%m-%d} {t.month} {t.day} {t.year}"
         if not numbers_grounded(flat, facts_text, q.clean, job.title, today):

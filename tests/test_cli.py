@@ -180,12 +180,19 @@ def test_doctor_reports(cfg, capsys):
     assert rc in (0, 1)
 
 
-def test_start_refuses_without_profile(tmp_path, capsys):
+def test_a_missing_profile_is_a_new_account(tmp_path):
+    """No profile yet: the agent still starts (My Profile creates it from a resume) with an empty profile, and
+    nothing about the person is assumed."""
+    from internpilot.config import load_settings
+
     p = tmp_path / "c.yaml"
     p.write_text(yaml.safe_dump({"data_dir": str(tmp_path), "profile_path": str(tmp_path / "missing.yaml"),
                                  "db_path": str(tmp_path / "x.db")}))
-    assert cli.main(["start", "--config", str(p), "--skip-build"]) == 2
-    assert "No profile" in capsys.readouterr().out
+    s = load_settings(str(p))
+    assert cli._need_profile(s) is True
+    c = cli._build(s)
+    assert c.profile.p.personal.email == "" and c.profile.p.work_authorization.authorized_us is None
+    assert not (tmp_path / "missing.yaml").exists()  # nothing written until the person saves something
 
 
 def test_module_entry_point_help():

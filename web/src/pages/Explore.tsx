@@ -451,6 +451,14 @@ export default function Explore() {
                     ? " Auto Submit is on: each one is checked, submitted and verified where automation is allowed; anything it can't finish goes to Needs Attention."
                     : " Dry run is on, so forms are filled and saved but nothing is submitted."}
                 </p>
+                {(preview.data?.profile_missing?.length ?? 0) > 0 && (
+                  <div className="mt-2 rounded-[8px] bg-warn/10 px-2.5 py-2 text-[12px] leading-relaxed">
+                    <span className="text-warn-ink">Your profile is missing {preview.data!.profile_missing!.map((m) => m.label.toLowerCase()).slice(0, 3).join(", ")}
+                      {preview.data!.profile_missing!.length > 3 ? ` and ${preview.data!.profile_missing!.length - 3} more` : ""}.</span>{" "}
+                    <a href="/profile" className="text-ink underline-offset-2 hover:underline">Fill it in once</a>
+                    <span className="text-ink-3"> so applications don't stop to ask.</span>
+                  </div>
+                )}
                 <div className="mt-3 flex justify-end gap-1.5">
                   <Button variant="ghost" onClick={close}>Cancel</Button>
                   <Button variant="primary" disabled={apply.isPending || !allCount} onClick={() => run(allTarget, close)}>{preview.data?.live ? "Submit" : "Queue"} {allCount}</Button>

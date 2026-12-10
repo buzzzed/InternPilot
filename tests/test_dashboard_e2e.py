@@ -203,14 +203,23 @@ def test_dashboard_drives_a_dry_run_end_to_end(container):
             shot(page, "07-settings")
             assert c.settings.application.dry_run is True and not c.db.authorized_ids([pick])
 
+            # My Profile: its own tab, sections that open in place and save as you type.
+            page.get_by_role("navigation", name="Main").get_by_role("link", name="Profile").click()
+            expect(page.get_by_role("heading", name="My Profile")).to_be_visible()
+            page.get_by_role("button", name="Personal information").click()
+            first = page.get_by_role("textbox", name="Legal first name")
+            expect(first).to_be_visible()
+            first.fill("Alexandra")
+            expect(page.get_by_role("status")).to_have_text("Saved", timeout=10_000)
+            assert c.profile.p.personal.first_name == "Alexandra"
+            shot(page, "08-profile")
+            page.get_by_role("link", name="Settings").click()
             settings_nav = page.get_by_role("navigation", name="Settings")
-            settings_nav.get_by_role("link", name="Profile & resume").click()
-            expect(page.get_by_text("Identity (read-only)")).to_be_visible()
 
             # Diagnostics keep the technical views out of the main app.
             settings_nav.get_by_role("link", name="Diagnostics").click()
             expect(page.get_by_test_id("log")).to_contain_text("DRY_RUN_OK: Firmware Engineering Intern", timeout=15_000)
-            shot(page, "08-diagnostics")
+            shot(page, "09-diagnostics")
             page.get_by_role("link", name="Pipeline", exact=True).click()
             expect(page.get_by_role("list", name="Lifecycle states").get_by_role("listitem")).to_have_count(17)
             page.get_by_role("link", name="Analytics", exact=True).click()

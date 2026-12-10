@@ -1,10 +1,9 @@
 import { lazy, Suspense, useMemo, useState, type ReactNode } from "react";
-import { NavLink, Route, Routes } from "react-router-dom";
+import { Navigate, NavLink, Route, Routes } from "react-router-dom";
 import { useConfig, useSaveConfig } from "../api/queries";
 import { Button, cx, ErrorState, Loading } from "../components/ui";
 import Advanced, { LiveGate } from "./settings/Advanced";
 
-const Profile = lazy(() => import("./Profile"));
 const Monitor = lazy(() => import("./Monitor"));
 const Pipeline = lazy(() => import("./Pipeline"));
 const Analytics = lazy(() => import("./Analytics"));
@@ -150,7 +149,6 @@ const SECTIONS = [
   { to: "/settings", label: "General" },
   { to: "/settings/accounts", label: "Accounts" },
   { to: "/settings/sources", label: "Sources" },
-  { to: "/settings/profile", label: "Profile & resume" },
   { to: "/settings/email", label: "Email" },
   { to: "/settings/advanced", label: "All settings" },
   { to: "/settings/diagnostics", label: "Diagnostics" },
@@ -175,7 +173,7 @@ export default function Settings() {
           <Suspense fallback={<Loading rows={8} />}>
             <Routes>
               <Route index element={<div className="max-w-3xl"><General /></div>} />
-              <Route path="profile" element={<Profile />} />
+              <Route path="profile" element={<Navigate to="/profile" replace />} />
               <Route path="accounts" element={<Accounts />} />
               <Route path="sources" element={<div className="max-w-4xl"><Sources /></div>} />
               <Route path="email" element={<div className="max-w-3xl"><Email /></div>} />

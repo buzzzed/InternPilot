@@ -204,10 +204,18 @@ def _settings(args: argparse.Namespace) -> Settings:
 
 
 def _need_profile(s: Settings) -> bool:
-    if Path(s.profile_path).exists():
-        return True
-    print(f"No profile at {s.profile_path}. Copy profiles/example_profile.yaml there and edit it.")
-    return False
+    """A missing profile is a new account: the agent starts with an empty one and My Profile (upload a resume,
+    answer what it doesn't cover) fills it in. Applications wait until the essentials are there."""
+    if not Path(s.profile_path).exists():
+        log.info("No profile yet at %s: open My Profile in the dashboard to create it", s.profile_path)
+    else:
+        # Work authorization and self-identification move out of plain-text profile.yaml into the encrypted store.
+        with contextlib.suppress(Exception):
+            from .private_store import migrate
+
+            if migrate(s.profile_path):
+                log.info("Moved work authorization and self-identification into encrypted storage")
+    return True
 
 
 def _build(s: Settings, **kw: Any) -> Any:

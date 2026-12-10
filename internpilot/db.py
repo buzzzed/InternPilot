@@ -661,24 +661,47 @@ class Database:
         k = qkey(question)
         return k if scope == "general" else f"{scope}|{k}"
 
-    def kb_put(self, question: str, answer: str, source: str = "user", category: str | None = None,
-               scope: str = "general", reusable: bool = True, context: str = "") -> None:
-        now = _iso(utcnow())
-        self._exec(self._upsert(kb_answers, ("qkey",), ("question", "answer", "source", "updated_at", "category",
-                                                         "scope", "reusable", "context", "verified_at")),
-                   dict(qkey=self.kb_key(question, scope), question=question, answer=answer, source=source,
-                        updated_at=now, category=category, scope=scope or "general", reusable=int(reusable),
-                        context=context, verified_at=now))
+    SENSITIVE_CATEGORIES = frozenset({"eeo", "work_auth", "clearance", "criminal", "accommodation"})
 
-    def kb_all(self) -> list[dict]:
-        return self._all(select(kb_answers))
+    def kb_put(self, question: str, answer: str, source: str = "user", category: str | None = None,
+               scope: str = "general", reusable: bool = True, context: str = "", sensitive: bool | None = None,
+               enabled: bool = True, expires_at: str | None = None) -> str:
+        now = _iso(utcnow())
+        if sensitive is None:
+            sensitive = (category or "") in self.SENSITIVE_CATEGORIES
+        key = self.kb_key(question, scope)
+        self._exec(self._upsert(kb_answers, ("qkey",), ("question", "answer", "source", "updated_at", "category",
+                                                         "scope", "reusable", "context", "verified_at", "sensitive",
+                                                         "enabled", "expires_at")),
+                   dict(qkey=key, question=question, answer=answer, source=source,
+                        updated_at=now, category=category, scope=scope or "general", reusable=int(reusable),
+                        context=context, verified_at=now, sensitive=int(bool(sensitive)), enabled=int(enabled),
+                        expires_at=expires_at))
+        return key
+
+    def kb_set_enabled(self, key: str, enabled: bool) -> int:
+        return self._exec(kb_answers.update().where(kb_answers.c.qkey == key).values(enabled=int(enabled))).rowcount
+
+    def kb_all(self, usable_only: bool = False) -> list[dict]:
+        """Every saved answer; with `usable_only`, only those switched on and not expired."""
+        rows = self._all(select(kb_answers))
+        if not usable_only:
+            return rows
+        now = _iso(utcnow())
+        return [r for r in rows if (r.get("enabled") is None or r.get("enabled"))
+                and not (r.get("expires_at") and r["expires_at"] < now)]
 
     def kb_delete(self, key: str) -> int:
         return self._exec(kb_answers.delete().where(kb_answers.c.qkey == key)).rowcount
 
     def kb_get(self, question: str, scope: str = "general") -> str | None:
-        rows = self._all(select(kb_answers.c.answer).where(kb_answers.c.qkey == self.kb_key(question, scope)))
-        return rows[0]["answer"] if rows else None
+        rows = self._all(select(kb_answers.c.answer, kb_answers.c.enabled, kb_answers.c.expires_at)
+                         .where(kb_answers.c.qkey == self.kb_key(question, scope)))
+        if not rows or rows[0].get("enabled") == 0:
+            return None
+        if rows[0].get("expires_at") and rows[0]["expires_at"] < _iso(utcnow()):
+            return None
+        return rows[0]["answer"]
 
     # ------------------------------------------------------------ question resolution log
     def log_questions(self, rows: list[dict]) -> None:

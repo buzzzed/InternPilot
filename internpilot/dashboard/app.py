@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import re
 import threading
 import time
 import uuid
@@ -19,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile, WebSocket
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -165,6 +166,34 @@ class KBIn(BaseModel):
     answer: str = Field(min_length=1, max_length=5000)
 
 
+class SavedAnswerIn(BaseModel):
+    key: str | None = Field(None, max_length=1200)   # the entry being edited, when editing
+    question: str = Field(min_length=1, max_length=1000)
+    answer: str = Field(min_length=1, max_length=5000)
+    category: str | None = Field(None, max_length=40)
+    company: str = Field("", max_length=200)          # empty: reusable for any employer
+    reusable: bool = True
+    sensitive: bool | None = None
+    enabled: bool = True
+    expires_at: str | None = Field(None, max_length=40)
+
+
+class EnabledIn(BaseModel):
+    enabled: bool
+
+
+class ResumeApplyIn(BaseModel):
+    sections: list[str] = Field(max_length=10)
+
+
+class FactsIn(BaseModel):
+    facts: list[dict[str, str]] = Field(max_length=200)
+
+
+class ConfirmIn(BaseModel):
+    confirm: str = Field(max_length=40)
+
+
 class GmailSecretIn(BaseModel):
     client_secret: str = Field(min_length=8, max_length=200)
 
@@ -206,6 +235,12 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
             return redactor().value(v)
 
     dispatcher = EventDispatcher(db, _LazyRedactor(), metrics=sampler.snapshot, poll_s=poll_s)
+
+    def guarded(fn):  # noqa: ANN001, ANN202 - a management call whose ConfigError becomes its HTTP status
+        try:
+            return fn()
+        except manage.ConfigError as e:
+            return JSONResponse({"detail": e.detail}, status_code=e.status)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -515,8 +550,19 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
         already = sum(1 for i in ids if (j := db.get_job(i)) and j.status == JobStatus.QUEUED_AUTO)
         out = {"count": len(ids), "already_queued": already, "excluded": rest, "live": live, "auto_submit": live,
                "mode": c.supervisor.mode, "agent_alive": _alive()}
+        # What the profile still lacks: shown before a batch starts, so it is answered once in My Profile instead
+        # of on every application. Without a resume, name or email no application can be filled at all.
+        from .. import completeness
+
+        chk = completeness.check(c.profile.p, Path(c.settings.application.resume_path).exists())
+        out["profile_missing"] = [{"id": i["id"], "label": i["label"], "section": i["section"]}
+                                  for i in chk["missing_required"]]
+        essential = {"resume", "name", "email"} & {i["id"] for i in chk["missing_required"]}
         if body.preview:
             return out
+        if essential and ids:
+            return JSONResponse({"detail": "Finish your profile first: add your resume, name and email in My Profile.",
+                                 "profile_missing": out["profile_missing"]}, status_code=409)
         batch_id = uuid.uuid4().hex[:12]
         if live and ids:
             # Before the jobs are queued, so a worker that picks one up already sees its authorization.
@@ -671,19 +717,35 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
 
     @app.put("/api/kb")
     def kb_put(body: KBIn):
-        from ..agents.resolver import categorize
-
-        db.kb_put(body.question, body.answer, source="user", category=categorize(body.question))
-        c.profile.invalidate_kb()
-        manage.invalidate_after_profile_change(c, rescore=False)
+        manage.save_answer(c, {"question": body.question, "answer": body.answer})
         return {"ok": True}
 
-    @app.delete("/api/kb/{qkey}")
+    @app.delete("/api/kb/{qkey:path}")
     def kb_delete(qkey: str):
         n = db.kb_delete(qkey)
         c.profile.invalidate_kb()
-        manage.invalidate_after_profile_change(c, rescore=False)
         return {"ok": True, "deleted": n}
+
+    # Saved Answers: the library every application draws on.
+    @app.get("/api/answers")
+    def answers_list():
+        return manage.saved_answers(c)
+
+    @app.put("/api/answers")
+    def answers_put(body: SavedAnswerIn):
+        return guarded(lambda: manage.save_answer(c, body.model_dump()))
+
+    @app.post("/api/answers/enabled")
+    def answers_enabled(key: str = Query(..., max_length=1200), body: EnabledIn = ...):  # type: ignore[assignment]
+        return guarded(lambda: manage.set_answer_enabled(c, key, body.enabled))
+
+    @app.delete("/api/answers")
+    def answers_delete(key: str = Query(..., max_length=1200)):
+        n = db.kb_delete(key)
+        if not n:
+            raise HTTPException(404)
+        c.profile.invalidate_kb()
+        return {"ok": True, "answers": manage.saved_answers(c)}
 
     # ------------------------------------------------------------ monitoring & analytics
     @app.get("/api/events")
@@ -1262,27 +1324,63 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
     def profile():
         return manage.profile_view(c)
 
+    @app.put("/api/profile/facts")
+    def put_facts(body: FactsIn):
+        return guarded(lambda: manage.update_facts(c, body.facts))
+
+    @app.get("/api/profile/export")
+    def export_profile():
+        data = manage.export_profile(c)
+        return Response(data, media_type="application/zip", headers={
+            "Content-Disposition": 'attachment; filename="internpilot-profile.zip"', "Cache-Control": "no-store"})
+
+    @app.post("/api/profile/delete")
+    def delete_profile(body: ConfirmIn):
+        return guarded(lambda: manage.delete_profile(c, body.confirm))
+
     @app.put("/api/profile/{section}")
     def put_profile(section: str, body: dict[str, Any]):
-        try:
-            return manage.update_profile(c, section, body.get("value"))
-        except manage.ConfigError as e:
-            return JSONResponse({"detail": e.detail}, status_code=e.status)
+        return guarded(lambda: manage.update_profile(c, section, body.get("value")))
 
     @app.get("/api/profile/resume")
-    def resume_file():
-        p = Path(c.settings.application.resume_path)
-        if not p.exists():
+    def resume_file(download: bool = False, version: int | None = None):
+        if version is not None:
+            store = manage.resumes(c)
+            row = store.get(version)
+            p = store.file(row) if row else None
+            name = row["filename"] if row else "resume.pdf"
+        else:
+            p = Path(c.settings.application.resume_path)
+            row = manage.resumes(c).active()
+            name = row["filename"] if row else p.name
+        if p is None or not p.exists():
             raise HTTPException(404)
-        return FileResponse(p, media_type="application/pdf", headers={"Cache-Control": "no-store"})
+        disp = "attachment" if download else "inline"
+        safe = re.sub(r"[^\w.\- ]", "_", name or "resume.pdf")
+        return FileResponse(p, media_type="application/pdf", headers={
+            "Cache-Control": "no-store", "Content-Disposition": f'{disp}; filename="{safe}"'})
 
     @app.post("/api/profile/resume")
     async def upload_resume(file: UploadFile = File(...)):
         data = await file.read(10 * 1024 * 1024 + 1)
-        try:
-            return await asyncio.to_thread(manage.replace_resume, c, data)
-        except manage.ConfigError as e:
-            return JSONResponse({"detail": e.detail}, status_code=e.status)
+        return await asyncio.to_thread(guarded, lambda: manage.upload_resume(c, data, file.filename or "resume.pdf"))
+
+    @app.post("/api/profile/resumes/{rid}/activate")
+    def resume_activate(rid: int):
+        return guarded(lambda: manage.activate_resume(c, rid))
+
+    @app.delete("/api/profile/resumes/{rid}")
+    def resume_delete(rid: int):
+        return guarded(lambda: manage.delete_resume(c, rid))
+
+    @app.post("/api/profile/resumes/{rid}/review")
+    async def resume_review(rid: int, force: bool = False):
+        # One model call per resume version (cached), so it runs off the event loop.
+        return await asyncio.to_thread(guarded, lambda: manage.resume_review(c, rid, force))
+
+    @app.post("/api/profile/resumes/{rid}/apply")
+    async def resume_apply(rid: int, body: ResumeApplyIn):
+        return await asyncio.to_thread(guarded, lambda: manage.resume_apply(c, rid, body.sections))
 
     @app.get("/receipts/{name}")
     def receipt(name: str):

@@ -23,6 +23,7 @@ export const Check = (p: P) => <I {...p}><path d="m3.5 8.5 3 3 6-7" /></I>;
 export const X = (p: P) => <I {...p}><path d="m4 4 8 8M12 4l-8 8" /></I>;
 export const ArrowUpRight = (p: P) => <I {...p}><path d="M5 11 11 5M6 5h5v5" /></I>;
 export const ChevronDown = (p: P) => <I {...p}><path d="m4.5 6.5 3.5 3.5 3.5-3.5" /></I>;
+export const ChevronRight = (p: P) => <I {...p}><path d="M6.5 4l4 4-4 4" /></I>;
 export const ChevronLeft = (p: P) => <I {...p}><path d="M9.5 4 5.5 8l4 4" /></I>;
 export const Pause = (p: P) => <I {...p}><path d="M6 4v8M10 4v8" /></I>;
 export const Play = (p: P) => <I {...p}><path d="M5.5 3.75v8.5L12 8 5.5 3.75Z" /></I>;

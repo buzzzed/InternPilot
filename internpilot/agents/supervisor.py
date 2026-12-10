@@ -254,6 +254,7 @@ class Supervisor:
                         self.discover_and_score(full=asked)
                     except Exception as e:  # noqa: BLE001
                         self.db.log(f"Discovery error: {type(e).__name__}: {e}", "supervisor", "error")
+                self._rescore_if_due()
                 if self.db.get_state("score_now") == "1":  # a company you just added: score its postings now
                     self.db.set_state("score_now", "0")
                     try:
@@ -270,6 +271,23 @@ class Supervisor:
                 self.heartbeat()
                 self._wake.wait(timeout=2.0)
                 self._wake.clear()
+
+    def _rescore_if_due(self) -> None:
+        """The profile changed and edits have gone quiet: re-score affected postings against the new profile."""
+        from ..profile_changes import rescore, rescore_due
+
+        if not rescore_due(self.db):
+            return
+        if self.reloader is not None:
+            self.reloader()
+        prev = self.db.get_state("activity")
+        self.db.set_state("activity", "scoring")
+        try:
+            rescore(self.db, self.matching)
+        except Exception as e:  # noqa: BLE001
+            self.db.log(f"Re-scoring error: {type(e).__name__}: {e}", "supervisor", "error")
+        finally:
+            self.db.set_state("activity", prev or "idle")
 
     def _handle_human_requests(self) -> None:
         with self._human_lock:
@@ -304,6 +322,7 @@ class Supervisor:
             self.heartbeat()
             if self.mode != "running":
                 return  # paused or stopped: the loop's idle branch handles Discover and Resume at once
+            self._rescore_if_due()
             if self.mode == "running" and self.db.get_state("apply_now") == "1":
                 # A person just unblocked a job (answered its questions, signed in, chose retry): resume that
                 # work now instead of waiting for the next discovery cycle.

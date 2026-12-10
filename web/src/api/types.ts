@@ -330,27 +330,81 @@ export interface ConfigView {
   live_phrase: string;
 }
 
+export interface Language { name: string; proficiency: string }
+export interface Personal {
+  first_name: string; middle_name: string; last_name: string; preferred_name: string; email: string; phone: string;
+  current_location: string; links: Record<string, string>; languages: Language[];
+  address: { street: string; city: string; state: string; state_abbr: string; zip: string; country: string };
+}
+export interface Education {
+  school: string; degree: string; major: string; minor: string; concentration: string; start: string; end: string;
+  grad_month: string; grad_year: number | null; status: string; standing: string; gpa: string | null; gpa_scale: string;
+  gpa_status: string; current: boolean; honors: string[]; notes: string[]; coursework: string[];
+}
+export interface Experience {
+  title: string; company: string; employment_type: string; location: string; start: string; end: string; current: boolean;
+  bullets: string[]; reason_for_leaving: string;
+}
+export interface Project { name: string; tech: string[]; dates: string; url: string; bullets: string[]; source: string }
+export interface WorkAuth {
+  authorized_us: boolean | null; us_citizen: boolean | null; status: string; countries: string[];
+  needs_sponsorship: boolean | null; needs_sponsorship_future: boolean | null; has_clearance: boolean | null;
+  clearance_level: string; willing_to_relocate: boolean | null; over_18: boolean | null;
+  willing_to_obtain_clearance: boolean | null; willing_onsite: boolean | null;
+}
+export interface Preferences {
+  start_date: string; end_date: string; duration: string; hear_about: string; degree_level: string; target_terms: string[];
+  roles: string[]; titles: string[]; industries: string[]; companies: string[]; excluded_companies: string[];
+  locations: string[]; workplace: string[]; compensation: string; travel: string; schedule: string;
+}
+export interface Writing { voice: string; tone: string; avoid: string[]; samples: string[]; max_words: number | null }
+export interface ProfileDoc {
+  personal: Personal; work_authorization: WorkAuth; education: Education[]; experience: Experience[];
+  projects: Project[]; skills: Record<string, string[]>; certifications: string[]; achievements: string[];
+  interests: string[]; summary: string; preferences: Preferences; writing: Writing;
+  answers: Array<{ q: string; a: string }>;
+}
+export type SelfIdPolicy = "answer" | "decline" | "ask";
+export interface SelfIdItem { value: string | boolean | null; policy: SelfIdPolicy }
+export interface CheckItem { id: string; section: string; label: string; done: boolean; hint: string }
+export interface OpenQuestion {
+  id: number; question: string; field_type: string; options: string[]; applications: number; companies: string[];
+  category: string; scope: string;
+}
+export interface Completeness {
+  score: number; ready: boolean; required: CheckItem[]; recommended: CheckItem[]; missing_required: CheckItem[];
+  voluntary: Array<{ id: string; status: string }>; recurring_questions: OpenQuestion[];
+}
+export interface ResumeVersion {
+  id: number; filename: string; bytes: number; uploaded_at: string; active: number; sha256: string;
+  extracted_at: string | null; extract_model: string | null; extract_error: string | null;
+}
+export interface SavedAnswer {
+  key: string; question: string; normalized: string; answer: string; category: string; scope: string; company: string;
+  reusable: boolean; sensitive: boolean; enabled: boolean; source: string; verified_at: string | null;
+  expires_at: string | null;
+}
+export interface StatedFact { topic: string; text: string; source: string }
 export interface Profile {
-  profile: {
-    personal: { first_name: string; last_name: string; email: string; phone: string; current_location: string; links: Record<string, string> };
-    work_authorization: Record<string, boolean | null>;
-    eeo: Record<string, unknown>;
-    education: Array<{ school: string; degree: string; major: string; grad_year: number | null; gpa: string | null; current: boolean; coursework: string[] }>;
-    experience: Array<{ title: string; company: string; start: string; end: string; bullets: string[] }>;
-    projects: Array<{ name: string; tech: string[]; dates: string; url: string; bullets: string[] }>;
-    skills: Record<string, string[]>;
-    interests: string[];
-    summary: string;
-    preferences: Record<string, unknown>;
-    answers: Array<{ q: string; a: string }>;
-  };
+  profile: ProfileDoc;
   editable: string[];
+  self_id: Partial<Record<string, SelfIdItem>>;
+  facts: StatedFact[];
+  encrypted: boolean;
   resume: {
     exists: boolean; name: string; bytes: number; modified: number | null; sha256?: string | null;
     check?: { readable: boolean; checked: number; missing: Array<{ kind: string; item: string }> } | null;
   };
+  resumes: ResumeVersion[];
+  completeness: Completeness;
+  rescore_pending: boolean;
   kb: Array<{ qkey: string; question: string; answer: string; source: string; updated_at: string }>;
-  invalidated?: Record<string, number>;
+  invalidated?: Record<string, number | boolean>;
+  uploaded?: number;
+}
+export interface ResumeReview {
+  id: number; model: string | null; error: string | null;
+  sections: Record<string, { current: unknown; proposed: unknown; changed: boolean }>;
 }
 
 export interface ApplyResult {
@@ -363,6 +417,7 @@ export interface ApplyResult {
   mode: string;
   agent_alive: boolean;
   started?: string | null;
+  profile_missing?: Array<{ id: string; label: string; section: string }>;
 }
 
 export interface Batch {

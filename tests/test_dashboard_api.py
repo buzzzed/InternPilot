@@ -220,6 +220,10 @@ def test_config_validation(scored):
 # ------------------------------------------------------------------ candidate profile
 
 def test_profile_edits_invalidate_answers_and_scores(scored):
+    """A matching-relevant edit clears generated answers at once and asks for a re-score, which the agent runs
+    once edits are quiet; postings keep their status until their new score lands."""
+    from internpilot import profile_changes
+
     c = scored
     api = dashboard_client(c)
     c.db.answer_cache_put("generic", "Why do you want this role?", "an old generated answer")
@@ -227,18 +231,25 @@ def test_profile_edits_invalidate_answers_and_scores(scored):
     assert queued
 
     p = api.get("/api/profile").json()
-    assert "personal" in p["profile"] and "personal" not in p["editable"]
+    assert "personal" in p["profile"] and "personal" in p["editable"]
     skills = dict(p["profile"]["skills"])
     skills["languages"] = sorted(set(skills.get("languages", [])) | {"Rust"})
     r = api.put("/api/profile/skills", json={"value": skills})
     assert r.status_code == 200, r.text
     inv = r.json()["invalidated"]
-    assert inv["generated_answers_cleared"] >= 1 and inv["jobs_to_rescore"] >= len(queued)
-    assert all(c.db.get_job(j.id).status == JobStatus.NEW for j in queued)
+    assert inv["generated_answers_cleared"] >= 1 and inv["rescore_requested"] is True
     assert "Rust" in c.profile.p.skills["languages"]  # the running agent sees the change without a restart
+    assert all(c.db.get_job(j.id).status == j.status for j in queued)  # nothing disappears while editing
+    assert profile_changes.rescore_pending(c.db) and not profile_changes.rescore_due(c.db)
+    assert profile_changes.rescore_due(c.db, quiet=0)
+    profile_changes.rescore(c.db, c.matching)
+    assert not profile_changes.rescore_pending(c.db)
+    assert all(c.db.get_job(j.id).status != JobStatus.NEW for j in queued)  # scored again, in place
 
-    assert api.put("/api/profile/personal", json={"value": {"email": "x@y.z"}}).status_code == 400
-    assert api.put("/api/profile/work_authorization", json={"value": {}}).status_code == 400
+    # Contact details don't re-score.
+    r = api.put("/api/profile/personal", json={"value": {**p["profile"]["personal"], "phone": "555-010-0100"}})
+    assert r.status_code == 200 and r.json()["invalidated"]["rescore_requested"] is False
+    assert api.put("/api/profile/unknown", json={"value": {}}).status_code == 400
     assert api.put("/api/profile/education", json={"value": "not a list"}).status_code == 422
 
 

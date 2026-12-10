@@ -32,3 +32,8 @@ playwright-report/
 coverage.json
 .coverage
 htmlcov/
+
+# Candidate data never belongs in the repository, wherever a config points it
+/profile.yaml
+**/private.enc
+**/profile.key
