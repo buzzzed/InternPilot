@@ -8,9 +8,13 @@
 <body>
   <header>
     <span class="wordmark" aria-label="InternPilot">
-      <svg width="17" height="17" viewBox="0 0 32 32" aria-hidden="true">
-        <path d="M28 4 4 15.6l11.2 3Z" fill="currentColor" />
-        <path d="M28 4 17.2 20.4 14.6 28Z" fill="currentColor" opacity="0.62" />
+      <svg width="20" height="20" viewBox="0 0 32 32" aria-hidden="true">
+        <defs>
+          <linearGradient id="ip-a" x1="28" y1="4" x2="6" y2="17" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#f7e4c4" /><stop offset=".55" stop-color="#e9b789" /><stop offset="1" stop-color="#cf7f52" /></linearGradient>
+          <linearGradient id="ip-b" x1="28" y1="4" x2="15" y2="28" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#c9d6bd" /><stop offset="1" stop-color="#5f9a92" /></linearGradient>
+        </defs>
+        <path d="M28 4 4 15.6l11.2 3Z" fill="url(#ip-a)" />
+        <path d="M28 4 17.2 20.4 14.6 28Z" fill="url(#ip-b)" />
       </svg>
       <span>InternPilot</span>
     </span>

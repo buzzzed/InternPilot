@@ -169,7 +169,7 @@ type, frosted glass for the navigation, menus, drawers and toasts, and solid pan
 to read. Titles use Instrument Serif and everything else Inter, both bundled locally. Match quality, selection and
 status use restrained colour, always alongside a number or a word. It is keyboard-friendly (`/` or ⌘K to search,
 `esc` to close a panel) and respects reduced-motion settings. The InternPilot mark (colour and one-colour versions)
-is in `docs/brand/`. The Chrome extension still uses the earlier black-and-white look.
+is in `docs/brand/`. The Chrome extension's side panel and popup share the same look, fonts and colour mark.
 
 **Company logos.** Every internship, in every section and in the Chrome side panel, carries its company's logo
 in a 40–48 px rounded tile (one `CompanyLogo` component). Logos come only from sources the employer controls,

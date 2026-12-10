@@ -175,7 +175,9 @@ function row(j: PanelJob): HTMLElement {
   text.append(title, sub);
 
   const right = el("div", "row-right");
-  const sc = el("span", `score${(j.score ?? 0) < 80 ? " low" : ""}`, j.score === null ? "—" : String(Math.round(j.score)));
+  // Match by band, as in the dashboard: strong (85+), good (70+), the rest quiet.
+  const band = j.score === null ? "" : j.score >= 85 ? " strong" : j.score >= 70 ? " good" : "";
+  const sc = el("span", `score${band}`, j.score === null ? "—" : String(Math.round(j.score)));
   sc.title = "Match score out of 100";
   const st = statusLabel(j.status);
   const badge = el("span", `st ${st.tone}`);
