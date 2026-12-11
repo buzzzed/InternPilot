@@ -74,6 +74,14 @@ class MailError(Exception):
         self.detail = detail
 
 
+CODE_MASK = "••••"  # what replaces a verification code in a stored snippet
+
+
+def _had_code(r: dict[str, Any]) -> bool:
+    """The email carried a verification code (still stored, or erased after CODE_FRESH)."""
+    return bool(r.get("code")) or CODE_MASK in (r.get("snippet") or "")
+
+
 class KeychainToken:
     """The refresh token lives only in the macOS login Keychain (InternPilot / outlook_refresh_token or
     gmail_refresh_token, for the provider in use)."""
@@ -418,6 +426,7 @@ class Mail:
             self._lock.release()
 
     def _sync(self) -> dict[str, Any]:
+        self.purge_codes()
         token = self._token()
         self._use_provider()
         g = self.client()
@@ -524,7 +533,7 @@ class Mail:
         action, changed = self._act(kind, m, received, subject)
         snippet = " ".join(text.split())[:SNIPPET]
         if code:
-            snippet = snippet.replace(code, "••••")  # the code is shown on its own, where it can be copied
+            snippet = snippet.replace(code, CODE_MASK)  # the code is shown on its own, where it can be copied
         row = dict(message_id=mid, received_at=_iso(received), sender_name=name[:200], sender_address=addr[:200],
                    subject=subject, snippet=snippet, kind=kind, code=code, classified_by=by, company=m.company,
                    job_id=m.job_id, application_id=m.application_id, match=m.kind, action=action,
@@ -639,13 +648,21 @@ class Mail:
         """Emails that ask something of you and that you have not dismissed: codes (for an hour), invitations,
         recruiter replies and other actions (for two weeks)."""
         now = utcnow()
+        self.purge_codes()
         rows = self._rows((E.c.dismissed == 0) & E.c.kind.in_(ACTIONABLE), 100)
         out = []
         for r in rows:
             got = _parse(r["received_at"]) or now
-            if now - got <= (CODE_FRESH if r["code"] else INVITE_FRESH):
+            if now - got <= (CODE_FRESH if _had_code(r) else INVITE_FRESH):
                 out.append(r)
         return out
+
+    def purge_codes(self) -> int:
+        """Erase verification codes once they are older than CODE_FRESH: a code is kept only while it is shown, never
+        after. The snippet already has the code masked, so nothing else holds it."""
+        cutoff = _iso(utcnow() - CODE_FRESH)
+        return self.db._exec(update(E).where(E.c.code.is_not(None), E.c.received_at < cutoff)
+                             .values(code=None)).rowcount
 
     def latest_by_job(self, job_ids: list[str]) -> dict[str, dict[str, Any]]:
         """Each job's most recent employer email (kind, subject, when), for the Applications list."""
@@ -667,7 +684,7 @@ class Mail:
             out["checked"] += 1
             text = r["snippet"] or ""
             values: dict[str, Any] = {}
-            if r["classified_by"] in {"rules", "default"} and not r["code"]:
+            if r["classified_by"] in {"rules", "default"} and not _had_code(r):
                 kind, _ = classify(r["subject"] or "", text, r["sender_address"] or "", is_ats(r["sender_address"] or ""))
                 if kind and kind != "other" and kind != r["kind"]:
                     values["kind"] = kind

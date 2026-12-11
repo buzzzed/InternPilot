@@ -662,37 +662,67 @@ class Database:
         return k if scope == "general" else f"{scope}|{k}"
 
     SENSITIVE_CATEGORIES = frozenset({"eeo", "work_auth", "clearance", "criminal", "accommodation"})
+    # Sources that mean the person stated or confirmed the answer. Only these are reused as memory.
+    CONFIRMED_SOURCES = frozenset({"user", "profile"})
 
     def kb_put(self, question: str, answer: str, source: str = "user", category: str | None = None,
                scope: str = "general", reusable: bool = True, context: str = "", sensitive: bool | None = None,
                enabled: bool = True, expires_at: str | None = None) -> str:
+        """Save an answer. A person-confirmed answer (source in CONFIRMED_SOURCES) is verified now; anything else is
+        stored unverified, is never used as memory, and never overwrites a confirmed answer. Changing a stored
+        answer is a correction: answers generated from the old one are cleared (see clear_generated)."""
         now = _iso(utcnow())
         if sensitive is None:
             sensitive = (category or "") in self.SENSITIVE_CATEGORIES
         key = self.kb_key(question, scope)
+        confirmed = source in self.CONFIRMED_SOURCES
+        old = self._all(select(kb_answers.c.answer, kb_answers.c.source).where(kb_answers.c.qkey == key))
+        if old and not confirmed and old[0]["source"] in self.CONFIRMED_SOURCES:
+            return key  # an inference never replaces what the person said
         self._exec(self._upsert(kb_answers, ("qkey",), ("question", "answer", "source", "updated_at", "category",
                                                          "scope", "reusable", "context", "verified_at", "sensitive",
                                                          "enabled", "expires_at")),
                    dict(qkey=key, question=question, answer=answer, source=source,
                         updated_at=now, category=category, scope=scope or "general", reusable=int(reusable),
-                        context=context, verified_at=now, sensitive=int(bool(sensitive)), enabled=int(enabled),
-                        expires_at=expires_at))
+                        context=context, verified_at=now if confirmed else None, sensitive=int(bool(sensitive)),
+                        enabled=int(enabled), expires_at=expires_at))
+        if old and old[0]["answer"] != answer:
+            self.clear_generated()
         return key
 
     def kb_set_enabled(self, key: str, enabled: bool) -> int:
-        return self._exec(kb_answers.update().where(kb_answers.c.qkey == key).values(enabled=int(enabled))).rowcount
+        n = self._exec(kb_answers.update().where(kb_answers.c.qkey == key).values(enabled=int(enabled))).rowcount
+        if n and not enabled:
+            self.clear_generated()
+        return n
 
     def kb_all(self, usable_only: bool = False) -> list[dict]:
-        """Every saved answer; with `usable_only`, only those switched on and not expired."""
+        """Every saved answer; with `usable_only`, only person-confirmed ones that are switched on and not expired."""
         rows = self._all(select(kb_answers))
         if not usable_only:
             return rows
         now = _iso(utcnow())
         return [r for r in rows if (r.get("enabled") is None or r.get("enabled"))
+                and (r.get("source") or "user") in self.CONFIRMED_SOURCES
                 and not (r.get("expires_at") and r["expires_at"] < now)]
 
     def kb_delete(self, key: str) -> int:
-        return self._exec(kb_answers.delete().where(kb_answers.c.qkey == key)).rowcount
+        n = self._exec(kb_answers.delete().where(kb_answers.c.qkey == key)).rowcount
+        if n:
+            self.clear_generated()
+        return n
+
+    # Purposes whose cached output was written from the candidate's facts and saved answers.
+    GENERATED_PURPOSES = ("response", "cover_letter", "resolve")
+
+    def clear_generated(self, matching: bool = False) -> dict[str, int]:
+        """Forget answers written from facts that just changed: the generated-answer cache, and cached model output
+        for writing and field resolution (with `matching`, cached match reviews too). Cheap: they regenerate."""
+        purposes = list(self.GENERATED_PURPOSES) + (["matching"] if matching else [])
+        with self._tx() as conn:
+            answers = conn.execute(answer_cache.delete()).rowcount
+            cached = conn.execute(llm_cache.delete().where(llm_cache.c.purpose.in_(purposes))).rowcount
+        return {"generated_answers_cleared": answers, "llm_cache_cleared": cached}
 
     def kb_get(self, question: str, scope: str = "general") -> str | None:
         rows = self._all(select(kb_answers.c.answer, kb_answers.c.enabled, kb_answers.c.expires_at)

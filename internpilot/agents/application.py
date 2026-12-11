@@ -45,7 +45,7 @@ from ..models import Application, AppStatus, Job, JobStatus, PendingQuestion, no
 from ..sources.base import ACCOUNT_REQUIRED, detect_ats
 from .profile import ProfileAgent
 from .recovery import TransientError, classify, with_retries_async
-from .resolver import NEVER_LLM, QuestionResolver, categorize
+from .resolver import NEVER_LLM, QuestionResolver, categorize, stale_date
 from .responses import ResponseAgent
 from .verification import CONF_RX, EXPIRED_RX, LOADING_RX, PORTAL_BUSY_RX, SUCCESS_RX, VerificationAgent
 
@@ -168,6 +168,8 @@ def presubmit_problems(job: Job, app: Application, profile: ProfileAgent, resume
             out.append(("answers", f"'{label[:60]}' must come from you, not a generated answer"))
         elif PLACEHOLDER_RX.search(str(value)):
             out.append(("answers", f"'{label[:60]}' contains placeholder text"))
+        elif src != "profile" and (why := stale_date(label, value)):
+            out.append(("answers", why))
     return out
 
 

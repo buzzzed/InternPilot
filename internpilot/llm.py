@@ -43,6 +43,17 @@ CURRENT_JOB: contextvars.ContextVar[str | None] = contextvars.ContextVar("intern
 _NO_SERVER_FALLBACK = ("claude-haiku",)  # models the server-side fallback beta does not cover
 # Purposes with their own daily allowance, so they never use up the budget applications depend on.
 OWN_ALLOWANCE = ("recruiter_research",)
+# Input-token budget per task (prompt plus system prompt), from measured use: the p95 of real calls in llm_usage plus
+# headroom (docs/dev/STATE.md, "Measurements"). Discovery sends nothing to a model. A prompt over its budget is still
+# sent, because the answer matters more than the tokens, but it is logged once per purpose so growth is seen, not paid
+# silently. Keep a new purpose's prompt inside one of these, or add it here with a measurement.
+CONTEXT_BUDGETS = {"matching": 6000, "resolve": 6500, "response": 6000, "cover_letter": 6000, "outreach": 6000,
+                   "classify": 3000, "resume_extract": 12000}
+
+
+def estimate_tokens(text: str) -> int:
+    """Upper-side estimate without an API call: the facts-heavy prompts here run about 2.5 characters a token."""
+    return len(text) * 2 // 5 + 1
 
 
 class LLM:
@@ -52,6 +63,7 @@ class LLM:
         self.cfg = cfg
         self.db = db
         self._client = None
+        self._over_budget: set[str] = set()
         if cfg.provider == "anthropic":
             try:
                 import anthropic
@@ -96,6 +108,18 @@ class LLM:
             return {}
         return {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}
 
+    def check_budget(self, purpose: str, prompt: str) -> bool:
+        """True when the prompt fits its purpose's context budget; otherwise warn (once per purpose and process)."""
+        budget = CONTEXT_BUDGETS.get(purpose)
+        est = estimate_tokens(SYSTEM_PROMPT + prompt)
+        if budget is None or est <= budget:
+            return True
+        if purpose not in self._over_budget:
+            self._over_budget.add(purpose)
+            self.db.log(f"Prompt for {purpose} is about {est} tokens, over its {budget}-token budget", "llm", "warn",
+                        CURRENT_JOB.get())
+        return False
+
     def _key(self, kind: str, purpose: str, model: str, prompt: str, extra: str) -> str:
         h = hashlib.sha256()
         for part in (kind, purpose, model, SYSTEM_PROMPT, extra, prompt):
@@ -124,6 +148,7 @@ class LLM:
             return schema.model_validate_json(hit)
         if not self.available():
             raise LLMUnavailable("LLM disabled or daily budget reached")
+        self.check_budget(purpose, prompt)
         a = self._anthropic
         try:
             resp = self._client.beta.messages.parse(
@@ -155,6 +180,7 @@ class LLM:
             return hit
         if not self.available():
             raise LLMUnavailable("LLM disabled or daily budget reached")
+        self.check_budget(purpose, prompt)
         a = self._anthropic
         try:
             resp = self._client.beta.messages.create(

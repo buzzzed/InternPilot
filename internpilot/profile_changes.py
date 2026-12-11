@@ -8,10 +8,7 @@ from __future__ import annotations
 
 import time
 
-from sqlalchemy import delete
-
 from .models import JobStatus
-from .schema import answer_cache, llm_cache
 
 RESCORE_KEY = "rescore_requested_at"
 QUIET_SECONDS = 60
@@ -23,11 +20,7 @@ RESCORE_STATUSES = (JobStatus.QUEUED_AUTO, JobStatus.QUEUED_REVIEW, JobStatus.SK
 
 def clear_generated(db, matching: bool = False) -> dict[str, int]:  # noqa: ANN001
     """Answers and cover letters written from the old facts; with `matching`, cached match reviews too."""
-    purposes = ["response", "cover_letter"] + (["matching"] if matching else [])
-    with db._tx() as conn:
-        answers = conn.execute(delete(answer_cache)).rowcount
-        cached = conn.execute(delete(llm_cache).where(llm_cache.c.purpose.in_(purposes))).rowcount
-    return {"generated_answers_cleared": answers, "llm_cache_cleared": cached}
+    return db.clear_generated(matching=matching)
 
 
 def request_rescore(db) -> None:  # noqa: ANN001

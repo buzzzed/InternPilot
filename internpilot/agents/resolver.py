@@ -215,6 +215,45 @@ END_DATE_Q = re.compile(r"(entire|full) (duration|length|summer)|(through|until|
 PROTECTED_HOLD = re.compile(r"\b(hold|have|possess|obtained|earned|currently)\b[^?]{0,60}\b(clearance|certificat\w*|"
                             r"licen[cs]e)", re.I)
 WILLING_CLEARANCE = re.compile(r"(obtain|eligible for|able to get|willing to (get|undergo|apply)).{0,40}clearance", re.I)
+# A field that takes the day it is filled in ("Date", "Today's date", "Date signed"): never answered from memory.
+TODAY_DATE_Q = re.compile(r"^\W*((today'?s|current|signature|signed) date|date( signed| of signature)?|"
+                          r"date \(mm/dd/yyyy\))\W*(\(required\))?\W*$", re.I)
+# When the applicant can start: a month in the past is out of date, whatever the source.
+START_DATE_Q = re.compile(r"\b(earliest|available|availability|start(ing)? date|when can you (start|begin)|"
+                          r"date you (can|could) start)\b", re.I)
+# Start dates of past entries (a job held, a school attended) are rightly in the past.
+PAST_ENTRY = re.compile(r"employ|employer|work (history|experience)|position held|school|degree|educat|attend|"
+                        r"graduat|enrol", re.I)
+_MONTHS = {m: i for i, m in enumerate(["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov",
+                                       "dec"], start=1)}
+
+
+def _parse_date(value: str) -> tuple[int, int, int | None] | None:
+    """(year, month, day or None) from '2026-12-10', '12/10/2026', 'December 10, 2026', 'May 2025', '05/2025'."""
+    v = value.strip().lower()
+    if m := re.fullmatch(r"(\d{4})-(\d{1,2})(?:-(\d{1,2}))?", v):
+        return int(m[1]), int(m[2]), int(m[3]) if m[3] else None
+    if m := re.fullmatch(r"(\d{1,2})/(?:(\d{1,2})/)?(\d{4})", v):
+        return int(m[3]), int(m[1]), int(m[2]) if m[2] else None
+    if m := re.fullmatch(r"([a-z]{3})[a-z]*\.?\s+(?:(\d{1,2})(?:st|nd|rd|th)?,?\s+)?(\d{4})", v):
+        if m[1] in _MONTHS:
+            return int(m[3]), _MONTHS[m[1]], int(m[2]) if m[2] else None
+    return None
+
+
+def stale_date(label: str, value: object, today: date | None = None) -> str | None:
+    """Why a date answer is out of date, or None: a today's-date field holding another day, or a start/availability
+    date in a month that has passed. Text that is not a date is left alone."""
+    if not isinstance(value, str) or not (got := _parse_date(value)):
+        return None
+    t = today or date.today()
+    y, mo, d = got
+    if TODAY_DATE_Q.search(label):
+        if d is None or abs((date(y, mo, d) - t).days) > 1:
+            return f"'{label[:60]}' should be today's date, not {value}"
+    elif START_DATE_Q.search(label) and not PAST_ENTRY.search(label) and (y, mo) < (t.year, t.month):
+        return f"'{label[:60]}' is a start date in the past ({value})"
+    return None
 
 
 class QuestionResolver:
@@ -258,6 +297,10 @@ class QuestionResolver:
         now = datetime.now(timezone.utc)
         out = []
         for r in rows:
+            # The question text came from an employer's form. One that reads like instructions is never reused and
+            # never shown to the model as a verified answer (memory poisoning).
+            if sanitize_untrusted(r["question"] or "", 2000)[1]:
+                continue
             # Answers saved before categories existed only match their exact question: some name an employer.
             r["legacy"] = not r.get("category")
             r["category"] = r.get("category") or categorize(r["question"])
@@ -278,8 +321,8 @@ class QuestionResolver:
 
     def memory(self, q: Question, company: str) -> tuple[Answer, dict] | None:
         rows = self._memory_rows()
-        if not rows:
-            return None
+        if not rows or TODAY_DATE_Q.search(q.clean):
+            return None  # a saved "Date" is the day it was saved, not today
         cscope = f"company:{norm_company(company)}" if company else ""
         key = qkey(q.clean)
         usable = [r for r in rows if r["scope"] == "general" and r.get("reusable", 1) or r["scope"] == cscope]
@@ -384,7 +427,8 @@ class QuestionResolver:
         lines = []
         for i, r in enumerate(rows[:k], start=1):
             ids[f"V{i}"] = f"{r['question']} -> {r['answer']}"
-            lines.append(f"[V{i}] Q: {r['question'][:200]} A: {r['answer'][:300]}")
+            q_txt = r["question"][:200].replace("<", "‹")  # form text: it may not open or close a tag
+            lines.append(f"[V{i}] Q: {q_txt} A: {r['answer'][:300]}")
         return ("<verified_answers>\n" + "\n".join(lines) + "\n</verified_answers>") if lines else "", ids
 
     def _cache_key(self, q: Question, company: str) -> tuple[str, str]:

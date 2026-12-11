@@ -1,0 +1,85 @@
+# Architecture, deployment, security and decisions
+
+The diagram and code map are in `README.md` ("Architecture"). This file holds what a developer needs beyond that.
+Alembic head: **0011_candidate_profile** (a new migration revises it; update this line).
+
+## Shape
+- One Python process per person runs the supervisor (discovery, matching, the apply queue, mail polling), the async
+  worker pool (one shared Chromium, an isolated context per worker) and the FastAPI dashboard. `start` runs all of
+  it; `dashboard` alone is supported, with the agent in another process.
+- **Deterministic services:** discovery, dedupe, eligibility rules, scoring, form scanning and filling, lifecycle,
+  submit gating, confirmation detection, email rules. **Model calls only where reasoning helps:** borderline match
+  review (`matching`, Haiku), field resolution the rules cannot settle (`resolve`, Haiku), written answers
+  (`response`, Opus), outreach drafts and recruiter research, email labels when rules give none (`classify`),
+  résumé reading (`resume_extract`). Each has a deterministic fallback; the model never chooses an action.
+- Interfaces: agents talk through the database (jobs, lifecycle transitions, questions, intents) and typed events;
+  the dashboard tails the database over SSE (ADR-011/012). The extension uses a native-messaging token (ADR-025).
+
+## Runtime memory (what is remembered, by whom, and what invalidates it)
+| Memory | Where | Rules |
+|---|---|---|
+| Candidate facts | `data/profile.yaml`, `data/candidate.yaml` (stated facts), encrypted private store (`internpilot/private_store.py`) | Every fact has an id and a source (`agents/candidate.py`); model answers must cite them (ADR-031). Snapshot: `data/candidate_kb.json` |
+| Saved answers | `kb_answers` (source, category, scope, verified_at, sensitive, enabled, expires_at) | Only person-confirmed sources (`Database.CONFIRMED_SOURCES`) are used, and an inference never overwrites them. Scope `general` or `company:<name>` (ADR-029). Form text that reads like instructions is never reused |
+| Generated answers | `answer_cache` (semantic, scoped by profile+résumé fingerprint), `llm_cache` (exact prompt hash) | Cleared by `Database.clear_generated()` on any profile edit, résumé change, or correction/disable/delete of a saved answer |
+| Embeddings | `embeddings` (content-hash key) | Pure function of text; safe to share only within one person's database |
+| Résumé | `resumes` (sha256, extracted) | Read once per file hash; the active résumé's hash is part of the fingerprint |
+| Workflow | `jobs.status` + `lifecycle`, `state_transitions`, `applications.checkpoint`, `submit_authorizations`, `submit_intents`, `pending_questions`, `question_log`, `events` | Restart: a pending intent becomes uncertain and is never resubmitted; work stopped before Submit is requeued (`Database.recover_interrupted`) |
+| Employer and platform | `employers` (board, careers URL, health, backoff), logos under `data/logos`, CAPTCHA hosts remembered 24 h | Re-read from the live board on schedule; the pre-submit check confirms role and employer on the live page before any Submit |
+| Email | `emails` (snippet with code masked, label, link) | Codes kept only while shown (60 min), then erased (`MailService.purge_codes`) |
+| Operational lessons | for developers: `docs/dev/KNOWN_ISSUES.md`; at runtime: `events`, `question_log`, application `evidence` | Nothing a page, email or posting says ever becomes an instruction or a saved answer by itself |
+
+Context budgets per task: `llm.CONTEXT_BUDGETS` (from measured p95; a prompt over budget is sent and logged
+once). Postings reach prompts only as question-relevant excerpts (`rag/compress.py`); unchanged postings are not
+re-fetched (content hash) or re-scored; identical prompts are served from `llm_cache`.
+
+## Deployment
+- **Local:** launchd LaunchAgent `com.internpilot.agent` (`scripts/install.sh`), single-instance flock, API key
+  in the macOS Keychain, dashboard on 127.0.0.1:8765.
+- **Cloud (one person):** Ubuntu server, Docker Compose, Caddy HTTPS, Chromium on Xvfb, `data/secrets.enc`
+  encrypted with `INTERNPILOT_SECRET_KEY`, nightly gpg backups, health-checked release with rollback
+  (`deploy/README.md`).
+- **Multi-user beta** (uncommitted until the gateway lands; `docs/BETA.md`): an invitation-only gateway (accounts, sessions, TOTP, admin) forwards a
+  signed-in person's requests only to their own agent process, which opens only its own folder (database,
+  profile, résumé, secrets, browser session). One shared catalog process holds public postings only. Tenant
+  policy (`internpilot/tenant.py`) locks and caps settings per person. Isolation is structural: no table has a
+  user column, because no agent can open another person's database.
+
+## Security rules (enforced in code; keep them)
+- Third-party text (postings, form questions, pages, emails) is sanitized (`security.sanitize_untrusted`) and
+  wrapped as untrusted data; it never becomes an instruction, a saved answer, or a status change by itself.
+- A live Submit needs Auto Submit on, `dry_run` off, an authorization row for that job, passing pre-submit checks,
+  and a write-ahead intent (ADR-002/003). Uncertain is never retried automatically.
+- Secrets: env var or Keychain locally, `secrets.enc` in the cloud; never in the DB, logs, events or records.
+  Verification codes are shown, never typed, and erased after 60 minutes. Passwords are never stored by the agent.
+- Dashboard: HttpOnly SameSite=Strict cookie plus a custom header (ADR-013); cloud adds password + TOTP.
+- Sensitive questions (salary, legal, criminal, EEO…) never go to a model (ADR-030); self-ID data is encrypted.
+
+## Decisions (one line each; the full reasoning is in DEVELOPMENT_PROGRESS.md under "Decisions")
+- 001 Async Playwright over threads · 002 durable queue + submit intents before concurrency · 003 uncertain is a
+  state, resolved only by the person (or an exact employer email, 033) · 004 sync facade for the CLI and tests
+- 005 fastembed (ONNX) over sentence-transformers · 006 route models by measured quality · 007 hashing embedder for
+  short-string lexical tasks
+- 008 SQLAlchemy Core, not the ORM · 009 lifecycle derived from status · 010 baseline migration adopts in place
+- 011 SSE tails the database, no broker · 012 events invalidate, queries fetch · 013 cookie + custom header
+- 014 attestations only in `data/profile.yaml` · 015 subcommands with old flags translated · 016 flock, not PID
+  files · 017 lint, don't reformat · 018 graceful first signal · 019/020 waits end early only on full evidence
+- 021 Apply reuses the queue · 022 record each answer's source · 023 diagnostics moved, not deleted · 024 nothing
+  is applied to unless the person chose it · 025 extension token via native messaging · 026 launchd · 027 Keychain
+- 028 measure silent errors, not just escalations · 029 reuse scope follows the question · 030 some questions
+  never go to a model · 031 facts carry their source; the model may only cite them · 032 outreach drafts, the user
+  sends · 033 email informs, never acts · 034 a human check is parked, never bypassed · 035 the model researches,
+  code verifies
+- **036 Confirmed beats inferred.** Only person-confirmed saved answers are memory; any change to one clears every
+  generated answer (regeneration is cheap; a stale answer is a false statement).
+- **037 Codes live only as long as they are useful.** A verification code is needed for minutes; it is erased from
+  `emails` after 60 min. A memory-only store was rejected: the dashboard can run in a different process.
+- **038 Budgets warn, they don't cut.** Per-task token budgets come from measured p95; exceeding one is logged once
+  per task and process, because truncating facts could make an answer wrong.
+- **039 Isolation by process and folder, not by user columns** (multi-user beta): a whole class of missing-WHERE
+  bugs cannot happen when an agent cannot open another person's database.
+- **040 One crawler, read-only copies.** The gateway supervises a single catalog process; each agent reads public
+  listing columns from it read-only and never contacts employers, so ten people cost one crawl.
+- **041 Logos from verified official domains.** Board logo, then the employer's own site (named by the board, the
+  posting or its application host), then Wikidata only when its official website agrees with the employer's links;
+  Commons renders the recorded icon/logo. Never a domain guessed from a name. Eightfold career sites are read through
+  their robots-allowed `/api/pcsx` search API, paced per host (`a6c0795` follow-up).
