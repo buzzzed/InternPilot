@@ -56,6 +56,10 @@ class Supervisor:
     def mode(self) -> str:
         if self.s.stop_file.exists():
             return "stopped"
+        from .. import tenant
+
+        if tenant.policy().get("hold"):  # the beta administrator paused every beta user's agent
+            return "paused"
         return self.db.get_state("mode", "running") or "running"
 
     def set_mode(self, mode: str) -> None:

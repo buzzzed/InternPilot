@@ -32,9 +32,14 @@ export async function api<T>(path: string, init?: RequestInit & { json?: unknown
   if (method !== "GET") headers.set("X-InternPilot", "1");
   const res = await fetch(path, { ...init, method, headers, body, credentials: "same-origin" });
   if (res.status === 401 && !reloading) {
-    // The server restarted with a new session secret: reloading the page picks up a fresh cookie.
     reloading = true;
-    window.location.reload();
+    if (window.__ipGateway) {
+      // Beta server: the session ended (signed out elsewhere, expired, or revoked). Back to sign-in.
+      window.location.assign(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+    } else {
+      // The server restarted with a new session secret: reloading the page picks up a fresh cookie.
+      window.location.reload();
+    }
   }
   const text = await res.text();
   const data: unknown = text ? safeJson(text) : null;

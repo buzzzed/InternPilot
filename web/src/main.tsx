@@ -2,8 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
-import { App } from "./App";
-import { LiveProvider } from "./lib/LiveProvider";
+import { Root } from "./gateway/Gate";
 import "./index.css";
 
 // Live events invalidate the queries they affect, so nothing here polls on a timer. staleTime keeps tab switches cheap.
@@ -18,9 +17,7 @@ createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={qc}>
       <BrowserRouter>
-        <LiveProvider>
-          <App />
-        </LiveProvider>
+        <Root />
       </BrowserRouter>
     </QueryClientProvider>
   </StrictMode>,

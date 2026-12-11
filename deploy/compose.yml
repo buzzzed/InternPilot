@@ -1,8 +1,8 @@
 # InternPilot on one server: the app (agent + website) and Caddy (HTTPS). Lives in /srv/internpilot.
 #
 #   /srv/internpilot/.env          settings and the secret key (root only, mode 600; never in git)
-#   /srv/internpilot/config.yaml   the agent's settings (the website edits it)
-#   /srv/internpilot/data/         database, profile, resume, receipts, encrypted secrets
+#   /srv/internpilot/config.yaml   the single-user settings from before the beta (copied into the owner's account)
+#   /srv/internpilot/data/         gateway.db (accounts), users/<id>/ (one folder per person), catalog/ (listings)
 #   /srv/internpilot/backups/      encrypted nightly and pre-deploy backups
 #
 # deploy.sh sets INTERNPILOT_TAG in .env and runs `docker compose up -d`; nothing here is edited by hand.
@@ -19,6 +19,8 @@ services:
       INTERNPILOT_DASHBOARD_HOST: 0.0.0.0
       INTERNPILOT_LOG_FORMAT: json
       FORWARDED_ALLOW_IPS: "*"     # only Caddy can reach the app (no published port): trust its client address
+      INTERNPILOT_MIGRATE_OWNER: "1"                 # first beta start: the owner's data -> their admin account
+      INTERNPILOT_LEGACY_CONFIG: /app/config.yaml
     volumes:
       - ./data:/app/data
       - ./config.yaml:/app/config.yaml

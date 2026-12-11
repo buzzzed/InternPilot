@@ -288,6 +288,35 @@ def cmd_discover(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_catalog(args: argparse.Namespace) -> int:
+    """Multi-user beta: the one process that reads employer boards for everyone. It keeps public listings in its own
+    database (no profile, no applications, no AI calls); each person's agent copies them from there."""
+    s = _settings(args)
+    s.llm.provider = "none"
+    s.discovery.catalog_db = None
+    with agent_lock(s.data_path):
+        c = _build(s)
+        _graceful_sigterm()
+        try:
+            while True:
+                c.discovery.run(full=False)
+                if args.once:
+                    return 0
+                for _ in range(max(60, s.discovery.interval_minutes * 60) // 5):
+                    if s.stop_file.exists():
+                        return 0
+                    time.sleep(5)
+        except KeyboardInterrupt:
+            return 0
+
+
+def cmd_gateway(args: argparse.Namespace) -> int:
+    """Multi-user beta: accounts, invitations and the admin dashboard in front of one agent per person."""
+    from .gateway.server import serve
+
+    return serve(args.root)
+
+
 def cmd_dashboard(args: argparse.Namespace) -> int:
     s = _settings(args)
     if not _need_profile(s):
@@ -687,6 +716,10 @@ def parser() -> argparse.ArgumentParser:
         p.add_argument("--wait-for-lock", action="store_true",
                        help="if another agent is running, wait for it to exit instead of quitting (launchd)")
     add("discover", cmd_discover, "discover and score only")
+    add("catalog", cmd_catalog, "multi-user: shared listings for every account").add_argument("--once", action="store_true")
+    add("gateway", cmd_gateway, "multi-user: invitation-only accounts in front of one agent per person") \
+        .add_argument("--root", default=os.environ.get("INTERNPILOT_ROOT", "data"),
+                      help="the data root (gateway.db, users/, catalog/)")
     add("dashboard", cmd_dashboard, "dashboard only").add_argument("--skip-build", action="store_true")
     add("status", cmd_status, "show the agent's state")
     add("pause", lambda a: _set_mode(a, "paused"), "pause a running agent")
@@ -745,7 +778,7 @@ def main(argv: list[str] | None = None) -> int:
         parser().print_help()
         return 2
     data_dir = None
-    if args.command in {"start", "run", "discover", "dashboard", "apply", "assist"}:
+    if args.command in {"start", "run", "discover", "dashboard", "apply", "assist", "catalog"}:
         with contextlib.suppress(Exception):
             data_dir = load_settings(args.config).data_path / "logs"
     setup_logging(args.log_level, json_console=True if args.log_json else None, log_dir=data_dir)
@@ -755,6 +788,7 @@ def main(argv: list[str] | None = None) -> int:
         secrets_dir = load_settings(args.config).data_path
     except Exception:  # noqa: BLE001 - the command itself reports a broken config
         secrets_dir = Path("data")
-    install_backend(secrets_dir)  # a server has no keychain: the encrypted file (a wrong key fails loudly here)
+    if args.command != "gateway":  # the gateway keeps no keyring secrets; each agent has its own file and key
+        install_backend(secrets_dir)  # a server has no keychain: the encrypted file (a wrong key fails loudly here)
     _graceful_sigterm()
     return int(args.fn(args) or 0)

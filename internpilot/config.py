@@ -42,6 +42,9 @@ class DiscoveryConfig(BaseModel):
     discover_while_paused: bool = True     # pausing stops applying, not finding internships
     fixture_url: str | None = None  # simulated portal job feed (demo/tests)
     runway: RunwayConfig = Field(default_factory=RunwayConfig)
+    # Multi-user beta: read listings from the shared catalog's database (found once by the catalog process for
+    # everyone) instead of reading employer boards here. Set by the gateway through INTERNPILOT_CATALOG_DB.
+    catalog_db: str | None = None
     title_must_match: str = r"\b(intern|interns|internship|co-?op)\b"
     max_age_days: int = 60
     request_timeout_s: float = 20.0
@@ -201,6 +204,9 @@ class Settings(BaseModel):
             self.application.dry_run = True
         if self.forced.get("llm_off"):
             self.llm.provider = "none"
+        from .tenant import apply_caps
+
+        apply_caps(self)  # a beta user's limits (multi-user gateway); nothing without INTERNPILOT_TENANT_POLICY
         return self
 
     # ---- derived paths -------------------------------------------------
@@ -254,4 +260,9 @@ def load_settings(path: str | os.PathLike | None = None) -> Settings:
         s.dashboard_host = os.environ["INTERNPILOT_DASHBOARD_HOST"]
     if os.environ.get("INTERNPILOT_PUBLIC_URL"):
         s.public_url = os.environ["INTERNPILOT_PUBLIC_URL"].strip().rstrip("/") or None
+    if os.environ.get("INTERNPILOT_DASHBOARD_PORT"):
+        s.dashboard_port = int(os.environ["INTERNPILOT_DASHBOARD_PORT"])
+    if os.environ.get("INTERNPILOT_CATALOG_DB"):  # multi-user: listings come from the shared catalog
+        s.discovery.catalog_db = os.environ["INTERNPILOT_CATALOG_DB"]
+    s.apply_forced()
     return s

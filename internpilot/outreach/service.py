@@ -63,6 +63,11 @@ class Outreach:
         out: dict[str, Any] = dict(DEFAULTS)
         if raw:
             out.update({k: v for k, v in json.loads(raw).items() if k in DEFAULTS})
+        from .. import tenant
+
+        for k, cap in tenant.caps().items():  # beta limits (multi-user gateway)
+            if k.startswith("outreach.") and k[9:] in out and isinstance(out[k[9:]], int):
+                out[k[9:]] = min(out[k[9:]], int(cap))
         out["sources"] = {name: bool(self.keys(name)) for name in KEYS}
         out["research"] = self.researcher.available()
         return out
@@ -72,6 +77,9 @@ class Outreach:
         for k, v in patch.items():
             if k in DEFAULTS:
                 lo, hi = LIMITS[k]
+                from .. import tenant
+
+                hi = min(hi, int(tenant.caps().get(f"outreach.{k}", hi)))
                 if not isinstance(v, int) or not lo <= v <= hi:
                     raise OutreachError(422, f"{k} must be a whole number from {lo} to {hi}")
                 cur[k] = v

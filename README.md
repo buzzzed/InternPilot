@@ -651,8 +651,9 @@ docker compose --profile postgres up    # with a PostgreSQL container (set INTER
                                         #  postgresql+psycopg://internpilot:internpilot@postgres/internpilot)
 ```
 
-The image builds the dashboard in a Node stage, runs as a non-root user, has a health check, and runs
-`python -m internpilot start`. `./data` and `config.yaml` are mounted from the host, never copied into the image.
+The image builds the dashboard in a Node stage, runs as a non-root user and has a health check. Its default
+command is the invitation-only multi-user beta gateway (`python -m internpilot gateway`, see `docs/BETA.md`);
+the local `docker-compose.yml` runs the single-user `python -m internpilot start` instead. `./data` and `config.yaml` are mounted from the host, never copied into the image.
 Inside the container the dashboard listens on all interfaces; Compose publishes it on the host's loopback only.
 
 ## Performance and project history

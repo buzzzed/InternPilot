@@ -22,7 +22,7 @@ import yaml
 from pydantic import ValidationError
 from sqlalchemy import delete, func, select
 
-from .. import completeness, profile_changes, resume_check
+from .. import completeness, profile_changes, resume_check, tenant
 from ..agents.profile import CandidateProfile, WorkAuth
 from ..agents.resolver import categorize
 from ..config import Settings
@@ -91,8 +91,11 @@ def _atomic_write(path: Path, text: str) -> None:
 def config_view(c) -> dict[str, Any]:  # noqa: ANN001
     s: Settings = c.settings
     data = s.model_dump(mode="json")
+    view = {sec: {k: data[sec][k] for k in sorted(fields) if not tenant.locked(sec, k)}
+            for sec, fields in EDITABLE.items() if not tenant.locked(sec)}
     return {
-        "settings": {sec: {k: data[sec][k] for k in sorted(fields)} for sec, fields in EDITABLE.items()},
+        "settings": {sec: f for sec, f in view.items() if f},
+        "caps": tenant.caps(),
         "readonly": {"llm_provider": s.llm.provider, "dashboard_host": s.dashboard_host,
                      "config_path": s.config_path, "forced": dict(s.forced)},
         "live": s.application.auto_submit and not s.application.dry_run,
@@ -132,6 +135,9 @@ def set_auto_submit(c, on: bool) -> dict[str, Any]:  # noqa: ANN001
 
 def update_config(c, patch: dict[str, dict[str, Any]], confirm: str | None = None) -> dict[str, Any]:  # noqa: ANN001
     s: Settings = c.settings
+    refused = tenant.check_patch(patch)
+    if refused:
+        raise ConfigError(403, refused)
     for sec, fields in patch.items():
         if sec not in EDITABLE:
             raise ConfigError(400, f"section '{sec}' cannot be changed from the dashboard")

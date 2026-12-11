@@ -29,6 +29,7 @@ from starlette.responses import JSONResponse, RedirectResponse, Response
 
 COOKIE = "ip_session"
 CSRF_HEADER = "x-internpilot"
+GATEWAY_HEADER = "x-internpilot-gateway"  # set only by the multi-user gateway; stripped from every client request
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1", "[::1]"}
 OPEN_PATHS = {"/api/health", "/login", "/setup", "/favicon.svg"}
 PUBLIC_PREFIXES = ("/assets/",)  # the app's static bundle: no personal data in it
@@ -86,16 +87,29 @@ class DashboardGuard:
     """Plain ASGI middleware (streams Server-Sent Events without buffering)."""
 
     def __init__(self, app: Any, secret: str, allowed_hosts: set[str], extension_token: str | None = None,
-                 auth: Any = None) -> None:
+                 auth: Any = None, gateway_secret: str | None = None) -> None:
         self.app = app
         self.secret = secret
         self.extension_token = extension_token
         self.auth = auth  # CloudAuth when the dashboard is on the internet: sessions come only from signing in
+        # Multi-user beta: this process is one user's agent behind the gateway (internpilot/gateway). Only requests
+        # the gateway forwards (its per-process secret in GATEWAY_HEADER, over loopback) are signed in; the
+        # gateway has already checked the person's session and that this is their own agent.
+        self.gateway_secret = gateway_secret or None
         self.hosts = LOCAL_HOSTS | {h.lower() for h in allowed_hosts}
         if auth is not None:
             self.hosts.add(auth.hostname)
 
+    def _from_gateway(self, request: Request) -> bool:
+        if not self.gateway_secret:
+            return False
+        client = (request.scope.get("client") or ("",))[0]
+        token = request.headers.get(GATEWAY_HEADER, "")
+        return client in LOCAL_HOSTS and bool(token) and hmac.compare_digest(token, self.gateway_secret)
+
     def _signed_in(self, request: Request) -> bool:
+        if self.gateway_secret:
+            return self._from_gateway(request)
         token = request.cookies.get(COOKIE, "")
         if self.auth is not None:
             return self.auth.check(token)
@@ -135,7 +149,10 @@ class DashboardGuard:
             path = request.url.path
             protected = (path.startswith("/api/") or path.startswith("/receipts/")) and path not in OPEN_PATHS
             page = not protected and path not in OPEN_PATHS and not any(path.startswith(p) for p in PUBLIC_PREFIXES)
-            if protected and request.headers.get("authorization"):
+            if self.gateway_secret and not self._from_gateway(request) and path != "/api/health":
+                # Behind the gateway nothing else may talk to this process: not the extension, not a local page.
+                denied = JSONResponse({"detail": "sign in again"}, status_code=401)
+            elif protected and request.headers.get("authorization"):
                 denied = self._extension(request)
             elif self.auth is not None and page and not self._signed_in(request):
                 # On the internet every page but sign-in needs a session; the app's own pages send you there.

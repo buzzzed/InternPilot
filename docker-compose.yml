@@ -6,6 +6,8 @@
 services:
   internpilot:
     build: .
+    # One person on their own machine: the single-user app (the image's default is the multi-user beta gateway).
+    command: ["sh", "-c", "Xvfb :99 -screen 0 1440x1000x24 -nolisten tcp >/dev/null 2>&1 & exec python -m internpilot start --skip-build"]
     init: true                       # forwards SIGTERM so `docker compose stop` shuts the agent down cleanly
     stop_grace_period: 60s           # time for in-flight applications to wind down
     ports: ["127.0.0.1:8765:8765"]

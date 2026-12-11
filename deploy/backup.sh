@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Encrypted backup of everything InternPilot keeps: the database (a consistent online copy, integrity-checked),
-# profile, resume, receipts, logos, encrypted secrets and config.yaml.
+# Encrypted backup of everything InternPilot keeps: every account's database and the gateway's accounts database
+# (consistent online copies, integrity-checked), profiles, resumes, receipts, encrypted secrets and config.yaml.
 #   backup.sh nightly|pre-deploy|manual   -> /srv/internpilot/backups/<UTC time>-<label>.tar.gpg
 # Encrypted with AES-256 (gpg, symmetric) using /srv/internpilot/.backup_key, which is never inside a backup.
 # Keeps the newest 14 nightly and 6 pre-deploy backups; manual ones are kept until removed.
@@ -13,17 +13,23 @@ TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 OUT="$ROOT/backups/$TS-$LABEL.tar.gpg"
 
-if [ -f "$ROOT/data/internpilot.db" ]; then
-  sqlite3 "$ROOT/data/internpilot.db" ".backup '$TMP/internpilot.db'"
-  check=$(sqlite3 "$TMP/internpilot.db" "pragma integrity_check")
+# Every account's database (and the gateway's) as a consistent online copy, each integrity-checked. The shared
+# listing catalog is left out: it is public data the crawler rebuilds.
+mkdir -p "$TMP/db"
+while IFS= read -r -d '' db; do
+  rel=${db#"$ROOT/"}
+  mkdir -p "$TMP/db/$(dirname "$rel")"
+  sqlite3 "$db" ".backup '$TMP/db/$rel'"
+  check=$(sqlite3 "$TMP/db/$rel" "pragma integrity_check")
   if [ "$check" != "ok" ]; then
-    echo "$(date -u +%FT%TZ) backup refused: database integrity check failed: $check" >&2
+    echo "$(date -u +%FT%TZ) backup refused: integrity check failed for $rel: $check" >&2
     exit 1
   fi
-fi
-tar -C "$ROOT" --exclude='data/internpilot.db' --exclude='data/internpilot.db-*' --exclude='data/logs' \
+done < <(find "$ROOT/data" -path "$ROOT/data/catalog" -prune -o -name '*.db' -type f -print0)
+tar -C "$ROOT" --exclude='*.db' --exclude='*.db-wal' --exclude='*.db-shm' --exclude='data/logs' \
+    --exclude='data/catalog' --exclude='data/models' --exclude='*/agent.log*' \
     -czf "$TMP/files.tgz" data $( [ -f "$ROOT/config.yaml" ] && echo config.yaml )
-( cd "$TMP" && sha256sum files.tgz $( [ -f internpilot.db ] && echo internpilot.db ) >SHA256SUMS )
+( cd "$TMP" && { sha256sum files.tgz; find db -type f -print0 | xargs -0 -r sha256sum; } >SHA256SUMS )
 tar -C "$TMP" -cf - . | gpg --batch --yes --quiet --pinentry-mode loopback --passphrase-file "$ROOT/.backup_key" \
     --symmetric --cipher-algo AES256 -o "$OUT"
 chmod 600 "$OUT"

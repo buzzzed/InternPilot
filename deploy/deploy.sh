@@ -19,7 +19,14 @@ say() { echo "$(date -u +%FT%TZ) $*" | tee -a "$LOG" >&2; }
 valid_sha() { [[ "$1" =~ ^[0-9a-f]{7,40}$ ]] || { echo "not a commit id: $1" >&2; exit 2; }; }
 current_tag() { sed -n 's/^INTERNPILOT_TAG=//p' .env; }
 set_tag() { sed -i "s/^INTERNPILOT_TAG=.*/INTERNPILOT_TAG=$1/" .env; }
-schema() { [ -f data/internpilot.db ] && sqlite3 data/internpilot.db "select version_num from alembic_version" 2>/dev/null || echo none; }
+schema() {  # every account's database schema (before the beta: the one data/internpilot.db)
+  local out="" db
+  for db in data/internpilot.db data/users/*/internpilot.db; do
+    [ -f "$db" ] && out+="$(sqlite3 "$db" "select version_num from alembic_version" 2>/dev/null || echo '?') "
+  done
+  echo "${out:-none}"
+}
+layout() { [ -d data/users ] && echo beta || echo single; }
 domain() { sed -n 's/^INTERNPILOT_DOMAIN=//p' .env; }
 
 sync_files() {  # compose.yml, Caddyfile and these scripts come from the image being released
@@ -51,7 +58,7 @@ release() {
   docker image inspect "internpilot:$new" >/dev/null 2>&1 || { say "no image internpilot:$new; build or load it first"; exit 1; }
   [ -f config.yaml ] || { say "no $ROOT/config.yaml yet: migrate the data first (scripts/cloud_migrate.py)"; exit 1; }
   prev=$(current_tag)
-  before=$(schema)
+  before="$(schema)$(layout)"
   backup=$("$ROOT/bin/backup.sh" pre-deploy)
   say "release $new (from $prev, schema $before); backup $backup"
   sync_files "$new"
@@ -68,8 +75,8 @@ release() {
   say "release $new FAILED health checks; rolling back to $prev"
   docker compose logs --tail 80 app >>"$LOG" 2>&1 || true
   docker compose stop app
-  if [ "$(schema)" != "$before" ]; then
-    say "schema changed ($before -> $(schema)): restoring the database from $backup"
+  if [ "$(schema)$(layout)" != "$before" ]; then
+    say "data changed ($before -> $(schema)$(layout)): restoring the data from $backup"
     "$ROOT/bin/restore.sh" "$backup" >>"$LOG" 2>&1
     docker compose stop app
   fi

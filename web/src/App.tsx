@@ -9,6 +9,9 @@ import { cx, ErrorState, Loading } from "./components/ui";
 import { useLive } from "./lib/LiveProvider";
 import type { ConnectionStatus } from "./lib/live";
 import { attentionCount } from "./lib/status";
+import { signOut } from "./gateway/api";
+import { FeedbackButton, FeedbackDrawer } from "./gateway/Feedback";
+import { useGateway } from "./gateway/Gate";
 
 const Explore = lazy(() => import("./pages/Explore"));
 const Attention = lazy(() => import("./pages/Attention"));
@@ -17,6 +20,8 @@ const Outreach = lazy(() => import("./pages/Outreach"));
 const Settings = lazy(() => import("./pages/Settings"));
 const MyProfile = lazy(() => import("./pages/MyProfile"));
 const Verify = lazy(() => import("./pages/Verify"));
+const Account = lazy(() => import("./gateway/Account"));
+const Admin = lazy(() => import("./gateway/Admin"));
 
 function NavItem({ to, label, count }: { to: string; label: string; count?: number }) {
   return (
@@ -100,7 +105,7 @@ function AgentMenu() {
       {(close) => (
         <div className="w-64">
           <div className="px-2 pb-1.5 pt-1 text-[11.5px] text-ink-3">
-            {alive ? "The agent applies to queued internships in the background." : "No agent heartbeat. Start InternPilot with ./run.sh to process the queue."}
+            {alive ? "The agent applies to queued internships in the background." : window.__ipGateway ? "Your agent is starting. It runs while you use InternPilot and at intervals in the background." : "No agent heartbeat. Start InternPilot with ./run.sh to process the queue."}
             <div className="mt-1 flex items-center gap-1.5"><Dot tone={CONN[conn].tone} /> Dashboard <ConnectionIndicator /></div>
           </div>
           <div className="my-1 h-px bg-line" />
@@ -215,7 +220,41 @@ function PageTransition({ children }: { children: React.ReactNode }) {
   return <div key={key} className="h-full animate-page">{children}</div>;
 }
 
+/** Beta server only: who is signed in, their account, the admin dashboard, feedback and signing out. */
+function AccountMenu() {
+  const g = useGateway();
+  const [feedback, setFeedback] = useState(false);
+  if (!g) return null;
+  const u = g.user;
+  const initials = (u.name || u.email).split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("");
+  return (
+    <>
+      <Popover label="Account" trigger={(open) => (
+        <span className={cx("ml-0.5 flex size-8 items-center justify-center rounded-full bg-gradient-to-br from-champagne/30 to-copper/30 text-[11.5px] font-semibold text-ink shadow-[inset_0_0_0_1px_rgb(233_200_150/0.3)] transition-transform", open && "scale-105")}>{initials}</span>
+      )}>
+        {(close) => (
+          <div className="w-64">
+            <div className="px-2.5 pb-2 pt-1.5">
+              <div className="truncate text-[13px] font-medium text-ink">{u.name || u.email}</div>
+              <div className="truncate text-[12px] text-ink-3">{u.email}</div>
+              <span className="mt-1.5 inline-flex h-5 items-center gap-1 rounded-full bg-champagne/[0.08] px-2 text-[10.5px] font-medium text-champagne shadow-[inset_0_0_0_1px_rgb(233_200_150/0.3)]">Private beta</span>
+            </div>
+            <div className="my-1 h-px bg-line" />
+            <Link to="/account" onClick={close} className="flex h-8 items-center gap-2 rounded-[10px] px-2.5 text-[13px] text-ink hover:bg-white/[0.08]"><Icon.Key /> Account and privacy</Link>
+            {u.role === "admin" && <Link to="/admin" onClick={close} className="flex h-8 items-center gap-2 rounded-[10px] px-2.5 text-[13px] text-ink hover:bg-white/[0.08]"><Icon.Shield /> Beta admin</Link>}
+            <MenuItem onClick={() => { setFeedback(true); close(); }}><Icon.Message /> Send feedback</MenuItem>
+            <div className="my-1 h-px bg-line" />
+            <MenuItem onClick={() => void signOut()}>Sign out</MenuItem>
+          </div>
+        )}
+      </Popover>
+      <FeedbackDrawer open={feedback} onClose={() => setFeedback(false)} />
+    </>
+  );
+}
+
 export function App() {
+  const gateway = useGateway();
   const a = useAttention();
   const attention = attentionCount(a.data?.counts);
   return (
@@ -234,6 +273,7 @@ export function App() {
               className={({ isActive }) => cx("flex size-8 items-center justify-center rounded-full transition-colors", isActive ? "bg-white/[0.1] text-ink" : "text-ink-2 hover:bg-white/[0.07] hover:text-ink")}>
               <Icon.Gear size={15} />
             </NavLink>
+            {gateway && <AccountMenu />}
           </div>
         </header>
         <main className="min-h-0 flex-1 overflow-y-auto pb-24 md:pb-0">
@@ -247,12 +287,15 @@ export function App() {
                 <Route path="/profile" element={<MyProfile />} />
                 <Route path="/settings/*" element={<Settings />} />
                 <Route path="/verify/:jobId" element={<Verify />} />
+                {gateway && <Route path="/account" element={<Account />} />}
+                {gateway?.user.role === "admin" && <Route path="/admin" element={<Admin />} />}
                 <Route path="*" element={<div className="p-6"><ErrorState error="Page not found" /></div>} />
               </Routes>
             </PageTransition>
           </Suspense>
         </main>
         <MobileNav attention={attention} />
+        {gateway && <FeedbackButton />}
       </div>
     </>
   );

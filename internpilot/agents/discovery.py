@@ -24,6 +24,7 @@ import re
 import time
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -198,14 +199,24 @@ class DiscoveryAgent:
         self._progress = {"running": True, "started": started, "done": 0, "total": 0, "new": 0, "phase": "starting"}
         self._report()
         try:
-            if self.use_directory:
+            if self.s.discovery.catalog_db:
+                # Multi-user beta: one catalog process reads every employer for everyone; this agent copies the
+                # public listings from it (no requests to employers from here) and scores them for its own person.
+                self._report(phase="shared catalog")
                 try:
-                    asyncio.run(self._run_directory(stats, full))
-                except Exception as e:  # noqa: BLE001 - the plain sources still run
+                    self._run_catalog(stats)
+                except Exception as e:  # noqa: BLE001 - a missing or busy catalog never closes anything
                     stats["errors"] += 1
-                    self.db.log(f"Discovery (employer boards) failed: {type(e).__name__}: {e}", "discovery", "error")
-            self._report(phase="other sources")
-            self._run_plain(stats)
+                    self.db.log(f"Discovery (shared catalog) failed: {type(e).__name__}: {e}", "discovery", "error")
+            else:
+                if self.use_directory:
+                    try:
+                        asyncio.run(self._run_directory(stats, full))
+                    except Exception as e:  # noqa: BLE001 - the plain sources still run
+                        stats["errors"] += 1
+                        self.db.log(f"Discovery (employer boards) failed: {type(e).__name__}: {e}", "discovery", "error")
+                self._report(phase="other sources")
+                self._run_plain(stats)
         finally:
             took = round(time.time() - started, 1)
             ok = stats["errors"] == 0 and (stats["board_errors"] < max(5, stats["boards"] // 2))
@@ -220,6 +231,64 @@ class DiscoveryAgent:
             f"{stats['sources']} other sources: {stats['new']} new, {stats['changed']} changed, {stats['expired']} "
             f"closed, {stats['board_errors'] + stats['errors']} source errors ({took:.0f}s)", "discovery", data=stats)
         return stats
+
+    # ------------------------------------------------------------------ shared catalog (multi-user beta)
+    CATALOG_COLS = ("id", "source", "external_id", "company", "title", "location", "remote", "description", "url",
+                    "apply_url", "posted_at", "deadline", "discovered_at", "last_seen_at", "ats", "status", "flags",
+                    "dedupe_key", "duplicate_of", "updated_at", "content_hash", "closed_at", "season", "compensation",
+                    "workplace")
+
+    def _catalog_rows(self) -> list[dict]:
+        """Public listing columns only, read through a read-only connection: no score, status of an application or
+        anything else about the catalog's own (empty) profile comes across."""
+        from sqlalchemy import create_engine, text
+
+        path = str(self.s.discovery.catalog_db)
+        eng = getattr(self, "_catalog_engine", None)
+        if eng is None:
+            eng = create_engine(f"sqlite:///file:{path}?mode=ro&uri=true", connect_args={"uri": True})
+            self._catalog_engine = eng
+        with eng.connect() as conn:
+            res = conn.execute(text(f"SELECT {', '.join(self.CATALOG_COLS)} FROM jobs "
+                                    "WHERE duplicate_of IS NULL AND status != 'duplicate'"))
+            return [dict(r._mapping) for r in res]
+
+    def _run_catalog(self, stats: dict) -> None:
+        if not Path(str(self.s.discovery.catalog_db)).exists():  # the first crawl hasn't finished yet
+            self.db.log("Discovery: the shared listing catalog isn't built yet; checking again next run", "discovery")
+            return
+        rows = self._catalog_rows()
+        stats["sources"] += 1
+        stats["fetched"] += len(rows)
+        now = utcnow()
+        for r in rows:
+            closed = bool(r["closed_at"]) or r["status"] == JobStatus.EXPIRED.value
+            existing = self.db.get_job(r["id"])
+            if closed:
+                if existing and existing.closed_at is None and existing.status not in ACTIVE_TERMINAL:
+                    existing.closed_at = _dt(r["closed_at"]) or now
+                    if existing.status in {JobStatus.NEW, JobStatus.SKIPPED, JobStatus.REJECTED, JobStatus.QUEUED_REVIEW,
+                                           JobStatus.QUEUED_AUTO, JobStatus.RETRY_SCHEDULED, JobStatus.FAILED}:
+                        existing.status = JobStatus.EXPIRED
+                        stats["expired"] += 1
+                    self.db.save_job(existing)
+                continue
+            if existing and existing.content_hash and existing.content_hash == r["content_hash"]:
+                self._confirm_open(existing.id, now)
+                stats["updated"] = stats.get("updated", 0) + 1
+                continue
+            job = Job(id=r["id"], source=r["source"] or "catalog", external_id=r["external_id"] or "",
+                      company=r["company"], title=r["title"], location=r["location"] or "",
+                      remote=bool(r["remote"]), description=r["description"] or "", url=r["url"] or "",
+                      apply_url=r["apply_url"] or "", posted_at=_dt(r["posted_at"]), deadline=_dt(r["deadline"]),
+                      ats=r["ats"] or "unknown", flags=json.loads(r["flags"] or "[]"),
+                      season=r["season"] or "", compensation=r["compensation"] or "", workplace=r["workplace"] or "")
+            result = self.ingest(job)
+            stats[result] = stats.get(result, 0) + 1
+            if result == "new" and r["discovered_at"]:
+                # When InternPilot first found it, not when this account first copied it: an old listing never
+                # looks newly found because a new user joined.
+                self.db._exec(update(jobs).where(jobs.c.id == job.id).values(discovered_at=r["discovered_at"]))
 
     def _run_plain(self, stats: dict) -> None:
         for src in self.sources:

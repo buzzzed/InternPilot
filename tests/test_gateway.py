@@ -1,0 +1,462 @@
+"""Multi-user beta gateway: invitations, accounts, sessions, admin access and isolation rules (no agents started)."""
+from __future__ import annotations
+
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+import pytest
+from fastapi.testclient import TestClient
+
+from internpilot.dashboard.auth import totp_code
+from internpilot.gateway import crypto
+from internpilot.gateway.accounts import AuthError
+from internpilot.gateway.server import create_app
+
+KEY = "k" * 48
+PW = "correct horse battery staple"
+
+
+@pytest.fixture()
+def gw(tmp_path):
+    app = create_app(tmp_path, KEY, "https://testserver", start_background=False)
+    return app
+
+
+def client(app) -> TestClient:
+    return TestClient(app, base_url="https://testserver")
+
+
+def make_admin(app, email="owner@example.org") -> tuple[TestClient, str]:
+    """The owner: created through the one-time setup token, then an authenticator app (admins must have one)."""
+    store = app.state.store
+    store.set_kv("setup_token_hash", crypto.token_hash("setup-tok"))
+    c = client(app)
+    r = c.post("/gw/setup", json={"token": "setup-tok", "email": email, "password": PW, "name": "Owner"})
+    assert r.status_code == 200, r.text
+    begin = c.post("/gw/account/mfa/begin").json()
+    secret = begin["secret"]
+    code = totp_code(secret, int(time.time()) // 30)
+    r = c.post("/gw/account/mfa/enable", json={"code": code})
+    assert r.status_code == 200, r.text
+    # sign in again with the code so the session counts as two-factor
+    c.post("/gw/logout")
+    store.update_user(store.user_by_email(email)["id"], totp_last_step=0)
+    code = totp_code(secret, int(time.time()) // 30)
+    r = c.post("/gw/login", json={"email": email, "password": PW, "code": code})
+    assert r.status_code == 200, r.text
+    return c, secret
+
+
+def invite(admin: TestClient, **kw) -> dict:
+    r = admin.post("/gw/admin/invitations", json=kw)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def register(app, token: str, email: str, pw: str = PW) -> TestClient:
+    c = client(app)
+    r = c.post("/gw/register", json={"invite": token, "email": email, "password": pw, "name": "T",
+                                     "accept_terms": True})
+    assert r.status_code == 200, r.text
+    return c
+
+
+# ------------------------------------------------------------------ registration needs a valid invitation
+def test_no_invitation_no_account(gw):
+    c = client(gw)
+    r = c.post("/gw/register", json={"invite": "", "email": "a@example.org", "password": PW, "accept_terms": True})
+    assert r.status_code == 400
+    r = c.post("/gw/register", json={"invite": "made-up-token", "email": "a@example.org", "password": PW,
+                                     "accept_terms": True})
+    assert r.status_code == 400 and r.json()["code"] == "invalid_invite"
+    assert gw.state.store.user_by_email("a@example.org") is None
+
+
+def test_invitation_link_and_code_work_once(gw):
+    admin, _ = make_admin(gw)
+    inv = invite(admin)
+    assert client(gw).post("/gw/invite/check", json={"invite": inv["token"]}).json()["valid"]
+    register(gw, inv["token"], "first@example.org")
+    r = client(gw).post("/gw/register", json={"invite": inv["token"], "email": "second@example.org",
+                                              "password": PW, "accept_terms": True})
+    assert r.status_code == 400 and r.json()["code"] == "invalid_invite"
+    inv2 = invite(admin)
+    register(gw, inv2["code"].lower().replace("-", " "), "coded@example.org")  # code, typed loosely
+
+
+def test_expired_and_revoked_invitations(gw):
+    admin, _ = make_admin(gw)
+    inv = invite(admin)
+    from sqlalchemy import update
+
+    from internpilot.gateway.store import invitations
+    gw.state.store.run(update(invitations).where(invitations.c.id == inv["id"]).values(expires_at=int(time.time()) - 1))
+    r = client(gw).post("/gw/invite/check", json={"invite": inv["token"]})
+    assert r.status_code == 404
+    inv2 = invite(admin)
+    assert admin.post(f"/gw/admin/invitations/{inv2['id']}/revoke").json()["ok"]
+    r = client(gw).post("/gw/register", json={"invite": inv2["token"], "email": "x@example.org", "password": PW,
+                                              "accept_terms": True})
+    assert r.status_code == 400
+    states = {i["id"]: i["state"] for i in admin.get("/gw/admin/invitations").json()}
+    assert states[inv["id"]] == "expired" and states[inv2["id"]] == "revoked"
+
+
+def test_invitation_for_one_address(gw):
+    admin, _ = make_admin(gw)
+    inv = invite(admin, email="named@example.org")
+    r = client(gw).post("/gw/register", json={"invite": inv["token"], "email": "other@example.org", "password": PW,
+                                              "accept_terms": True})
+    assert r.status_code == 400 and r.json()["code"] == "invite_email"
+    register(gw, inv["token"], "named@example.org")
+
+
+def test_concurrent_redemption_spends_one_use(gw):
+    admin, _ = make_admin(gw)
+    inv = invite(admin, max_uses=1)
+    acc = gw.state.accounts
+    barrier = threading.Barrier(8)
+
+    def go(i: int):
+        barrier.wait()
+        try:
+            acc.register(inv["token"], f"race{i}@example.org", PW, "", True, f"10.0.0.{i}")
+            return True
+        except AuthError:
+            return False
+
+    with ThreadPoolExecutor(8) as ex:
+        results = list(ex.map(go, range(8)))
+    assert results.count(True) == 1
+    row = admin.get("/gw/admin/invitations").json()[0]
+    assert row["uses"] == 1 and len(row["accepted_by"]) == 1
+
+
+def test_multi_use_invitation_and_user_cap(gw):
+    admin, _ = make_admin(gw)
+    admin.patch("/gw/admin/settings", json={"values": {"max_users": 2}})
+    inv = invite(admin, max_uses=5)
+    register(gw, inv["token"], "u1@example.org")
+    register(gw, inv["token"], "u2@example.org")
+    r = client(gw).post("/gw/register", json={"invite": inv["token"], "email": "u3@example.org", "password": PW,
+                                              "accept_terms": True})
+    assert r.status_code == 403 and r.json()["code"] == "full"
+    assert admin.get("/gw/admin/invitations").json()[0]["uses"] == 2  # the refused attempt didn't spend a use
+
+
+def test_registration_kill_switch_and_terms(gw):
+    admin, _ = make_admin(gw)
+    inv = invite(admin, max_uses=3)
+    r = client(gw).post("/gw/register", json={"invite": inv["token"], "email": "t@example.org", "password": PW,
+                                              "accept_terms": False})
+    assert r.status_code == 400
+    admin.patch("/gw/admin/settings", json={"values": {"registration_enabled": False}})
+    r = client(gw).post("/gw/register", json={"invite": inv["token"], "email": "t@example.org", "password": PW,
+                                              "accept_terms": True})
+    assert r.status_code == 403 and r.json()["code"] == "registration_closed"
+
+
+def test_weak_passwords_refused(gw):
+    admin, _ = make_admin(gw)
+    inv = invite(admin, max_uses=5)
+    for pw in ("short", "password1234", "aaaaaaaaaaaaaaaa", "weakling@example.org-1"):
+        r = client(gw).post("/gw/register", json={"invite": inv["token"], "email": "weakling@example.org",
+                                                  "password": pw, "accept_terms": True})
+        assert r.status_code == 400, pw
+
+
+# ------------------------------------------------------------------ sign-in, sessions, enumeration
+def test_login_messages_do_not_reveal_accounts(gw):
+    admin, _ = make_admin(gw)
+    inv = invite(admin)
+    register(gw, inv["token"], "real@example.org")
+    a = client(gw).post("/gw/login", json={"email": "real@example.org", "password": "wrong password here"})
+    b = client(gw).post("/gw/login", json={"email": "nobody@example.org", "password": "wrong password here"})
+    assert a.status_code == b.status_code == 401 and a.json()["detail"] == b.json()["detail"]
+    f1 = client(gw).post("/gw/forgot", json={"email": "real@example.org"}).json()
+    f2 = client(gw).post("/gw/forgot", json={"email": "nobody@example.org"}).json()
+    assert f1 == f2
+
+
+def test_brute_force_is_rate_limited(gw):
+    make_admin(gw)
+    c = client(gw)
+    codes = [c.post("/gw/login", json={"email": "owner@example.org", "password": f"guess number {i}"}).status_code
+             for i in range(12)]
+    assert codes[-1] == 429
+
+
+def test_passwords_and_tokens_are_hashed(gw):
+    admin, _ = make_admin(gw)
+    inv = invite(admin)
+    register(gw, inv["token"], "hash@example.org")
+    raw = (gw.state.store.path).read_bytes()
+    assert PW.encode() not in raw and inv["token"].encode() not in raw and inv["code"].encode() not in raw
+    u = gw.state.store.user_by_email("hash@example.org")
+    assert u["password_hash"].startswith("$argon2id$")
+
+
+def test_session_cookie_flags_and_fixation(gw):
+    make_admin(gw)
+    c = client(gw)
+    c.cookies.set("__Host-ip_session", "attacker-chosen", domain="testserver")
+    r = c.post("/gw/login", json={"email": "owner@example.org", "password": PW, "code": "000000"})
+    # admin has MFA: a wrong code is refused and no session is created
+    assert r.status_code == 401
+    assert c.get("/gw/me").json()["user"] is None  # the planted cookie means nothing
+
+
+def test_sign_out_everywhere_and_password_change(gw):
+    admin, _ = make_admin(gw)
+    inv = invite(admin)
+    a = register(gw, inv["token"], "multi@example.org")
+    b = client(gw)
+    assert b.post("/gw/login", json={"email": "multi@example.org", "password": PW}).status_code == 200
+    assert len(a.get("/gw/account/sessions").json()) == 2
+    r = a.post("/gw/account/password", json={"current": PW, "new": "a different long passphrase"})
+    assert r.status_code == 200
+    assert b.get("/gw/me").json()["user"] is None and a.get("/gw/me").json()["user"] is not None
+    assert b.post("/gw/login", json={"email": "multi@example.org", "password": "a different long passphrase"}
+                  ).status_code == 200
+    a.post("/gw/logout-all")
+    assert b.get("/gw/me").json()["user"] is None and a.get("/gw/me").json()["user"] is not None
+
+
+def test_password_reset_link_works_once(gw):
+    admin, _ = make_admin(gw)
+    inv = invite(admin)
+    u = register(gw, inv["token"], "reset@example.org")
+    uid = u.get("/gw/me").json()["user"]["id"]
+    gw.state.store.update_user(uid, email_verified=1)
+    url = admin.post(f"/gw/admin/users/{uid}/reset-link").json()["url"]
+    token = url.split("token=")[1]
+    c = client(gw)
+    assert c.post("/gw/reset", json={"token": token, "password": "brand new passphrase ok"}).status_code == 200
+    assert c.post("/gw/reset", json={"token": token, "password": "another new passphrase"}).status_code == 400
+    assert u.get("/gw/me").json()["user"] is None  # existing sessions end
+    assert c.post("/gw/login", json={"email": "reset@example.org", "password": "brand new passphrase ok"}
+                  ).status_code == 200
+
+
+def test_email_verification(gw):
+    admin, _ = make_admin(gw)
+    inv = invite(admin)
+    u = register(gw, inv["token"], "verify@example.org")
+    me = u.get("/gw/me").json()["user"]
+    assert not me["email_verified"]
+    r = u.get("/api/status")
+    assert r.status_code == 403 and r.json()["code"] == "verify_email"  # no agent until confirmed
+    token = gw.state.accounts.verify_token(me["id"])
+    assert client(gw).post("/gw/verify", json={"token": token}).status_code == 200
+    assert client(gw).post("/gw/verify", json={"token": token}).status_code == 400
+    assert u.get("/gw/me").json()["user"]["email_verified"]
+
+
+def test_user_mfa_and_recovery_code(gw):
+    admin, _ = make_admin(gw)
+    inv = invite(admin)
+    u = register(gw, inv["token"], "mfa@example.org")
+    secret = u.post("/gw/account/mfa/begin").json()["secret"]
+    codes = u.post("/gw/account/mfa/enable", json={"code": totp_code(secret, int(time.time()) // 30)}).json()[
+        "recovery_codes"]
+    c = client(gw)
+    r = c.post("/gw/login", json={"email": "mfa@example.org", "password": PW})
+    assert r.status_code == 401 and r.json()["code"] == "mfa_required"
+    assert c.post("/gw/login", json={"email": "mfa@example.org", "password": PW, "code": codes[0]}).status_code == 200
+    c2 = client(gw)
+    assert c2.post("/gw/login", json={"email": "mfa@example.org", "password": PW, "code": codes[0]}).status_code == 401
+
+
+# ------------------------------------------------------------------ administration
+def test_admin_endpoints_refuse_users(gw):
+    admin, _ = make_admin(gw)
+    inv = invite(admin)
+    u = register(gw, inv["token"], "plain@example.org")
+    for path in ("/gw/admin/overview", "/gw/admin/users", "/gw/admin/invitations", "/gw/admin/audit",
+                 "/gw/admin/feedback", "/gw/admin/settings", "/gw/admin/security", "/gw/admin/waitlist"):
+        assert u.get(path).status_code == 404, path
+        assert client(gw).get(path).status_code == 401, path
+    assert u.post("/gw/admin/invitations", json={}).status_code == 404
+    assert u.patch("/gw/admin/settings", json={"values": {"max_users": 99}}).status_code == 404
+    uid = u.get("/gw/me").json()["user"]["id"]
+    assert u.patch(f"/gw/admin/users/{uid}", json={"status": "active"}).status_code == 404
+
+
+def test_admin_needs_two_factor_session(gw):
+    gw.state.store.set_kv("setup_token_hash", crypto.token_hash("t"))
+    c = client(gw)
+    c.post("/gw/setup", json={"token": "t", "email": "o@example.org", "password": PW})
+    r = c.get("/gw/admin/overview")
+    assert r.status_code == 403 and r.json()["code"] == "mfa_setup"
+    # the setup token works once
+    assert client(gw).post("/gw/setup", json={"token": "t", "email": "p@example.org", "password": PW}
+                           ).status_code == 404
+
+
+def test_suspend_and_restore(gw):
+    admin, _ = make_admin(gw)
+    inv = invite(admin)
+    u = register(gw, inv["token"], "sus@example.org")
+    uid = u.get("/gw/me").json()["user"]["id"]
+    assert admin.patch(f"/gw/admin/users/{uid}", json={"status": "suspended"}).status_code == 200
+    assert u.get("/gw/me").json()["user"] is None
+    r = client(gw).post("/gw/login", json={"email": "sus@example.org", "password": PW})
+    assert r.status_code == 403
+    admin.patch(f"/gw/admin/users/{uid}", json={"status": "active"})
+    assert client(gw).post("/gw/login", json={"email": "sus@example.org", "password": PW}).status_code == 200
+    actions = [a["action"] for a in admin.get("/gw/admin/audit").json()]
+    assert "user.updated" in actions and "invitation.created" in actions
+
+
+def test_waitlist_grants_nothing(gw):
+    admin, _ = make_admin(gw)
+    c = client(gw)
+    assert c.post("/gw/waitlist", json={"email": "wait@example.org", "name": "W"}).status_code == 200
+    assert c.post("/gw/waitlist", json={"email": "wait@example.org"}).json()["ok"]  # same answer twice
+    assert gw.state.store.user_by_email("wait@example.org") is None
+    w = admin.get("/gw/admin/waitlist").json()[0]
+    inv = admin.post(f"/gw/admin/waitlist/{w['id']}/approve").json()
+    register(gw, inv["token"], "wait@example.org")
+
+
+def test_feedback_minimal_context(gw):
+    admin, _ = make_admin(gw)
+    inv = invite(admin)
+    u = register(gw, inv["token"], "fb@example.org")
+    assert u.post("/gw/feedback", json={"kind": "bug", "message": "The button did nothing", "page": "/explore"}
+                  ).status_code == 200
+    assert u.post("/gw/feedback", json={"kind": "nonsense", "message": "x x x"}).status_code == 400
+    rows = admin.get("/gw/admin/feedback").json()
+    assert rows[0]["context"]["page"] == "/explore" and set(rows[0]["context"]) == {"page", "job_id", "agent"}
+    assert admin.patch(f"/gw/admin/feedback/{rows[0]['id']}", json={"status": "resolved"}).status_code == 200
+
+
+def test_delete_account_removes_everything(gw, tmp_path):
+    admin, _ = make_admin(gw)
+    inv = invite(admin)
+    u = register(gw, inv["token"], "gone@example.org")
+    uid = u.get("/gw/me").json()["user"]["id"]
+    folder = tmp_path / "users" / uid
+    assert folder.is_dir()
+    (folder / "profile.yaml").write_text("name: test\n")
+    assert u.post("/gw/account/delete", json={"password": PW, "confirm": "nope"}).status_code == 400
+    assert u.post("/gw/account/delete", json={"password": PW, "confirm": "DELETE"}).status_code == 200
+    assert not folder.exists() and gw.state.store.user(uid) is None
+    assert client(gw).post("/gw/login", json={"email": "gone@example.org", "password": PW}).status_code == 401
+
+
+# ------------------------------------------------------------------ request safety
+def test_cross_site_writes_refused(gw):
+    make_admin(gw)
+    c = client(gw)
+    r = c.post("/gw/login", json={"email": "owner@example.org", "password": PW},
+               headers={"origin": "https://evil.example"})
+    assert r.status_code == 403
+    r = c.post("/gw/waitlist", data={"email": "form@example.org"})  # a plain form post, no Origin
+    assert r.status_code == 415
+
+
+def test_unknown_host_refused_and_headers(gw):
+    c = TestClient(gw, base_url="https://evil.example")
+    assert c.get("/").status_code == 400 and c.get("/gw/config").status_code == 400
+    # the container's own health check calls 127.0.0.1; health says nothing about anyone
+    local = TestClient(gw, base_url="http://127.0.0.1:8765")
+    assert local.get("/api/health").status_code == 200 and local.get("/gw/health").status_code == 200
+    r = client(gw).get("/gw/config")
+    h = r.headers
+    assert "frame-ancestors 'none'" in h["content-security-policy"] and h["x-frame-options"] == "DENY"
+    assert h["strict-transport-security"].startswith("max-age=") and h["cache-control"] == "no-store"
+
+
+def test_agent_api_needs_a_session(gw):
+    assert client(gw).get("/api/status").status_code == 401
+    assert client(gw).get("/receipts/x.png").status_code == 401
+
+
+def test_cell_environment_is_isolated(gw, tmp_path, monkeypatch):
+    """What one person's agent is started with: its own folder and key, beta limits, never the master key."""
+    monkeypatch.setenv("INTERNPILOT_SECRET_KEY", KEY)
+    monkeypatch.setenv("INTERNPILOT_SMTP_PASSWORD", "smtp-secret")
+    admin, _ = make_admin(gw)
+    inv = invite(admin, max_uses=2)
+    a = register(gw, inv["token"], "iso-a@example.org").get("/gw/me").json()["user"]
+    b = register(gw, inv["token"], "iso-b@example.org").get("/gw/me").json()["user"]
+    cells = gw.state.cells
+    ua, ub = gw.state.store.user(a["id"]), gw.state.store.user(b["id"])
+    ea, eb = cells.env(ua, 9001, "s1"), cells.env(ub, 9002, "s2")
+    assert ea["INTERNPILOT_SECRET_KEY"] != KEY and ea["INTERNPILOT_SECRET_KEY"] != eb["INTERNPILOT_SECRET_KEY"]
+    assert "INTERNPILOT_SMTP_PASSWORD" not in ea
+    assert ea["INTERNPILOT_CONFIG"].startswith(str(tmp_path / "users" / a["id"]))
+    assert ea["INTERNPILOT_SECRETS_FILE"].startswith(str(tmp_path / "users" / a["id"]))
+    assert ea["INTERNPILOT_DRY_RUN"] == "1" and ea["INTERNPILOT_DASHBOARD_HOST"] == "127.0.0.1"
+    import json
+
+    pol = json.loads(ea["INTERNPILOT_TENANT_POLICY"])
+    assert "llm" in pol["locked"] and pol["caps"]["application.max_per_day"] == 15
+    owner = gw.state.store.user_by_email("owner@example.org")
+    assert "INTERNPILOT_TENANT_POLICY" not in cells.env(owner, 9003, "s3")
+    with pytest.raises(ValueError):
+        cells.folder("../" + a["id"])
+
+
+def test_owner_data_moves_into_the_admin_account(tmp_path):
+    """The single-user server's files go to users/<id>/ under the administrator created at /setup; secrets are
+    re-encrypted to that account's own key; discovery settings go to the catalog; a rerun changes nothing."""
+    import yaml
+    from cryptography.fernet import Fernet
+
+    from internpilot.gateway.migrate import migrate_owner
+    from internpilot.gateway.store import Store
+
+    master = Fernet.generate_key().decode()
+    root = tmp_path / "data"
+    (root / "receipts").mkdir(parents=True)
+    (root / "receipts" / "r1.json").write_text("{}")
+    (root / "internpilot.db").write_bytes(b"db")
+    (root / "profile.yaml").write_text("name: Example\n")
+    (root / "models").mkdir()
+    (root / "secrets.enc").write_bytes(Fernet(master.encode()).encrypt(b'{"InternPilot": {"k": "v"}}'))
+    legacy_cfg = tmp_path / "config.yaml"
+    legacy_cfg.write_text(yaml.safe_dump({"data_dir": "data", "discovery": {"interval_minutes": 90},
+                                          "targets": {"roles": ["software"]}}))
+    store = Store(root / "gateway.db")
+    keys = crypto.Keys(master)
+    uid = migrate_owner(root, legacy_cfg, store, keys, master)
+    assert uid and store.get_kv("owner_user_id") == uid
+    home = root / "users" / uid
+    assert (home / "internpilot.db").read_bytes() == b"db" and (home / "receipts" / "r1.json").exists()
+    assert not (root / "internpilot.db").exists() and not (root / "secrets.enc").exists()
+    assert (root / "models").is_dir() and (root / "gateway.db").exists()  # shared and gateway files stay put
+    assert Fernet(keys.agent_key(uid).encode()).decrypt((home / "secrets.enc").read_bytes()) \
+        == b'{"InternPilot": {"k": "v"}}'
+    with pytest.raises(Exception):  # noqa: B017 - the master key no longer opens the account's secrets
+        Fernet(master.encode()).decrypt((home / "secrets.enc").read_bytes())
+    assert yaml.safe_load((home / "config.yaml").read_text())["targets"] == {"roles": ["software"]}
+    cat = yaml.safe_load((root / "catalog" / "config.yaml").read_text())
+    assert cat["discovery"]["interval_minutes"] == 90 and "profile" not in str(cat)
+    assert migrate_owner(root, legacy_cfg, store, keys, master) == uid  # idempotent
+    # the administrator created at /setup takes that id
+    app = create_app(root, master, "https://testserver", start_background=False)
+    app.state.store.set_kv("setup_token_hash", crypto.token_hash("tok"))
+    r = client(app).post("/gw/setup", json={"token": "tok", "email": "owner@example.org", "password": PW,
+                                            "name": "Owner"})
+    assert r.status_code == 200, r.text
+    assert app.state.store.user_by_email("owner@example.org")["id"] == uid
+
+
+def test_nothing_moves_without_legacy_data(tmp_path):
+    from internpilot.gateway.migrate import migrate_owner
+    from internpilot.gateway.store import Store
+
+    root = tmp_path / "data"
+    root.mkdir()
+    assert migrate_owner(root, tmp_path / "none.yaml", Store(root / "gateway.db"), crypto.Keys(KEY), KEY) is None
+
+
+def test_catalog_config_has_no_ai_and_its_own_folder(gw, tmp_path):
+    import yaml
+
+    cfg = yaml.safe_load(gw.state.cells.catalog_config().read_text())
+    assert cfg["llm"]["provider"] == "none" and cfg["application"]["dry_run"] is True
+    assert cfg["db_path"] == str(tmp_path / "catalog" / "internpilot.db")

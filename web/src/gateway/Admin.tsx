@@ -1,0 +1,418 @@
+// The beta administrator's dashboard: invitations, accounts, waitlist, feedback, security, costs and controls.
+// It shows account-level facts only; nobody's profile, resume, answers or applications appear here.
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type ReactNode, useState } from "react";
+import * as Icon from "../components/icons";
+import { PageHeader, Segmented } from "../components/kit";
+import { Button, cx, Input, Loading, Stat } from "../components/ui";
+import { day, GwError, gw, when } from "./api";
+import { Notice } from "./AuthPages";
+
+type Overview = {
+  users: number; active_users: number; max_users: number; pending_invitations: number; waitlist: number;
+  feedback_new: number; security_events_24h: number; ai_usd_today: number; ai_usd_30d: number; ai_budget_month: number;
+  over_budget: boolean; server_usd_month: number; server_share_per_user: number; max_running_agents: number;
+  running_agents: Array<{ user_id: string; since: number; idle_s: number; reason: string; ready: boolean; rss_mb: number }>;
+  disk_free_gb: number; disk_total_gb: number; email_configured: boolean; controls: Record<string, boolean>;
+};
+type Invitation = {
+  id: number; email: string | null; note: string; max_uses: number; uses: number; expires_at: number;
+  revoked_at: number | null; created_at: number; emailed: number; state: string; accepted_by: Array<{ email: string | null; at: number }>;
+};
+type AdminUser = {
+  id: string; email: string; name: string; role: string; status: string; email_verified: boolean; mfa: boolean;
+  agent_authorized: boolean; created_at: number; last_login_at: number | null; sessions: number; running: boolean;
+  limits: Record<string, number>; ai_usd_today: number; ai_usd_30d: number; applications_today: number;
+  applications_30d: number; storage_mb: number;
+};
+type Wait = { id: number; email: string; name: string; school: string; note: string; status: string; created_at: number };
+type Fb = { id: number; kind: string; message: string; context: Record<string, string>; status: string; admin_note: string | null; created_at: number; email: string | null };
+type Audit = { id: number; ts: number; actor_email: string | null; action: string; target: string; detail: Record<string, unknown>; ip: string };
+type Sec = { events: Array<{ id: number; ts: number; kind: string; ip: string; subject: string; detail: Record<string, unknown> }>; week: Array<{ kind: string; n: number }> };
+type Mail = { id: number; ts: number; to_addr: string; subject: string; status: string; error: string };
+
+const usd = (n: number) => `$${n < 1 ? n.toFixed(3) : n.toFixed(2)}`;
+
+function useAdmin<T>(key: string) {
+  return useQuery({ queryKey: ["gw", "admin", key], queryFn: () => gw<T>(`/gw/admin/${key}`) });
+}
+function useAct<A, R = unknown>(fn: (a: A) => Promise<R>) {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: fn, onSuccess: () => qc.invalidateQueries({ queryKey: ["gw", "admin"] }) });
+}
+
+function Panel({ title, actions, children }: { title?: string; actions?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="surface rounded-[20px] p-4 md:p-5">
+      {(title || actions) && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          {title && <h2 className="font-display text-[22px] leading-tight text-ink">{title}</h2>}
+          {actions}
+        </div>
+      )}
+      {children}
+    </section>
+  );
+}
+
+function Table({ head, children, empty }: { head: string[]; children: ReactNode; empty?: boolean }) {
+  return (
+    <div className="-mx-1 overflow-x-auto">
+      <table className="w-full min-w-[640px] text-left text-[13px]">
+        <thead><tr className="text-[11.5px] uppercase tracking-[0.06em] text-ink-3">{head.map((h) => <th key={h} className="px-2 pb-2 font-medium">{h}</th>)}</tr></thead>
+        <tbody className="[&>tr]:border-t [&>tr]:border-white/[0.05] [&_td]:px-2 [&_td]:py-2 [&_td]:align-top">{children}</tbody>
+      </table>
+      {empty && <div className="py-6 text-center text-[13px] text-ink-3">Nothing yet.</div>}
+    </div>
+  );
+}
+
+function Pill({ tone, children }: { tone: "good" | "warn" | "bad" | "muted" | "info"; children: ReactNode }) {
+  const t = { good: "bg-good/15 text-good-ink", warn: "bg-warn/15 text-warn-ink", bad: "bg-bad/15 text-bad-ink", muted: "bg-white/[0.07] text-ink-3", info: "bg-info/15 text-info-ink" }[tone];
+  return <span className={cx("inline-flex rounded-full px-2 py-0.5 text-[11.5px] font-medium", t)}>{children}</span>;
+}
+
+function Copy({ text, label }: { text: string; label: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <Button size="sm" onClick={() => { void navigator.clipboard.writeText(text); setDone(true); setTimeout(() => setDone(false), 1500); }}>
+      {done ? <Icon.Check size={12} /> : <Icon.Copy size={12} />}{done ? "Copied" : label}
+    </Button>
+  );
+}
+
+// ------------------------------------------------------------------ overview
+function OverviewTab() {
+  const q = useAdmin<Overview>("overview");
+  if (!q.data) return <Loading rows={5} />;
+  const o = q.data;
+  return (
+    <div className="space-y-4">
+      {!o.email_configured && <Notice tone="info">Email isn't set up, so invitations, confirmations and resets aren't sent. Copy invitation links from Invitations and send them yourself; give people reset links from Accounts. Set INTERNPILOT_SMTP_* on the server to send email.</Notice>}
+      {o.over_budget && <Notice>The monthly AI budget for beta users is used up, so their agents are paused. Raise it in Controls or wait for the month to roll over.</Notice>}
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Stat label="Beta accounts" value={`${o.users} / ${o.max_users}`} sub={`${o.active_users} active`} />
+        <Stat label="Open invitations" value={o.pending_invitations} sub={`${o.waitlist} on the waitlist`} />
+        <Stat label="AI spend, 30 days" value={usd(o.ai_usd_30d)} sub={`budget ${usd(o.ai_budget_month)} · today ${usd(o.ai_usd_today)}`} tone={o.over_budget ? "bad" : undefined} />
+        <Stat label="New feedback" value={o.feedback_new} sub={`${o.security_events_24h} security events today`} />
+      </div>
+      <Panel title="System">
+        <div className="grid gap-3 text-[13px] md:grid-cols-3">
+          <div><div className="text-ink-3">Agents running</div><div className="text-ink">{o.running_agents.length} of {o.max_running_agents} at once</div></div>
+          <div><div className="text-ink-3">Disk free</div><div className="text-ink">{o.disk_free_gb} of {o.disk_total_gb} GB</div></div>
+          <div><div className="text-ink-3">Server</div><div className="text-ink">{usd(o.server_usd_month)}/month · {usd(o.server_share_per_user)} per account</div></div>
+        </div>
+        {o.running_agents.length > 0 && (
+          <div className="mt-3 flex flex-wrap gap-2">
+            {o.running_agents.map((a) => <Pill key={a.user_id} tone={a.ready ? "good" : "warn"}>{a.user_id.slice(0, 6)} · {a.reason} · idle {Math.round(a.idle_s / 60)}m{a.rss_mb ? ` · ${a.rss_mb} MB` : ""}</Pill>)}
+          </div>
+        )}
+      </Panel>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ invitations
+function InvitationsTab() {
+  const q = useAdmin<Invitation[]>("invitations");
+  const [email, setEmail] = useState("");
+  const [uses, setUses] = useState(1);
+  const [days, setDays] = useState(7);
+  const [note, setNote] = useState("");
+  const [send, setSend] = useState(true);
+  const [made, setMade] = useState<{ url: string; code: string; emailed: boolean; email: string | null } | null>(null);
+  const create = useAct(() => gw<{ url: string; code: string; emailed: boolean; email: string | null }>("/gw/admin/invitations",
+    { email: email.trim() || null, max_uses: uses, days, note, send_email: send && !!email.trim() }));
+  const revoke = useAct((id: number) => gw(`/gw/admin/invitations/${id}/revoke`, {}));
+  return (
+    <div className="space-y-4">
+      <Panel title="New invitation">
+        <form className="grid gap-3 md:grid-cols-[1.4fr_0.6fr_0.6fr_1fr_auto] md:items-end" onSubmit={async (e) => {
+          e.preventDefault();
+          const r = await create.mutateAsync(undefined);
+          setMade(r); setEmail(""); setNote("");
+        }}>
+          <label className="grid gap-1 text-[12px] text-ink-3">Email (optional: locks it to one address)<Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@school.edu" className="h-9" /></label>
+          <label className="grid gap-1 text-[12px] text-ink-3">Uses<Input type="number" min={1} max={50} value={uses} onChange={(e) => setUses(Number(e.target.value))} className="h-9" /></label>
+          <label className="grid gap-1 text-[12px] text-ink-3">Expires in (days)<Input type="number" min={1} max={90} value={days} onChange={(e) => setDays(Number(e.target.value))} className="h-9" /></label>
+          <label className="grid gap-1 text-[12px] text-ink-3">Note (only you see it)<Input value={note} onChange={(e) => setNote(e.target.value)} className="h-9" /></label>
+          <Button variant="primary" type="submit" disabled={create.isPending}>Create</Button>
+          <label className="flex items-center gap-2 text-[12.5px] text-ink-2 md:col-span-5"><input type="checkbox" checked={send} onChange={(e) => setSend(e.target.checked)} />Email it to that address (when email is set up)</label>
+        </form>
+        {create.error && <div className="mt-3"><Notice>{create.error instanceof GwError ? create.error.message : "Couldn't create it."}</Notice></div>}
+        {made && (
+          <div className="mt-4 space-y-2 rounded-[14px] bg-black/20 p-3.5">
+            <div className="text-[13px] text-ink-2">{made.emailed ? `Emailed to ${made.email}.` : "Send this to the person yourself. It's shown only now."}</div>
+            <div className="flex flex-wrap items-center gap-2"><code className="min-w-0 flex-1 break-all text-[12.5px] text-ink">{made.url}</code><Copy text={made.url} label="Copy link" /></div>
+            <div className="flex flex-wrap items-center gap-2"><span className="text-[12.5px] text-ink-3">Code</span><code className="font-mono text-[14px] tracking-[0.08em] text-champagne">{made.code}</code><Copy text={made.code} label="Copy code" /></div>
+          </div>
+        )}
+      </Panel>
+      <Panel title="All invitations">
+        <Table head={["For", "State", "Used", "Expires", "Accepted by", ""]} empty={!q.data?.length}>
+          {(q.data ?? []).map((i) => (
+            <tr key={i.id}>
+              <td><div className="text-ink">{i.email ?? "Anyone with the link"}</div>{i.note && <div className="text-[12px] text-ink-3">{i.note}</div>}</td>
+              <td><Pill tone={i.state === "active" ? "good" : i.state === "used" ? "info" : "muted"}>{i.state}</Pill></td>
+              <td className="num">{i.uses} / {i.max_uses}</td>
+              <td className="text-ink-2">{day(i.expires_at)}</td>
+              <td className="text-ink-2">{i.accepted_by.map((a) => a.email ?? "deleted account").join(", ") || "—"}</td>
+              <td className="text-right">{i.state === "active" && <Button size="sm" variant="ghost" onClick={() => revoke.mutate(i.id)}>Revoke</Button>}</td>
+            </tr>
+          ))}
+        </Table>
+      </Panel>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ accounts
+function UsersTab() {
+  const q = useAdmin<AdminUser[]>("users");
+  const patch = useAct(({ id, body }: { id: string; body: Record<string, unknown> }) => gw(`/gw/admin/users/${id}`, body, "PATCH"));
+  const revoke = useAct((id: string) => gw(`/gw/admin/users/${id}/revoke-sessions`, {}));
+  const stop = useAct((id: string) => gw(`/gw/admin/users/${id}/stop-agent`, {}));
+  const remove = useAct((id: string) => gw(`/gw/admin/users/${id}`, undefined, "DELETE"));
+  const [reset, setReset] = useState<{ id: string; url: string } | null>(null);
+  const [confirmDel, setConfirmDel] = useState<string | null>(null);
+  const err = patch.error ?? revoke.error ?? remove.error;
+  return (
+    <Panel title="Accounts">
+      {err && <div className="mb-3"><Notice>{err instanceof GwError ? err.message : "That didn't work."}</Notice></div>}
+      {reset && <div className="mb-3 flex flex-wrap items-center gap-2 rounded-[14px] bg-black/20 p-3"><span className="text-[12.5px] text-ink-2">Reset link (30 minutes, once):</span><code className="min-w-0 flex-1 break-all text-[12px]">{reset.url}</code><Copy text={reset.url} label="Copy" /></div>}
+      <Table head={["Account", "Status", "Usage (today / 30 days)", "Storage", "Last sign-in", "Actions"]} empty={!q.data?.length}>
+        {(q.data ?? []).map((u) => (
+          <tr key={u.id}>
+            <td>
+              <div className="text-ink">{u.name || u.email}</div>
+              <div className="text-[12px] text-ink-3">{u.email}{u.role === "admin" && " · administrator"}</div>
+              <div className="mt-1 flex flex-wrap gap-1">
+                {!u.email_verified && <Pill tone="warn">email not confirmed</Pill>}
+                {u.mfa && <Pill tone="info">2FA</Pill>}
+                {!u.agent_authorized && <Pill tone="warn">agent permission revoked</Pill>}
+                {u.running && <Pill tone="good">agent running</Pill>}
+              </div>
+            </td>
+            <td><Pill tone={u.status === "active" ? "good" : u.status === "pending" ? "warn" : "bad"}>{u.status}</Pill></td>
+            <td className="text-ink-2"><span className="num">{usd(u.ai_usd_today)} / {usd(u.ai_usd_30d)}</span> AI<br /><span className="num">{u.applications_today} / {u.applications_30d}</span> applications</td>
+            <td className="num text-ink-2">{u.storage_mb} MB</td>
+            <td className="text-ink-2">{when(u.last_login_at)}<div className="text-[12px] text-ink-3">{u.sessions} device{u.sessions === 1 ? "" : "s"}</div></td>
+            <td>
+              {u.role !== "admin" && (
+                <div className="flex flex-wrap gap-1">
+                  {u.status === "pending" && <Button size="sm" variant="primary" onClick={() => patch.mutate({ id: u.id, body: { status: "active" } })}>Approve</Button>}
+                  {u.status === "active" && <Button size="sm" onClick={() => patch.mutate({ id: u.id, body: { status: "suspended" } })}>Suspend</Button>}
+                  {u.status === "suspended" && <Button size="sm" onClick={() => patch.mutate({ id: u.id, body: { status: "active" } })}>Restore</Button>}
+                  {!u.email_verified && <Button size="sm" variant="ghost" onClick={() => patch.mutate({ id: u.id, body: { email_verified: true } })}>Mark email confirmed</Button>}
+                  <Button size="sm" variant="ghost" onClick={() => revoke.mutate(u.id)}>Sign out everywhere</Button>
+                  {u.running && <Button size="sm" variant="ghost" onClick={() => stop.mutate(u.id)}>Stop agent</Button>}
+                  <Button size="sm" variant="ghost" onClick={async () => setReset({ id: u.id, url: (await gw<{ url: string }>(`/gw/admin/users/${u.id}/reset-link`, {})).url })}>Reset link</Button>
+                  {confirmDel === u.id
+                    ? <Button size="sm" variant="danger" onClick={() => { remove.mutate(u.id); setConfirmDel(null); }}>Confirm delete</Button>
+                    : <Button size="sm" variant="ghost" onClick={() => setConfirmDel(u.id)}>Delete</Button>}
+                </div>
+              )}
+            </td>
+          </tr>
+        ))}
+      </Table>
+    </Panel>
+  );
+}
+
+// ------------------------------------------------------------------ waitlist
+function WaitlistTab() {
+  const q = useAdmin<Wait[]>("waitlist");
+  const approve = useAct((id: number) => gw<{ url: string; code: string; emailed: boolean }>(`/gw/admin/waitlist/${id}/approve`, {}));
+  const deny = useAct((id: number) => gw(`/gw/admin/waitlist/${id}/deny`, {}));
+  const [made, setMade] = useState<{ url: string; code: string; emailed: boolean } | null>(null);
+  return (
+    <Panel title="Waitlist">
+      {made && <div className="mb-3 space-y-1 rounded-[14px] bg-black/20 p-3 text-[12.5px]"><div className="text-ink-2">{made.emailed ? "Invitation emailed." : "Send this invitation yourself:"}</div><div className="flex flex-wrap items-center gap-2"><code className="min-w-0 flex-1 break-all">{made.url}</code><Copy text={made.url} label="Copy link" /></div></div>}
+      <Table head={["Person", "School", "Note", "Asked", "Status", ""]} empty={!q.data?.length}>
+        {(q.data ?? []).map((w) => (
+          <tr key={w.id}>
+            <td><div className="text-ink">{w.name || "—"}</div><div className="text-[12px] text-ink-3">{w.email}</div></td>
+            <td className="text-ink-2">{w.school || "—"}</td>
+            <td className="max-w-xs text-ink-2">{w.note || "—"}</td>
+            <td className="text-ink-2">{day(w.created_at)}</td>
+            <td><Pill tone={w.status === "pending" ? "warn" : w.status === "denied" ? "muted" : "good"}>{w.status}</Pill></td>
+            <td className="text-right">{w.status === "pending" && (
+              <div className="flex justify-end gap-1">
+                <Button size="sm" variant="primary" onClick={async () => setMade(await approve.mutateAsync(w.id))}>Invite</Button>
+                <Button size="sm" variant="ghost" onClick={() => deny.mutate(w.id)}>Decline</Button>
+              </div>
+            )}</td>
+          </tr>
+        ))}
+      </Table>
+    </Panel>
+  );
+}
+
+// ------------------------------------------------------------------ feedback
+const FB_LABEL: Record<string, string> = { bug: "Bug", inaccurate_answer: "Wrong answer", improvement: "Idea", broken_listing: "Broken listing", application_failure: "Application failed", general: "General" };
+
+function FeedbackTab() {
+  const q = useAdmin<Fb[]>("feedback");
+  const patch = useAct(({ id, status }: { id: number; status: string }) => gw(`/gw/admin/feedback/${id}`, { status }, "PATCH"));
+  const [filter, setFilter] = useState<"open" | "all">("open");
+  const rows = (q.data ?? []).filter((f) => filter === "all" || f.status !== "resolved");
+  return (
+    <Panel title="Feedback" actions={<Segmented label="Show" value={filter} onChange={setFilter} items={[{ value: "open", label: "Open" }, { value: "all", label: "All" }]} />}>
+      <div className="space-y-2">
+        {rows.length === 0 && <div className="py-6 text-center text-[13px] text-ink-3">Nothing to read.</div>}
+        {rows.map((f) => (
+          <div key={f.id} className="rounded-[14px] bg-white/[0.04] p-3.5">
+            <div className="flex flex-wrap items-center gap-2 text-[12px] text-ink-3">
+              <Pill tone={f.kind === "bug" || f.kind === "application_failure" ? "bad" : f.kind === "improvement" ? "info" : "muted"}>{FB_LABEL[f.kind] ?? f.kind}</Pill>
+              <span>{f.email ?? "deleted account"}</span><span>· {when(f.created_at)}</span>
+              {f.context.page && <span>· {f.context.page}</span>}{f.context.job_id && <span>· job {f.context.job_id.slice(0, 10)}</span>}
+            </div>
+            <p className="mt-2 whitespace-pre-wrap text-[13.5px] leading-relaxed text-ink">{f.message}</p>
+            <div className="mt-2 flex gap-1">
+              {f.status !== "triaged" && f.status !== "resolved" && <Button size="sm" variant="ghost" onClick={() => patch.mutate({ id: f.id, status: "triaged" })}>Mark seen</Button>}
+              {f.status !== "resolved" ? <Button size="sm" onClick={() => patch.mutate({ id: f.id, status: "resolved" })}>Resolve</Button>
+                : <Button size="sm" variant="ghost" onClick={() => patch.mutate({ id: f.id, status: "new" })}>Reopen</Button>}
+            </div>
+          </div>
+        ))}
+      </div>
+    </Panel>
+  );
+}
+
+// ------------------------------------------------------------------ security and audit
+function SecurityTab() {
+  const s = useAdmin<Sec>("security");
+  const a = useAdmin<Audit[]>("audit");
+  return (
+    <div className="space-y-4">
+      <Panel title="Security events" actions={<div className="flex flex-wrap gap-1">{(s.data?.week ?? []).map((w) => <Pill key={w.kind} tone="muted">{w.kind.replace(/_/g, " ")} · {w.n} this week</Pill>)}</div>}>
+        <Table head={["When", "What", "From", "Detail"]} empty={!s.data?.events.length}>
+          {(s.data?.events ?? []).slice(0, 100).map((e) => (
+            <tr key={e.id}><td className="text-ink-2">{when(e.ts)}</td><td className="text-ink">{e.kind.replace(/_/g, " ")}</td><td className="font-mono text-[12px] text-ink-3">{e.ip || "—"}</td><td className="text-[12px] text-ink-3">{Object.entries(e.detail).map(([k, v]) => `${k}: ${String(v)}`).join(", ")}</td></tr>
+          ))}
+        </Table>
+      </Panel>
+      <Panel title="Admin and account audit log">
+        <Table head={["When", "Who", "Action", "Target", "Detail"]} empty={!a.data?.length}>
+          {(a.data ?? []).map((e) => (
+            <tr key={e.id}><td className="text-ink-2">{when(e.ts)}</td><td className="text-ink-2">{e.actor_email ?? "—"}</td><td className="text-ink">{e.action}</td><td className="font-mono text-[12px] text-ink-3">{e.target ? e.target.slice(0, 10) : ""}</td><td className="text-[12px] text-ink-3">{Object.entries(e.detail).map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join(", ")}</td></tr>
+          ))}
+        </Table>
+      </Panel>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ controls
+const SWITCHES: Array<[string, string, string]> = [
+  ["registration_enabled", "Invitations can be redeemed", "Off: nobody can create an account, even with an invitation."],
+  ["agents_enabled", "Beta users' agents may run", "Off: every beta user's agent is paused at once (your own keeps running)."],
+  ["live_submissions", "Real submissions for beta users", "Off: their applications are filled in dry run and never submitted. Leave off until you've validated the beta."],
+  ["waitlist_enabled", "Waitlist is open", "Off: the early-access form says the list is closed."],
+  ["require_approval", "Approve new accounts", "On: new accounts wait for you before their agent starts."],
+];
+const NUMBERS: Array<[string, string, number, number, number]> = [
+  ["max_users", "Most beta accounts", 0, 100, 1], ["max_per_day", "Applications per person per day", 0, 50, 1],
+  ["daily_ai_usd", "AI spend per person per day ($)", 0, 20, 0.25], ["monthly_ai_usd_platform", "AI spend, all beta users, per month ($)", 0, 500, 5],
+  ["outreach_per_day", "Recruiter research per person per day", 1, 25, 1], ["storage_mb", "Storage per person (MB)", 10, 2000, 10],
+  ["workers", "Applications filled at once per person", 1, 3, 1], ["max_running_agents", "Agents running at once", 1, 6, 1],
+  ["idle_minutes", "Stop an idle agent after (minutes)", 2, 240, 1], ["invite_days", "Invitations last (days)", 1, 90, 1],
+  ["server_usd_month", "Server cost per month ($, for estimates)", 0, 1000, 1],
+];
+
+function ControlsTab() {
+  const q = useAdmin<Record<string, number | boolean>>("settings");
+  const set = useAct((values: Record<string, unknown>) => gw("/gw/admin/settings", { values }, "PATCH"));
+  const [draft, setDraft] = useState<Record<string, number>>({});
+  const [confirmLive, setConfirmLive] = useState(false);
+  if (!q.data) return <Loading rows={6} />;
+  const st = q.data;
+  return (
+    <div className="space-y-4">
+      {set.error && <Notice>{set.error instanceof GwError ? set.error.message : "Couldn't save."}</Notice>}
+      <Panel title="Switches">
+        <div className="space-y-2">
+          {SWITCHES.map(([k, label, help]) => {
+            const on = Boolean(st[k]);
+            const flip = () => {
+              if (k === "live_submissions" && !on && !confirmLive) { setConfirmLive(true); return; }
+              setConfirmLive(false);
+              set.mutate({ [k]: !on });
+            };
+            return (
+              <div key={k} className="flex items-center justify-between gap-4 rounded-[14px] bg-white/[0.04] px-3.5 py-3">
+                <div><div className="text-[13.5px] text-ink">{label}</div><div className="text-[12px] text-ink-3">{help}</div>
+                  {k === "live_submissions" && confirmLive && <div className="mt-1 text-[12px] text-bad-ink">Beta users' agents will submit real applications they've queued. Click again to confirm.</div>}
+                </div>
+                <button type="button" role="switch" aria-checked={on} aria-label={label} onClick={flip} disabled={set.isPending}
+                  className={cx("relative h-6 w-11 shrink-0 rounded-full transition-colors", on ? (k === "live_submissions" ? "bg-bad/70" : "bg-sage/70") : "bg-white/[0.12]")}>
+                  <span className={cx("absolute top-0.5 size-5 rounded-full bg-ink shadow transition-transform", on ? "translate-x-[22px]" : "translate-x-0.5")} />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </Panel>
+      <Panel title="Limits" actions={Object.keys(draft).length > 0 && <Button variant="primary" onClick={() => { set.mutate(draft); setDraft({}); }}>Save limits</Button>}>
+        <div className="grid gap-3 md:grid-cols-2">
+          {NUMBERS.map(([k, label, min, max, step]) => (
+            <label key={k} className="flex items-center justify-between gap-3 rounded-[14px] bg-white/[0.04] px-3.5 py-2.5 text-[13px] text-ink-2">
+              {label}
+              <Input type="number" min={min} max={max} step={step} value={draft[k] ?? Number(st[k])} className="h-8 w-24 text-right"
+                onChange={(e) => setDraft({ ...draft, [k]: Number(e.target.value) })} />
+            </label>
+          ))}
+        </div>
+      </Panel>
+    </div>
+  );
+}
+
+function OutboxTab() {
+  const q = useAdmin<Mail[]>("outbox");
+  return (
+    <Panel title="Email">
+      <p className="mb-3 text-[13px] text-ink-3">Messages with sign-in or reset links are recorded without their contents.</p>
+      <Table head={["When", "To", "Subject", "Status"]} empty={!q.data?.length}>
+        {(q.data ?? []).map((m) => (
+          <tr key={m.id}><td className="text-ink-2">{when(m.ts)}</td><td className="text-ink-2">{m.to_addr}</td><td className="text-ink">{m.subject}</td><td><Pill tone={m.status === "sent" ? "good" : m.status === "held" ? "warn" : "bad"}>{m.status}</Pill>{m.error && <div className="text-[11.5px] text-ink-3">{m.error}</div>}</td></tr>
+        ))}
+      </Table>
+    </Panel>
+  );
+}
+
+type Tab = "overview" | "invitations" | "users" | "waitlist" | "feedback" | "security" | "controls" | "email";
+
+export default function Admin() {
+  const [tab, setTab] = useState<Tab>("overview");
+  const o = useAdmin<Overview>("overview");
+  const items: Array<{ value: Tab; label: string; count?: number }> = [
+    { value: "overview", label: "Overview" }, { value: "invitations", label: "Invitations", count: o.data?.pending_invitations },
+    { value: "users", label: "Accounts", count: o.data?.users }, { value: "waitlist", label: "Waitlist", count: o.data?.waitlist },
+    { value: "feedback", label: "Feedback", count: o.data?.feedback_new }, { value: "security", label: "Security" },
+    { value: "controls", label: "Controls" }, { value: "email", label: "Email" },
+  ];
+  if (o.error instanceof GwError && o.error.code === "mfa_setup") {
+    return <div className="mx-auto max-w-3xl p-6"><Notice tone="info">{o.error.message} Open Account to add one, then sign in again.</Notice></div>;
+  }
+  return (
+    <div className="mx-auto max-w-6xl pb-16">
+      <PageHeader title="Beta admin" sub="Invitations, accounts and the beta's limits. Nobody's profile or applications are shown here." />
+      <div className="px-4 md:px-8">
+        <div className="mb-4"><Segmented label="Admin sections" value={tab} onChange={setTab} items={items} /></div>
+        {tab === "overview" && <OverviewTab />}
+        {tab === "invitations" && <InvitationsTab />}
+        {tab === "users" && <UsersTab />}
+        {tab === "waitlist" && <WaitlistTab />}
+        {tab === "feedback" && <FeedbackTab />}
+        {tab === "security" && <SecurityTab />}
+        {tab === "controls" && <ControlsTab />}
+        {tab === "email" && <OutboxTab />}
+      </div>
+    </div>
+  );
+}

@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import os
 import re
 import threading
 import time
@@ -18,6 +19,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile, WebSocket
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
@@ -252,10 +254,17 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
 
     app = FastAPI(title="InternPilot", docs_url="/api/docs", openapi_url="/api/openapi.json", lifespan=lifespan)
     app.state.dispatcher = dispatcher
-    cloud = CloudAuth(c.settings.data_path, c.settings.public_url) if c.settings.public_url else None
+    gateway_secret = os.environ.get("INTERNPILOT_GATEWAY_SECRET") or None
+    # Behind the multi-user gateway the gateway signs people in; this process never shows its own sign-in.
+    cloud = (CloudAuth(c.settings.data_path, c.settings.public_url)
+             if c.settings.public_url and not gateway_secret else None)
     app.state.cloud_auth = cloud
-    app.add_middleware(DashboardGuard, secret=secret, allowed_hosts=set(c.settings.dashboard_allowed_hosts),
-                       extension_token=load_secret(c.settings.data_path, ".extension_token"), auth=cloud)
+    hosts = set(c.settings.dashboard_allowed_hosts)
+    if gateway_secret and c.settings.public_url:
+        hosts.add((urlparse(c.settings.public_url).hostname or "").lower())
+    app.add_middleware(DashboardGuard, secret=secret, allowed_hosts=hosts,
+                       extension_token=load_secret(c.settings.data_path, ".extension_token"), auth=cloud,
+                       gateway_secret=gateway_secret)
 
     def heartbeat() -> float | None:
         hb = db.get_state("agent_heartbeat")
@@ -277,7 +286,7 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
         index = DIST / "index.html"
         html = index.read_text() if index.exists() else FALLBACK
         resp = HTMLResponse(html, headers={"Cache-Control": "no-store"})
-        if cloud is not None:
+        if cloud is not None or gateway_secret:
             return resp  # on a server the session comes only from signing in
         return set_session_cookie(resp, secret)  # type: ignore[return-value]
 

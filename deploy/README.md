@@ -4,19 +4,23 @@ One small server runs everything: the agent, its browsers and the website. Caddy
 your laptop can be closed or off.
 
 ```
-browser (any device) ──HTTPS──▶ Caddy :443 ──▶ app :8765 (agent + website + Chromium on a virtual display)
-                                                  │
-                                                  └─ /srv/internpilot/data  (SQLite, profile, resume, receipts,
-                                                                              secrets.enc)
+browser (any device) ──HTTPS──▶ Caddy :443 ──▶ gateway :8765 (accounts, invitations, admin)
+                                                  ├─ one agent per person ─ /srv/internpilot/data/users/<id>/
+                                                  │    (SQLite, profile, resume, receipts, secrets.enc)
+                                                  └─ listing catalog ────── /srv/internpilot/data/catalog/
 ```
+
+Since the invitation-only beta, the server runs the gateway described in `docs/BETA.md`: sign-in, invitations and
+the admin dashboard in front of a separate agent for each person. The first start moves the single-user data into
+the administrator's account and prints a one-time setup link (`docker compose logs app | grep "Create one at"`).
 
 * **Server:** Ubuntu 24.04 with 2 vCPU, 4 GB RAM and 80 GB disk. Measured needs: about 70 MB idle, and about
   0.9 GB with three browsers applying at once on test portals (`docs/benchmarks/`). The rest is headroom for real
   sites and the verification browser.
-* **Sign-in:** a password plus an authenticator code. The first visit uses a single-use setup link. Only the
-  website is public. The app's port is reachable only from Caddy.
-* **Secrets:** API keys and mail sign-in tokens are stored in `data/secrets.enc`, encrypted with
-  `INTERNPILOT_SECRET_KEY`. That key lives only in `/srv/internpilot/.env` (root, mode 600) and in your Mac's
+* **Sign-in:** accounts by invitation only; the administrator needs a password plus an authenticator code. The
+  first visit uses a single-use setup link. Only the website is public. The app's port is reachable only from Caddy.
+* **Secrets:** API keys and mail sign-in tokens are stored in each account's `secrets.enc`, encrypted with a key
+  derived from `INTERNPILOT_SECRET_KEY` for that account. That key lives only in `/srv/internpilot/.env` (root, mode 600) and in your Mac's
   Keychain.
 * **Backups:** `deploy/backup.sh` makes an encrypted copy (gpg AES-256) every night at 03:30 UTC and before every
   deploy. It keeps 14 nightly and 6 pre-deploy copies. The backup key is never stored inside a backup. Turn on the

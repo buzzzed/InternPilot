@@ -1,0 +1,127 @@
+// Decides what to show: the app on a personal install; on the beta server, the account pages until someone is
+// signed in (and has confirmed their email), then their own InternPilot.
+import { createContext, lazy, Suspense, useContext, useEffect, useState } from "react";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { App } from "../App";
+import { Mark } from "../components/Logo";
+import { Button } from "../components/ui";
+import { LiveProvider } from "../lib/LiveProvider";
+import { detectGateway, type GwConfig, type GwMe, gw, signOut, useMe, useRefreshMe } from "./api";
+import { AuthShell, Forgot, Join, Login, Notice, Reset, Setup, VerifyEmail, Waitlist } from "./AuthPages";
+import { Privacy, Terms } from "./Legal";
+
+const MfaSetup = lazy(() => import("./Account").then((m) => ({ default: m.MfaSetup })));
+
+const GatewayContext = createContext<GwMe | null>(null);
+/** The signed-in beta account, or null on a personal install. */
+export const useGateway = () => useContext(GatewayContext);
+
+declare global { interface Window { __ipGateway?: boolean } }
+
+function Splash() {
+  return <div className="flex h-full items-center justify-center"><Mark size={28} className="animate-pulse opacity-70" /></div>;
+}
+
+export function Root() {
+  const [config, setConfig] = useState<GwConfig | null | undefined>(undefined);
+  useEffect(() => { void detectGateway().then(setConfig); }, []);
+  if (config === undefined) return <Splash />;
+  if (config === null) return <LiveProvider><App /></LiveProvider>;
+  window.__ipGateway = true;
+  return <GatewayRoot config={config} />;
+}
+
+function GatewayRoot({ config }: { config: GwConfig }) {
+  const me = useMe();
+  const loc = useLocation();
+  const shared = (
+    <>
+      <Route path="/terms" element={<Terms />} />
+      <Route path="/privacy" element={<Privacy />} />
+      <Route path="/verify-email" element={<VerifyEmail />} />
+      <Route path="/reset" element={<Reset />} />
+    </>
+  );
+  if (me.isLoading) return <Splash />;
+  if (me.error) {
+    return <AuthShell title="Can't reach InternPilot" sub="The server didn't answer. Check your connection and reload."><Button onClick={() => window.location.reload()}>Reload</Button></AuthShell>;
+  }
+  if (!me.data) {
+    const next = loc.pathname === "/" ? "" : `?next=${encodeURIComponent(loc.pathname + loc.search)}`;
+    return (
+      <Routes>
+        {shared}
+        <Route path="/login" element={<Login />} />
+        <Route path="/join" element={<Join config={config} />} />
+        <Route path="/forgot" element={<Forgot config={config} />} />
+        <Route path="/waitlist" element={<Waitlist config={config} />} />
+        {config.setup_needed && <Route path="/setup" element={<Setup />} />}
+        <Route path="*" element={<Navigate to={`/login${next}`} replace />} />
+      </Routes>
+    );
+  }
+  const u = me.data.user;
+  if (["/login", "/join", "/setup", "/forgot", "/waitlist"].includes(loc.pathname)) return <Navigate to="/" replace />;
+  let gate: React.ReactNode = null;
+  if (u.role === "admin" && !u.mfa) gate = <AdminMfa />;
+  else if (u.role !== "admin" && u.status === "pending") gate = <Pending />;
+  else if (u.role !== "admin" && !u.email_verified) gate = <ConfirmEmail email={u.email} emailConfigured={config.email_configured} />;
+  return (
+    <Routes>
+      {shared}
+      <Route path="*" element={gate ?? (
+        <GatewayContext.Provider value={me.data}>
+          <LiveProvider><App /></LiveProvider>
+        </GatewayContext.Provider>
+      )} />
+    </Routes>
+  );
+}
+
+function SignOutLink() {
+  return <button type="button" onClick={() => void signOut()} className="text-[13px] text-ink-2 hover:text-ink">Sign out</button>;
+}
+
+function AdminMfa() {
+  const refresh = useRefreshMe();
+  return (
+    <AuthShell wide title="Add an authenticator app" sub="The administrator account opens the beta's controls, so it always needs a code from your phone at sign-in.">
+      <Suspense fallback={null}><MfaSetup onDone={() => void refresh()} /></Suspense>
+      <div className="mt-6"><SignOutLink /></div>
+    </AuthShell>
+  );
+}
+
+function Pending() {
+  return (
+    <AuthShell title="Almost there" sub="Your account is waiting for the beta administrator's approval. You'll be able to start once it's approved.">
+      <SignOutLink />
+    </AuthShell>
+  );
+}
+
+function ConfirmEmail({ email, emailConfigured }: { email: string; emailConfigured: boolean }) {
+  const [sent, setSent] = useState<string | null>(null);
+  const resend = async () => {
+    try {
+      const r = await gw<{ sent: boolean }>("/gw/verify/resend", {});
+      setSent(r.sent ? "Sent. Check your inbox (and spam)." : "Email isn't set up on this beta yet. Ask the administrator to confirm your address.");
+    } catch (e) {
+      setSent(e instanceof Error ? e.message : "Couldn't send it.");
+    }
+  };
+  return (
+    <AuthShell title="Confirm your email" sub={emailConfigured
+      ? <>We sent a link to <span className="text-ink">{email}</span>. Open it to start using InternPilot.</>
+      : <>Your address, <span className="text-ink">{email}</span>, needs confirming before you start.</>}>
+      <div className="space-y-4">
+        {sent && <Notice tone="info">{sent}</Notice>}
+        {!emailConfigured && !sent && <Notice tone="info">Email isn't set up on this beta yet, so the administrator will confirm your address for you.</Notice>}
+        <div className="flex items-center justify-between gap-3">
+          <Button onClick={() => void resend()}>Send the link again</Button>
+          <SignOutLink />
+        </div>
+      </div>
+    </AuthShell>
+  );
+}

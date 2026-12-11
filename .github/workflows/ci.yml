@@ -75,6 +75,25 @@ jobs:
           print('sign-in required: ok')"
           docker exec cloud test -s /app/data/.setup_token
           docker rm -f cloud
+      - name: Beta gateway (the image's default) starts, needs an account, and prints the setup link
+        run: |
+          docker run -d --name beta --shm-size=1g -e INTERNPILOT_PUBLIC_URL=https://example.test \
+            -e INTERNPILOT_SECRET_KEY=$(python3 -c 'import base64,os;print(base64.urlsafe_b64encode(os.urandom(32)).decode())') \
+            internpilot:ci
+          for i in $(seq 1 60); do docker exec beta python -c "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8765/api/health')" 2>/dev/null && break; sleep 2; done
+          docker exec beta python -c "
+          import json, urllib.request, urllib.error
+          h = {'Host': 'example.test'}
+          cfg = json.load(urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:8765/gw/config', headers=h)))
+          assert cfg['setup_needed'] is True, cfg
+          try:
+              urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:8765/api/overview', headers=h))
+              raise SystemExit('agent API open without an account')
+          except urllib.error.HTTPError as e:
+              assert e.code == 401, e.code
+          print('gateway: ok')"
+          docker logs beta 2>&1 | grep -q "Create one at: https://example.test/setup?token="
+          docker rm -f beta
 
   test:
     runs-on: ubuntu-latest
