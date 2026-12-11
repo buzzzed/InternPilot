@@ -1,6 +1,6 @@
 # State, tasks and handoff
 
-Checkpoint: `82e81f1` (2026-12-10). `scripts/check_records.py` lists every commit after it.
+Checkpoint: `0e9a270` (2026-12-11). `scripts/check_records.py` lists every commit after it.
 
 ## Where things stand
 | Area | State | Evidence |
@@ -15,7 +15,7 @@ Checkpoint: `82e81f1` (2026-12-10). `scripts/check_records.py` lists every commi
 | Email (Gmail read-only; Outlook blocked on school admin consent) | done on the real mailbox (Gmail) | `4995fbc` |
 | Outreach (recruiter research + drafts; user sends) | done; verified on 7 real companies; nothing sent | `950804d`, `8bf69e8` |
 | Cloud (one server, Caddy, backups, sign-in + TOTP) | done for one person | `50275ef`, `deploy/README.md` |
-| Multi-user beta (invitation gateway, process per user, admin, tenant caps) | **in progress, uncommitted** (`internpilot/gateway/`, `internpilot/tenant.py`) | Main build session |
+| Multi-user beta (invitation gateway, process per user, admin, tenant caps) | deployed 2026-12-11 (`0e9a270`); owner data migrated; admin not created yet; no invitations sent | `159a57c`, `0e9a270`, `docs/BETA.md` |
 | Logos (authentic, employer-sourced incl. NVIDIA) | in progress (uncommitted edits to `internpilot/logos.py`) | Logos session |
 | Warm ambient look (dashboard + extension) | done | `15583c2`, `82e81f1` |
 
@@ -72,19 +72,19 @@ Not measured: LLM answer accuracy, latency and cost of model calls, because the 
 ## Handoff log (newest first, keep 5)
 Format: **date, session: objective.** Changes · Files · Tests · Limits · Next.
 
-- **2026-12-10, main build: invitation-only multi-user beta (uncommitted).** Gateway (`internpilot/gateway/`:
-  argon2id accounts, hashed invite links/codes with race-safe redemption, sessions, TOTP, verify/reset tokens,
-  waitlist, feedback, admin API + audit, SMTP-or-outbox mailer, one agent process per user with derived keys,
-  idle stop and scheduler, proxy incl. websocket), `tenant.py` caps/locks/hold, shared read-only catalog in
-  discovery, `catalog`/`gateway` CLI commands, web `src/gateway/*` (auth pages, account, admin, feedback, terms,
-  privacy). · Tests: `test_gateway.py` 26 passed, `test_tenant_catalog.py` 10 passed, vitest 39 passed, tsc clean;
-  full suite 300 passed then stopped at `test_logos.py` (logos session's uncommitted `logos.py`); two real agents
-  through the gateway saw only their own data; full UI walk on localhost (setup, 2FA, invite, join, verify,
-  account, admin, feedback). · Limits: not committed or deployed; `discovery.py` also has logos-session hunks
-  (commit only own hunks); no Dockerfile/compose/owner migration yet; no dependency or secret scan yet;
-  · Next: Dockerfile CMD + compose for
-  gateway and catalog, owner data migration (backup first), pip-audit/npm audit/secret scan, docs/BETA.md, commit,
-  deploy. Invitations stay off for real users until the owner approves launch.
+- **2026-12-11, main build: invitation-only multi-user beta, deployed.** `159a57c` gateway, tenant caps, shared
+  catalog, admin, auth pages; `0e9a270` fixes from the security review (forwarded headers reached agents and would
+  have refused every proxied call; admin agent now needs TOTP; held agents get $0 AI; research capped in USD;
+  delete waits for the agent; setup link in a 600 file, not logs; gateway non-dumpable). Image runs the gateway
+  (catalog supervised by it); first start moved the owner's data to `data/users/<id>/`, secrets re-encrypted to
+  the derived key. · Tests: gateway+tenant 45 passed; staged tree alone 100 passed (gateway, tenant, dashboard,
+  cloud, cli); vitest 39; ruff, mypy clean; pip-audit and npm audit 0; secret grep clean. Staging on the server
+  with a copy of real data: migration, setup, TOTP sign-in, owner agent through gateway (4,531 listings, profile),
+  secrets and private.enc open. Live: health OK, `/api/*` 401 signed out, headers, cross-site POST 403; new backup
+  covers gateway.db + account dbs. Full suite last run before the fixes: 424 passed, 1 timeout
+  (`test_legacy_demo_runs`, passes alone). CI not run (Actions billing). · Limits: agents share one OS user and
+  Chromium is unsandboxed (docs/BETA.md); the extension talks to the local agent, not the beta server; no SMTP.
+  · Next: "Next step" 1.
 
 - **2026-12-10, memory and reliability: records + runtime memory gaps.** Records: `CLAUDE.md`, `docs/dev/*`,
   `scripts/check_records.py`, two subagents. Memory: confirmed answers beat inferences; correcting, disabling or
