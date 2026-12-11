@@ -120,6 +120,8 @@ def test_locked_and_capped_settings_refused(policy):
     policy({"locked": ["llm", "application.dry_run"], "caps": {"application.max_per_day": 15}})
     assert tenant.check_patch({"llm": {"provider": "anthropic"}})
     assert tenant.check_patch({"application": {"dry_run": False}})
+    # turning Auto Submit off (which also sets dry run) only makes the agent safer: always allowed
+    assert tenant.check_patch({"application": {"auto_submit": False, "dry_run": True}}) is None
     assert tenant.check_patch({"application": {"max_per_day": 16}})
     assert tenant.check_patch({"application": {"max_per_day": 10}}) is None
 

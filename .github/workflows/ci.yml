@@ -92,7 +92,8 @@ jobs:
           except urllib.error.HTTPError as e:
               assert e.code == 401, e.code
           print('gateway: ok')"
-          docker logs beta 2>&1 | grep -q "Create one at: https://example.test/setup?token="
+          docker exec beta grep -q "^https://example.test/setup?token=" /app/data/.setup_link
+          ! docker logs beta 2>&1 | grep -q "token="
           docker rm -f beta
 
   test:

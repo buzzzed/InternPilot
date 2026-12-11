@@ -34,7 +34,8 @@ def make_admin(app, email="owner@example.org") -> tuple[TestClient, str]:
     c = client(app)
     r = c.post("/gw/setup", json={"token": "setup-tok", "email": email, "password": PW, "name": "Owner"})
     assert r.status_code == 200, r.text
-    begin = c.post("/gw/account/mfa/begin").json()
+    assert c.post("/gw/account/mfa/begin", json={"password": "wrong password!"}).status_code == 401
+    begin = c.post("/gw/account/mfa/begin", json={"password": PW}).json()
     secret = begin["secret"]
     code = totp_code(secret, int(time.time()) // 30)
     r = c.post("/gw/account/mfa/enable", json={"code": code})
@@ -257,7 +258,7 @@ def test_user_mfa_and_recovery_code(gw):
     admin, _ = make_admin(gw)
     inv = invite(admin)
     u = register(gw, inv["token"], "mfa@example.org")
-    secret = u.post("/gw/account/mfa/begin").json()["secret"]
+    secret = u.post("/gw/account/mfa/begin", json={"password": PW}).json()["secret"]
     codes = u.post("/gw/account/mfa/enable", json={"code": totp_code(secret, int(time.time()) // 30)}).json()[
         "recovery_codes"]
     c = client(gw)
@@ -460,3 +461,115 @@ def test_catalog_config_has_no_ai_and_its_own_folder(gw, tmp_path):
     cfg = yaml.safe_load(gw.state.cells.catalog_config().read_text())
     assert cfg["llm"]["provider"] == "none" and cfg["application"]["dry_run"] is True
     assert cfg["db_path"] == str(tmp_path / "catalog" / "internpilot.db")
+
+
+def _echo_cell(gw, monkeypatch):
+    """A stand-in agent on loopback that answers with the headers it received."""
+    import http.server
+    import json
+    import socketserver
+
+    from internpilot.gateway.cells import Cell
+
+    class Echo(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            body = json.dumps({k.lower(): v for k, v in self.headers.items()}).encode()
+            self.send_response(200)
+            self.send_header("content-type", "application/json")
+            self.send_header("set-cookie", "agent=1")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+
+    srv = socketserver.TCPServer(("127.0.0.1", 0), Echo)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+    class P:
+        def poll(self):
+            return None
+
+    cell = Cell("x", srv.server_address[1], "cell-secret", P(), ready=True)  # type: ignore[arg-type]
+    monkeypatch.setattr(gw.state.cells, "get", lambda user, *a, **k: cell)
+    return srv
+
+
+def test_forwarding_headers_and_cookies_never_reach_the_agent(gw, monkeypatch):
+    """The agent must not learn a client address, the session cookie or a forged gateway secret from the browser."""
+    srv = _echo_cell(gw, monkeypatch)
+    try:
+        admin, _ = make_admin(gw)
+        r = admin.get("/api/echo", headers={"X-Forwarded-For": "127.0.0.1", "Forwarded": "for=127.0.0.1",
+                                             "X-Real-IP": "127.0.0.1", "X-InternPilot-Gateway": "forged"})
+        assert r.status_code == 200, r.text
+        seen = r.json()
+        assert seen["x-internpilot-gateway"] == "cell-secret"
+        assert not {"x-forwarded-for", "forwarded", "x-real-ip", "cookie"} & set(seen)
+        assert "agent=1" not in r.headers.get("set-cookie", "")  # the agent can't set cookies on the site
+    finally:
+        srv.shutdown()
+
+
+def test_admin_agent_needs_the_second_factor(gw, monkeypatch):
+    """The owner's agent has no beta limits, so a password alone never opens it."""
+    srv = _echo_cell(gw, monkeypatch)
+    try:
+        gw.state.store.set_kv("setup_token_hash", crypto.token_hash("tok"))
+        c = client(gw)
+        assert c.post("/gw/setup", json={"token": "tok", "email": "owner@example.org", "password": PW,
+                                         "name": "O"}).status_code == 200
+        r = c.get("/api/echo")
+        assert r.status_code == 403 and r.json()["code"] == "admin_mfa"
+    finally:
+        srv.shutdown()
+
+
+def test_setup_link_is_a_private_file_not_a_log_line(tmp_path, monkeypatch, capsys):
+    import internpilot.gateway.server as server
+
+    monkeypatch.setenv("INTERNPILOT_SECRET_KEY", KEY)
+    monkeypatch.setenv("INTERNPILOT_PUBLIC_URL", "https://beta.example.org")
+    monkeypatch.setattr("uvicorn.run", lambda *a, **k: None)
+    assert server.serve(tmp_path) == 0
+    out = capsys.readouterr().out
+    link = (tmp_path / ".setup_link").read_text()
+    assert link.startswith("https://beta.example.org/setup?token=") and "token=" not in out
+    assert (tmp_path / ".setup_link").stat().st_mode & 0o077 == 0
+    tok = link.strip().split("token=")[1]
+    app = create_app(tmp_path, KEY, "https://beta.example.org", start_background=False)
+    c = TestClient(app, base_url="https://beta.example.org")
+    assert c.post("/gw/setup", json={"token": tok, "email": "owner@example.org", "password": PW,
+                                     "name": "O"}).status_code == 200
+    assert not (tmp_path / ".setup_link").exists()
+
+
+def test_held_beta_agent_gets_no_ai_budget(gw):
+    admin, _ = make_admin(gw)
+    inv = invite(admin)
+    uid = register(gw, inv["token"], "held@example.org").get("/gw/me").json()["user"]["id"]
+    cells, store = gw.state.cells, gw.state.store
+    caps = cells.policy(store.user(uid))["caps"]
+    assert caps["llm.daily_budget_usd"] == 1.0 and caps["outreach.research_budget"] == 1  # USD, not a count
+    store.set_setting("agents_enabled", False)
+    pol = cells.policy(store.user(uid))
+    assert pol["hold"] and pol["caps"]["llm.daily_budget_usd"] == 0 and pol["caps"]["outreach.research_budget"] == 0
+
+
+def test_admin_cannot_flip_the_users_own_agent_permission(gw):
+    admin, _ = make_admin(gw)
+    inv = invite(admin)
+    uid = register(gw, inv["token"], "perm@example.org").get("/gw/me").json()["user"]["id"]
+    admin.patch(f"/gw/admin/users/{uid}", json={"agent_authorized": False})
+    assert gw.state.store.user(uid)["agent_authorized"]  # the admin suspends or stops the agent instead
+
+
+def test_agents_never_inherit_forwarding_or_database_settings(gw, monkeypatch):
+    monkeypatch.setenv("INTERNPILOT_SECRET_KEY", KEY)
+    for k in ("FORWARDED_ALLOW_IPS", "INTERNPILOT_DATABASE_URL", "INTERNPILOT_DRY_RUN", "INTERNPILOT_MIGRATE_OWNER"):
+        monkeypatch.setenv(k, "0" if k == "INTERNPILOT_DRY_RUN" else "x")
+    admin, _ = make_admin(gw)
+    owner = gw.state.store.user_by_email("owner@example.org")
+    env = gw.state.cells.env(owner, 9010, "s")
+    assert not {"FORWARDED_ALLOW_IPS", "INTERNPILOT_DATABASE_URL", "INTERNPILOT_DRY_RUN",
+                "INTERNPILOT_MIGRATE_OWNER"} & set(env)

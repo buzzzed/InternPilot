@@ -42,13 +42,14 @@ browser ── Caddy (HTTPS) ── gateway :8765 ──┬── /gw/*  account
 
 **First start.** At the first start after this version is deployed, the gateway moves the single-user data
 into an account folder (`internpilot/gateway/migrate.py`; `deploy.sh` takes an encrypted backup first) and
-prints a one-time setup link in the log:
+writes a one-time setup link to a file only the service can read (never to the log):
 
 ```bash
-ssh root@SERVER 'cd /srv/internpilot && docker compose logs app | grep "Create one at"'
+ssh root@SERVER cat /srv/internpilot/data/.setup_link
 ```
 
-Open it, choose your email and password, and add an authenticator app. That account owns the migrated data.
+Open it, choose your email and password, and add an authenticator app (your agent opens only after that). That
+account owns the migrated data. The file is removed once the link is used.
 
 **Inviting someone.** Admin → Invitations → New invitation. You get a link and a code (`XXXX-XXXX-XXXX`);
 lock it to one email address if you know it. Invitations are single-use by default and expire after
@@ -76,8 +77,9 @@ INTERNPILOT_MAIL_FROM=InternPilot <beta@your-domain>
 ## Cost
 
 The server is one 2 GB VM (about $10–12/month whatever the number of people). AI spend is per account
-(`llm_usage` in each database): capped at `daily_ai_usd` (default $1) per person per day and
-`monthly_ai_usd_platform` ($40) in total; over the platform budget every beta agent pauses. Admin → Overview
+(`llm_usage` in each database): capped at `daily_ai_usd` (default $1) per person per day, plus the same amount in
+whole dollars for recruiter research, and `monthly_ai_usd_platform` ($40) in total. Over the platform budget, or
+when an agent is paused, a beta agent gets no AI budget at all (its agents restart under the new limit). Admin → Overview
 shows each person's AI spend this month and the server's share.
 
 ## Limits and known gaps
@@ -85,6 +87,10 @@ shows each person's AI spend this month and the server's share.
 * No Google or Microsoft sign-in: email and password with two-factor is enough for ten invited people, and an
   OAuth app would add a review process and another credential to protect.
 * Rate limits are in memory and reset when the gateway restarts.
-* Agents for different people run as the same operating-system user inside one container; isolation is by
-  folder, key and the gateway's routing, not by OS sandboxing.
+* Agents for different people run as the same operating-system user inside one container, and Chromium runs
+  without its own sandbox (as Playwright does in containers). Isolation is by folder, per-account key and the
+  gateway's routing; it holds against anything a person can do through the website, but code execution inside
+  one agent (for example a browser exploit from a malicious job page) could read other accounts' folders. The
+  gateway's own memory and environment (master key, mail password) are protected from the agents (non-dumpable
+  process). Separate OS users per account are the next hardening step before the beta grows.
 * The server fits about two running agents at once; more people means more waiting for a turn, not more memory.

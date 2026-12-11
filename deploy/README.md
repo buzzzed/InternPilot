@@ -12,7 +12,7 @@ browser (any device) ──HTTPS──▶ Caddy :443 ──▶ gateway :8765 (ac
 
 Since the invitation-only beta, the server runs the gateway described in `docs/BETA.md`: sign-in, invitations and
 the admin dashboard in front of a separate agent for each person. The first start moves the single-user data into
-the administrator's account and prints a one-time setup link (`docker compose logs app | grep "Create one at"`).
+the administrator's account and writes a one-time setup link to `/srv/internpilot/data/.setup_link`.
 
 * **Server:** Ubuntu 24.04 with 2 vCPU, 4 GB RAM and 80 GB disk. Measured needs: about 70 MB idle, and about
   0.9 GB with three browsers applying at once on test portals (`docs/benchmarks/`). The rest is headroom for real

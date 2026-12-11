@@ -38,7 +38,10 @@ log = logging.getLogger(__name__)
 # Never passed to an agent: the master key, mail credentials, and the gateway's own settings.
 _STRIP = ("INTERNPILOT_SECRET_KEY", "INTERNPILOT_SMTP_", "INTERNPILOT_MAIL_FROM", "INTERNPILOT_ROOT",
           "INTERNPILOT_SETUP_", "INTERNPILOT_GATEWAY_", "INTERNPILOT_TENANT_POLICY", "INTERNPILOT_CONFIG",
-          "INTERNPILOT_DASHBOARD_PORT", "INTERNPILOT_SECRETS_FILE", "INTERNPILOT_PROFILE_KEY")
+          "INTERNPILOT_DASHBOARD_PORT", "INTERNPILOT_SECRETS_FILE", "INTERNPILOT_PROFILE_KEY",
+          "INTERNPILOT_DATABASE_URL", "INTERNPILOT_DRY_RUN", "INTERNPILOT_MIGRATE_", "INTERNPILOT_LEGACY_",
+          "FORWARDED_ALLOW_IPS")
+# (INTERNPILOT_DRY_RUN is set again below for beta users; DATABASE_URL would point every agent at one database.)
 # Sections a beta user's dashboard can't change: the AI provider (the platform pays), discovery (shared catalog),
 # the email integration's app registration and the dry-run switch (the administrator decides).
 LOCKED = ["llm", "discovery", "targets", "mail.client_id", "mail.tenant", "mail.google_client_id",
@@ -117,12 +120,15 @@ class CellManager:
         st = self.store.settings()
         lim = {**{k: st[k] for k in ("max_per_day", "workers", "daily_ai_usd", "outreach_per_day")},
                **json.loads(user.get("limits") or "{}")}
-        return {"role": "user", "locked": LOCKED,
-                "hold": not st["agents_enabled"] or not user["agent_authorized"] or user["status"] != "active"
-                or self.platform_over_budget(),
+        hold = (not st["agents_enabled"] or not user["agent_authorized"] or user["status"] != "active"
+                or self.platform_over_budget())
+        ai = 0.0 if hold else float(lim["daily_ai_usd"])  # held: no AI spend at all, whatever starts it
+        # Recruiter research has its own daily allowance in USD outside the main budget: the same figure, whole
+        # dollars, so a person's AI spend stays within twice daily_ai_usd.
+        return {"role": "user", "locked": LOCKED, "hold": hold,
                 "caps": {"application.max_per_day": lim["max_per_day"], "application.workers": lim["workers"],
-                         "llm.daily_budget_usd": lim["daily_ai_usd"], "outreach.daily_cap": lim["outreach_per_day"],
-                         "outreach.research_budget": lim["outreach_per_day"]}}
+                         "llm.daily_budget_usd": ai, "outreach.daily_cap": lim["outreach_per_day"],
+                         "outreach.research_budget": int(ai)}}
 
     def env(self, user: dict[str, Any], port: int, secret: str) -> dict[str, str]:
         d = self.folder(user["id"])
@@ -420,6 +426,11 @@ class CellManager:
         now = time.time()
         if self.catalog_started:
             self.ensure_catalog()
+        over = self.platform_over_budget()
+        if over != getattr(self, "_was_over", over):  # crossed the platform budget: agents restart under it
+            log.warning("platform AI budget %s: restarting beta agents", "reached" if over else "clear again")
+            self.restart_users()
+        self._was_over = over
         idle = int(self.store.setting("idle_minutes")) * 60
         for c in list(self.cells.values()):
             if c.proc.poll() is not None:

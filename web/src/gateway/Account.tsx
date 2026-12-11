@@ -26,7 +26,11 @@ export function MfaSetup({ onDone }: { onDone?: () => void }) {
   const [begin, setBegin] = useState<{ secret: string; qr: string } | null>(null);
   const [code, setCode] = useState("");
   const [codes, setCodes] = useState<string[] | null>(null);
-  const start = useMutation({ mutationFn: () => gw<{ secret: string; qr: string }>("/gw/account/mfa/begin", {}), onSuccess: setBegin });
+  const [password, setPassword] = useState("");
+  const start = useMutation({
+    mutationFn: () => gw<{ secret: string; qr: string }>("/gw/account/mfa/begin", { password }),
+    onSuccess: (r) => { setPassword(""); setBegin(r); },
+  });
   const enable = useMutation({
     mutationFn: () => gw<{ recovery_codes: string[] }>("/gw/account/mfa/enable", { code }),
     onSuccess: (r) => setCodes(r.recovery_codes),
@@ -45,10 +49,13 @@ export function MfaSetup({ onDone }: { onDone?: () => void }) {
   }
   if (!begin) {
     return (
-      <div className="space-y-2">
+      <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); start.mutate(); }}>
         {start.error && <Notice>{errText(start.error)}</Notice>}
-        <Button variant="primary" onClick={() => start.mutate()} disabled={start.isPending}>Set up authenticator app</Button>
-      </div>
+        <div className="flex flex-wrap gap-2">
+          <Input type="password" autoComplete="current-password" placeholder="Your password" aria-label="Your password" value={password} onChange={(e) => setPassword(e.target.value)} className="h-[34px] w-56" />
+          <Button variant="primary" type="submit" disabled={start.isPending || !password}>Set up authenticator app</Button>
+        </div>
+      </form>
     );
   }
   return (

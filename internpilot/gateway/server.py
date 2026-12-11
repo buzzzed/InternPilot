@@ -12,6 +12,7 @@ import json
 import logging
 import os
 import shutil
+import sys
 import time
 import zipfile
 from contextlib import asynccontextmanager
@@ -54,6 +55,10 @@ SAFE = {"GET", "HEAD", "OPTIONS"}
 FEEDBACK_KINDS = {"bug", "inaccurate_answer", "improvement", "broken_listing", "application_failure", "general"}
 HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailers",
        "transfer-encoding", "upgrade", "content-length", "host"}
+# Never passed on to an agent: the person's cookie, a forged gateway secret, and forwarding headers (the agent
+# must not take its client address from anything the browser can write).
+DROP_UPSTREAM = {"cookie", GATEWAY_HEADER, "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto",
+                 "x-forwarded-port", "x-forwarded-prefix", "forwarded", "x-real-ip", "x-client-ip"}
 CSP = ("default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; "
        "font-src 'self' data:; connect-src 'self' wss: ws:; frame-ancestors 'none'; base-uri 'none'; "
        "form-action 'self'; object-src 'none'")
@@ -103,6 +108,10 @@ class PasswordIn(BaseModel):
     new: str = Field(max_length=256)
 
 
+class PasswordOnlyIn(BaseModel):
+    password: str = Field(max_length=256)
+
+
 class CodeIn(BaseModel):
     code: str = Field(max_length=20)
 
@@ -134,7 +143,6 @@ class InviteIn(BaseModel):
 
 class UserPatch(BaseModel):
     status: str | None = None
-    agent_authorized: bool | None = None
     email_verified: bool | None = None
     limits: dict[str, float] | None = None
 
@@ -419,10 +427,10 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
         return {"ok": True}
 
     @app.post("/gw/account/mfa/begin")
-    def mfa_begin(request: Request):
+    def mfa_begin(body: PasswordOnlyIn, request: Request):
         try:
-            s = need_user(request)
-            return accounts.mfa_begin(s.user["id"])
+            s = need_user(request)  # the password too: a stolen session cookie must not enrol its own authenticator
+            return accounts.mfa_begin(s.user["id"], body.password, ip_of(request))
         except AuthError as e:
             return err(e)
 
@@ -513,10 +521,12 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
         return resp
 
     def delete_user(uid: str, actor: str, ip: str) -> None:
+        with store.tx() as conn:  # first: no request can start the agent again while it is being removed
+            conn.execute(delete(sessions).where(sessions.c.user_id == uid))
+        cell = cells.cells.get(uid)
         cells.stop(uid, "account deleted")
-        for c in list(cells.cells.values()):
-            if c.user_id == uid:
-                cells._reap(c)
+        if cell is not None:
+            cells._reap(cell)  # wait until the agent and its browser have exited before removing the folder
         folder = cells.folder(uid)
         if folder.exists():
             shutil.rmtree(folder, ignore_errors=True)
@@ -559,6 +569,7 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
             return err(e)
         store.set_kv("setup_token_hash", None)
         store.set_kv("setup_token", None)
+        (root / ".setup_link").unlink(missing_ok=True)
         cells.provision(u["id"])
         store.audit(u["id"], "admin.created", u["id"], {}, ip_of(request))
         token = accounts._new_session(u["id"], ip_of(request), request.headers.get("user-agent", ""), mfa=False)
@@ -694,8 +705,6 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
             if body.status not in {"active", "suspended", "pending"}:
                 raise AuthError("Unknown status.")
             vals["status"] = body.status
-        if body.agent_authorized is not None:
-            vals["agent_authorized"] = int(body.agent_authorized)
         if body.email_verified is not None:
             vals["email_verified"] = int(body.email_verified)
         if body.limits is not None:
@@ -857,7 +866,10 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
     # ------------------------------------------------------------ the person's own agent
     def can_use_agent(s: Session) -> AuthError | None:
         u = s.user
-        if u["role"] == "admin":
+        if u["role"] == "admin":  # the owner's agent has no beta limits: password plus authenticator, as before
+            if not u["totp_enabled"] or not s.mfa:
+                return AuthError("Set up your authenticator app and sign in with it to open your agent.", 403,
+                                 "admin_mfa")
             return None
         if u["status"] == "pending":
             return AuthError("Your account is waiting for the beta administrator's approval.", 403, "pending")
@@ -883,14 +895,18 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
             return JSONResponse({"detail": "InternPilot is busy right now. Try again in a minute.",
                                  "code": "busy"}, status_code=503, headers={"Retry-After": "30"})
         headers = {k: v for k, v in request.headers.items()
-                   if k.lower() not in HOP and k.lower() not in {"cookie", GATEWAY_HEADER}}
+                   if k.lower() not in HOP and k.lower() not in DROP_UPSTREAM}
         headers[GATEWAY_HEADER] = cell.secret
         headers["host"] = host or request.headers.get("host", "127.0.0.1")
         url = f"http://127.0.0.1:{cell.port}{path}"
         if request.url.query:
             url += "?" + request.url.query
         cl = http()
-        req = cl.build_request(request.method, url, headers=headers, content=request.stream())
+        has_body = "content-length" in request.headers or "transfer-encoding" in request.headers
+        if "content-length" in request.headers:
+            headers["content-length"] = request.headers["content-length"]
+        req = cl.build_request(request.method, url, headers=headers,
+                               content=request.stream() if has_body else None)
         try:
             r = await cl.send(req, stream=True)
         except httpx.HTTPError:
@@ -978,6 +994,21 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
     return app
 
 
+def _not_dumpable() -> None:
+    """Linux: the agents run as the same OS user, so make this process's /proc files (its environment holds the
+    master key and mail password, its memory the session secrets) readable only by root, and refuse ptrace."""
+    if not sys.platform.startswith("linux"):
+        return
+    try:
+        import ctypes
+
+        PR_SET_DUMPABLE = 4
+        if ctypes.CDLL(None, use_errno=True).prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) != 0:
+            log.warning("could not mark the gateway non-dumpable")
+    except OSError:
+        log.warning("could not mark the gateway non-dumpable")
+
+
 def serve(root: str | os.PathLike) -> int:
     import uvicorn
 
@@ -985,6 +1016,7 @@ def serve(root: str | os.PathLike) -> int:
     if len(os.environ.get("INTERNPILOT_SECRET_KEY", "")) < 32:
         print("INTERNPILOT_SECRET_KEY must be set (32+ characters) to run the multi-user gateway.")
         return 2
+    _not_dumpable()
     if os.environ.get("INTERNPILOT_MIGRATE_OWNER") == "1":  # the single-user server's data -> the admin's account
         from .migrate import migrate_owner
 
@@ -1000,7 +1032,11 @@ def serve(root: str | os.PathLike) -> int:
         store.set_kv("setup_token", keys.seal(token))
         store.set_kv("setup_token_hash", crypto.token_hash(token))
         base = os.environ.get("INTERNPILOT_PUBLIC_URL", "").rstrip("/")
-        print(f"No administrator yet. Create one at: {base}/setup?token={token}", flush=True)
+        link_file = Path(root) / ".setup_link"  # never in the log: the link creates the administrator
+        link_file.write_text(f"{base}/setup?token={token}\n")
+        link_file.chmod(0o600)
+        print(f"No administrator yet. The one-time setup link is in {link_file} (readable only by this service).",
+              flush=True)
     port = int(os.environ.get("INTERNPILOT_GATEWAY_PORT", os.environ.get("INTERNPILOT_DASHBOARD_PORT", "8765")))
     uvicorn.run(app, host=os.environ.get("INTERNPILOT_DASHBOARD_HOST", "127.0.0.1"), port=port,
                 proxy_headers=True, forwarded_allow_ips=os.environ.get("FORWARDED_ALLOW_IPS", "127.0.0.1"),

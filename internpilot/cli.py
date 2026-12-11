@@ -64,8 +64,11 @@ def _free_port() -> int:
 def serve_dashboard(c: Any, background: bool = True) -> uvicorn.Server:
     from .dashboard.app import create_app
 
+    # Behind the multi-user gateway, X-Forwarded-For must never decide who the client is: only the gateway (on
+    # loopback, with its per-start secret) talks to this process.
+    behind_gateway = bool(os.environ.get("INTERNPILOT_GATEWAY_SECRET"))
     cfg = uvicorn.Config(create_app(c), host=c.settings.dashboard_host, port=c.settings.dashboard_port,
-                         log_level="warning", log_config=None)
+                         log_level="warning", log_config=None, proxy_headers=not behind_gateway)
     server = uvicorn.Server(cfg)
     if not background:
         print(f"Dashboard: http://{c.settings.dashboard_host}:{c.settings.dashboard_port}", flush=True)

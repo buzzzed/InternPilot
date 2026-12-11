@@ -79,9 +79,10 @@ class Accounts:
 
     # ------------------------------------------------------------ rate limits
     def _limit(self, kind: str, ip: str, subject: str = "") -> None:
-        rules = {"login": [(f"login-ip:{ip}", 10, 900), (f"login-acct:{subject}", 8, 900), ("login-all", 300, 3600)],
-                 "register": [(f"reg-ip:{ip}", 10, 3600), ("reg-all", 60, 3600)],
-                 "invite-check": [(f"inv-ip:{ip}", 20, 900), ("inv-all", 200, 3600)],
+        # Per address and per account only: a server-wide bucket would let a few addresses lock everyone out.
+        rules = {"login": [(f"login-ip:{ip}", 10, 900), (f"login-acct:{subject}", 8, 900)],
+                 "register": [(f"reg-ip:{ip}", 10, 3600)],
+                 "invite-check": [(f"inv-ip:{ip}", 20, 900)],
                  "forgot": [(f"forgot-ip:{ip}", 5, 3600), (f"forgot-acct:{subject}", 3, 3600)],
                  "waitlist": [(f"wait-ip:{ip}", 5, 3600), ("wait-all", 100, 3600)],
                  "mfa": [(f"mfa-acct:{subject}", 6, 900)],
@@ -391,10 +392,14 @@ class Accounts:
         return u
 
     # ------------------------------------------------------------ authenticator app
-    def mfa_begin(self, user_id: str) -> dict[str, Any]:
+    def mfa_begin(self, user_id: str, password: str, ip: str) -> dict[str, Any]:
+        self._limit("mfa", ip, user_id)
         u = self.store.user(user_id)
         if not u:
             raise AuthError("Not signed in.", 401)
+        if not crypto.verify_password(password, u["password_hash"]):
+            self.store.security("mfa_password_failed", ip, user_id, {})
+            raise AuthError("Your password isn't right.", 401)
         secret = totp_secret()
         self.store.set_kv(f"pending_totp:{user_id}", self.keys.seal(secret))
         uri = otpauth_uri(secret, u["email"])

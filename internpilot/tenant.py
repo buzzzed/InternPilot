@@ -62,11 +62,17 @@ def apply_caps(settings: Any) -> None:
             setattr(obj, field, type(cur)(cap))
 
 
+# Changes that only make the agent safer pass even a locked field: the dashboard's "Auto Submit off" sends both.
+SAFER = {("application", "dry_run"): True, ("application", "auto_submit"): False}
+
+
 def check_patch(patch: dict[str, dict[str, Any]]) -> str | None:
     """Why this settings change is refused, or None."""
     lim = caps()
     for sec, fields in patch.items():
         for k, v in fields.items():
+            if (sec, k) in SAFER and v is SAFER[(sec, k)]:
+                continue
             if locked(sec, k):
                 return f"{sec}.{k} is managed by the beta administrator"
             cap = lim.get(f"{sec}.{k}")
