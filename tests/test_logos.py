@@ -47,6 +47,8 @@ LEVER_HTML = ('<html><script>{"hiringOrganization":{"@type":"Organization","name
 def test_company_key_and_names():
     assert company_key("Method, a GlobalLogic company") == company_key("method") == "method"
     assert company_key("NVIDIA Corporation") == company_key("NVIDIA") == "nvidia"
+    assert company_key("Acme Technologies, Inc.") == company_key("Acme") == "acme"
+    assert company_key("Capital Technology Group") != company_key("Capital Group")
     assert company_key("Palantir Technologies") == company_key("palantir")
     assert employer_label("apply.careers.microsoft.com", "Microsoft") == "microsoft"
     assert employer_label("www.metacareers.com", "Meta") == "meta" and employer_label("amazon.jobs", "Amazon") == "amazon"
@@ -261,3 +263,11 @@ def test_a_rate_limited_logo_image_is_a_temporary_failure(tmp_path):
     job = {"apply_url": "https://generalwidgets.wd5.myworkdayjobs.com/en-US/Careers/job/Intern_JR-202612345"}
     info = LogoStore(tmp_path, fetch=Limited(pages)).get("General Widgets", [job])
     assert not info.ok and info.transient  # retried after hours, not a week
+
+
+def test_official_site_on_the_brands_own_top_level_domain(tmp_path):
+    pages = wikidata_pages("Gizmo", "Q9020", "https://about.gizmo/", icon="Gizmo favicon.svg")
+    pages[commons("Gizmo favicon.svg")] = (png(), "image/png")
+    job = {"apply_url": "https://www.gizmo.com/about/careers/applications/jobs/results/11441655281972909"}
+    info = LogoStore(tmp_path, fetch=FakeWeb(pages)).get("Gizmo", [job])
+    assert info.ok and info.domain == "about.gizmo"

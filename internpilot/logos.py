@@ -89,7 +89,13 @@ def company_key(name: str) -> str:
     n = (name or "").lower()
     n = re.sub(r",?\s+an?\s+[\w\s.&-]+\s+company$", "", n)
     n = re.sub(r"\([^)]*\)", " ", n)
-    stripped = LEGAL.sub(" ", n)
+    # Only trailing legal words: "Capital Technology Group" must not become "Capital Group", another company.
+    stripped = n
+    while True:
+        shorter = re.sub(rf"[\s,.]*(?:{LEGAL.pattern})[\s,.]*$", "", stripped, flags=re.I)
+        if shorter == stripped:
+            break
+        stripped = shorter
     if re.search(r"[a-z0-9]", stripped):
         n = stripped
     n = re.sub(r"[^a-z0-9]+", "-", n).strip("-")
@@ -550,6 +556,9 @@ class LogoStore:
                 lab = _label(host)
                 if not site.startswith("http") or not host:
                     continue
+                tld = host.rsplit(".", 1)[-1]
+                if len(tld) > 3 and (tld in hints or tld == want):
+                    lab = tld  # a brand's own top-level domain: about.google is Google's
                 if lab in hints:
                     pass  # the employer's own links (or its job-system tenant) point at this domain
                 elif strong:
