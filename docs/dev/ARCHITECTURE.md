@@ -82,4 +82,4 @@ re-fetched (content hash) or re-scored; identical prompts are served from `llm_c
 - **041 Logos from verified official domains.** Board logo, then the employer's own site (named by the board, the
   posting or its application host), then Wikidata only when its official website agrees with the employer's links;
   Commons renders the recorded icon/logo. Never a domain guessed from a name. Eightfold career sites are read through
-  their robots-allowed `/api/pcsx` search API, paced per host (`a6c0795` follow-up).
+  their robots-allowed `/api/pcsx` search API, paced per host (`1b2860d`).

@@ -1,11 +1,11 @@
 # State, tasks and handoff
 
-Checkpoint: `0e9a270` (2026-12-11). `scripts/check_records.py` lists every commit after it.
+Checkpoint: `a2349b0` (2026-12-11). `scripts/check_records.py` lists every commit after it.
 
 ## Where things stand
 | Area | State | Evidence |
 |---|---|---|
-| Discovery (own engine, no Runway) | done: employer directory over public ATS APIs + MIT community list, per-board schedule and backoff, closes a posting only after two clean misses | `a6c0795`, `tests/test_discovery_engine.py` |
+| Discovery (own engine, no Runway) | done: employer directory over public ATS APIs (Greenhouse, Lever, Ashby, SmartRecruiters, Eightfold incl. Microsoft/NVIDIA) + MIT community list, per-board schedule and backoff, closes a posting only after two clean misses; search reports what filters hide | `a6c0795`, `1b2860d`, `tests/test_discovery_sources.py` |
 | Matching | done: rules first, local embeddings near the line, ≤40 model reviews a pass | Phase 2, `scripts/eval_matching.py` |
 | Applying (dry run) | done on Greenhouse, Lever, Ashby, SmartRecruiters forms; Workday untested past bot check | `tests/test_portals.py` |
 | Auto Submit | built; 1 confirmed real submission (Greenhouse, guided window). `dry_run: true` locally | `ccdb4f3`, `6d9d1c3` |
@@ -16,12 +16,12 @@ Checkpoint: `0e9a270` (2026-12-11). `scripts/check_records.py` lists every commi
 | Outreach (recruiter research + drafts; user sends) | done; verified on 7 real companies; nothing sent | `950804d`, `8bf69e8` |
 | Cloud (one server, Caddy, backups, sign-in + TOTP) | done for one person | `50275ef`, `deploy/README.md` |
 | Multi-user beta (invitation gateway, process per user, admin, tenant caps) | deployed 2026-12-11 (`0e9a270`); owner data migrated; admin not created yet; no invitations sent | `159a57c`, `0e9a270`, `docs/BETA.md` |
-| Logos (authentic, employer-sourced incl. NVIDIA) | in progress (uncommitted edits to `internpilot/logos.py`) | Logos session |
+| Logos (verified official domain; board, employer site, Wikidata/Commons) | done; sample of 60 eligible companies 9 → 39 with a logo; first full pass is slow (Wikimedia rate limits) | `1b2860d`, `a2349b0`, `tests/test_logos.py` |
 | Warm ambient look (dashboard + extension) | done | `15583c2`, `82e81f1` |
 
 ## Who is working on what (update when you start or finish)
 - Main build (agent, cloud, beta): `internpilot/gateway/`, `internpilot/tenant.py`, `deploy/`, `dashboard/security.py`.
-- Logos, discovery and email fixes: `internpilot/logos.py`, `agents/discovery.py`, `sources/`, `db.py` (dedupe).
+- Logos and discovery: finished (`1b2860d`, `1172f16`, `a2349b0`); no open claim.
 - Chrome extension restyle: `extension/`. Outreach: `internpilot/outreach/`. Email: `internpilot/mail/`.
 - Memory and reliability (this checkpoint): `db.py` KB methods, `agents/resolver.py` memory, records in `docs/dev/`.
 
@@ -42,6 +42,9 @@ Checkpoint: `0e9a270` (2026-12-11). `scripts/check_records.py` lists every commi
 - 2026-12-11, clean export of `main` at `35145fb` (gateway + memory work, no uncommitted files): 499 passed,
   4 skipped, 1 deselected (`test_assist_mode_clicks_submit_itself`, display); ruff and mypy clean. CI could not
   run (GitHub billing).
+- 2026-12-11, clean export of `main` at `1172f16` (discovery, logos, location fix): 516 passed, 4 skipped,
+  1 deselected; ruff, mypy, vitest 39, extension 18 clean. `a2349b0` after it: logos, dashboard, discovery and
+  extension tests 65 passed. CI could not run (GitHub billing).
 - Standing local exception: `test_assist_mode_clicks_submit_itself` needs a display (passes in CI under xvfb).
 
 ## Measurements (2026-12-10, real local database, aggregates only)
@@ -76,6 +79,15 @@ Not measured: LLM answer accuracy, latency and cost of model calls, because the 
 
 ## Handoff log (newest first, keep 5)
 Format: **date, session: objective.** Changes · Files · Tests · Limits · Next.
+
+- **2026-12-11, logos and discovery: Microsoft gap, search scope, verified logos.** Root cause: Microsoft's careers
+  site is Eightfold (no reader), search required the whole phrase in one field, generic links merged roles. ·
+  `1b2860d` Eightfold reader + seeding, posting-specific URL dedupe + repair, `clean_company`, search scope in
+  Explore, logos from verified domains only; `1172f16` non-US ISO codes; `a2349b0` brand TLDs, trailing-only legal
+  words in logo keys. · Measured on a data copy: Microsoft 68/68 US internships; one pass 350 boards, 775 new;
+  logo sample 9 → 39 of 60; details in DEVELOPMENT_PROGRESS.md. · Limits: first logo pass takes hours (Wikimedia);
+  AMD and Meta have no postings (Workday / not listed); stored postings need `internpilot recheck` for the location
+  fix. · Next: deploy (see "Next step").
 
 - **2026-12-11, main build: invitation-only multi-user beta, deployed.** `159a57c` gateway, tenant caps, shared
   catalog, admin, auth pages; `0e9a270` fixes from the security review (forwarded headers reached agents and would

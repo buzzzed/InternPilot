@@ -1590,6 +1590,50 @@ chooses the badge.
 - Results vary between runs; **Look again** can find different people.
 - Sending stays manual: copy, open profile, paste, send, **I sent it**. InternPilot cannot see delivery or replies.
 
+## Discovery gaps, search scope and verified logos (2026-12-10)
+
+### Why Microsoft internships "found nothing"
+1. Explore search matched the whole query as one substring of one field: "Microsoft internships" = 0 rows,
+   "Microsoft" = 11.
+2. careers.microsoft.com is an Eightfold site (apply.careers.microsoft.com). No reader covered Eightfold; the only
+   Microsoft postings came from the community list (7).
+3. URL dedupe matched the generic link `https://apply.careers.microsoft.com/careers`, so different roles became
+   duplicates (37 rows across employers).
+4. Low-match postings were hidden by the default filter with no explanation.
+
+### What changed
+- Eightfold reader (`/api/pcsx/search` + `position_details`, allowed by robots.txt), paced 1.5 s per host, Retry-After
+  honoured. Boards are seeded from postings already stored (`seed_from_postings`).
+- Dedupe by URL only for posting-specific links (`specific_url`); `repair_generic_duplicates` relists wrong merges.
+- `clean_company` ("Raft Company Website" -> Raft); employers' published names replace board slugs.
+- Search matches every word in any field; `/api/explorer` returns `search` (hidden counts by status, employer last
+  read); Explore shows it with "Show everything matching".
+- Logos: verified official domain only (board, the employer's own sites, the Wikidata official website when it
+  agrees with the employer's links or is made from the exact name), square icons >= 96 px, the Commons-rendered
+  recorded icon/logo, blank-image refusal, 6 h retry for temporary failures, kept logo on a failed refresh.
+- Matching: a non-US ISO country code at the end of a location ("Tampere, Pirkanmaa, FI") is outside the US.
+
+### Measured (copy of the real database, 2026-12-10)
+- Microsoft site: 68/68 of its US internship postings present after one read (97 intern postings read, 166 s).
+- One discovery pass with the directory and community list: 350 boards (153 Greenhouse, 125 Ashby, 40 Lever,
+  19 SmartRecruiters, 13 Eightfold), 5,024 postings checked, 775 new, 67 changed, 11 closed, 5 board errors, 372 s.
+  Eightfold internships: NVIDIA 218, Micron 205, Qualcomm 116, Microsoft 96, Ericsson 47, Eaton 29, Boston
+  Scientific 18, PayPal 7, John Deere 5. Netflix, NetApp and Millennium answer no search API (reported as errors).
+- Search "Microsoft internships": 19 shown (eligible), 105 more reported as hidden (13 duplicates, 82 ineligible,
+  10 skipped). "nvidia intern": 38 shown, 201 hidden.
+- Logos, before (old cache, same database): eligible companies 132/674 (20%), all 157/1,094 (14%), big eight 0/8.
+  After, resolved from scratch: random sample of 60 eligible companies 9 -> 39 (65%; 2 more only rate-limited);
+  NVIDIA, Microsoft, Apple, Amazon, Intel, Google resolved; AMD and Meta have no postings in the data. All 44
+  stored logos in the sample checked by eye: each is the right company's mark.
+- Tests: full suite on a clean export of `1172f16`: 516 passed, 4 skipped (CI not run: Actions billing).
+
+### Limitations
+- Wikimedia rate-limits anonymous clients; at one request per 2 s the first logo pass over ~1,000 companies takes
+  hours. Logos appear as they are found.
+- Companies whose only links are Workday or iCIMS and whose Wikidata website is not made from their name (for
+  example Schweitzer Engineering Laboratories, selinc.com) show initials.
+- Postings scored before the location fix keep their status until `internpilot recheck` runs.
+
 ## Decisions (ADR log)
 - **ADR-035 The model researches, code verifies.** Recruiter research uses Claude with web search, but a person is
   kept only if plain code finds their LinkedIn link among the search results the model received, with a matching
