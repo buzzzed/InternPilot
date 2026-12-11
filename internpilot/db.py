@@ -90,6 +90,19 @@ def qkey(question: str) -> str:
     return " ".join(q.split())[:200]
 
 
+_POSTING_ID = re.compile(r"\d{4,}|[0-9a-f]{8}-[0-9a-f]{4}-|[A-Z]{1,4}[-_]?\d{3,}", re.I)
+
+
+def specific_url(url: str | None) -> bool:
+    """True when a link names one posting (an id in its path), not a careers landing or search page."""
+    if not url:
+        return False
+    from urllib.parse import urlparse
+
+    p = urlparse(url)
+    return bool(_POSTING_ID.search(p.path) or re.search(r"gh_jid=\d+", p.query))
+
+
 def database_url(path_or_url: str | Path) -> str:
     """A filesystem path means SQLite; anything with a scheme is used as a SQLAlchemy URL
     (e.g. postgresql+psycopg://user@host/internpilot)."""
@@ -333,12 +346,14 @@ class Database:
         return self._row_to_job(rows[0]) if rows else None
 
     def find_duplicate(self, job: Job) -> Job | None:
-        """Same role from another source/URL: matching dedupe key or apply URL."""
+        """Same role from another source/URL: matching dedupe key, or the same apply URL when that URL names one
+        posting. A generic careers page ("https://example.com/careers") is shared by many roles, so it never makes
+        two postings duplicates on its own."""
         key = job.dedupe_key or make_dedupe_key(job.company, job.title, job.location)
-        q = select(jobs).where(
-            jobs.c.id != job.id, jobs.c.duplicate_of.is_(None),
-            or_(jobs.c.dedupe_key == key, and_(jobs.c.apply_url != "", jobs.c.apply_url == job.apply_url)),
-        ).limit(1)
+        same = [jobs.c.dedupe_key == key]
+        if specific_url(job.apply_url):
+            same.append(jobs.c.apply_url == job.apply_url)
+        q = select(jobs).where(jobs.c.id != job.id, jobs.c.duplicate_of.is_(None), or_(*same)).limit(1)
         rows = self._all(q)
         return self._row_to_job(rows[0]) if rows else None
 

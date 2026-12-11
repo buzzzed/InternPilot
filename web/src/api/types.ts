@@ -74,6 +74,18 @@ export interface Page<T> {
   limit?: number;
   items: T[];
   facets?: { status: Record<string, number>; ats: Record<string, number>; season?: Record<string, number> };
+  search?: SearchScope;
+}
+
+/** What a search matched beyond the current filters (GET /api/explorer with q). */
+export interface SearchScope {
+  terms: string[];
+  matched: number;
+  hidden: number;
+  by_status: Record<string, number>;
+  employers: Array<{ name: string; ats: string; token: string; enabled: number; last_success_at: string | null;
+    last_attempt_at: string | null; failures: number | null; last_error: string | null; internships: number | null;
+    next_sync_at: string | null }>;
 }
 
 /** Is discovery current? From GET /api/discovery. */

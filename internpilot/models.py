@@ -49,6 +49,26 @@ def norm_company(name: str | None) -> str:
     return _ws.sub(" ", _corp.sub(" ", n)).strip()
 
 
+# Job-board names that describe the board rather than name the employer ("Raft Company Website",
+# "Astera Labs Early Career - North America 2027", "Jobs at UHS", "Aptima Inc. (All Jobs)").
+_BOARD_NOISE = re.compile(
+    r"\s*(?:[-–|:,]\s*)?(?:\(all jobs\)|company website|careers? page|careers? site|careers?|jobs? board|jobs?|"
+    r"university (?:jobs|recruiting|programs?)|early[- ]careers?(?:\s*[-–].*)?|internship programs?|"
+    r"student programs?(?: job board)?|campus(?: recruiting)?)\s*$", re.I)
+
+
+def clean_company(name: str | None) -> str:
+    """The employer's name without job-board wording around it. A name that would be left empty is kept."""
+    raw = re.sub(r"\s+", " ", (name or "")).strip()
+    n = re.sub(r"^(?:jobs|careers) at\s+", "", raw, flags=re.I)
+    for _ in range(3):
+        m = _BOARD_NOISE.sub("", n).strip(" -–|:,")
+        if m == n:
+            break
+        n = m
+    return n if len(n) >= 2 else raw
+
+
 def norm_title(title: str | None) -> str:
     return _ws.sub(" ", _noise.sub(" ", norm(title))).strip()
 

@@ -7,6 +7,8 @@ new or changed since InternPilot last saw them (`known`), so an hourly sync of a
 * Lever Postings API        https://github.com/lever/postings-api
 * Ashby Job Posting API     https://developers.ashbyhq.com/docs/public-job-posting-api
 * SmartRecruiters Posting API https://developers.smartrecruiters.com/docs/posting-api
+* Eightfold career sites     <host>/api/pcsx/search and /api/pcsx/position_details (the JSON behind an employer's
+  own careers page, e.g. apply.careers.microsoft.com; robots.txt allows it). Paced per host; 429s are waited out.
 
 Everything stored comes from the API response: no field is guessed. A fact the source doesn't give stays empty.
 Workday is not read here: its career sites answer automated clients with a bot-protection page, and InternPilot does
@@ -26,7 +28,7 @@ from ..security import html_to_text
 from .base import canonical_url, detect_ats, parse_time
 
 UA = {"User-Agent": "InternPilot/0.2 (personal internship search; public job-board APIs)"}
-API_ATS = ("greenhouse", "lever", "ashby", "smartrecruiters")
+API_ATS = ("greenhouse", "lever", "ashby", "smartrecruiters", "eightfold")
 
 _SEASON = re.compile(r"\b(summer|fall|autumn|winter|spring)\s*[-'’]?\s*(20\d\d)\b", re.I)
 _PAY = re.compile(r"\$\s?\d[\d,]*(?:\.\d\d)?\s?(?:k\b)?\s?(?:-|–|to)\s?\$?\s?\d[\d,]*(?:\.\d\d)?\s?(?:k\b)?"
@@ -219,7 +221,126 @@ async def smartrecruiters(client: httpx.AsyncClient, b: Board, wanted: re.Patter
             return out
 
 
-READERS = {"greenhouse": greenhouse, "lever": lever, "ashby": ashby, "smartrecruiters": smartrecruiters}
+# --------------------------------------------------------------------------- Eightfold (PCSX career sites)
+# Employers on Eightfold's career platform (Microsoft, NVIDIA, Qualcomm, Micron, PayPal and others) publish their
+# postings through the same JSON search API their own career page calls. Each site's robots.txt allows /api/pcsx
+# and /careers. The API answers 10 postings a page and rate-limits bursts (HTTP 429), so requests to one site are
+# spaced out and a 429 is waited out (Retry-After) rather than retried at once.
+EIGHTFOLD_PACE_S = 1.5
+_ef_last: dict[str, float] = {}
+_ef_domain: dict[str, str] = {}
+
+
+def registrable(host: str) -> str:
+    """example.com for jobs.example.com (and example.co.uk for careers.example.co.uk)."""
+    parts = (host or "").lower().strip(".").split(".")
+    if len(parts) >= 3 and len(parts[-1]) == 2 and parts[-2] in {"co", "com", "ac", "org", "net", "gov", "edu"}:
+        return ".".join(parts[-3:])
+    return ".".join(parts[-2:])
+
+
+async def _ef_get(client: httpx.AsyncClient, host: str, path: str, params: dict[str, Any] | None = None,
+                  pace: float | None = None) -> httpx.Response:
+    import asyncio
+    import time
+
+    gap = EIGHTFOLD_PACE_S if pace is None else pace
+    for attempt in range(4):
+        wait = _ef_last.get(host, 0.0) + gap - time.monotonic()
+        if wait > 0:
+            await asyncio.sleep(wait)
+        _ef_last[host] = time.monotonic()
+        r = await client.get(f"https://{host}{path}", params=params, headers={"Accept": "application/json"})
+        if r.status_code != 429:
+            r.raise_for_status()
+            return r
+        try:
+            delay = float(r.headers.get("retry-after") or 0)
+        except ValueError:
+            delay = 0.0
+        await asyncio.sleep(min(120.0, delay or 20.0 * (attempt + 1)))
+    r.raise_for_status()
+    return r
+
+
+async def _ef_domain_of(client: httpx.AsyncClient, host: str) -> str:
+    """The `domain` the site's API expects: named in its careers page, else the site's own registrable domain.
+    A candidate is used only once the API accepts it."""
+    if host in _ef_domain:
+        return _ef_domain[host]
+    candidates: list[str] = []
+    try:
+        page = await _ef_get(client, host, "/careers")
+        candidates += re.findall(r"domain=([a-z0-9][a-z0-9.-]+\.[a-z]{2,})", page.text[:400_000])
+        candidates.append(registrable(page.url.host or host))
+    except httpx.HTTPError:
+        pass
+    candidates.append(registrable(host))
+    # lockheedmartin.eightfold.ai and explore.jobs.netflix.net answer for <name>.com
+    name = host.split(".")[0] if host.endswith(".eightfold.ai") else registrable(host).split(".")[0]
+    candidates.append(f"{name}.com")
+    for dom in dict.fromkeys(c for c in candidates if not c.endswith("eightfold.ai")):
+        try:
+            data = (await _ef_get(client, host, "/api/pcsx/search", {"domain": dom, "query": "intern", "start": 0})).json()
+        except (httpx.HTTPError, ValueError):
+            continue
+        if isinstance(data.get("data"), dict) and "positions" in data["data"]:
+            _ef_domain[host] = dom
+            return dom
+    raise ValueError(f"{host}: not an Eightfold career site (no search API answered)")
+
+
+def _ef_location(p: dict) -> str:
+    locs = p.get("standardizedLocations") or p.get("locations") or []
+    if isinstance(locs, str):
+        locs = [locs]
+    return "; ".join(str(x) for x in locs if x)
+
+
+async def eightfold(client: httpx.AsyncClient, b: Board, wanted: re.Pattern, known: dict[str, datetime | None]
+                    ) -> BoardResult:
+    host = b.token.lower()
+    dom = await _ef_domain_of(client, host)
+    out = BoardResult(company=b.name)
+    start, seen_ids = 0, set()
+    while True:
+        data = (await _ef_get(client, host, "/api/pcsx/search", {"domain": dom, "query": "intern", "start": start})
+                ).json().get("data") or {}
+        page = data.get("positions") or []
+        out.postings = int(data.get("count") or 0)
+        for p in page:
+            ext = str(p.get("id") or "")
+            title = (p.get("name") or "").strip()
+            if not ext or ext in seen_ids or not wanted.search(title):
+                continue
+            seen_ids.add(ext)
+            if ext in known:
+                out.unchanged.append(ext)
+                continue
+            try:
+                d = ((await _ef_get(client, host, "/api/pcsx/position_details",
+                                    {"position_id": ext, "domain": dom, "hl": "en"})).json().get("data") or {})
+            except httpx.HTTPStatusError as e:
+                if e.response.status_code == 404:
+                    continue  # taken down between the list and the details
+                raise
+            url = d.get("publicUrl") or f"https://{host}{p.get('positionUrl') or f'/careers/job/{ext}'}"
+            loc = _ef_location(d) or _ef_location(p)
+            desc = html_to_text(d.get("jobDescription") or "")
+            stated = d.get("workLocationOption") or p.get("workLocationOption")
+            out.jobs.append(Job(
+                source=f"eightfold:{host}", external_id=ext, company=b.name or registrable(host).split(".")[0],
+                title=title, location=loc, remote=workplace_of(stated, loc) == "remote", description=desc, url=url,
+                apply_url=canonical_url(url), posted_at=parse_time(p.get("postedTs") or d.get("postedTs")),
+                ats="eightfold", season=season_of(title, desc), compensation=pay_stated(desc),
+                workplace=workplace_of(stated, loc)))
+        start += len(page)
+        if not page or start >= out.postings or start >= 1000:
+            return out
+
+
+READERS = {"greenhouse": greenhouse, "lever": lever, "ashby": ashby, "smartrecruiters": smartrecruiters,
+           "eightfold": eightfold}
 
 # Board ids in employers' own application links (what the employer directory is grown from).
 BOARD_PATTERNS = [
@@ -228,6 +349,9 @@ BOARD_PATTERNS = [
     ("lever", re.compile(r"jobs(?:\.eu)?\.lever\.co/([A-Za-z0-9_.-]+)", re.I)),
     ("ashby", re.compile(r"jobs\.ashbyhq\.com/([^/?#]+)", re.I)),
     ("smartrecruiters", re.compile(r"(?:jobs|careers)\.smartrecruiters\.com/([A-Za-z0-9_-]+)", re.I)),
+    # Eightfold career sites: <tenant>.eightfold.ai or the employer's own host, with /careers/job/<numeric id>.
+    ("eightfold", re.compile(r"https?://([a-z0-9-]+\.eightfold\.ai)/", re.I)),
+    ("eightfold", re.compile(r"https?://([a-z0-9.-]+\.[a-z]{2,})/careers/job/\d{9,}", re.I)),
 ]
 _NOT_BOARDS = {"embed", "jobs", "job", "v1", "oauth", "api", "careers", "search"}
 

@@ -222,19 +222,63 @@ def jobs_page(db, q: str | None = None, status: list[str] | None = None, lifecyc
             select(J.season, func.count().label("n")).where(J.season.is_not(None), J.season != "",
                                                              J.status.in_(ELIGIBLE)).group_by(J.season))},
     }
-    return {"total": db._one(count_q)["n"], "offset": offset, "limit": limit, "items": items, "facets": facets}
+    total = db._one(count_q)["n"]
+    out = {"total": total, "offset": offset, "limit": limit, "items": items, "facets": facets}
+    if f.q:
+        out["search"] = search_scope(db, f.q, total)
+    return out
+
+
+def search_scope(db, q: str, shown: int) -> dict[str, Any]:  # noqa: ANN001
+    """What a search found beyond the current filters, so the page can tell apart "hidden by your filters",
+    "closed", "the employer is read but lists nothing matching" and "not discovered at all"."""
+    from ..schema import employers
+
+    J, E = jobs.c, employers.c
+    by_status = {r["status"]: r["n"] for r in db._all(
+        select(J.status, func.count().label("n")).where(and_(*text_match(q))).group_by(J.status))}
+    matched = sum(by_status.values())
+    terms = search_terms(q)
+    emp_rows = db._all(select(E.name, E.ats, E.token, E.enabled, E.last_success_at, E.last_attempt_at, E.failures,
+                              E.last_error, E.internships, E.next_sync_at)
+                       .where(or_(*[func.lower(E.name).like(f"%{t}%") for t in terms[:4] if len(t) >= 3]))
+                       .order_by(E.internships.desc().nulls_last()).limit(5)) if terms else []
+    return {"terms": terms, "matched": matched, "hidden": max(0, matched - shown), "by_status": by_status,
+            "employers": emp_rows}
 
 
 ELIGIBLE = ["queued_review", "queued_auto", "applying", "retry_scheduled", "dry_run_ok", "submitted", "needs_input",
             "needs_human", "needs_login", "submit_uncertain", "failed"]
 
 
+# Words that say "internship" or "company" rather than which one: every posting here is an internship, and
+# "NVIDIA Corporation" should find postings stored as "NVIDIA".
+_FILLER = {"intern", "interns", "internship", "internships", "job", "jobs", "role", "roles", "position", "positions",
+           "opening", "openings", "posting", "postings", "at", "in", "for", "the", "a", "an", "of", "and", "&",
+           "inc", "llc", "ltd", "corp", "corporation", "co", "company", "technologies", "technology", "careers"}
+
+
+def search_terms(q: str) -> list[str]:
+    words = [w for w in re.split(r"[\s,;/|]+", (q or "").lower()) if w]
+    terms = [w.strip(".()") for w in words if w.strip(".()") not in _FILLER]
+    return [t for t in terms if t] or [w.strip(".()") for w in words if w.strip(".()")]
+
+
+def text_match(q: str) -> list:
+    """Every word of the search must appear in the company, title or location (any order)."""
+    J = jobs.c
+    out = []
+    for t in search_terms(q)[:8]:
+        pat = f"%{t.replace('%', '')}%"
+        out.append(or_(func.lower(J.company).like(pat), func.lower(J.title).like(pat), func.lower(J.location).like(pat)))
+    return out
+
+
 def _job_filters(f: Filters) -> list:
     J = jobs.c
     cond: list = []
     if f.q:
-        pat = f"%{f.q.lower()}%"
-        cond.append(or_(func.lower(J.company).like(pat), func.lower(J.title).like(pat), func.lower(J.location).like(pat)))
+        cond.extend(text_match(f.q))
     if f.status:
         cond.append(J.status.in_(f.status))
     if f.ats:

@@ -896,12 +896,24 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
     warming = threading.Lock()
 
     def companies() -> dict[str, list[dict[str, Any]]]:
-        # Employers of postings you can act on (matches, applications), not the thousands ruled out by the rules:
-        # with discovery reading hundreds of employers, every posting would make this slow and fetch logos nobody sees.
+        # Every employer a page can show (Explore with any filter, Applications, Outreach, details): employers of
+        # postings you can act on first, so their logos are looked up first, then the rest. Duplicates add nothing.
+        from sqlalchemy import func, select
+
+        from ..schema import jobs, outreach_contacts
+
         by: dict[str, list[dict[str, Any]]] = {}
-        for j in db.list_jobs(status=[*queries.ELIGIBLE, JobStatus.NEW.value], limit=5000):
-            by.setdefault(j.company, []).append(
-                {"apply_url": j.apply_url, "url": j.url, "description": j.description[:2000]})
+        rows = db._all(select(jobs.c.company, jobs.c.apply_url, jobs.c.url, jobs.c.status,
+                              func.substr(jobs.c.description, 1, 2000).label("description"))
+                       .where(jobs.c.status != JobStatus.DUPLICATE.value))
+        first = set(queries.ELIGIBLE) | {JobStatus.NEW.value}
+        for r in sorted(rows, key=lambda r: r["status"] not in first):
+            lst = by.setdefault(r["company"], [])
+            if len(lst) < 5:
+                lst.append({"apply_url": r["apply_url"] or "", "url": r["url"] or "",
+                            "description": r["description"] or ""})
+        for r in db._all(select(outreach_contacts.c.company).distinct()):
+            by.setdefault(r["company"], [])
         return by
 
     def warm(by: dict[str, list[dict[str, Any]]]) -> None:
@@ -909,6 +921,9 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
             return  # a warm-up is already running
         try:
             logos.warm(by)
+            # Employers' own names found on their job pages replace board slugs ("palantir").
+            if getattr(c, "discovery", None) is not None and hasattr(c.discovery, "adopt_names"):
+                c.discovery.adopt_names(logos.names())
         except Exception as e:  # noqa: BLE001 - logos are cosmetic; never take the dashboard down
             db.log(f"Logo fetch error: {type(e).__name__}", "dashboard", "warn")
         finally:

@@ -39,6 +39,9 @@ class CommunityResult:
     jobs: list[Job] = field(default_factory=list)       # postings on systems without a public API
     boards: list[Board] = field(default_factory=list)   # employer boards to add to the directory
     open_ids: set[str] = field(default_factory=set)     # every active listing id handled this read
+    # Job ids of earlier community postings whose listing is still active but is now read from the employer's own
+    # board: they stay open (the board read keeps them current) instead of closing for being "missing".
+    linked_ids: set[str] = field(default_factory=set)
     listings: int = 0
     unresolved: int = 0
     not_modified: bool = False
@@ -110,6 +113,7 @@ class CommunityList:
             board = board_from_url(target)
             if board:
                 board.name = (x.get("company_name") or "").strip()
+                out.linked_ids.add(Job(source=SOURCE, external_id=lid, company="-", title="-").id)
                 if (board.ats, board.token.lower()) not in seen_boards:
                     seen_boards.add((board.ats, board.token.lower()))
                     out.boards.append(board)

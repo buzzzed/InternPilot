@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import { post } from "../api/client";
 import { useApply, useApplyPreview, useDiscovery, useExplorer, useJob, type ApplyTarget, type ExplorerParams } from "../api/queries";
 import { AutoSubmitSwitch } from "../components/AutoSubmit";
-import type { ApplyResult, Discovery, JobRow } from "../api/types";
+import type { ApplyResult, Discovery, JobRow, SearchScope } from "../api/types";
 import * as Icon from "../components/icons";
 import { CompanyLogo, useCompanyName } from "../components/CompanyLogo";
 import { Dot, EmptyState, PageHeader, Popover, Score, Status, SuccessCheck } from "../components/kit";
@@ -324,6 +324,7 @@ export function RefreshButton({ onDone, d }: { onDone: (msg: string) => void; d:
       setStartedAt(null);
       void qc.invalidateQueries({ queryKey: ["explorer"] });
       void qc.invalidateQueries({ queryKey: ["apply-preview"] });
+      void qc.invalidateQueries({ queryKey: ["logos"] }); // employers found by this pass get their logos looked up
       const r = d.last_run;
       onDone(r ? `Internships refreshed: ${r.new} new, ${r.changed} updated, ${r.expired} closed` : "Internships refreshed");
     }
@@ -490,6 +491,8 @@ export default function Explore() {
         )}
       </div>
 
+      {q && res.data?.search && <SearchScopeLine s={res.data.search} shown={total}
+        onShowAll={() => { set({ group: "all", minScore: "", ats: "", role: "", location: "", season: "", postedDays: null }); setCompany(""); setOnlyNew(false); }} />}
       {notice && (
         <div role="status" className="glass mx-4 mb-3 flex min-h-10 shrink-0 animate-rise items-center gap-2.5 rounded-full py-1.5 pl-2 pr-4 text-[13px] text-ink md:mx-8">
           <SuccessCheck key={notice} /> {notice}
@@ -535,6 +538,41 @@ export default function Explore() {
       </div>
       <JobSheet id={open} onClose={() => setOpen(null)} onApply={(id) => run({ ids: [id] })} applying={apply.isPending}
         onCompany={(c) => { setCompany(c); setOpen(null); }} />
+    </div>
+  );
+}
+
+const HIDDEN_LABEL: Record<string, string> = {
+  new: "still being scored", skipped: "low match", rejected: "ineligible", duplicate: "duplicates of listed postings",
+  expired: "closed by the employer",
+};
+
+/** Under a search: what it matched that the filters hide, and whether the employer is read at all. This tells
+ * "hidden by your filters" apart from "closed", "read but nothing matching" and "not discovered". */
+export function SearchScopeLine({ s, shown, onShowAll }: { s: SearchScope; shown: number; onShowAll: () => void }) {
+  const hidden = Object.entries(s.by_status).filter(([, n]) => n > 0)
+    .map(([st, n]) => [st, n] as const).filter(([st]) => HIDDEN_LABEL[st]);
+  const parts: string[] = [];
+  if (s.hidden > 0) {
+    const named = hidden.map(([st, n]) => `${n.toLocaleString()} ${HIDDEN_LABEL[st]}`);
+    parts.push(`${s.hidden.toLocaleString()} more match${s.hidden === 1 ? "es" : ""} “${s.terms.join(" ")}” but ${s.hidden === 1 ? "is" : "are"} hidden by your filters${named.length ? ` (${named.join(", ")})` : ""}.`);
+  }
+  const emp = s.employers.slice(0, 2).map((e) => {
+    if (!e.enabled) return `${e.name}: switched off in Sources${e.last_error ? ` (${e.last_error})` : ""}`;
+    if (!e.last_success_at) return `${e.name}: not read yet${e.last_error ? ` · last try failed (${e.last_error})` : ""}`;
+    const failing = (e.failures ?? 0) > 0 ? ` · last try failed (${e.last_error ?? "error"}), retrying` : "";
+    return `${e.name}: read from its own careers site ${ago(e.last_success_at)}, ${e.internships ?? 0} internship${e.internships === 1 ? "" : "s"} listed${failing}`;
+  });
+  if (s.matched === 0) {
+    parts.push(s.employers.length ? "Nothing matching is listed right now." : `No employer matching “${s.terms.join(" ")}” has been discovered. Add it with Add company in Settings › Sources, or paste a posting link with Add.`);
+  }
+  if (!parts.length && !emp.length) return null;
+  if (shown > 0 && s.hidden === 0) return null; // everything found is already on screen
+  return (
+    <div role="note" data-testid="search-scope" className="mx-4 mb-3 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-[14px] bg-white/[0.04] px-4 py-2.5 text-[12.5px] leading-relaxed text-ink-2 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.06)] md:mx-8">
+      <span>{parts.join(" ")}</span>
+      {emp.map((t) => <span key={t} className="text-ink-3">{t}</span>)}
+      {s.hidden > 0 && <button onClick={onShowAll} className="font-medium text-ink underline-offset-2 hover:underline">Show everything matching</button>}
     </div>
   );
 }

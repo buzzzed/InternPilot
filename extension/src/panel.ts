@@ -294,7 +294,7 @@ async function loadLogos(): Promise<void> {
     state.logos = r.companies;
     renderList();
     renderNeeds();
-    if (r.pending > 0) setTimeout(() => void loadLogos(), 3000); // still being fetched in the background
+    if (r.pending > 0) setTimeout(() => void loadLogos(), 15000); // still being fetched in the background
   } catch {
     /* initials stay */
   }

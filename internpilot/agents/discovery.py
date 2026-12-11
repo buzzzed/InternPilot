@@ -32,7 +32,7 @@ from sqlalchemy import and_, func, or_, select, update
 
 from ..config import Settings
 from ..db import Database
-from ..models import ACTIVE_TERMINAL, Job, JobStatus, utcnow
+from ..models import ACTIVE_TERMINAL, Job, JobStatus, clean_company, utcnow
 from ..schema import employers, jobs
 from ..security import sanitize_untrusted
 from ..sources.ats_api import API_ATS, READERS, UA, Board, BoardResult
@@ -88,8 +88,11 @@ class EmployerDirectory:
         token = token.strip().strip("/")
         if ats not in API_ATS or not token:
             raise ValueError(f"unsupported board: {ats}:{token}")
+        same = func.lower(employers.c.token) == token.lower()
+        if ats == "eightfold" and name:  # one employer's Eightfold site can answer on two hosts (tenant + own domain)
+            same = or_(same, func.lower(employers.c.name) == name.strip().lower())
         exists = self.db._all(select(employers.c.id, employers.c.enabled, employers.c.origin).where(
-            employers.c.ats == ats, func.lower(employers.c.token) == token.lower()))
+            employers.c.ats == ats, same))
         if exists:
             if origin == "user":  # adding it yourself re-enables it and keeps it on the frequent schedule
                 self.db._exec(update(employers).where(employers.c.id == exists[0]["id"]).values(
@@ -182,6 +185,88 @@ class DiscoveryAgent:
                             ("ashby", d.ashby_orgs), ("smartrecruiters", d.smartrecruiters_companies)):
             for t in tokens:
                 n += self.directory.add(ats, t, origin="config")
+        n += self.seed_from_postings()
+        self.repair_generic_duplicates()
+        self.repair_company_names()
+        return n
+
+    def rename_company(self, old: str, new: str, source: str | None = None) -> int:
+        """Store an employer's proper name in place of a board slug or board title (postings and directory)."""
+        new = clean_company(new)
+        if not new or new == old:
+            return 0
+        cond = [jobs.c.company == old]
+        if source:
+            cond.append(jobs.c.source == source)
+        n = self.db._exec(update(jobs).where(*cond).values(company=new)).rowcount or 0
+        self.db._exec(update(employers).where(employers.c.name == old).values(name=new))
+        return n
+
+    def repair_company_names(self) -> int:
+        """Board titles stored as company names before clean_company existed ("Raft Company Website")."""
+        n = 0
+        names = {r["company"] for r in self.db._all(select(jobs.c.company).distinct())}
+        names |= {r["name"] for r in self.db._all(select(employers.c.name).distinct())}
+        for old in names:
+            if old and clean_company(old) != old:
+                n += self.rename_company(old, clean_company(old))
+        return n
+
+    def adopt_names(self, names: dict[str, str]) -> int:
+        """Names employers publish on their own job pages (found by the logo resolver: Lever's hiring organisation,
+        Ashby's organisation) replace board slugs such as "palantir". Keys are logos.company_key values."""
+        from ..logos import company_key
+
+        n = 0
+        for e in self.db._all(select(employers.c.name, employers.c.ats, employers.c.token)):
+            name = e["name"] or ""
+            if name.lower() != (e["token"] or "").lower():
+                continue  # only slugs are replaced; a name someone typed or the board stated is kept
+            better = names.get(company_key(name))
+            if better and better.lower() != name.lower():
+                n += self.rename_company(name, better, source=f"{e['ats']}:{e['token']}")
+        return n
+
+    def seed_from_postings(self) -> int:
+        """Employer boards named by the links of postings already stored (the community list's postings), for job
+        systems that gained a reader after those postings arrived. Only links the employer published are used."""
+        from ..sources.ats_api import board_from_url
+        from ..sources.community import SOURCE
+
+        n = 0
+        seen: set[tuple[str, str]] = set()
+        rows = self.db._all(select(jobs.c.apply_url, jobs.c.url, jobs.c.company).where(jobs.c.source == SOURCE))
+        for r in rows:
+            b = board_from_url(r["url"] or r["apply_url"] or "")
+            if b is None or (b.ats, b.token.lower()) in seen:
+                continue
+            seen.add((b.ats, b.token.lower()))
+            n += self.directory.add(b.ats, b.token, (r["company"] or "").strip(), origin="community")
+        return n
+
+    def repair_generic_duplicates(self) -> int:
+        """Undo duplicates that were made only because two different roles shared a generic careers link
+        (before find_duplicate stopped matching such links). They are scored again as postings of their own."""
+        from ..db import specific_url
+
+        J = jobs.c
+        prim = jobs.alias("p")
+        rows = self.db._all(select(J.id, J.dedupe_key, J.apply_url, prim.c.dedupe_key.label("pkey"))
+                            .select_from(jobs.join(prim, prim.c.id == J.duplicate_of))
+                            .where(J.status == JobStatus.DUPLICATE.value, J.apply_url == prim.c.apply_url))
+        n = 0
+        for r in rows:
+            if specific_url(r["apply_url"]) or r["dedupe_key"] == r["pkey"]:
+                continue
+            j = self.db.get_job(r["id"])
+            if j is None:
+                continue
+            j.status, j.duplicate_of = JobStatus.NEW, None
+            self.db.save_job(j, reason="not a duplicate: only a generic careers link was shared")
+            n += 1
+        if n:
+            self.db.log(f"Discovery: {n} postings were wrongly marked duplicates (shared careers link); "
+                        "they are listed again", "discovery")
         return n
 
     # ------------------------------------------------------------------ progress (shown on Explore)
@@ -367,6 +452,9 @@ class DiscoveryAgent:
         for job in res.jobs:
             if not job.company or job.company == emp["token"]:
                 job.company = res.company or emp["name"] or job.company
+            if emp["name"] and emp["name"] != emp["token"] and job.company.lower() == emp["token"].lower():
+                job.company = emp["name"]  # a proper name already learned for this board beats its slug
+            job.company = clean_company(job.company)
             seen.add(job.id)
             r = self.ingest(job)
             stats[r] = stats.get(r, 0) + 1
@@ -378,7 +466,7 @@ class DiscoveryAgent:
         stats["expired"] += self._close_missing(scope, seen)
         hot = bool(res.jobs or res.unchanged) or emp.get("origin") in {"user", "config"}
         nxt = now + (interval if hot else min(interval * 6, timedelta(hours=12)))
-        name = res.company if res.company and emp["name"] in ("", emp["token"]) else ""
+        name = clean_company(res.company) if res.company and emp["name"] in ("", emp["token"]) else ""
         self.directory.record(emp["id"], now, nxt, ok=True, result=res, name=name)
 
     def _known(self, scope: str) -> dict[str, datetime | None]:
@@ -407,8 +495,9 @@ class DiscoveryAgent:
         added = sum(self.directory.add(b.ats, b.token, b.name, origin="community") for b in res.boards)
         stats["sources"] += 1
         stats["fetched"] += len(res.jobs)
-        seen = set()
+        seen = set(res.linked_ids)
         for job in res.jobs:
+            job.company = clean_company(job.company)
             seen.add(job.id)
             r = self.ingest(job)
             stats[r] = stats.get(r, 0) + 1

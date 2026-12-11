@@ -24,7 +24,7 @@ export function useLogos() {
     staleTime: 60_000,
     retry: false,
     // While logos are still being fetched in the background, ask again; afterwards rarely.
-    refetchInterval: (q) => ((q.state.data?.pending ?? 0) > 0 ? 3000 : 300_000),
+    refetchInterval: (q) => ((q.state.data?.pending ?? 0) > 0 ? 15_000 : 300_000),
   });
 }
 

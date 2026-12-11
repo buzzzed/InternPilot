@@ -26,7 +26,7 @@ scripts/install.sh  # background service (starts at login) + Chrome extension he
 
 | Stage | How |
 |---|---|
-| **Discover** | Its own discovery engine, no Runway needed. An employer directory (hundreds of employers, growing) is read straight from each employer's public job-board API (Greenhouse, Lever, Ashby, SmartRecruiters) on a schedule: every 60 minutes for employers with open internships, less often for quiet ones, with backoff for failing ones. The directory grows from your settings, companies you add (by name or by a job link), and the MIT-licensed community list (github.com/vanshb03/Summer2027-Internships), whose Workday, iCIMS and company-site postings are kept with the employer's direct link. Only new or changed postings are fetched in full. Each posting keeps the employer's posting date, when InternPilot found it, when its content last changed, and when it was last confirmed open. A posting closes only after two successful reads in a row miss it (never because a source failed). Postings are de-duplicated across sources (normalized company, title and city). |
+| **Discover** | Its own discovery engine, no Runway needed. An employer directory (hundreds of employers, growing) is read straight from each employer's public job-board API (Greenhouse, Lever, Ashby, SmartRecruiters, and the search API of Eightfold career sites such as Microsoft's, NVIDIA's and Qualcomm's own careers pages, paced and allowed by their robots.txt) on a schedule: every 60 minutes for employers with open internships, less often for quiet ones, with backoff for failing ones. The directory grows from your settings, companies you add (by name or by a job link), and the MIT-licensed community list (github.com/vanshb03/Summer2027-Internships), whose Workday, iCIMS and company-site postings are kept with the employer's direct link. Only new or changed postings are fetched in full. Each posting keeps the employer's posting date, when InternPilot found it, when its content last changed, and when it was last confirmed open. A posting closes only after two successful reads in a row miss it (never because a source failed). Postings are de-duplicated across sources (normalized company, title and city, or the same posting-specific link; a generic careers page shared by many roles never makes two postings duplicates). Company names are cleaned of job-board wording ("Raft Company Website" is Raft). Search matches every word in any order ("Microsoft internships" finds Microsoft's internships) and, under the results, says how many more matches the filters hide (low match, ineligible, still being scored, closed, duplicates) and when the employer's careers site was last read, so "hidden by filters", "nothing listed" and "not discovered" read differently. |
 | **Match** | A 0–100 score using your rubric: skills 30, projects/experience 25, education 20, interests 15, location 5, recency 5. Cheapest first: every posting is scored by rules (no model, no cost); only those near the review line get the local-embedding stage; at most 40 per pass (best first) get Claude's review (adjustment bounded to ±10), and unchanged postings are never re-scored. Postings that fail a mandatory requirement are rejected outright: PhD/Master's only, new grad, graduation window, minimum GPA, active clearance, outside the US, wrong term, other-university only. |
 | **Decide** | Eligible postings scoring ≥ 60 wait in Explore for you to pick (≥ 85 marked priority); < 60 skip. Nothing is applied to until you press Apply. An opt-in autonomous mode (`matching.auto_queue`) queues postings ≥ 75 by itself. All thresholds are configurable. |
 | **Apply** | Playwright drives the real form. It fills the form from your profile and a growing knowledge base of answers you've verified, attaches your resume, and writes open-ended answers with Claude from verified facts only. It then confirms the submission and saves a screenshot and an HTML receipt. |
@@ -172,17 +172,25 @@ status use restrained colour, always alongside a number or a word. It is keyboar
 is in `docs/brand/`. The Chrome extension's side panel and popup share the same look, fonts and colour mark.
 
 **Company logos.** Every internship, in every section and in the Chrome side panel, carries its company's logo
-in a 40–48 px rounded tile (one `CompanyLogo` component). Logos come only from sources the employer controls,
-so they are correct by construction: the employer's own job board (Lever and Ashby posting pages carry the
-uploaded company logo and full name; Greenhouse boards sometimes carry one), or the square app icon of a
-website the employer itself named (Ashby's public website field, a Greenhouse board's logo link, or a link in
-the posting whose domain is the company's name). Domains are never guessed from a name. Each image is fetched
-over HTTPS from a public address, size-capped, decoded and re-encoded as PNG (never served as fetched, never
-SVG), and cached under `data/logos` with its source; failures are cached too and retried after a week. Wide
-wordmarks sit on a neutral tile so their colours and proportions are kept. Until a logo has loaded, or when the
-employer publishes none, the tile shows the company's initials: never a broken or wrong image. Boards also give
-the employer's display name, used where a company is stored as a board slug ("acme" reads "Acme Robotics"). On the real data, 21 of 25 companies got a logo on the first pass (13.7 s); the rest show
-initials.
+in a 40–48 px rounded tile (one `CompanyLogo` component, one `/api/logos` cache for Explore, Applications,
+Outreach, job details and the side panel). Logos come only from the company's verified official domain:
+the employer's own job board (Lever and Ashby posting pages carry the uploaded logo and full name; Greenhouse
+boards sometimes carry one); otherwise a website the employer itself names (Ashby's public website, a Greenhouse
+board's logo link, a link in the posting, or the host of its own application site: `apply.careers.<company>.com`,
+`<company>careers.com`, `<company>.jobs`); otherwise Wikidata's official website for the business whose name or
+alias is exactly the company's and whose domain agrees with the employer's own links (with no such links, the
+domain must be the company's name). From that domain: the site's square app icons (96 px or more, web-manifest
+icons included), then the small logo and the logo Wikidata records for the same company (Wikimedia Commons
+renders them as PNG with their real colours and proportions), then a large favicon. Domains are never guessed
+from a name alone. Each image is fetched over HTTPS from a public address, size-capped, decoded, refused when
+blank or one flat colour (broken placeholders), and re-encoded as PNG (never served as fetched, never SVG).
+Results are cached under `data/logos`: successes for 30 days (a working logo is kept if a refresh fails),
+temporary failures (timeouts, refusals, rate limits) retried after 6 hours, "no logo anywhere" after 7 days.
+Name variations share one entry ("NVIDIA Corporation" and "NVIDIA"). Wikimedia is asked at most once every 2
+seconds and its rate limits are respected, so the first full pass over a large directory takes a while; logos
+appear as they are found. Wide wordmarks sit on a neutral tile; with no real logo the tile shows the company's
+initials, never a broken or wrong image. Boards also give the employer's display name, which replaces a board
+slug in the stored postings ("acme" becomes "Acme Robotics").
 
 | | |
 |---|---|
