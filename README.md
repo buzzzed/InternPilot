@@ -462,6 +462,8 @@ the side panel see that the active tab is a posting: there are no content script
    session is saved locally. `./run.sh set-credential portal.example.com` stores a login in your OS
    keychain.
 
+**Model ids.** Set in `config.yaml` (`llm.model`, `llm.fast_model`) or overridden with `INTERNPILOT_MODEL` / `INTERNPILOT_FAST_MODEL`. They are never swapped silently: a retired or unknown id (HTTP 404) is logged as an error and shown under Settings → Accounts → AI, and an empty Anthropic balance ("credit balance is too low") is reported separately as a billing problem. The agent still falls back to its deterministic rules either way. The current ids are `claude-opus-5-5` and `claude-haiku-5-5`.
+
 **API costs.** You pay Anthropic directly for your own key. Calls are routed by purpose: eligibility review on
 the inexpensive model (`claude-haiku-5-5`), written answers and cover letters on the capable one
 (`claude-opus-5-5`). Identical prompts are answered from a local cache. Everything else (profile fields, saved

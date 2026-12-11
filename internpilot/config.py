@@ -247,6 +247,10 @@ def load_settings(path: str | os.PathLike | None = None) -> Settings:
     if os.environ.get("INTERNPILOT_LLM", "").lower() in {"none", "off", "0", "false"}:
         s.forced["llm_off"] = True
     s.apply_forced()
+    if os.environ.get("INTERNPILOT_MODEL"):        # capable tier; the fast tier is INTERNPILOT_FAST_MODEL
+        s.llm.model = os.environ["INTERNPILOT_MODEL"]
+    if os.environ.get("INTERNPILOT_FAST_MODEL"):
+        s.llm.fast_model = os.environ["INTERNPILOT_FAST_MODEL"]
     if os.environ.get("INTERNPILOT_DATABASE_URL"):  # e.g. postgresql+psycopg://user@host/internpilot
         s.db_path = os.environ["INTERNPILOT_DATABASE_URL"]
     if os.environ.get("INTERNPILOT_OUTLOOK_CLIENT_ID"):

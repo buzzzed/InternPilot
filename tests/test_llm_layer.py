@@ -142,3 +142,90 @@ def test_recheck_dismisses_questions_for_ineligible_jobs(settings, db, profile_a
     db.add_question(PendingQuestion(job_id=j.id, question="What languages do you speak?", field_type="text"))
     m.recheck_queued()
     assert db.get_job(j.id).status == JobStatus.REJECTED and db.open_question_count(j.id) == 0
+
+
+# ───────── retired model vs no credit vs bad key (the retired Sonnet 4 id returned 404 in December 2026) ─────────
+class _StatusError(Exception):
+    def __init__(self, status, etype, message):
+        super().__init__(message)
+        self.status_code, self.message = status, message
+        self.body = {"type": "error", "error": {"type": etype, "message": message}}
+
+
+def _llm_raising(llm, exc):
+    class Boom:
+        def create(self, **kw):
+            raise exc
+
+        def parse(self, **kw):
+            raise exc
+
+    llm._client.beta = SimpleNamespace(messages=Boom())
+    llm._anthropic = SimpleNamespace(APIConnectionError=ConnectionError, RateLimitError=TimeoutError,
+                                     InternalServerError=MemoryError, APIStatusError=_StatusError)
+    return llm
+
+
+def test_retired_model_raises_a_config_error_naming_the_model(llm):
+    from internpilot.llm import LLMConfigError, LLMUnavailable
+
+    _llm_raising(llm, _StatusError(404, "not_found_error", "model: claude-sonnet-4-20250514"))
+    llm.cfg.model = "claude-sonnet-4-20250514"
+    with pytest.raises(LLMConfigError) as ei:
+        llm.text("response", "write this")
+    assert isinstance(ei.value, LLMUnavailable)                    # existing callers keep their deterministic fallback
+    assert "claude-sonnet-4-20250514" in str(ei.value) and "INTERNPILOT_MODEL" in str(ei.value)
+    assert any("claude-sonnet-4-20250514" in p for p in llm.problems.values())
+
+
+def test_no_credit_is_a_billing_error_not_a_model_error(llm):
+    from internpilot.llm import LLMBillingError, LLMConfigError
+
+    _llm_raising(llm, _StatusError(400, "invalid_request_error", "Your credit balance is too low to access the Anthropic API."))
+    with pytest.raises(LLMBillingError) as ei:
+        llm.structured("matching", "review this", Out)
+    assert not isinstance(ei.value, LLMConfigError) and "credit" in str(ei.value)
+    assert list(llm.problems) == ["billing:"]
+
+
+def test_bad_key_and_ordinary_errors_are_distinct(llm):
+    from internpilot.llm import LLMConfigError, LLMBillingError
+
+    _llm_raising(llm, _StatusError(401, "authentication_error", "invalid x-api-key"))
+    with pytest.raises(LLMConfigError, match="rejected the API key"):
+        llm.text("response", "x")
+    _llm_raising(llm, _StatusError(400, "invalid_request_error", "max_tokens too large"))
+    with pytest.raises(Exception) as ei:
+        llm.text("response", "y")
+    assert type(ei.value).__name__ == "LLMUnavailable" and "400" in str(ei.value)
+
+
+def test_success_clears_problems_and_check_models_flags_a_retired_id(llm):
+    llm.problems["model_not_found:claude-opus-5-5"] = "stale"
+    llm.problems["billing:"] = "stale"
+    llm.text("response", "fresh prompt")
+    assert llm.problems == {}
+
+    class Models:
+        def retrieve(self, m):
+            if m == "claude-opus-5-5":
+                raise _StatusError(404, "not_found_error", f"model: {m}")
+
+    llm._client.models = Models()
+    llm._anthropic = SimpleNamespace(APIStatusError=_StatusError)
+    problems = llm.check_models(max_age_s=0)
+    assert len(problems) == 1 and "claude-opus-5-5" in problems[0]
+    llm._client.models = SimpleNamespace(retrieve=lambda m: (_ for _ in ()).throw(OSError("offline")))
+    assert llm.check_models(max_age_s=0) == problems               # offline is not a configuration problem
+
+
+def test_models_are_configurable_by_environment(monkeypatch, tmp_path):
+    from internpilot.config import load_settings
+
+    monkeypatch.setenv("INTERNPILOT_MODEL", "claude-sonnet-5-5")
+    monkeypatch.setenv("INTERNPILOT_FAST_MODEL", "claude-haiku-5-5")
+    s = load_settings(tmp_path / "missing.yaml")
+    assert (s.llm.model, s.llm.fast_model) == ("claude-sonnet-5-5", "claude-haiku-5-5")
+    monkeypatch.delenv("INTERNPILOT_MODEL"); monkeypatch.delenv("INTERNPILOT_FAST_MODEL")
+    s = load_settings(tmp_path / "missing.yaml")
+    assert (s.llm.model, s.llm.fast_model) == ("claude-opus-5-5", "claude-haiku-5-5")
