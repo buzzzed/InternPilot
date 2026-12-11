@@ -160,6 +160,9 @@ def test_graduate_degree_preferred_is_not_rejected(m):
 @pytest.mark.parametrize("loc,ok", [
     ("Edinburgh, UK", False), ("Ghent, Belgium", False), ("London - Remote", False), ("Toronto, ON", False),
     ("Austin, TX", True), ("Dallas, TX, US", True), ("USA - New York NY", True), ("Washington, D.C.", True),
+    # Career sites' standardized "City, Region, country code" (Eightfold): a non-US code is outside the US.
+    ("Tampere, Pirkanmaa, FI", False), ("Cairo, Cairo Governorate, EG", False), ("Redmond, WA, US", True),
+    ("Paris, Ile-de-France, FR; Redmond, WA, US", True),
 ])
 def test_location_state_codes_are_real(m, loc, ok):
     r = m.score(job("Software Engineer Intern (Summer 2027)", GOOD, loc=loc))

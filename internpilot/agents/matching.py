@@ -171,6 +171,17 @@ US_CODES = ("AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|M
 # Only real state codes count: ", UK" or ", ON" must not pass as a US address.
 US_RX = re.compile(rf"\b({US_STATES})\b|,\s*(?-i:{US_CODES})\b|\b(?-i:USA|US)\b", re.I)
 
+# Career sites' standardized locations end in an ISO country code ("Tampere, Pirkanmaa, FI"); state codes are US.
+COUNTRY_CODE_TAIL = re.compile(r",\s*([A-Z]{2})\s*$")
+
+
+def foreign_country_code(loc: str) -> bool:
+    """True when every listed place ends in a two-letter code that is neither US nor a US state."""
+    parts = [p.strip() for p in re.split(r"[;|]", loc) if p.strip()]
+    codes = [COUNTRY_CODE_TAIL.search(p) for p in parts]
+    return bool(parts) and all(m and m.group(1) != "US" and m.group(1) not in US_CODES.split("|") for m in codes)
+
+
 TITLE_PLACE = re.compile(r"(?:\s[-–—|]\s*|\()\s*([^-–—|()]+?)\s*\)?\s*$")  # last " - X" or "(X)" of a title
 
 HUBS = ["atlanta", "san francisco", "san jose", "santa clara", "sunnyvale", "mountain view", "palo alto",
@@ -648,7 +659,8 @@ class MatchingAgent:
         w = WEIGHTS["location"]
         loc = (job.location or "").strip()
         low = loc.lower()
-        if "US" in self.s.targets.countries_allowed and loc and NON_US.search(low) and not US_RX.search(loc):
+        if "US" in self.s.targets.countries_allowed and loc and (
+                (NON_US.search(low) and not US_RX.search(loc)) or foreign_country_code(loc)):
             rejections.append(f"outside the US ({loc})")
             return 0.0
         # Some boards list a US office but put the real country in the title ("Internship - France").
