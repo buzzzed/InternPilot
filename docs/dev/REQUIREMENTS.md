@@ -23,8 +23,8 @@ for the person only when a fact or a human check is genuinely theirs. Invitation
 | Personalized profiles, résumé-based completion, saved answers | done | My Profile (`dashboard/manage.py`, `web/src/pages/MyProfile.tsx`), `resumes.py`, `kb_answers` |
 | Secure Outlook integration; application-specific email verification | read-only; Gmail live; Outlook waits on the school's admin consent; codes shown (never typed), erased after 60 min | `internpilot/mail/` |
 | Accurate recruiter discovery and personalized outreach | done; code verifies every person the model proposes; the user sends | `internpilot/outreach/` |
-| Invitation-only registration, admin controls, strict multi-user security | in progress (uncommitted gateway) | `internpilot/gateway/`, `internpilot/tenant.py` |
-| Cloud-hosted execution | done for one person; multi-user in progress | `deploy/` |
+| Invitation-only registration, admin controls, strict multi-user security | built and deployed 2026-12-11; no invitations sent yet | `internpilot/gateway/`, `internpilot/tenant.py` |
+| Cloud-hosted execution | done; multi-user beta deployed 2026-12-11 | `deploy/` |
 | Warm ambient look: copper, champagne, sage green, warm charcoal | done (dashboard and extension) | `web/src`, `extension/static`, `docs/brand/` |
 
 ## Multi-user (rules every change must keep)
@@ -33,6 +33,6 @@ for the person only when a fact or a human check is genuinely theirs. Invitation
   shared embedding table or shared prompt context; the shared catalog holds public postings only.
 - A person can correct (edit a saved answer or profile field), invalidate (disable) and delete (saved answer,
   résumé version, whole profile export/delete in My Profile) what is remembered about them.
-- Committed: `test_one_users_memory_is_invisible_to_another` (agent level). Uncommitted, landing with the gateway:
+- Committed: `test_one_users_memory_is_invisible_to_another` (agent level). Gateway level:
   per-person environment isolation and public-only catalog copies (`test_cell_environment_is_isolated`,
   `test_agent_copies_public_listings_only`, `test_agent_api_needs_a_session` in the gateway and catalog tests).

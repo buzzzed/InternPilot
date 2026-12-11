@@ -38,7 +38,7 @@ re-fetched (content hash) or re-scored; identical prompts are served from `llm_c
 - **Cloud (one person):** Ubuntu server, Docker Compose, Caddy HTTPS, Chromium on Xvfb, `data/secrets.enc`
   encrypted with `INTERNPILOT_SECRET_KEY`, nightly gpg backups, health-checked release with rollback
   (`deploy/README.md`).
-- **Multi-user beta** (uncommitted until the gateway lands; `docs/BETA.md`): an invitation-only gateway (accounts, sessions, TOTP, admin) forwards a
+- **Multi-user beta** (`docs/BETA.md`, deployed 2026-12-11): an invitation-only gateway (accounts, sessions, TOTP, admin) forwards a
   signed-in person's requests only to their own agent process, which opens only its own folder (database,
   profile, résumé, secrets, browser session). One shared catalog process holds public postings only. Tenant
   policy (`internpilot/tenant.py`) locks and caps settings per person. Isolation is structural: no table has a

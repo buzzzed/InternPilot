@@ -26,8 +26,10 @@ Checkpoint: `0e9a270` (2026-12-11). `scripts/check_records.py` lists every commi
 - Memory and reliability (this checkpoint): `db.py` KB methods, `agents/resolver.py` memory, records in `docs/dev/`.
 
 ## Next step
-1. Main build session: commit the (uncommitted) multi-user gateway with its tests (`tests/test_gateway.py`,
-   `tests/test_tenant_catalog.py`), then add the cross-agent isolation check from REQUIREMENTS ("Multi-user").
+1. Beta: create the admin account and approve launch before any invitation goes out (owner's call).
+   **GitHub Actions is not running:** every CI run since 2026-12-09 fails in seconds with "recent account
+   payments have failed or your spending limit needs to be increased". The owner must fix billing; until then the
+   gate is the full suite on a clean export of `main` (`git archive HEAD | tar -x -C <dir>`).
 2. With API credit restored: measure prompt caching of the stable prefix (system prompt + candidate facts block,
    ~2,700 tokens per call), using the cost and latency columns of `llm_usage` before and after.
 3. Requeue the 4 Ashby jobs failed by the old "no form" misreading; try obstacle handling on a real portal.
@@ -37,6 +39,9 @@ Checkpoint: `0e9a270` (2026-12-11). `scripts/check_records.py` lists every commi
 - 2026-12-10, after (memory checkpoint, local): 458 passed, 2 skipped, excluding `tests/test_logos.py` (fails only
   on the Logos session's uncommitted `logos.py`) and the uncommitted gateway tests; with them included and `-x`,
   300 passed before the logos stop. ruff clean; mypy errors only in the uncommitted `internpilot/gateway/`.
+- 2026-12-11, clean export of `main` at `35145fb` (gateway + memory work, no uncommitted files): 499 passed,
+  4 skipped, 1 deselected (`test_assist_mode_clicks_submit_itself`, display); ruff and mypy clean. CI could not
+  run (GitHub billing).
 - Standing local exception: `test_assist_mode_clicks_submit_itself` needs a display (passes in CI under xvfb).
 
 ## Measurements (2026-12-10, real local database, aggregates only)
@@ -93,4 +98,4 @@ Format: **date, session: objective.** Changes · Files · Tests · Limits · Nex
   per-task context budgets with a once-per-task warning. · Files: `db.py`, `agents/resolver.py`,
   `agents/application.py`, `mail/service.py`, `llm.py`, `profile_changes.py`, `scripts/measure_prompts.py`,
   `tests/test_memory_reliability.py` · Tests: see "Tests". · Limits: the gateway's own isolation is the Main
-  build session's (uncommitted); LLM accuracy unmeasured (no credit). · Next: "Next step" above.
+  build session's; LLM accuracy unmeasured (no credit); CI blocked by GitHub billing. · Next: "Next step" above.
