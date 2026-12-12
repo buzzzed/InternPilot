@@ -70,7 +70,7 @@ function GatewayRoot({ config }: { config: GwConfig }) {
   const u = me.data.user;
   if (PUBLIC_ONLY.includes(loc.pathname)) return <Navigate to="/" replace />;
   let gate: React.ReactNode = null;
-  if (u.role === "admin" && !u.mfa) gate = <AdminMfa />;
+  if (u.role === "admin" && !u.mfa && config.admin_mfa_required !== false) gate = <AdminMfa />;
   else if (u.role !== "admin" && u.status === "pending") gate = <Pending />;
   else if (u.role !== "admin" && !u.email_verified) gate = <ConfirmEmail email={u.email} emailConfigured={config.email_configured} />;
   return (

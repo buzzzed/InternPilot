@@ -602,3 +602,27 @@ def test_agents_never_inherit_forwarding_or_database_settings(gw, monkeypatch):
     env = gw.state.cells.env(owner, 9010, "s")
     assert not {"FORWARDED_ALLOW_IPS", "INTERNPILOT_DATABASE_URL", "INTERNPILOT_DRY_RUN",
                 "INTERNPILOT_MIGRATE_OWNER"} & set(env)
+
+
+def test_admin_authenticator_required_by_default(gw):
+    store = gw.state.store
+    store.set_kv("setup_token_hash", crypto.token_hash("setup-tok"))
+    c = client(gw)
+    assert c.post("/gw/setup", json={"token": "setup-tok", "email": "owner@example.org", "password": PW,
+                                     "name": "Owner"}).status_code == 200
+    assert c.get("/gw/config").json()["admin_mfa_required"] is True
+    assert c.get("/gw/admin/overview").status_code == 403
+
+
+def test_admin_authenticator_can_be_switched_off_by_the_server_owner(tmp_path, monkeypatch):
+    monkeypatch.setenv("INTERNPILOT_ADMIN_MFA", "off")
+    app = create_app(tmp_path, KEY, "https://testserver", start_background=False)
+    app.state.store.set_kv("setup_token_hash", crypto.token_hash("setup-tok"))
+    c = client(app)
+    assert c.post("/gw/setup", json={"token": "setup-tok", "email": "owner@example.org", "password": PW,
+                                     "name": "Owner"}).status_code == 200
+    assert c.get("/gw/config").json()["admin_mfa_required"] is False
+    assert c.get("/gw/admin/overview").status_code == 200
+    # Only the administrator's requirement changes: everyone else still has no admin dashboard.
+    c.post("/gw/logout")
+    assert c.get("/gw/admin/overview").status_code == 401

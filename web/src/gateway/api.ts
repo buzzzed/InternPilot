@@ -12,6 +12,8 @@ export type GwConfig = {
   email_configured: boolean; setup_needed: boolean;
   /** Engineering disciplines the request-access form offers (older servers don't send it). */
   waitlist_fields?: string[];
+  /** False only when the server owner turned off the admin authenticator requirement (INTERNPILOT_ADMIN_MFA=off). */
+  admin_mfa_required?: boolean;
 };
 
 export class GwError extends Error {

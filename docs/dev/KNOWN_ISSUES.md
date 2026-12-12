@@ -66,3 +66,6 @@ month. A "lesson" goes here only once it was verified (a test, a measured run), 
   **opening CORS** were rejected for a native-messaging token (ADR-025).
 - **LinkedIn search or messaging APIs** offer individuals nothing usable; outreach drafts and the user sends (ADR-032).
 - **Treating a source failure as a closed posting** closed live postings; now two clean misses and 6 h (`a6c0795`).
+- **Admin authenticator turned off (owner's request, 2026-12-12).** The server's `.env` has `INTERNPILOT_ADMIN_MFA=off`
+  because setup kept rejecting the re-entered password; the admin signs in with the password alone. Turn it back on
+  by deleting that line and restarting, then set up the app from the gate screen.
