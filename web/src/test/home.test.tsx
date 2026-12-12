@@ -1,0 +1,46 @@
+import { render, screen, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import Home from "../gateway/Home";
+
+beforeAll(() => {
+  // jsdom has no IntersectionObserver: the reveal falls back to showing content at once.
+  vi.stubGlobal("IntersectionObserver", undefined);
+});
+
+const hrefs = (name: RegExp) => screen.getAllByRole("link", { name }).map((a) => a.getAttribute("href"));
+
+describe("public homepage", () => {
+  it("offers the three ways in, all to real pages, and never open sign-up", () => {
+    render(<MemoryRouter><Home /></MemoryRouter>);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/internships that fit/i);
+    expect(hrefs(/request access/i).every((h) => h === "/waitlist")).toBe(true);
+    expect(hrefs(/invitation/i).every((h) => h === "/join")).toBe(true);
+    expect(hrefs(/^sign in$/i).every((h) => h === "/login")).toBe(true);
+    expect(screen.queryByRole("link", { name: /go to app/i })).toBeNull();
+    // Invitation-only: no open sign-up language, no testimonials, no promise of offers.
+    const text = document.body.textContent ?? "";
+    expect(text).not.toMatch(/sign up free|create a free account|get started free/i);
+    expect(text).toMatch(/invitation-only/i);
+    expect(text).toMatch(/can't promise interviews or offers/i);
+    expect(text).toMatch(/fictional/i);
+  });
+
+  it("every link on the page goes to a route the gateway serves or an anchor on it", () => {
+    render(<MemoryRouter><Home /></MemoryRouter>);
+    const known = new Set(["/", "/login", "/join", "/waitlist", "/forgot", "/terms", "/privacy"]);
+    for (const a of screen.getAllByRole("link")) {
+      const h = a.getAttribute("href") ?? "";
+      if (h.startsWith("#")) expect(document.getElementById(h.slice(1))).not.toBeNull();
+      else expect(known.has(h)).toBe(true);
+    }
+  });
+
+  it("signed in: a way back into the app instead of the ways in", () => {
+    render(<MemoryRouter><Home signedIn /></MemoryRouter>);
+    expect(hrefs(/go to (app|your internpilot)/i).every((h) => h === "/")).toBe(true);
+    expect(screen.queryByRole("link", { name: /request access/i })).toBeNull();
+    const footer = screen.getByRole("navigation", { name: /footer/i });
+    expect(within(footer).queryByRole("link", { name: /^sign in$/i })).toBeNull();
+  });
+});

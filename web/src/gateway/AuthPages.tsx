@@ -1,10 +1,10 @@
 // Sign-in, invitation sign-up, password recovery, email confirmation, waitlist and first-time setup.
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { Mark } from "../components/Logo";
 import { SuccessCheck } from "../components/kit";
 import { cx } from "../components/ui";
-import { type GwConfig, GwError, gw, useRefreshMe } from "./api";
+import { type GwConfig, GwError, gw, useMe, useRefreshMe } from "./api";
+import { Backdrop, PublicHeader } from "./PublicChrome";
 
 export function BetaBadge({ className }: { className?: string }) {
   return (
@@ -14,17 +14,35 @@ export function BetaBadge({ className }: { className?: string }) {
   );
 }
 
+/** The frame of every account page: the homepage's header, light and footer around one glass card. On wide
+ *  screens a short reminder of what InternPilot promises sits beside the form. */
 export function AuthShell({ title, sub, children, wide }: { title: string; sub?: ReactNode; children: ReactNode; wide?: boolean }) {
+  const me = useMe();
+  const signedIn = !!me.data;
   return (
-    <>
-      <div aria-hidden className="ambient" />
-      <div aria-hidden className="grain" />
-      <div className="relative z-10 flex min-h-full flex-col items-center justify-center px-4 py-10">
-        <Link to="/login" className="mb-7 flex items-center gap-2.5 rounded-[8px]">
-          <Mark size={26} />
-          <span className="font-display text-[26px] leading-none tracking-[-0.01em] text-ink">InternPilot</span>
-        </Link>
-        <main className={cx("glass-strong relative w-full animate-rise rounded-[26px] px-6 py-7 sm:px-8 sm:py-8", wide ? "max-w-[560px]" : "max-w-[420px]")}>
+    <div className="relative flex min-h-full flex-col overflow-x-clip">
+      <Backdrop />
+      <PublicHeader minimal={signedIn} />
+      <div className={cx("relative z-10 mx-auto grid w-full flex-1 items-center gap-12 px-4 py-10 sm:px-8 md:py-14",
+        wide ? "max-w-[620px]" : "max-w-[1120px] lg:grid-cols-[minmax(0,1fr)_440px] lg:gap-16")}>
+        {!wide && (
+          <aside aria-label="About InternPilot" className="hidden animate-page lg:block">
+            <p className="text-[13px] font-medium text-copper-ink">Invitation-only beta</p>
+            <p className="mt-3 font-display text-[50px] leading-[1] tracking-[-0.02em] text-ink">
+              Find the internships that fit. <span className="text-gradient italic">Apply without the busywork.</span>
+            </p>
+            <ul className="mt-8 space-y-4 text-[14.5px] leading-relaxed text-ink-2">
+              {SHELL_POINTS.map(([t, d]) => (
+                <li key={t} className="relative pl-6">
+                  <span aria-hidden className="absolute left-0 top-[8px] size-2 rounded-full bg-[linear-gradient(135deg,#f4dfbb,#d8915f)] shadow-[0_0_10px_rgb(216_145_95/0.6)]" />
+                  <span className="text-ink">{t}.</span> {d}
+                </li>
+              ))}
+            </ul>
+            <Link to="/" className="mt-8 inline-flex text-[13.5px] text-champagne hover:text-ink">How InternPilot works →</Link>
+          </aside>
+        )}
+        <main className={cx("glass-strong relative w-full animate-rise justify-self-center rounded-[26px] px-6 py-7 sm:px-8 sm:py-8", wide ? "max-w-[560px]" : "max-w-[440px]")}>
           <div aria-hidden className="pointer-events-none absolute -right-20 -top-20 size-60 rounded-full bg-[radial-gradient(circle,rgb(208_133_90/0.18),transparent_70%)] blur-2xl" />
           <div className="relative">
             <BetaBadge />
@@ -33,15 +51,22 @@ export function AuthShell({ title, sub, children, wide }: { title: string; sub?:
             <div className="mt-6">{children}</div>
           </div>
         </main>
-        <footer className="mt-6 flex gap-4 text-[12.5px] text-ink-3">
-          <Link to="/terms" className="hover:text-ink-2">Beta terms</Link>
-          <Link to="/privacy" className="hover:text-ink-2">Privacy</Link>
-          <Link to="/waitlist" className="hover:text-ink-2">Request early access</Link>
-        </footer>
       </div>
-    </>
+      <footer className="relative z-10 flex flex-wrap justify-center gap-x-5 gap-y-2 px-4 pb-8 text-[12.5px] text-ink-3">
+        <Link to="/" className="hover:text-ink-2">Home</Link>
+        <Link to="/terms" className="hover:text-ink-2">Beta terms</Link>
+        <Link to="/privacy" className="hover:text-ink-2">Privacy</Link>
+        {!signedIn && <Link to="/waitlist" className="hover:text-ink-2">Request access</Link>}
+      </footer>
+    </div>
   );
 }
+
+const SHELL_POINTS: Array<[string, string]> = [
+  ["Nothing goes out without you", "Applications and messages leave only with your go-ahead."],
+  ["No invented answers", "Questions your profile doesn't cover come to you."],
+  ["Your workspace is yours alone", "A separate agent and storage for every person."],
+];
 
 export function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
   return (
@@ -177,7 +202,7 @@ export function Join({ config }: { config: GwConfig }) {
   if (!config.registration_enabled) {
     return (
       <AuthShell title="New accounts are paused" sub="The beta isn't taking new accounts right now. Your invitation still works when it reopens.">
-        <Link to="/waitlist" className="text-[13.5px] text-champagne hover:text-ink">Request early access instead</Link>
+        <Link to="/waitlist" className="text-[13.5px] text-champagne hover:text-ink">Request access instead</Link>
       </AuthShell>
     );
   }
@@ -189,7 +214,7 @@ export function Join({ config }: { config: GwConfig }) {
           <Field label="Invitation code"><TextInput value={invite} onChange={(e) => setInvite(e.target.value)} placeholder="XXXX-XXXX-XXXX" autoCapitalize="characters" autoFocus /></Field>
           <Submit busy={checking}>Continue</Submit>
         </form>
-        <p className="mt-5 text-[13px] text-ink-3">No invitation? <Link to="/waitlist" className="text-champagne hover:text-ink">Request early access</Link> · <Link to="/login" className="text-ink-2 hover:text-ink">Sign in</Link></p>
+        <p className="mt-5 text-[13px] text-ink-3">No invitation? <Link to="/waitlist" className="text-champagne hover:text-ink">Request access</Link> · <Link to="/login" className="text-ink-2 hover:text-ink">Sign in</Link></p>
       </AuthShell>
     );
   }
@@ -297,28 +322,55 @@ export function VerifyEmail() {
 }
 
 // ------------------------------------------------------------------ waitlist (grants nothing)
+const FALLBACK_FIELDS = ["Aerospace", "Biomedical", "Chemical", "Civil", "Computer / Software", "Electrical", "Environmental",
+  "Industrial", "Manufacturing", "Materials", "Mechanical", "Nuclear", "Other engineering"];
+
 export function Waitlist({ config }: { config: GwConfig }) {
-  const [form, setForm] = useState({ email: "", name: "", school: "", note: "" });
+  const [form, setForm] = useState({ email: "", name: "", school: "", field: "", note: "", website: "" });
   const [done, setDone] = useState<string | null>(null);
   const s = useSubmit(() => gw<{ message: string }>("/gw/waitlist", form), (r) => setDone(r.message));
-  const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setForm({ ...form, [k]: e.target.value });
+  const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => setForm({ ...form, [k]: e.target.value });
+  const fields = config.waitlist_fields?.length ? config.waitlist_fields : FALLBACK_FIELDS;
   return (
-    <AuthShell title="Request early access" sub="InternPilot's beta is small and invitation-only. Joining the list doesn't create an account; if a place opens, you'll get an invitation by email.">
-      {!config.waitlist_enabled ? <Notice tone="info">The waitlist is closed right now.</Notice>
-        : done ? (
-          <div className="space-y-4"><Notice tone="good">{done}</Notice><Link to="/login" className="text-[13.5px] text-champagne hover:text-ink">Back to sign in</Link></div>
+    <AuthShell title="Request access" sub="The beta is small and invitation-only. This doesn't create an account: when a place opens, you'll get an invitation by email.">
+      {!config.waitlist_enabled ? (
+        <div className="space-y-4">
+          <Notice tone="info">The request list is closed right now. If you already have an invitation, you can still create your account.</Notice>
+          <Link to="/join" className="text-[13.5px] text-champagne hover:text-ink">Accept an invitation</Link>
+        </div>
+      ) : done ? (
+          <div className="space-y-4">
+            <div className="flex items-center gap-3"><SuccessCheck size={32} /><Notice tone="good">{done}</Notice></div>
+            <p className="text-[13px] leading-relaxed text-ink-3">Nothing else to do for now. The invitation comes from this site and includes a link to create your account.</p>
+            <Link to="/" className="text-[13.5px] text-champagne hover:text-ink">Back to the homepage</Link>
+          </div>
         ) : (
           <form onSubmit={s.submit} className="space-y-4">
             {s.error && <Notice>{s.error.message}</Notice>}
-            <Field label="Email"><TextInput type="email" autoComplete="email" value={form.email} onChange={set("email")} autoFocus /></Field>
-            <Field label="Name"><TextInput autoComplete="name" value={form.name} onChange={set("name")} /></Field>
-            <Field label="School (optional)"><TextInput value={form.school} onChange={set("school")} /></Field>
-            <Field label="What are you looking for? (optional)">
-              <textarea value={form.note} onChange={set("note")} rows={3} maxLength={600}
+            <Field label="Email"><TextInput type="email" name="email" autoComplete="email" required value={form.email} onChange={set("email")} autoFocus /></Field>
+            <Field label="Name"><TextInput name="name" autoComplete="name" value={form.name} onChange={set("name")} /></Field>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="School (optional)"><TextInput name="school" autoComplete="organization" value={form.school} onChange={set("school")} /></Field>
+              <Field label="Field (optional)">
+                <select name="field" value={form.field} onChange={set("field")}
+                  className="h-11 w-full rounded-[12px] border border-white/[0.07] bg-white/[0.05] px-3.5 text-[14.5px] text-ink transition-colors hover:bg-white/[0.07] focus:border-champagne/60 focus:outline-none">
+                  <option value="">Choose one</option>
+                  {fields.map((f) => <option key={f} value={f}>{f}</option>)}
+                </select>
+              </Field>
+            </div>
+            <Field label="What are you looking for? (optional)" hint="For example: a summer 2027 internship in test or manufacturing.">
+              <textarea name="note" value={form.note} onChange={set("note")} rows={3} maxLength={600}
                 className="w-full rounded-[12px] border border-white/[0.07] bg-white/[0.05] px-3.5 py-2.5 text-[14px] text-ink placeholder:text-ink-3 focus:border-champagne/60 focus:outline-none" />
             </Field>
-            <Submit busy={s.busy}>Join the waitlist</Submit>
-            <Link to="/login" className="block text-center text-[13px] text-ink-2 hover:text-ink">Already invited? Sign in</Link>
+            {/* Left empty by people (it's hidden from sight and from screen readers); form-filling bots fill it. */}
+            <div aria-hidden className="absolute -left-[9999px] h-px w-px overflow-hidden">
+              <label>Website<input type="text" name="website" tabIndex={-1} autoComplete="off" value={form.website} onChange={set("website")} /></label>
+            </div>
+            <Submit busy={s.busy}>Request access</Submit>
+            <p className="text-center text-[13px] text-ink-3">
+              Invited already? <Link to="/join" className="text-champagne hover:text-ink">Create your account</Link> · <Link to="/login" className="text-ink-2 hover:text-ink">Sign in</Link>
+            </p>
           </form>
         )}
     </AuthShell>

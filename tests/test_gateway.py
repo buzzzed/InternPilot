@@ -321,6 +321,35 @@ def test_waitlist_grants_nothing(gw):
     register(gw, inv["token"], "wait@example.org")
 
 
+def test_waitlist_field_and_bot_trap(gw):
+    admin, _ = make_admin(gw)
+    c = client(gw)
+    fields = c.get("/gw/config").json()["waitlist_fields"]
+    assert "Mechanical" in fields and "Computer / Software" in fields
+    r = c.post("/gw/waitlist", json={"email": "civil@example.org", "field": "Civil", "note": "Summer 2027"})
+    assert r.status_code == 200
+    assert c.post("/gw/waitlist", json={"email": "odd@example.org", "field": "Astrology"}).status_code == 400
+    # a hidden field only bots fill: answered like any other request, never kept
+    bot = c.post("/gw/waitlist", json={"email": "bot@example.org", "website": "http://spam.example"})
+    assert bot.status_code == 200 and bot.json() == r.json()
+    rows = {w["email"]: w for w in admin.get("/gw/admin/waitlist").json()}
+    assert set(rows) == {"civil@example.org"}
+    assert rows["civil@example.org"]["note"] == "Field: Civil\nSummer 2027"
+    kinds = [e["kind"] for e in admin.get("/gw/admin/security").json()["events"]]
+    assert "waitlist_trap" in kinds
+
+
+def test_public_pages_serve_only_the_app_shell(gw):
+    """The homepage and access pages are the same HTML shell for everyone; agent data needs a session."""
+    c = client(gw)
+    for path in ("/", "/login", "/join", "/waitlist", "/request-access", "/forgot", "/welcome"):
+        r = c.get(path)
+        assert r.status_code == 200 and r.headers["content-type"].startswith("text/html"), path
+        assert "frame-ancestors 'none'" in r.headers["content-security-policy"]
+    for path in ("/api/overview", "/api/jobs", "/api/logos", "/api/profile"):
+        assert c.get(path).status_code == 401, path
+
+
 def test_feedback_minimal_context(gw):
     admin, _ = make_admin(gw)
     inv = invite(admin)

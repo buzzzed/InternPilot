@@ -125,6 +125,10 @@
   60% { transform: scale(1.12); }
   100% { transform: scale(1); }
 }
+@keyframes float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
 @keyframes status-in {
   0% { opacity: 0; transform: translateY(3px); filter: blur(2px); }
   100% { opacity: 1; transform: none; filter: none; }

@@ -19,6 +19,9 @@ from . import crypto
 from .store import Store, invitations, new_id, redemptions, sessions, tokens, users, waitlist
 
 SESSION_DAYS, IDLE_DAYS = 30, 14
+# The disciplines the request-access form offers (the homepage lists the same ones).
+WAITLIST_FIELDS = ("Aerospace", "Biomedical", "Chemical", "Civil", "Computer / Software", "Electrical", "Environmental",
+                   "Industrial", "Manufacturing", "Materials", "Mechanical", "Nuclear", "Other engineering")
 VERIFY_HOURS, RESET_MINUTES = 48, 30
 TERMS_VERSION = "beta-2026-12"
 INVALID_LOGIN = "That email and password don't match an account."
@@ -428,16 +431,30 @@ class Accounts:
         self.store.audit(user_id, "mfa.disabled", user_id, {}, ip)
 
     # ------------------------------------------------------------ waitlist
-    def join_waitlist(self, email: str, name: str, school: str, note: str, ip: str) -> None:
+    def join_waitlist(self, email: str, name: str, school: str, note: str, ip: str, field: str = "",
+                      trap: str = "") -> None:
+        """Adds a request for an invitation. It grants nothing: the administrator approves or declines it.
+
+        `field` is the person's engineering discipline (one of WAITLIST_FIELDS, kept at the head of the note so the
+        admin sees it). `trap` is a form field people never see: a request that fills it is answered like any other
+        and not kept."""
         self._limit("waitlist", ip)
         if not self.store.setting("waitlist_enabled"):
             raise AuthError("The waitlist is closed right now.", 403)
         em = _email(email)
+        if field and field not in WAITLIST_FIELDS:
+            raise AuthError("Choose your field from the list.")
+        if trap.strip():
+            self.store.security("waitlist_trap", ip, "", {})
+            return
         exists = self.store.one(select(waitlist.c.id).where(waitlist.c.email == em))
         if exists or self.store.user_by_email(em):
             return  # same answer: no way to learn who has asked or has an account
+        text = note.strip()
+        if field:
+            text = f"Field: {field}" + (f"\n{text}" if text else "")
         self.store.run(insert(waitlist).values(email=em, name=" ".join(name.split())[:80],
-                                               school=" ".join(school.split())[:120], note=note.strip()[:600],
+                                               school=" ".join(school.split())[:120], note=text[:700],
                                                status="pending", created_at=int(time.time())))
 
     def counts(self) -> dict[str, int]:

@@ -31,7 +31,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from ..dashboard.security import GATEWAY_HEADER
 from . import crypto
-from .accounts import TERMS_VERSION, Accounts, AuthError, Session
+from .accounts import TERMS_VERSION, WAITLIST_FIELDS, Accounts, AuthError, Session
 from .cells import CellManager
 from .mailer import Mailer
 from .store import (
@@ -101,6 +101,8 @@ class WaitlistIn(BaseModel):
     name: str = Field("", max_length=80)
     school: str = Field("", max_length=120)
     note: str = Field("", max_length=600)
+    field: str = Field("", max_length=40)
+    website: str = Field("", max_length=200)  # hidden from people; only form-filling bots put something here
 
 
 class PasswordIn(BaseModel):
@@ -288,6 +290,7 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
         st = store.settings()
         return {"beta": True, "registration_enabled": bool(st["registration_enabled"]),
                 "waitlist_enabled": bool(st["waitlist_enabled"]), "terms_version": TERMS_VERSION,
+                "waitlist_fields": list(WAITLIST_FIELDS),
                 "email_configured": mailer.configured, "setup_needed": store.one(
                     select(users.c.id).where(users.c.role == "admin")) is None}
 
@@ -383,7 +386,8 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
     @app.post("/gw/waitlist")
     def join_waitlist(body: WaitlistIn, request: Request):
         try:
-            accounts.join_waitlist(body.email, body.name, body.school, body.note, ip_of(request))
+            accounts.join_waitlist(body.email, body.name, body.school, body.note, ip_of(request),
+                                   field=body.field, trap=body.website)
         except AuthError as e:
             return err(e)
         return {"ok": True, "message": "Thanks. You're on the list; we'll email you if a place opens."}

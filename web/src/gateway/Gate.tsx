@@ -1,15 +1,17 @@
-// Decides what to show: the app on a personal install; on the beta server, the account pages until someone is
-// signed in (and has confirmed their email), then their own InternPilot.
+// Decides what to show: the app on a personal install; on the beta server, the public homepage and account pages
+// until someone is signed in (and has confirmed their email), then their own InternPilot at the same "/".
 import { createContext, lazy, Suspense, useContext, useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
-import { App } from "../App";
 import { Mark } from "../components/Logo";
 import { Button } from "../components/ui";
 import { LiveProvider } from "../lib/LiveProvider";
 import { detectGateway, type GwConfig, type GwMe, gw, signOut, useMe, useRefreshMe } from "./api";
 import { AuthShell, Forgot, Join, Login, Notice, Reset, Setup, VerifyEmail, Waitlist } from "./AuthPages";
+import Home from "./Home";
 import { Privacy, Terms } from "./Legal";
 
+// The app is its own chunk, so a visitor reading the homepage doesn't download the dashboard.
+const App = lazy(() => import("../App").then((m) => ({ default: m.App })));
 const MfaSetup = lazy(() => import("./Account").then((m) => ({ default: m.MfaSetup })));
 
 const GatewayContext = createContext<GwMe | null>(null);
@@ -26,7 +28,7 @@ export function Root() {
   const [config, setConfig] = useState<GwConfig | null | undefined>(undefined);
   useEffect(() => { void detectGateway().then(setConfig); }, []);
   if (config === undefined) return <Splash />;
-  if (config === null) return <LiveProvider><App /></LiveProvider>;
+  if (config === null) return <LiveProvider><Suspense fallback={<Splash />}><App /></Suspense></LiveProvider>;
   window.__ipGateway = true;
   return <GatewayRoot config={config} />;
 }
@@ -47,21 +49,26 @@ function GatewayRoot({ config }: { config: GwConfig }) {
     return <AuthShell title="Can't reach InternPilot" sub="The server didn't answer. Check your connection and reload."><Button onClick={() => window.location.reload()}>Reload</Button></AuthShell>;
   }
   if (!me.data) {
-    const next = loc.pathname === "/" ? "" : `?next=${encodeURIComponent(loc.pathname + loc.search)}`;
+    // Any other address is a page of the app: sign in first, then land where the link pointed.
+    const next = `?next=${encodeURIComponent(loc.pathname + loc.search)}`;
     return (
       <Routes>
         {shared}
+        <Route path="/" element={<Home />} />
+        <Route path="/welcome" element={<Navigate to="/" replace />} />
         <Route path="/login" element={<Login />} />
         <Route path="/join" element={<Join config={config} />} />
+        <Route path="/invite" element={<Navigate to={`/join${loc.search}`} replace />} />
         <Route path="/forgot" element={<Forgot config={config} />} />
         <Route path="/waitlist" element={<Waitlist config={config} />} />
+        <Route path="/request-access" element={<Waitlist config={config} />} />
         {config.setup_needed && <Route path="/setup" element={<Setup />} />}
         <Route path="*" element={<Navigate to={`/login${next}`} replace />} />
       </Routes>
     );
   }
   const u = me.data.user;
-  if (["/login", "/join", "/setup", "/forgot", "/waitlist"].includes(loc.pathname)) return <Navigate to="/" replace />;
+  if (PUBLIC_ONLY.includes(loc.pathname)) return <Navigate to="/" replace />;
   let gate: React.ReactNode = null;
   if (u.role === "admin" && !u.mfa) gate = <AdminMfa />;
   else if (u.role !== "admin" && u.status === "pending") gate = <Pending />;
@@ -69,14 +76,18 @@ function GatewayRoot({ config }: { config: GwConfig }) {
   return (
     <Routes>
       {shared}
+      {/* The homepage stays readable when signed in, with "Go to app" in place of the ways in. */}
+      <Route path="/welcome" element={<Home signedIn />} />
       <Route path="*" element={gate ?? (
         <GatewayContext.Provider value={me.data}>
-          <LiveProvider><App /></LiveProvider>
+          <LiveProvider><Suspense fallback={<Splash />}><App /></Suspense></LiveProvider>
         </GatewayContext.Provider>
       )} />
     </Routes>
   );
 }
+
+const PUBLIC_ONLY = ["/login", "/join", "/invite", "/setup", "/forgot", "/waitlist", "/request-access"];
 
 function SignOutLink() {
   return <button type="button" onClick={() => void signOut()} className="text-[13px] text-ink-2 hover:text-ink">Sign out</button>;

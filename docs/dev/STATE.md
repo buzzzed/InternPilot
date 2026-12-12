@@ -1,6 +1,6 @@
 # State, tasks and handoff
 
-Checkpoint: `a2349b0` (2026-12-11). `scripts/check_records.py` lists every commit after it.
+Checkpoint: `c1d4c21` (2026-12-12). `scripts/check_records.py` lists every commit after it.
 
 ## Where things stand
 | Area | State | Evidence |
@@ -17,6 +17,7 @@ Checkpoint: `a2349b0` (2026-12-11). `scripts/check_records.py` lists every commi
 | Outreach (recruiter research + drafts; user sends) | done; verified on 7 real companies; nothing sent | `950804d`, `8bf69e8` |
 | Cloud (one server, Caddy, backups, sign-in + TOTP) | done for one person | `50275ef`, `deploy/README.md` |
 | Multi-user beta (invitation gateway, process per user, admin, tenant caps) | deployed 2026-12-11 (`0e9a270`); owner data migrated; admin not created yet; no invitations sent | `159a57c`, `0e9a270`, `docs/BETA.md` |
+| Public homepage + access pages | done: `/` homepage for signed-out visitors, `/login`, `/join` (and `/invite`), `/waitlist` (and `/request-access`), `/forgot`; `/welcome` for signed-in readers | `web/src/gateway/Home.tsx`, `web/src/test/home.test.tsx` |
 | Logos (verified official domain; board, employer site, Wikidata/Commons) | done; sample of 60 eligible companies 9 → 39 with a logo; first full pass is slow (Wikimedia rate limits) | `1b2860d`, `a2349b0`, `tests/test_logos.py` |
 | Warm ambient look (dashboard + extension) | done | `15583c2`, `82e81f1` |
 
@@ -36,6 +37,9 @@ Checkpoint: `a2349b0` (2026-12-11). `scripts/check_records.py` lists every commi
 3. Requeue the 4 Ashby jobs failed by the old "no form" misreading; try obstacle handling on a real portal.
 
 ## Tests (measured)
+- 2026-12-12, `c1d4c21` + homepage: backend suite all passing except two local flakes that pass on rerun
+  (`test_cloud.py` assist tab under load; `test_resilience.py` SIGKILL, KNOWN_ISSUES; one run segfaulted in its
+  teardown race and the rest was run separately: 42 passed). ruff, mypy clean; web 42 passed; gateway 37 passed.
 - 2026-12-11, universal engineering upgrade: `scripts/benchmark_matching.py` (15 synthetic profiles in
   `profiles/benchmark/`, 190 postings, labels by a separate reviewer who never saw the scorer; no AI calls),
   old → new means. Held-out 71: NDCG@10 0.30 → 0.76, P@10 0.34 → 0.62, R@20 0.55 → 0.87, core postings shown
@@ -86,6 +90,13 @@ Not measured: LLM answer accuracy, latency and cost of model calls, because the 
 
 ## Handoff log (newest first, keep 5)
 Format: **date, session: objective.** Changes · Files · Tests · Limits · Next.
+
+- **2026-12-12, homepage: public front door for the beta.** `/` for signed-out visitors (hero with a product preview
+  drawn from the app's components and fictional employers, how it works, capabilities, every discipline, what stays
+  in the person's hands, closing CTA); sign-in, invitation, request-access and reset pages share its frame;
+  `/welcome` for signed-in readers; request access gains a field choice and a bot trap. · `web/src/gateway/Home.tsx`,
+  `web/src/gateway/PublicChrome.tsx`. · Checked in a browser at 375, 1024 and 1440 wide. · Limits: no testimonials
+  or customer logos (none exist). · Next: owner creates the admin and approves invitations.
 
 - **2026-12-11, discovery + matching: universal engineering upgrade.** Root causes: SpaceX Summer 2027 postings were marked duplicates of the Spring ones (`norm_title` drops terms) and the Spring ones rejected on term; every account got the owner's computer-engineering interests and a global off-target cap; GPA took the max over all schools; unknown clearance counted as no. · Classifier, term-aware dedupe, official readers, directory, scheduler/ETags, field-neutral matcher, Companies page, admin › Discovery, Workday guard, migration 0012. · Tests and benchmark: see "Tests". · Limits: most large industrial/pharma/energy employers are unsupported (KNOWN_ISSUES); during directory building one page fetch was redirected to a Workday host (429, nothing read), now refused in code. · Next: watch admin › Discovery after deploy.
 

@@ -10,6 +10,8 @@ export type GwMe = { user: GwUser; live_submissions: boolean; agents_enabled: bo
 export type GwConfig = {
   beta: true; registration_enabled: boolean; waitlist_enabled: boolean; terms_version: string;
   email_configured: boolean; setup_needed: boolean;
+  /** Engineering disciplines the request-access form offers (older servers don't send it). */
+  waitlist_fields?: string[];
 };
 
 export class GwError extends Error {
@@ -71,7 +73,7 @@ export function useRefreshMe() {
 
 export async function signOut() {
   await gw("/gw/logout", {});
-  window.location.assign("/login");
+  window.location.assign("/");
 }
 
 export const when = (ts: number | null | undefined) =>

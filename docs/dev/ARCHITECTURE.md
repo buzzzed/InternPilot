@@ -92,3 +92,8 @@ re-fetched (content hash) or re-scored; identical prompts are served from `llm_c
   employer (aliases, domain, industry, fields, tier) and its sources; an employer with no readable source is listed
   as unsupported with the reason, never as zero openings. Every source client refuses Workday hosts on each request,
   redirects included (`internpilot/sources/policy.py`).
+- **044 Public homepage in front of the app, same address.** On the beta server a signed-out visitor at `/` gets
+  the homepage (`web/src/gateway/Home.tsx`); a signed-in one gets their app there, and can still read the homepage at
+  `/welcome`. Its product preview is drawn from the app's own components with fictional employers and calls no API.
+  The app is a lazy chunk, so the homepage doesn't download the dashboard. Request access stays a waitlist (grants
+  nothing); a hidden field drops form-filling bots.
