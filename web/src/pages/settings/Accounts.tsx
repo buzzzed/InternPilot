@@ -10,7 +10,7 @@ import { ago } from "../../lib/format";
 
 interface Accounts {
   sign_in: { cloud: boolean; sessions: number | null; url: string | null };
-  ai: { connected: boolean; source: string; model: string; fast_model: string; daily_budget_usd: number };
+  ai: { connected: boolean; source: string; model: string; fast_model: string; daily_budget_usd: number; problems?: string[] };
   email: { connected: boolean; configured: boolean; provider: string | null; label: string | null; account: string | null;
            last_sync: number | null; last_error: string | null };
   linkedin: { connected: boolean; method: string };
@@ -69,10 +69,12 @@ export default function AccountsPage() {
                 {a.email.last_error ? <span className="block text-warn">{a.email.last_error}</span> : null}</>
             : <>Connect Gmail or Outlook so application updates appear next to each application.</>}
         </Row>
-        <Row name="AI (Anthropic)" tone={a.ai.connected ? "good" : "bad"} status={a.ai.connected ? "Connected" : "No API key"}>
+        <Row name="AI (Anthropic)" tone={!a.ai.connected ? "bad" : a.ai.problems?.length ? "warn" : "good"}
+             status={!a.ai.connected ? "No API key" : a.ai.problems?.length ? "Needs attention" : "Connected"}>
           Writes answers and checks recruiters with <span className="font-mono text-[12px] text-ink">{a.ai.model}</span>,
           classifies with <span className="font-mono text-[12px] text-ink">{a.ai.fast_model}</span>. Key: {sourceLabel}.
           Spending stops for the day at ${a.ai.daily_budget_usd}.
+          {a.ai.problems?.map((p) => <span key={p} className="block text-warn">{p}</span>)}
         </Row>
         <Row name="LinkedIn" tone="muted" status="Your own browser">
           LinkedIn has no API that lets individuals search people or send messages, and automating linkedin.com breaks its

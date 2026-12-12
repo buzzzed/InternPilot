@@ -38,6 +38,15 @@ class LLMUnavailable(RuntimeError):
     pass
 
 
+class LLMConfigError(LLMUnavailable):
+    """The configured model id (or the API key) is not usable: retired, misspelled, or no access. Callers still fall back
+    (they catch LLMUnavailable), but this is an operator problem, logged as ERROR and shown in Settings, never a quiet downgrade."""
+
+
+class LLMBillingError(LLMUnavailable):
+    """The Anthropic account has no usable credit. Distinct from a bad model: adding credit fixes it, changing the model does not."""
+
+
 SESSION_ID = uuid.uuid4().hex[:12]  # one per process: lets usage be grouped by execution session
 CURRENT_JOB: contextvars.ContextVar[str | None] = contextvars.ContextVar("internpilot_job", default=None)
 _NO_SERVER_FALLBACK = ("claude-haiku",)  # models the server-side fallback beta does not cover
@@ -64,6 +73,8 @@ class LLM:
         self.db = db
         self._client = None
         self._over_budget: set[str] = set()
+        self.problems: dict[str, str] = {}     # kind:model -> operator-facing message (see _status_error / check_models)
+        self._checked_at = 0.0
         if cfg.provider == "anthropic":
             try:
                 import anthropic
@@ -83,6 +94,58 @@ class LLM:
         return self._client is not None and self.db.cost_today(exclude=OWN_ALLOWANCE) < self.cfg.daily_budget_usd
 
     # ------------------------------------------------------------ routing and accounting
+    def _problem(self, kind: str, model: str | None, message: str) -> None:
+        key = f"{kind}:{model or ''}"
+        if key not in self.problems:
+            log.error("LLM %s: %s", kind, message)
+        self.problems[key] = message
+
+    def _ok(self, model: str) -> None:
+        """A successful call proves the key, the credit and this model are fine."""
+        for k in [k for k in self.problems if k.startswith(("billing:", "auth:")) or k.endswith(f":{model}")]:
+            self.problems.pop(k, None)
+
+    def _status_error(self, e, model: str) -> LLMUnavailable:
+        """Tell a retired/unknown model from an unusable account from a bad key from a genuine request error."""
+        body = getattr(e, "body", None)
+        err = (body.get("error") if isinstance(body, dict) else None) or {}
+        etype, msg = str(err.get("type") or ""), str(err.get("message") or getattr(e, "message", "") or e)
+        status = getattr(e, "status_code", None)
+        if "credit balance" in msg.lower() or etype == "billing_error":
+            m = "the Anthropic account has no usable credit - add credit in the Anthropic Console (Plans & Billing)"
+            self._problem("billing", None, m)
+            return LLMBillingError(f"LLM billing: {m}")
+        if status in (401, 403) or etype in ("authentication_error", "permission_error"):
+            m = f"Anthropic rejected the API key ({status}) - check ANTHROPIC_API_KEY / `internpilot set-api-key`"
+            self._problem("auth", None, m)
+            return LLMConfigError(f"LLM auth: {m}")
+        if status == 404 or etype == "not_found_error":
+            m = (f"model '{model}' is not available to this API key (retired, misspelled or no access): {msg[:160]}. "
+                 "Set llm.model / llm.fast_model in config.yaml, or INTERNPILOT_MODEL / INTERNPILOT_FAST_MODEL")
+            self._problem("model_not_found", model, m)
+            return LLMConfigError(f"LLM model: {m}")
+        return LLMUnavailable(f"LLM error {status}: {msg}")
+
+    def check_models(self, max_age_s: float = 600.0) -> list[str]:
+        """Ask the free (token-less) models endpoint whether the configured ids exist. Cached for `max_age_s`; a network
+        failure is not a configuration problem and is ignored. Returns the current list of operator-facing problems."""
+        import time
+
+        if self._client is None or time.time() - self._checked_at < max_age_s:
+            return list(self.problems.values())
+        self._checked_at = time.time()
+        a = self._anthropic
+        for m in dict.fromkeys([self.cfg.model, self.cfg.fast_model]):
+            try:
+                self._client.models.retrieve(m)
+                self._ok(m)
+            except a.APIStatusError as e:
+                if getattr(e, "status_code", None) in (401, 403, 404):
+                    self._status_error(e, m)
+            except Exception as e:  # noqa: BLE001 - offline etc.
+                log.warning("could not check model %s (%s); will find out on first use", m, type(e).__name__)
+        return list(self.problems.values())
+
     def model_for(self, purpose: str) -> str:
         route = self.cfg.routes.get(purpose, "capable")
         return {"fast": self.cfg.fast_model, "capable": self.cfg.model}.get(route, route)
@@ -99,6 +162,7 @@ class LLM:
         return i, o, i / 1e6 * pin + o / 1e6 * pout
 
     def _record(self, purpose: str, resp, model: str) -> None:
+        self._ok(model)
         i, o, c = self._cost(resp.usage, model)
         self.db.record_usage(purpose, getattr(resp, "model", None) or model, i, o, c,
                              job_id=CURRENT_JOB.get(), session_id=SESSION_ID)
@@ -163,7 +227,7 @@ class LLM:
         except (a.APIConnectionError, a.RateLimitError, a.InternalServerError) as e:
             raise LLMUnavailable(f"transient LLM error: {e}") from e
         except a.APIStatusError as e:
-            raise LLMUnavailable(f"LLM error {e.status_code}: {e.message}") from e
+            raise self._status_error(e, model) from e
         self._record(purpose, resp, model)
         if resp.stop_reason == "refusal" or resp.parsed_output is None:
             raise LLMUnavailable(f"no structured output (stop_reason={resp.stop_reason})")
@@ -194,7 +258,7 @@ class LLM:
         except (a.APIConnectionError, a.RateLimitError, a.InternalServerError) as e:
             raise LLMUnavailable(f"transient LLM error: {e}") from e
         except a.APIStatusError as e:
-            raise LLMUnavailable(f"LLM error {e.status_code}: {e.message}") from e
+            raise self._status_error(e, model) from e
         self._record(purpose, resp, model)
         if resp.stop_reason == "refusal":
             raise LLMUnavailable("refused")
@@ -226,7 +290,8 @@ class LLM:
         except (a.APIConnectionError, a.RateLimitError, a.InternalServerError) as e:
             raise LLMUnavailable(f"transient LLM error: {e}") from e
         except a.APIStatusError as e:
-            raise LLMUnavailable(f"LLM error {e.status_code}: {e.message}") from e
+            raise self._status_error(e, model) from e
+        self._ok(model)
         i, o, c = self._cost(resp.usage, model)
         searches = self.searches(resp.usage)
         c += searches * self.cfg.web_search_per_k / 1000
