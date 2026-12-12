@@ -19,7 +19,7 @@ for the person only when a fact or a human check is genuinely theirs. Invitation
 | Independent discovery without Runway | done | `agents/discovery.py`, `sources/ats_api.py`, `sources/community.py` |
 | Automatic updates (discovery keeps running while applying is paused; boards on their own schedule) | done | `agents/supervisor.py`, `tests/test_discovery_engine.py` |
 | Broad employer coverage incl. Microsoft | directory grows from config, community list and user adds; Microsoft and Workday-hosted employers arrive via the community list with direct links (their own sites are not queried) | `sources/employer_lookup.py` |
-| Authentic logos incl. NVIDIA | employer-sourced logos; in progress in the Logos session | `internpilot/logos.py`, `tests/test_logos.py` |
+| Authentic logos incl. NVIDIA | verified sources implemented, coverage partial | `internpilot/logos.py`, `tests/test_logos.py` |
 | Personalized profiles, résumé-based completion, saved answers | done | My Profile (`dashboard/manage.py`, `web/src/pages/MyProfile.tsx`), `resumes.py`, `kb_answers` |
 | Secure Outlook integration; application-specific email verification | read-only; Gmail live; Outlook waits on the school's admin consent; codes shown (never typed), erased after 60 min | `internpilot/mail/` |
 | Accurate recruiter discovery and personalized outreach | done; code verifies every person the model proposes; the user sends | `internpilot/outreach/` |
@@ -29,7 +29,7 @@ for the person only when a fact or a human check is genuinely theirs. Invitation
 
 ## Multi-user (rules every change must keep)
 - Every memory read and write, cache, embedding search, worker and prompt belongs to exactly one person: in the
-  beta that is guaranteed by one agent process and one data folder per person. Never add a cross-person cache,
+  beta that relies on one agent process and one data folder per person. Never add a cross-person cache,
   shared embedding table or shared prompt context; the shared catalog holds public postings only.
 - A person can correct (edit a saved answer or profile field), invalidate (disable) and delete (saved answer,
   résumé version, whole profile export/delete in My Profile) what is remembered about them.

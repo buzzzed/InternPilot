@@ -14,13 +14,14 @@ from __future__ import annotations
 import re
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 # record -> line cap (short on purpose: these are read at the start of every session)
-RECORDS = {"CLAUDE.md": 120, "docs/dev/STATE.md": 160, "docs/dev/ARCHITECTURE.md": 200,
+RECORDS = {"AGENTS.md": 120, "docs/dev/STATE.md": 160, "docs/dev/ARCHITECTURE.md": 200,
            "docs/dev/REQUIREMENTS.md": 90, "docs/dev/KNOWN_ISSUES.md": 110}
-AGENTS = ROOT / ".claude" / "agents"
+AGENTS = ROOT / ".codex" / "agents"
 # Paths records may name that are never in git (local, personal or generated).
 LOCAL_ONLY = ("data/", "config.yaml", ".env", "web/node_modules", "extension/dist", "users/", "catalog/")
 PATH_RX = re.compile(r"`([A-Za-z0-9_.\-/]+/[A-Za-z0-9_.\-/]*|[A-Za-z0-9_\-]+\.(?:py|md|ts|tsx|yml|yaml|sh|json|toml))"
@@ -92,22 +93,34 @@ def check() -> tuple[list[str], list[str]]:
     arch = (ROOT / "docs/dev/ARCHITECTURE.md")
     if head and arch.exists() and head not in arch.read_text():
         problems.append(f"docs/dev/ARCHITECTURE.md: does not name the Alembic head {head} (new migration?)")
-    for f in sorted(AGENTS.glob("*.md")) if AGENTS.exists() else []:
-        t = f.read_text()
-        if not re.match(r"---\nname: [a-z0-9-]+\ndescription: .+\n(.*\n)*?---\n", t):
-            problems.append(f".claude/agents/{f.name}: needs front matter with name and description")
+    for name, mode in (("qa-runner", "workspace-write"), ("security-reviewer", "read-only")):
+        f = AGENTS / f"{name}.toml"
+        try:
+            raw = f.read_text()
+            agent = tomllib.loads(raw)
+        except (OSError, ValueError) as exc:
+            problems.append(f"{f.name}: {exc}")
+            continue
+        if agent.get("name") != name or agent.get("sandbox_mode") != mode:
+            problems.append(f"{f.name}: expected {name} with {mode} sandbox")
+        for key in ("description", "developer_instructions"):
+            value = agent.get(key)
+            if not isinstance(value, str) or not value.strip():
+                problems.append(f"{f.name}: missing or empty {key}")
+        if SECRET_RX.search(raw):
+            problems.append(f"{f.name}: possible secret or personal contact detail")
     state = ROOT / "docs/dev/STATE.md"
     if state.exists():
-        m = re.search(r"Checkpoint:\s*`?([0-9a-f]{7,40})`?", state.read_text())
-        if not m:
+        checkpoint = re.search(r"Checkpoint:\s*`?([0-9a-f]{7,40})`?", state.read_text())
+        if not checkpoint:
             problems.append("docs/dev/STATE.md: no 'Checkpoint: <commit>' line")
         else:
-            count = git("rev-list", "--count", f"{m[1]}..HEAD")
+            count = git("rev-list", "--count", f"{checkpoint[1]}..HEAD")
             if count is None:
-                notes.append(f"checkpoint {m[1]} is not in this clone's history (shallow clone?): not compared")
+                notes.append(f"checkpoint {checkpoint[1]} is not in this clone's history (shallow clone?): not compared")
             elif count != "0":
-                log = git("log", "--format=%h %s", f"{m[1]}..HEAD") or ""
-                notes.append(f"{count} commit(s) since the checkpoint {m[1]}: read them before trusting STATE.md\n  "
+                log = git("log", "--format=%h %s", f"{checkpoint[1]}..HEAD") or ""
+                notes.append(f"{count} commit(s) since the checkpoint {checkpoint[1]}: read them before trusting STATE.md\n  "
                              + "\n  ".join(log.splitlines()[:15]))
     dirty = git("status", "--porcelain")
     if dirty:

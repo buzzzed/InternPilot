@@ -1,6 +1,6 @@
 # State, tasks and handoff
 
-Checkpoint: `c1d4c21` (2026-12-12). `scripts/check_records.py` lists every commit after it.
+Checkpoint: `8e2ac06` (2026-12-12). `scripts/check_records.py` lists every commit after it.
 
 ## Where things stand
 | Area | State | Evidence |
@@ -28,6 +28,9 @@ Checkpoint: `c1d4c21` (2026-12-12). `scripts/check_records.py` lists every commi
 - Memory and reliability (this checkpoint): `db.py` KB methods, `agents/resolver.py` memory, records in `docs/dev/`.
 
 ## Next step
+- Before widening access, test atomic waitlist decisions and managed policy failures. Then address mixed-degree
+  exclusions and prioritize approved sources for civil, environmental, petroleum and mining roles. Measure
+  fresh unique listings per discipline. Track verified logo coverage separately. See KNOWN_ISSUES.
 1. Beta: create the admin account and approve launch before any invitation goes out (owner's call).
    **GitHub Actions is not running:** every CI run since 2026-12-09 fails in seconds with "recent account
    payments have failed or your spending limit needs to be increased". The owner must fix billing; until then the
@@ -37,6 +40,9 @@ Checkpoint: `c1d4c21` (2026-12-12). `scripts/check_records.py` lists every commi
 3. Requeue the 4 Ashby jobs failed by the old "no form" misreading; try obstacle handling on a real portal.
 
 ## Tests (measured)
+- 2026-12-12, Codex migration. Gateway, tenant catalog, discovery engine, matching, logos and memory reliability
+  had 160 passes plus five blocked loopback binds. All five passed on rerun with network access.
+  Record check, Ruff and mypy on the checker passed. Full suite not repeated.
 - 2026-12-12, `c1d4c21` + homepage: backend suite all passing except two local flakes that pass on rerun
   (`test_cloud.py` assist tab under load; `test_resilience.py` SIGKILL, KNOWN_ISSUES; one run segfaulted in its
   teardown race and the rest was run separately: 42 passed). ruff, mypy clean; web 42 passed; gateway 37 passed.
@@ -91,6 +97,10 @@ Not measured: LLM answer accuracy, latency and cost of model calls, because the 
 ## Handoff log (newest first, keep 5)
 Format: **date, session: objective.** Changes · Files · Tests · Limits · Next.
 
+- **2026-12-12, Codex migration.** Shared instructions in `AGENTS.md`, two project roles under
+  .codex/agents, validated by `scripts/check_records.py`. Parallel edits use separate worktrees.
+  No runtime or deployment changes. See Tests and Next step above.
+
 - **2026-12-12, homepage: public front door for the beta.** `/` for signed-out visitors (hero with a product preview
   drawn from the app's components and fictional employers, how it works, capabilities, every discipline, what stays
   in the person's hands, closing CTA); sign-in, invitation, request-access and reset pages share its frame;
@@ -122,12 +132,3 @@ Format: **date, session: objective.** Changes · Files · Tests · Limits · Nex
   (`test_legacy_demo_runs`, passes alone). CI not run (Actions billing). · Limits: agents share one OS user and
   Chromium is unsandboxed (docs/BETA.md); the extension talks to the local agent, not the beta server; no SMTP.
   · Next: "Next step" 1.
-
-- **2026-12-10, memory and reliability: records + runtime memory gaps.** Records: `CLAUDE.md`, `docs/dev/*`,
-  `scripts/check_records.py`, two subagents. Memory: confirmed answers beat inferences; correcting, disabling or
-  deleting a saved answer clears generated answers; form text that reads like instructions never becomes verified
-  memory; a stale "Date"/start date blocks Submit and is never reused; verification codes are erased after 60 min;
-  per-task context budgets with a once-per-task warning. · Files: `db.py`, `agents/resolver.py`,
-  `agents/application.py`, `mail/service.py`, `llm.py`, `profile_changes.py`, `scripts/measure_prompts.py`,
-  `tests/test_memory_reliability.py` · Tests: see "Tests". · Limits: the gateway's own isolation is the Main
-  build session's; LLM accuracy unmeasured (no credit); CI blocked by GitHub billing. · Next: "Next step" above.

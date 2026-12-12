@@ -1812,3 +1812,12 @@ Old Phase 2 plan:
   personalized writing)
 - per-operation, per-application, per-session token accounting
 - the new spec thresholds: 85+ priority, 75–84 auto, 60–74 review, <60 skip
+
+- **2026-12-10, memory and reliability: records + runtime memory gaps.** Records: `CLAUDE.md`, `docs/dev/*`,
+  `scripts/check_records.py`, two subagents. Memory: confirmed answers beat inferences; correcting, disabling or
+  deleting a saved answer clears generated answers; form text that reads like instructions never becomes verified
+  memory; a stale "Date"/start date blocks Submit and is never reused; verification codes are erased after 60 min;
+  per-task context budgets with a once-per-task warning. · Files: `db.py`, `agents/resolver.py`,
+  `agents/application.py`, `mail/service.py`, `llm.py`, `profile_changes.py`, `scripts/measure_prompts.py`,
+  `tests/test_memory_reliability.py` · Tests: see "Tests". · Limits: the gateway's own isolation is the Main
+  build session's; LLM accuracy unmeasured (no credit); CI blocked by GitHub billing. · Next: "Next step" above.

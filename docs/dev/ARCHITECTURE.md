@@ -41,8 +41,9 @@ re-fetched (content hash) or re-scored; identical prompts are served from `llm_c
 - **Multi-user beta** (`docs/BETA.md`, deployed 2026-12-11): an invitation-only gateway (accounts, sessions, TOTP, admin) forwards a
   signed-in person's requests only to their own agent process, which opens only its own folder (database,
   profile, résumé, secrets, browser session). One shared catalog process holds public postings only. Tenant
-  policy (`internpilot/tenant.py`) locks and caps settings per person. Isolation is structural: no table has a
-  user column, because no agent can open another person's database.
+  policy (`internpilot/tenant.py`) locks and caps settings per person. Isolation relies on routing,
+  folders and per-account keys. Agents share an OS user and Chromium runs unsandboxed (see docs/BETA.md).
+  Separate folders alone cannot contain a compromised process.
 
 ## Security rules (enforced in code; keep them)
 - Third-party text (postings, form questions, pages, emails) is sanitized (`security.sanitize_untrusted`) and

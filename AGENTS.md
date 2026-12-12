@@ -1,0 +1,69 @@
+# InternPilot: Codex development
+
+InternPilot finds internships, scores them against the candidate's verified profile, and fills and (only when
+authorized) submits applications on employers' own portals. Python 3.12+/FastAPI, SQLAlchemy Core + Alembic,
+async Playwright, React dashboard (`web/`), MV3 Chrome extension (`extension/`). Invitation-only beta.
+
+## Start of every session (and after a context reset or compaction)
+1. `.venv/bin/python scripts/check_records.py`: verifies these records against the repo and lists commits and uncommitted
+   paths since the last checkpoint. Read any commits it lists before trusting `docs/dev/STATE.md`.
+2. Read `docs/dev/STATE.md` (where things stand, next step, handoffs), then whichever of
+   `docs/dev/ARCHITECTURE.md`, `docs/dev/REQUIREMENTS.md` and `docs/dev/KNOWN_ISSUES.md` your task touches.
+3. `git status`: inspect staged, unstaged and untracked work plus git worktree list.
+
+The code, tests and git history are the source of truth. If a record disagrees with them, fix the record.
+`DEVELOPMENT_PROGRESS.md` is the append-only history of measurements; don't read it whole. Search it.
+
+## Never
+- Commit `data/`, `config.yaml`, `.env`, résumés, credentials, cookies, receipts or application records.
+- Turn off `dry_run`, turn on Auto Submit, submit a real application or send a recruiter message without the user's
+  explicit go-ahead in chat. Tests keep real submissions and messages off.
+- Invent candidate facts or answers. A missing fact goes to the person, never to a guess.
+- Bypass a CAPTCHA or bot check, or type an emailed or one-time code. Park the application for the person.
+- Enable Runway (its terms forbid automated access), automate LinkedIn, or query Workday career sites.
+- Put secrets, tokens or personal details (names, emails, phone numbers, company-specific applications) in
+  records, commits, logs or tests. Use synthetic data (`profiles/example_profile.yaml`, `sim_portal/`).
+- Stash, reset, switch branches or rewrite history: other sessions' uncommitted work lives in this checkout.
+
+## Parallel work
+- Start independent edits in separate Codex Worktree chats from the same reviewed commit. Give each a
+  distinct branch, scope and tests. Keep private config, live databases and launchd out of worktrees.
+  Use isolated dependencies, synthetic fixtures and separate ports. Serialize schema changes and handoffs.
+- Check staged and unstaged diffs before editing. Preserve other work and stage only your hunks.
+  Commit as buzzzed <72813409+buzzzed@users.noreply.github.com>. Validate before pushing or deploying.
+  Own routine engineering decisions. Ask before destructive or irreversible actions, new financial commitments,
+  risks to production data, real applications or recruiter messages. A main push can trigger deployment.
+- One integrator reviews diffs, merges one branch at a time and reruns combined checks. Coordinate any
+  restart of com.internpilot.agent first and run only committed backend code.
+- Preserve deterministic rules, SQLAlchemy Core, DB-backed lifecycle/SSE, runtime provider and mail integration.
+  New Alembic revisions must extend the current head. Update ARCHITECTURE.md and coordinate with other sessions.
+- Keep each person's memory, cache, browser, keys and prompts separate. Share only public listings.
+  Follow ARCHITECTURE.md for untrusted input, confirmed facts, sensitive fields and all Submit gates.
+  Never automatically retry an uncertain submission.
+
+## Checkpoint and handoff (when you finish a task or a context is getting long)
+1. Update `docs/dev/STATE.md`: the status rows you changed, "Next step", test results (measured, with date), and
+   a handoff entry at the top of the log (format in that file). Keep the 5 newest entries; move older ones into
+   `DEVELOPMENT_PROGRESS.md`.
+2. New bug or failed approach: `docs/dev/KNOWN_ISSUES.md`. New decision: one line in `docs/dev/ARCHITECTURE.md`.
+3. Set `Checkpoint:` in STATE.md to the commit your records describe (the commit before the records commit is
+   fine), run `.venv/bin/python scripts/check_records.py`, then commit the records with your change.
+Records have line caps (see `scripts/check_records.py`). Summarize instead of appending.
+
+## Commands
+```bash
+.venv/bin/python -m pytest -q -p no:cacheprovider       # full backend suite (~20 min; run in the background)
+.venv/bin/python -m pytest -q tests/test_memory_reliability.py   # memory and reliability acceptance tests
+.venv/bin/ruff check . && .venv/bin/mypy                                     # lint and types (CI runs both)
+(cd web && npm run typecheck && npm test)                # dashboard
+(cd extension && npm test)                               # extension
+.venv/bin/python scripts/measure_prompts.py --n 40 --budgets       # tokens per task vs budget (free counting endpoint)
+.venv/bin/python scripts/eval_matching.py                          # matching accuracy on local labels (no LLM)
+gh run list --limit 3                                    # CI: green on SQLite and PostgreSQL = done
+```
+`test_assist_mode_clicks_submit_itself` needs a display: it fails in the agent's shell and passes in CI under xvfb.
+
+## Subagents
+Delegate independent checks when useful. Use qa-runner for scoped verification and security-reviewer
+for submission, email, outreach, memory, prompt, API, deployment and tenant changes. Pass the base
+commit and touched paths. Keep implementation ownership with the parent and request concise evidence.

@@ -4,6 +4,13 @@ Keep entries short: symptom, cause, status. Mark fixed ones ~~struck~~ with the 
 month. A "lesson" goes here only once it was verified (a test, a measured run), not on suspicion.
 
 ## Open
+- Code review 2026-12-12, pending regression tests. In `internpilot/gateway/server.py` approval can issue
+  another invitation on retry. Denial does not revoke an existing invite. Make pending decisions atomic.
+- `internpilot/tenant.py` interprets malformed policy as personal mode. Require valid policy for managed users.
+  In `internpilot/gateway/cells.py` failed usage reads can report zero. Research has a separate allowance
+  up to another daily AI budget. Surface unknown spend and test combined limits.
+- `agents/matching.py` treats mixed titles like BS/MS/PhD as PhD-only and a missing degree as undergraduate.
+  Test mixed and unknown credentials alongside explicit graduate-only requirements.
 - **No Anthropic credit** (first seen 2026-12-06, resolved, then reported again by another session). The API returns "credit balance is too low"; every
   model call falls back (templates, or questions to the person). Token counting still works. Tell the user.
 - **Workday** forms untested past the Cloudflare check: they need account creation, which is never automated.
@@ -21,17 +28,6 @@ month. A "lesson" goes here only once it was verified (a test, a measured run), 
 - **Docker** is not installed on the development Mac; the image is only built and smoke-tested in CI.
 - The local launchd service may run code older than `main` until someone restarts it (coordinate first).
 
-## Fixed (keep about a month)
-- ~~A saved "Date" answer that was not today's date passed the pre-submit check~~: now blocked, and a today's-date
-  field is never answered from memory (2026-12-10, memory and reliability checkpoint).
-- ~~Correcting a saved answer left generated answers written from the old one reusable~~: any change, disable or
-  delete now clears them (same checkpoint).
-- ~~Form question text that reads like instructions could be shown to the model as a verified answer~~ (same).
-- ~~Verification codes stayed in the `emails` table indefinitely~~: erased after 60 min (same).
-- ~~Ashby "submission unavailable" read as "no form"~~ (`6010d16`). ~~Greenhouse emailed code below a long page
-  recorded as uncertain~~ (`171e892`). ~~Single "Physical Address" box got only the street~~ (`788c2f2`).
-- ~~"Authorized to work without sponsorship" answered as the sponsorship question~~ (`366fe1f`).
-
 - **Wikimedia rate limits anonymous clients** (429, Retry-After 15–1000 s; the SPARQL service banned the client for
   ~17 min after a burst). Logo lookups pace Wikimedia at one request per 2 s, wait out short limits and pause on long
   ones; the first full pass over ~1,000 companies takes hours. Companies hit by a limit are retried after 6 h.
@@ -46,6 +42,17 @@ month. A "lesson" goes here only once it was verified (a test, a measured run), 
   (`page=` is disallowed by robots.txt), so a few Google internships can be missed.
 - **Discovery delay is measurable only for sources that give a time of day**; date-only postings are left out of the
   median (admin › Discovery says so).
+
+## Fixed (keep about a month)
+- ~~A saved "Date" answer that was not today's date passed the pre-submit check~~: now blocked, and a today's-date
+  field is never answered from memory (2026-12-10, memory and reliability checkpoint).
+- ~~Correcting a saved answer left generated answers written from the old one reusable~~: any change, disable or
+  delete now clears them (same checkpoint).
+- ~~Form question text that reads like instructions could be shown to the model as a verified answer~~ (same).
+- ~~Verification codes stayed in the `emails` table indefinitely~~: erased after 60 min (same).
+- ~~Ashby "submission unavailable" read as "no form"~~ (`6010d16`). ~~Greenhouse emailed code below a long page
+  recorded as uncertain~~ (`171e892`). ~~Single "Physical Address" box got only the street~~ (`788c2f2`).
+- ~~"Authorized to work without sponsorship" answered as the sponsorship question~~ (`366fe1f`).
 
 ## Approaches that failed (don't retry without new evidence)
 - **Retrying a CAPTCHA'd Submit** only provoked more challenges (Ashby 3/3). Now: park, and stop unattended
