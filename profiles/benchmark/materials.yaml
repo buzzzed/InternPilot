@@ -1,0 +1,55 @@
+# SYNTHETIC benchmark candidate (scripts/benchmark_matching.py). Not a real person.
+personal:
+  first_name: Synthetic
+  last_name: Candidate
+  email: candidate@example.edu
+  current_location: Columbus, OH
+work_authorization:
+  authorized_us: true
+  us_citizen: null
+  needs_sponsorship: false
+  has_clearance: null
+education:
+- school: Example State University
+  degree: Bachelor of Science
+  major: Materials Science and Engineering
+  start: Aug 2024
+  end: May 2028
+  grad_month: May
+  grad_year: 2028
+  current: true
+  gpa: '3.5'
+  coursework:
+  - Thermodynamics of Materials
+  - Phase Transformations
+  - Mechanical Behavior of Materials
+  - Ceramics
+experience:
+- title: Materials Research Intern
+  company: Example Alloys
+  start: May 2026
+  end: Aug 2026
+  bullets:
+  - Characterized aluminum alloy microstructure with SEM and XRD after heat treatment
+    trials.
+projects:
+- name: Additive Manufacturing Porosity Study
+  tech:
+  - SEM
+  - Python
+  bullets:
+  - Measured porosity in 3D-printed titanium parts and correlated it with print parameters.
+skills:
+  lab:
+  - SEM
+  - XRD
+  - metallography
+  - tensile testing
+  - heat treatment
+  software:
+  - MATLAB
+  - Python
+  - Thermo-Calc
+summary: Materials Science and Engineering student.
+preferences:
+  start_date: May 2027

@@ -385,13 +385,84 @@ function OutboxTab() {
   );
 }
 
-type Tab = "overview" | "invitations" | "users" | "waitlist" | "feedback" | "security" | "controls" | "email";
+type DiscoveryHealth = {
+  catalog: { available: boolean; reason?: string; minutes_since_last_pass?: number | null;
+    employers?: { monitored: number; with_internships: number; never_read: number; failing: number; disabled: number;
+      flagged: Array<{ name: string; flag: string }>; by_tier: Record<string, { employers: number; with_internships: number; failing: number }>;
+      by_platform: Record<string, number> };
+    syncs_24h?: { total: number; ok: number; success_rate: number | null; not_modified: number; median_ms: number | null; worst_ms: number | null };
+    internships?: { open: number; uncertain_kind: number; new_24h: number; published_24h: number; duplicate_rate: number | null;
+      expired_rate: number | null; by_season: Record<string, number> };
+    discovery_delay_minutes?: { n: number; median: number | null; p90: number | null; worst: number | null; note: string };
+    source_errors?: Array<{ error: string; employers: number }>; regressions?: string[]; ai_cost_usd?: number };
+  directory: { employers: number; supported: number; unsupported: number; priority: number;
+    by_industry: Record<string, { employers: number; supported: number }> };
+};
+
+const mins = (m: number | null | undefined) => m == null ? "—" : m < 90 ? `${Math.round(m)} min` : `${(m / 60).toFixed(1)} h`;
+const pct = (x: number | null | undefined) => x == null ? "—" : `${(100 * x).toFixed(1)}%`;
+
+function DStat({ label, value, sub }: { label: string; value: ReactNode; sub?: ReactNode }) {
+  return (
+    <div className="rounded-[14px] bg-white/[0.04] p-3">
+      <div className="text-[11.5px] text-ink-3">{label}</div>
+      <div className="num mt-1 text-[20px] text-ink">{value}</div>
+      {sub && <div className="mt-0.5 text-[11.5px] text-ink-3">{sub}</div>}
+    </div>
+  );
+}
+
+function DiscoveryTab() {
+  const q = useAdmin<DiscoveryHealth>("discovery");
+  const d = q.data;
+  if (!d) return <Panel><div className="text-[13px] text-ink-3">{q.error ? String(q.error) : "Loading…"}</div></Panel>;
+  const c = d.catalog;
+  return (
+    <div className="space-y-4">
+      {!c.available && <Notice tone="info">{c.reason}</Notice>}
+      {c.regressions && c.regressions.length > 0 && <Notice tone="bad">{c.regressions.join(" · ")}</Notice>}
+      {c.available && (
+        <Panel title="Shared catalog">
+          <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+            <DStat label="Last full pass" value={mins(c.minutes_since_last_pass)} sub="ago" />
+            <DStat label="Open internships" value={c.internships?.open ?? "—"} sub={`${c.internships?.uncertain_kind ?? 0} labelled "may not be an internship"`} />
+            <DStat label="New in 24 h" value={c.internships?.new_24h ?? "—"} sub={`${c.internships?.published_24h ?? 0} published by employers in 24 h`} />
+            <DStat label="Employers read" value={c.employers?.monitored ?? "—"} sub={`${c.employers?.with_internships ?? 0} with internships · ${c.employers?.never_read ?? 0} not read yet`} />
+            <DStat label="Sync success (24 h)" value={pct(c.syncs_24h?.success_rate)} sub={`${c.syncs_24h?.total ?? 0} reads · ${c.syncs_24h?.not_modified ?? 0} unchanged (304)`} />
+            <DStat label="Read time" value={c.syncs_24h?.median_ms != null ? `${Math.round(c.syncs_24h.median_ms)} ms` : "—"} sub={`worst ${c.syncs_24h?.worst_ms ?? "—"} ms`} />
+            <DStat label="Discovery delay" value={mins(c.discovery_delay_minutes?.median)} sub={`p90 ${mins(c.discovery_delay_minutes?.p90)} · worst ${mins(c.discovery_delay_minutes?.worst)} · n=${c.discovery_delay_minutes?.n ?? 0}`} />
+            <DStat label="Duplicates / expired" value={`${pct(c.internships?.duplicate_rate)} / ${pct(c.internships?.expired_rate)}`} sub={`AI cost $${(c.ai_cost_usd ?? 0).toFixed(2)}`} />
+          </div>
+          <p className="mt-2 text-[11.5px] text-ink-3">{c.discovery_delay_minutes?.note}</p>
+        </Panel>
+      )}
+      <Panel title="Employer directory">
+        <div className="mb-3 text-[13px] text-ink-2">{d.directory.employers} employers · {d.directory.supported} readable automatically · {d.directory.unsupported} link only (for example Workday) · {d.directory.priority} priority</div>
+        <Table head={["Industry", "Employers", "Readable"]} empty={!Object.keys(d.directory.by_industry).length}>
+          {Object.entries(d.directory.by_industry).map(([k, v]) => <tr key={k}><td className="text-ink">{k.replace(/_/g, " ")}</td><td className="num text-ink-2">{v.employers}</td><td className="num text-ink-2">{v.supported}</td></tr>)}
+        </Table>
+      </Panel>
+      {c.available && (
+        <Panel title="Problems">
+          <Table head={["Source error", "Employers"]} empty={!c.source_errors?.length}>
+            {(c.source_errors ?? []).map((e) => <tr key={e.error}><td className="text-ink-2">{e.error}</td><td className="num text-ink-2">{e.employers}</td></tr>)}
+          </Table>
+          {!!c.employers?.flagged.length && (
+            <div className="mt-3 space-y-1 text-[12.5px]">{c.employers.flagged.map((f) => <div key={f.name}><Pill tone="warn">{f.name}</Pill> <span className="text-ink-3">{f.flag}</span></div>)}</div>
+          )}
+        </Panel>
+      )}
+    </div>
+  );
+}
+
+type Tab = "overview" | "discovery" | "invitations" | "users" | "waitlist" | "feedback" | "security" | "controls" | "email";
 
 export default function Admin() {
   const [tab, setTab] = useState<Tab>("overview");
   const o = useAdmin<Overview>("overview");
   const items: Array<{ value: Tab; label: string; count?: number }> = [
-    { value: "overview", label: "Overview" }, { value: "invitations", label: "Invitations", count: o.data?.pending_invitations },
+    { value: "overview", label: "Overview" }, { value: "discovery", label: "Discovery" }, { value: "invitations", label: "Invitations", count: o.data?.pending_invitations },
     { value: "users", label: "Accounts", count: o.data?.users }, { value: "waitlist", label: "Waitlist", count: o.data?.waitlist },
     { value: "feedback", label: "Feedback", count: o.data?.feedback_new }, { value: "security", label: "Security" },
     { value: "controls", label: "Controls" }, { value: "email", label: "Email" },
@@ -401,10 +472,11 @@ export default function Admin() {
   }
   return (
     <div className="mx-auto max-w-6xl pb-16">
-      <PageHeader title="Beta admin" sub="Invitations, accounts and the beta's limits. Nobody's profile or applications are shown here." />
+      <PageHeader title="Beta admin" sub="Invitations, accounts, discovery health and the beta's limits. Nobody's profile or applications are shown here." />
       <div className="px-4 md:px-8">
         <div className="mb-4"><Segmented label="Admin sections" value={tab} onChange={setTab} items={items} /></div>
         {tab === "overview" && <OverviewTab />}
+        {tab === "discovery" && <DiscoveryTab />}
         {tab === "invitations" && <InvitationsTab />}
         {tab === "users" && <UsersTab />}
         {tab === "waitlist" && <WaitlistTab />}

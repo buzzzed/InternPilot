@@ -335,13 +335,26 @@ function SelfIdForm({ init }: { init: Partial<Record<string, SelfIdItem>> }) {
 }
 
 // ------------------------------------------------------------------ career preferences
-const ROLE_OPTIONS: Array<[string, string]> = [
-  ["swe", "Software engineering"], ["hardware", "Hardware"], ["computer_engineering", "Computer engineering"], ["embedded", "Embedded"],
-  ["firmware", "Firmware"], ["ai_ml", "AI and ML"], ["robotics", "Robotics"], ["semiconductor", "Semiconductor"],
-  ["computer_architecture", "Computer architecture"], ["fpga", "FPGA"], ["systems", "Systems"], ["backend", "Backend"],
-  ["full_stack", "Full stack"], ["cloud", "Cloud"], ["infrastructure", "Infrastructure"], ["test_validation", "Test and validation"],
-  ["networking", "Networking"], ["electrical", "Electrical"], ["quant", "Quant and fintech"], ["research", "Research"],
+// Interest areas by field (keys match knowledge/engineering.yaml). Pick any, from any field; or type your own.
+const ROLE_GROUPS: Array<[string, Array<[string, string]>]> = [
+  ["Software & computing", [["swe", "Software engineering"], ["backend", "Backend"], ["full_stack", "Full stack"], ["mobile", "Mobile"],
+    ["ai_ml", "AI and ML"], ["data", "Data"], ["security", "Security"], ["cloud", "Cloud"], ["infrastructure", "Infrastructure"],
+    ["systems", "Systems"], ["networking", "Networking"]]],
+  ["Computer & electrical", [["computer_engineering", "Computer engineering"], ["embedded", "Embedded"], ["firmware", "Firmware"],
+    ["hardware", "Hardware"], ["fpga", "FPGA"], ["semiconductor", "Semiconductor"], ["computer_architecture", "Computer architecture"],
+    ["test_validation", "Test and validation"], ["electrical", "Electrical"], ["power_systems", "Power systems"], ["controls", "Controls"],
+    ["rf", "RF"]]],
+  ["Mechanical & aerospace", [["mechanical_design", "Mechanical design"], ["thermal_fluids", "Thermal and fluids"], ["automotive", "Automotive"],
+    ["energy", "Energy"], ["aerospace", "Aerospace"], ["propulsion", "Propulsion"], ["gnc", "Guidance, navigation and control"],
+    ["robotics", "Robotics"]]],
+  ["Civil & environmental", [["structural", "Structural"], ["transportation", "Transportation"], ["geotechnical", "Geotechnical"],
+    ["construction", "Construction"], ["water_resources", "Water resources"], ["environmental", "Environmental"]]],
+  ["Chemical, bio & materials", [["process", "Process engineering"], ["pharma", "Pharmaceutical"], ["medical_devices", "Medical devices"],
+    ["biotech", "Biotech"], ["materials", "Materials"], ["nuclear", "Nuclear"]]],
+  ["Industrial & manufacturing", [["manufacturing", "Manufacturing"], ["quality", "Quality"], ["supply_chain", "Supply chain"]]],
+  ["Research & business", [["research", "Research"], ["quant", "Quant and fintech"], ["business", "Business"]]],
 ];
+const KNOWN_ROLES = new Set(ROLE_GROUPS.flatMap(([, opts]) => opts.map(([k]) => k)));
 
 function PreferencesForm({ init }: { init: Preferences }) {
   const { draft: p, update, state, error } = useAutosave<Preferences>("preferences", init);
@@ -354,22 +367,32 @@ function PreferencesForm({ init }: { init: Preferences }) {
         <Note>These decide which internships InternPilot looks for and how it ranks them. Changes re-score your matches a minute after you stop editing.</Note>
         <SaveBadge state={state} error={error} />
       </div>
-      <Field label="Kinds of roles (in order of preference)">
-        <div className="flex flex-wrap gap-1.5">
-          {ROLE_OPTIONS.map(([k, l]) => {
-            const idx = p.roles.indexOf(k);
-            return (
-              <button key={k} type="button" onClick={() => toggleRole(k)} aria-pressed={idx >= 0}
-                className={cx("h-7 rounded-full px-3 text-[12.5px] transition-colors", idx >= 0 ? "bg-ink text-canvas" : "bg-white/[0.06] text-ink-2 hover:text-ink")}>
-                {idx >= 0 && <span className="num mr-1 opacity-60">{idx + 1}</span>}{l}
-              </button>
-            );
-          })}
+      <Field label="Interests (in order of preference)" hint="Leave empty to match on your major. Picks from other fields count too.">
+        <div className="space-y-2">
+          {ROLE_GROUPS.map(([group, opts]) => (
+            <div key={group} className="flex flex-wrap items-center gap-1.5">
+              <span className="w-full text-[11px] text-ink-3 sm:w-44">{group}</span>
+              {opts.map(([k, l]) => {
+                const idx = p.roles.indexOf(k);
+                return (
+                  <button key={k} type="button" onClick={() => toggleRole(k)} aria-pressed={idx >= 0}
+                    className={cx("h-7 rounded-full px-3 text-[12.5px] transition-colors", idx >= 0 ? "bg-ink text-canvas" : "bg-white/[0.06] text-ink-2 hover:text-ink")}>
+                    {idx >= 0 && <span className="num mr-1 opacity-60">{idx + 1}</span>}{l}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
         </div>
+      </Field>
+      <Field label="Other interests" hint="Your own words, e.g. wind energy, prosthetics, water treatment. Matched against posting titles and text.">
+        <ListText value={p.roles.filter((r) => !KNOWN_ROLES.has(r))}
+          onChange={(v) => set({ roles: [...p.roles.filter((r) => KNOWN_ROLES.has(r)), ...v.map((x) => x.trim().toLowerCase()).filter(Boolean)] })}
+          placeholder="Wind energy, prosthetics, …" />
       </Field>
       <Grid>
         <Field label="Internship seasons"><ListText value={p.target_terms} onChange={(v) => set({ target_terms: v })} placeholder="Summer 2027" /></Field>
-        <Field label="Preferred job titles"><ListText value={p.titles} onChange={(v) => set({ titles: v })} placeholder="Firmware Engineering Intern, …" /></Field>
+        <Field label="Preferred job titles"><ListText value={p.titles} onChange={(v) => set({ titles: v })} placeholder="Process Engineering Intern, …" /></Field>
         <Field label="Preferred locations"><ListText value={p.locations} onChange={(v) => set({ locations: v })} placeholder="Austin, Seattle, Remote" /></Field>
         <Field label="Workplace">
           <div className="flex gap-1.5">{["onsite", "hybrid", "remote"].map((w) => (
@@ -378,7 +401,7 @@ function PreferencesForm({ init }: { init: Preferences }) {
               {w === "onsite" ? "On-site" : w}
             </button>))}</div>
         </Field>
-        <Field label="Preferred industries"><ListText value={p.industries} onChange={(v) => set({ industries: v })} placeholder="Semiconductors, robotics, …" /></Field>
+        <Field label="Preferred industries"><ListText value={p.industries} onChange={(v) => set({ industries: v })} placeholder="Aerospace, medical devices, energy, …" /></Field>
         <Field label="Preferred companies"><ListText value={p.companies} onChange={(v) => set({ companies: v })} /></Field>
         <Field label="Companies to skip" wide><ListText value={p.excluded_companies} onChange={(v) => set({ excluded_companies: v })} /></Field>
         <Field label="Earliest start date"><Text value={p.start_date} onChange={(v) => set({ start_date: v })} placeholder="May 2027" /></Field>

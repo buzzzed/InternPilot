@@ -13,6 +13,7 @@ from dataclasses import dataclass
 
 import httpx
 
+from . import policy
 from .ats_api import API_ATS, READERS, UA, Board, BoardResult, board_from_url
 
 
@@ -51,7 +52,8 @@ async def _try(client: httpx.AsyncClient, board: Board, wanted: re.Pattern) -> B
 
 async def _find(query: str, wanted: re.Pattern) -> Found:
     q = query.strip()
-    async with httpx.AsyncClient(timeout=20, headers=UA, follow_redirects=True) as client:
+    async with httpx.AsyncClient(timeout=20, headers=UA, follow_redirects=True,
+                                 event_hooks=policy.ASYNC_HOOKS) as client:
         if re.match(r"https?://", q):
             board = board_from_url(q)
             if board is None:

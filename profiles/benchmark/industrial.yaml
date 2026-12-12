@@ -1,0 +1,56 @@
+# SYNTHETIC benchmark candidate (scripts/benchmark_matching.py). Not a real person.
+personal:
+  first_name: Synthetic
+  last_name: Candidate
+  email: candidate@example.edu
+  current_location: Columbus, OH
+work_authorization:
+  authorized_us: true
+  us_citizen: null
+  needs_sponsorship: false
+  has_clearance: null
+education:
+- school: Example State University
+  degree: Bachelor of Science
+  major: Industrial Engineering
+  start: Aug 2024
+  end: May 2028
+  grad_month: May
+  grad_year: 2028
+  current: true
+  gpa: '3.5'
+  coursework:
+  - Operations Research
+  - Supply Chain
+  - Quality Control
+  - Simulation
+experience:
+- title: Operations Intern
+  company: Example Distribution Center
+  start: May 2026
+  end: Aug 2026
+  bullets:
+  - Ran time studies and rebalanced pick routes, reducing walking distance 15%.
+projects:
+- name: Hospital ER Simulation
+  tech:
+  - Arena
+  - Python
+  bullets:
+  - Built a discrete-event simulation of an emergency department to test staffing
+    plans.
+skills:
+  tools:
+  - Excel
+  - Minitab
+  - Arena
+  - Python
+  - SQL
+  - Tableau
+  methods:
+  - Lean
+  - Six Sigma
+  - time studies
+summary: Industrial Engineering student.
+preferences:
+  start_date: May 2027

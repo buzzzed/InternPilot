@@ -37,8 +37,10 @@ def test_full_cycle(container, submissions):
     assert out["discovery"]["fetched"] == 12 and out["discovery"]["duplicates"] == 1
     st = {j.company: j.status for j in c.db.list_jobs(limit=100)}
     assert st["DeepThink Labs"] == JobStatus.REJECTED          # PhD
-    assert st["Maple Tech"] == JobStatus.REJECTED              # Canada
-    assert st["Brandly"] == JobStatus.REJECTED                 # marketing
+    # Outside the candidate's country or field: preference conflicts (decision 042), skipped below the review
+    # threshold and never applied to. Only eligibility failures (the PhD role) are rejected.
+    assert st["Maple Tech"] == JobStatus.SKIPPED               # Canada
+    assert st["Brandly"] == JobStatus.SKIPPED                  # marketing
     assert st["Acme Robotics"] == JobStatus.SUBMITTED
     assert st["Guarded Systems"] == JobStatus.NEEDS_HUMAN
     assert st["Megacorp"] == JobStatus.NEEDS_LOGIN

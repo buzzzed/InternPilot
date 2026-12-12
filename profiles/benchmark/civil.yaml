@@ -1,0 +1,52 @@
+# SYNTHETIC benchmark candidate (scripts/benchmark_matching.py). Not a real person.
+personal:
+  first_name: Synthetic
+  last_name: Candidate
+  email: candidate@example.edu
+  current_location: Columbus, OH
+work_authorization:
+  authorized_us: true
+  us_citizen: null
+  needs_sponsorship: false
+  has_clearance: null
+education:
+- school: Example State University
+  degree: Bachelor of Science
+  major: Civil Engineering
+  start: Aug 2024
+  end: May 2028
+  grad_month: May
+  grad_year: 2028
+  current: true
+  gpa: '3.5'
+  coursework:
+  - Structural Analysis
+  - Geotechnical Engineering
+  - Transportation Engineering
+  - Hydraulics
+experience:
+- title: Civil Engineering Intern
+  company: Example County DOT
+  start: May 2026
+  end: Aug 2026
+  bullets:
+  - Prepared roadway plan sheets in Civil 3D and assisted with stormwater calculations
+    for a culvert replacement.
+projects:
+- name: Steel Bridge Team
+  tech:
+  - SAP2000
+  bullets:
+  - Analyzed and fabricated a 20-foot steel bridge for the ASCE student competition.
+skills:
+  software:
+  - AutoCAD Civil 3D
+  - Revit
+  - SAP2000
+  - ArcGIS
+  field:
+  - surveying
+  - concrete testing
+summary: Civil Engineering student.
+preferences:
+  start_date: May 2027

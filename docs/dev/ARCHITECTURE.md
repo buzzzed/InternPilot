@@ -1,7 +1,7 @@
 # Architecture, deployment, security and decisions
 
 The diagram and code map are in `README.md` ("Architecture"). This file holds what a developer needs beyond that.
-Alembic head: **0011_candidate_profile** (a new migration revises it; update this line).
+Alembic head: **0012_discovery_quality** (a new migration revises it; update this line).
 
 ## Shape
 - One Python process per person runs the supervisor (discovery, matching, the apply queue, mail polling), the async
@@ -83,3 +83,12 @@ re-fetched (content hash) or re-scored; identical prompts are served from `llm_c
   posting or its application host), then Wikidata only when its official website agrees with the employer's links;
   Commons renders the recorded icon/logo. Never a domain guessed from a name. Eightfold career sites are read through
   their robots-allowed `/api/pcsx` search API, paced per host (`1b2860d`).
+- **042 Field knowledge is data, matching is field-neutral.** Skills, aliases, related skills, disciplines and degree
+  names live in `internpilot/knowledge/engineering.yaml`; the matcher never assumes the candidate's field (no global
+  off-target list). Eligibility (mandatory facts; unknown is "uncertain", never a no) is kept apart from fit and from
+  the person's preferences (term, country, another field: kept and searchable, held below the review line).
+  `MATCH_VERSION` re-scores once per rubric change; a re-score never queues anything for applying.
+- **043 Employer identity is separate from how it is read.** `internpilot/sources/employers.yaml` names each
+  employer (aliases, domain, industry, fields, tier) and its sources; an employer with no readable source is listed
+  as unsupported with the reason, never as zero openings. Every source client refuses Workday hosts on each request,
+  redirects included (`internpilot/sources/policy.py`).

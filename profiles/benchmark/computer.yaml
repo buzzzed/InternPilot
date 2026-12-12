@@ -1,0 +1,54 @@
+# SYNTHETIC benchmark candidate (scripts/benchmark_matching.py). Not a real person.
+personal:
+  first_name: Synthetic
+  last_name: Candidate
+  email: candidate@example.edu
+  current_location: Columbus, OH
+work_authorization:
+  authorized_us: true
+  us_citizen: null
+  needs_sponsorship: false
+  has_clearance: null
+education:
+- school: Example State University
+  degree: Bachelor of Science
+  major: Computer Engineering
+  start: Aug 2024
+  end: May 2028
+  grad_month: May
+  grad_year: 2028
+  current: true
+  gpa: '3.5'
+  coursework:
+  - Digital Design
+  - Computer Architecture
+  - Embedded Systems
+experience:
+- title: Firmware Intern
+  company: Example Devices
+  start: May 2026
+  end: Aug 2026
+  bullets:
+  - Wrote C drivers for an SPI sensor on an ARM Cortex-M board and automated hardware-in-the-loop
+    tests.
+projects:
+- name: RISC-V Core
+  tech:
+  - Verilog
+  - FPGA
+  bullets:
+  - Implemented a 5-stage pipelined RISC-V CPU in Verilog and ran it on an FPGA.
+skills:
+  languages:
+  - C
+  - C++
+  - Python
+  - Verilog
+  tools:
+  - FPGA
+  - Linux
+  - Git
+  - Oscilloscope
+summary: Computer Engineering student.
+preferences:
+  start_date: May 2027

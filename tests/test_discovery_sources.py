@@ -179,3 +179,31 @@ def test_search_matches_every_word_and_reports_what_filters_hide(settings, db):
     assert Q.jobs_page(db, f=Q.Filters(q="research redmond megasoft"))["total"] == 1
     none = Q.jobs_page(db, f=Q.Filters(q="Nobody Labs"))["search"]
     assert none["matched"] == 0 and none["employers"] == []
+
+
+def test_no_client_follows_a_redirect_onto_workday():
+    """A careers page that redirects to a Workday site is refused on the redirect, before anything is sent there."""
+    import httpx
+
+    from internpilot.sources import policy
+
+    def handler(req):
+        if req.url.host == "careers.example.com":
+            return httpx.Response(302, headers={"location": "https://acme.wd5.myworkdayjobs.com/en-US/careers"})
+        raise AssertionError(f"contacted {req.url.host}")
+
+    c = httpx.Client(transport=httpx.MockTransport(handler), follow_redirects=True, event_hooks=policy.SYNC_HOOKS)
+    with pytest.raises(policy.BlockedHost):
+        c.get("https://careers.example.com/jobs")
+
+
+def test_employer_directory_parses_and_never_marks_workday_supported():
+    from internpilot.sources import directory
+
+    emps = directory.load()
+    assert len(emps) >= 400
+    for e in emps:
+        for s in e.supported:
+            assert s.ats != "workday" and "myworkdayjobs" not in s.token
+        if not e.supported:
+            assert e.limitations, e.name          # an employer we can't read always says why

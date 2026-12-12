@@ -1,0 +1,52 @@
+# SYNTHETIC benchmark candidate (scripts/benchmark_matching.py). Not a real person.
+personal:
+  first_name: Synthetic
+  last_name: Candidate
+  email: candidate@example.edu
+  current_location: Columbus, OH
+work_authorization:
+  authorized_us: true
+  us_citizen: null
+  needs_sponsorship: false
+  has_clearance: null
+education:
+- school: Example State University
+  degree: Bachelor of Science
+  major: Chemical Engineering
+  start: Aug 2024
+  end: May 2028
+  grad_month: May
+  grad_year: 2028
+  current: true
+  gpa: '3.5'
+  coursework:
+  - Transport Phenomena
+  - Reaction Engineering
+  - Separations
+  - Process Control
+experience:
+- title: Process Engineering Intern
+  company: Example Specialty Chemicals
+  start: May 2026
+  end: Aug 2026
+  bullets:
+  - Modeled a distillation column in Aspen Plus and proposed reflux changes that cut
+    steam use 6%.
+projects:
+- name: Bioreactor Scale-up
+  tech:
+  - MATLAB
+  bullets:
+  - Modeled oxygen transfer for a 50 L bioreactor and validated it against lab runs.
+skills:
+  software:
+  - Aspen Plus
+  - HYSYS
+  - MATLAB
+  lab:
+  - HPLC
+  - GC
+  - process safety
+summary: Chemical Engineering student.
+preferences:
+  start_date: May 2027

@@ -39,6 +39,10 @@ class DiscoveryConfig(BaseModel):
     community_interval_minutes: int = 180
     concurrency: int = 8
     max_boards_per_run: int = 600
+    # How often the agent wakes to read the boards that are due (each board keeps its own schedule: priority
+    # employers every 20 minutes, see agents/discovery.py), and how often an account copies the shared catalog.
+    tick_minutes: int = 5
+    catalog_copy_minutes: int = 10
     discover_while_paused: bool = True     # pausing stops applying, not finding internships
     fixture_url: str | None = None  # simulated portal job feed (demo/tests)
     runway: RunwayConfig = Field(default_factory=RunwayConfig)
@@ -57,11 +61,9 @@ class TargetsConfig(BaseModel):
     preferred_locations: list[str] = Field(default_factory=list)
     preferred_companies: list[str] = Field(default_factory=list)
     excluded_companies: list[str] = Field(default_factory=list)
-    # Ordered interest categories; earlier = stronger preference.
-    interests: list[str] = Field(default_factory=lambda: [
-        "swe", "hardware", "computer_engineering", "electrical", "embedded", "firmware", "ai_ml", "ai_automation",
-        "robotics", "semiconductor", "computer_architecture", "systems", "backend", "full_stack", "cloud",
-        "infrastructure", "test_validation", "networking", "fpga", "research"])
+    # Interest areas or fields (knowledge/engineering.yaml: swe, embedded, structural, process, mechanical...), or
+    # any phrase of your own. Empty: matching uses the fields of your major (My Profile), never someone else's.
+    interests: list[str] = Field(default_factory=list)
 
 
 class MatchingConfig(BaseModel):

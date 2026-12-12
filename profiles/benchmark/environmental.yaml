@@ -1,0 +1,52 @@
+# SYNTHETIC benchmark candidate (scripts/benchmark_matching.py). Not a real person.
+personal:
+  first_name: Synthetic
+  last_name: Candidate
+  email: candidate@example.edu
+  current_location: Columbus, OH
+work_authorization:
+  authorized_us: true
+  us_citizen: null
+  needs_sponsorship: false
+  has_clearance: null
+education:
+- school: Example State University
+  degree: Bachelor of Science
+  major: Environmental Engineering
+  start: Aug 2024
+  end: May 2028
+  grad_month: May
+  grad_year: 2028
+  current: true
+  gpa: '3.5'
+  coursework:
+  - Water Treatment
+  - Environmental Chemistry
+  - Hydrology
+  - Air Pollution Control
+experience:
+- title: Environmental Intern
+  company: Example Consulting
+  start: May 2026
+  end: Aug 2026
+  bullets:
+  - Collected groundwater samples and drafted Phase I site assessment reports.
+projects:
+- name: Stormwater Green Infrastructure
+  tech:
+  - EPA SWMM
+  - ArcGIS
+  bullets:
+  - Modeled bioswale performance for a campus watershed in SWMM.
+skills:
+  software:
+  - ArcGIS
+  - AutoCAD
+  - EPA SWMM
+  - Excel
+  field:
+  - water sampling
+  - site assessment
+summary: Environmental Engineering student.
+preferences:
+  start_date: May 2027

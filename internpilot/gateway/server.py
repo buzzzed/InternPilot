@@ -826,6 +826,15 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
                             .where(security_events.c.ts > time.time() - 7 * 86400).group_by(security_events.c.kind))
         return {"events": [{**r, "detail": json.loads(r["detail"] or "{}")} for r in rows], "week": summary}
 
+    @app.get("/gw/admin/discovery")
+    @admin_route
+    def admin_discovery(request: Request, admin: Session):
+        """Discovery health from the shared catalog: employers, syncs, internships, delay, errors, regressions."""
+        from .. import discovery_metrics
+
+        return {"catalog": discovery_metrics.catalog_metrics(cells.catalog_db),
+                "directory": discovery_metrics.directory_coverage()}
+
     @app.get("/gw/admin/outbox")
     @admin_route
     def admin_outbox(request: Request, admin: Session):

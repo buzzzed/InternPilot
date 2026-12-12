@@ -1,7 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, del, post, put } from "./client";
 import type {
-  Analytics, ApplyResult, AppRow, Attention, Batch, ConfigView, Discovery, EventRow, JobDetail, JobRow, Overview, Page,
+  Analytics, ApplyResult, AppRow, Attention, Batch, CompaniesPage, ConfigView, Discovery, EventRow, JobDetail, JobRow, Overview, Page,
   PipelineData,
   Profile,
 } from "./types";
@@ -20,6 +20,8 @@ export interface ExplorerParams {
   season?: string;
   postedDays?: number | null;
   foundAfter?: string | null;
+  kind?: string;
+  industry?: string;
   sort: string;
   desc: boolean;
   offset: number;
@@ -39,6 +41,8 @@ export function explorerUrl(p: ExplorerParams): string {
   if (p.season) u.set("season", p.season);
   if (p.postedDays) u.set("posted_days", String(p.postedDays));
   if (p.foundAfter) u.set("found_after", p.foundAfter);
+  if (p.kind) u.set("kind", p.kind);
+  if (p.industry) u.set("industry", p.industry);
   return `/api/explorer?${u}`;
 }
 
@@ -52,6 +56,15 @@ export const useDiscovery = (since?: string | null) =>
 
 export const useExplorer = (p: ExplorerParams) =>
   useQuery({ queryKey: ["explorer", p], queryFn: () => api<Page<JobRow>>(explorerUrl(p)), placeholderData: keepPreviousData });
+
+export interface CompaniesParams { q?: string; industry?: string; status?: string; discipline?: string; offset?: number; limit?: number }
+
+export const useCompanies = (p: CompaniesParams) => {
+  const u = new URLSearchParams();
+  for (const [k, v] of Object.entries(p)) if (v !== undefined && v !== "") u.set(k, String(v));
+  return useQuery({ queryKey: ["companies", p], queryFn: () => api<CompaniesPage>(`/api/companies/browse?${u}`),
+                    placeholderData: keepPreviousData, refetchInterval: 120_000 });
+};
 
 export const useJob = (id: string | null) =>
   useQuery({ queryKey: ["job", id], queryFn: () => api<JobDetail>(`/api/jobs/${id}`), enabled: !!id });
@@ -144,6 +157,8 @@ export interface ApplyTarget {
   season?: string;
   posted_days?: number | null;
   found_after?: string | null;
+  kind?: string;
+  industry?: string;
 }
 
 /** How many jobs an Apply All would queue right now (no side effects). */

@@ -44,7 +44,7 @@ def rescore(db, matching) -> dict[str, int]:  # noqa: ANN001
     db.set_state(RESCORE_KEY, "")
     clear_generated(db, matching=True)
     jobs = db.list_jobs(status=[s.value for s in RESCORE_STATUSES], limit=20000)
-    out = matching.score_pending(jobs=jobs) if jobs else {}
+    out = matching.score_pending(jobs=jobs, rescore=True) if jobs else {}
     db.log(f"Profile changed: re-scored {len(jobs)} postings", "matching", data=out)
     return out
 

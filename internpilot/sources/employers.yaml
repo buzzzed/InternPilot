@@ -1,0 +1,4746 @@
+# InternPilot employer directory: official job sources, verified by probing each public API on 2026-12-11.
+# supported: true = InternPilot can read it (API answered with listings at probe time).
+# postings / intern_titles: totals at probe time. eightfold: intern_titles is the site's own search count for "intern"; oracle_hcm/jibe: intern titles in the first page (25/100) of the site's "intern" search.
+# workday tokens are references inferred from the employer's careers page (or its redirect); *.myworkdayjobs.com is never queried.
+- name: 1Password
+  aliases: []
+  domain: 1password.com
+  careers_url: https://1password.com/careers
+  university_url: ''
+  industry: enterprise_software
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: 1password, supported: true, verified: '2026-12-11', postings: 65, intern_titles: 0}
+  limitations: ''
+- name: 1X Technologies
+  aliases: [1X]
+  domain: 1x.tech
+  careers_url: https://www.1x.tech/careers
+  university_url: ''
+  industry: hardware_robotics
+  tier: standard
+  disciplines: [mechanical, electrical, computer, software]
+  sources:
+  - {ats: ashby, token: 1x, supported: true, verified: '2026-12-11', postings: 130, intern_titles: 0}
+  limitations: ''
+- name: 3M
+  aliases: []
+  domain: 3m.com
+  careers_url: https://www.3m.com/3M/en_US/careers-us/
+  university_url: ''
+  industry: materials
+  tier: priority
+  disciplines: [materials, chemical, mechanical, industrial, manufacturing]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: careers page disallowed by robots.txt; platform not identified
+- name: ABB
+  aliases: []
+  domain: abb.com
+  careers_url: https://careers.abb/global/en
+  university_url: ''
+  industry: industrial_manufacturing
+  tier: priority
+  disciplines: [electrical, mechanical, software, industrial]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: Phenom career site; no supported public JSON API
+- name: Abbott
+  aliases: [Abbott Laboratories]
+  domain: abbott.com
+  careers_url: https://www.jobs.abbott/
+  university_url: ''
+  industry: medical_devices
+  tier: priority
+  disciplines: [biomedical, mechanical, electrical, software, manufacturing]
+  sources:
+  - {ats: workday, token: abbott.wd5|abbottcareers, supported: false}
+  limitations: 'Workday career site (bot protection; not queried); postings arrive only via the community list; careers site: Phenom, Radancy TalentBrew'
+- name: Abridge
+  aliases: []
+  domain: abridge.com
+  careers_url: https://www.abridge.com/careers
+  university_url: ''
+  industry: ai
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: abridge, supported: true, verified: '2026-12-11', postings: 34, intern_titles: 0}
+  limitations: ''
+- name: Addepar
+  aliases: []
+  domain: addepar.com
+  careers_url: https://addepar.com/careers
+  university_url: ''
+  industry: fintech
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: addepar1, supported: true, verified: '2026-12-11', postings: 110, intern_titles: 9}
+  limitations: ''
+- name: Adobe
+  aliases: [Adobe Inc.]
+  domain: adobe.com
+  careers_url: https://careers.adobe.com/
+  university_url: ''
+  industry: enterprise_software
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: Phenom career site; no supported public JSON API
+- name: AECOM
+  aliases: []
+  domain: aecom.com
+  careers_url: https://aecom.com/careers/
+  university_url: ''
+  industry: civil_infrastructure
+  tier: priority
+  disciplines: [civil, environmental, mechanical, electrical]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: Affirm
+  aliases: []
+  domain: affirm.com
+  careers_url: https://www.affirm.com/careers
+  university_url: ''
+  industry: fintech
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: affirm, supported: true, verified: '2026-12-11', postings: 219, intern_titles: 3}
+  limitations: ''
+- name: AGCO
+  aliases: []
+  domain: agcocorp.com
+  careers_url: https://www.agcocorp.com/careers.html
+  university_url: ''
+  industry: agriculture_mining_marine
+  tier: priority
+  disciplines: [mechanical, electrical, agricultural, industrial]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: Agility Robotics
+  aliases: []
+  domain: agilityrobotics.com
+  careers_url: https://www.agilityrobotics.com/about/careers
+  university_url: ''
+  industry: robotics_automation
+  tier: priority
+  disciplines: [mechanical, electrical, computer, software]
+  sources:
+  - {ats: greenhouse, token: agilityrobotics, supported: true, verified: '2026-12-11', postings: 59, intern_titles: 0}
+  limitations: ''
+- name: Air Liquide
+  aliases: []
+  domain: airliquide.com
+  careers_url: https://www.airliquide.com/careers
+  university_url: ''
+  industry: chemicals_process
+  tier: priority
+  disciplines: [chemical, mechanical, materials, industrial, environmental]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: careers page blocked (HTTP 403); platform not identified
+- name: Airbnb
+  aliases: []
+  domain: airbnb.com
+  careers_url: https://careers.airbnb.com/
+  university_url: ''
+  industry: consumer_software
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: airbnb, supported: true, verified: '2026-12-11', postings: 178, intern_titles: 9}
+  limitations: ''
+- name: Airtable
+  aliases: []
+  domain: airtable.com
+  careers_url: https://airtable.com/careers
+  university_url: ''
+  industry: enterprise_software
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: airtable, supported: true, verified: '2026-12-11', postings: 11, intern_titles: 0}
+  limitations: ''
+- name: Akuna Capital
+  aliases: []
+  domain: akunacapital.com
+  careers_url: https://akunacapital.com/careers
+  university_url: ''
+  industry: quant_finance
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: akunacapital, supported: true, verified: '2026-12-11', postings: 32, intern_titles: 2}
+  limitations: ''
+- name: Alcoa
+  aliases: []
+  domain: alcoa.com
+  careers_url: https://www.alcoa.com/global/en/careers
+  university_url: ''
+  industry: materials
+  tier: priority
+  disciplines: [materials, chemical, mechanical, industrial, manufacturing]
+  sources:
+  - {ats: workday, token: alcoa.wd5|Careers, supported: false}
+  - {ats: workday, token: alcoa.wd5|es, supported: false}
+  limitations: Workday career site (bot protection; not queried); postings arrive only via the community list
+- name: Amazon
+  aliases: [Amazon.com, Amazon Web Services, AWS]
+  domain: amazon.com
+  careers_url: https://www.amazon.jobs/
+  university_url: https://www.amazon.jobs/content/en/career-programs/university
+  industry: big_tech
+  tier: priority
+  disciplines: [software, computer, electrical]
+  sources:
+  - {ats: amazon, token: '', supported: true, verified: '2026-12-11', postings: 10000, intern_titles: 499}
+  limitations: amazon.jobs search.json caps the total at 10,000; intern_titles is its hit count for "intern"
+- name: AMD
+  aliases: [Advanced Micro Devices]
+  domain: amd.com
+  careers_url: https://careers.amd.com/
+  university_url: ''
+  industry: semiconductors
+  tier: priority
+  disciplines: [electrical, computer, materials, chemical, software]
+  sources:
+  - {ats: jibe, token: careers.amd.com, supported: true, verified: '2026-12-11', postings: 1225, intern_titles: 3}
+  limitations: ''
+- name: American Bureau of Shipping
+  aliases: [ABS]
+  domain: eagle.org
+  careers_url: https://ww2.eagle.org/en/careers.html
+  university_url: ''
+  industry: agriculture_mining_marine
+  tier: priority
+  disciplines: [marine, mechanical, civil, electrical]
+  sources:
+  - {ats: oracle_hcm, token: hbbq.fa.us2.oraclecloud.com|CX_1, supported: true, verified: '2026-12-11', postings: 145, intern_titles: 2}
+  limitations: ''
+- name: Amgen
+  aliases: []
+  domain: amgen.com
+  careers_url: https://careers.amgen.com/
+  university_url: ''
+  industry: pharma_biotech
+  tier: priority
+  disciplines: [chemical, biomedical, industrial, software]
+  sources:
+  - {ats: eightfold, token: amgen.eightfold.ai, supported: false}
+  - {ats: workday, token: amgen.wd1|Careers, supported: false}
+  limitations: 'Workday career site (bot protection; not queried); postings arrive only via the community list; eightfold site amgen.eightfold.ai: blocked: HTTP 403; careers site: Radancy TalentBrew, Eightfold'
+- name: Anduril
+  aliases: [Anduril Industries]
+  domain: anduril.com
+  careers_url: https://www.anduril.com/careers
+  university_url: ''
+  industry: aerospace_defense
+  tier: priority
+  disciplines: [aerospace, mechanical, electrical, software, computer]
+  sources:
+  - {ats: greenhouse, token: andurilindustries, supported: true, verified: '2026-12-11', postings: 2641, intern_titles: 41}
+  limitations: ''
+- name: Anthropic
+  aliases: []
+  domain: anthropic.com
+  careers_url: https://www.anthropic.com/careers
+  university_url: ''
+  industry: ai
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: anthropic, supported: true, verified: '2026-12-11', postings: 711, intern_titles: 0}
+  limitations: ''
+- name: Anyscale
+  aliases: []
+  domain: anyscale.com
+  careers_url: https://www.anyscale.com/careers
+  university_url: ''
+  industry: ai
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: anyscale, supported: true, verified: '2026-12-11', postings: 24, intern_titles: 0}
+  limitations: ''
+- name: Apex Space
+  aliases: [Apex]
+  domain: apexspace.com
+  careers_url: https://www.apexspace.com/careers
+  university_url: ''
+  industry: aerospace_defense
+  tier: standard
+  disciplines: [aerospace, mechanical, electrical, software, computer]
+  sources:
+  - {ats: ashby, token: apex-technology-inc, supported: true, verified: '2026-12-11', postings: 136, intern_titles: 9}
+  limitations: ''
+- name: Apple
+  aliases: [Apple Inc.]
+  domain: apple.com
+  careers_url: https://www.apple.com/careers/us/
+  university_url: https://www.apple.com/careers/us/students.html
+  industry: big_tech
+  tier: priority
+  disciplines: [software, computer, electrical]
+  sources:
+  - {ats: apple, token: '', supported: true, verified: '2026-12-11', intern_titles: 20}
+  limitations: 'custom reader: listings are embedded as JSON in the jobs.apple.com search page (20 per page); intern_titles counts the first page of an "intern" search (the site reports 2,407 relevance
+    matches)'
+- name: Applied Intuition
+  aliases: []
+  domain: appliedintuition.com
+  careers_url: https://www.appliedintuition.com/careers
+  university_url: ''
+  industry: automotive
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: applied, supported: true, verified: '2026-12-11', postings: 260, intern_titles: 0}
+  limitations: ''
+- name: Applied Materials
+  aliases: []
+  domain: appliedmaterials.com
+  careers_url: https://careers.appliedmaterials.com/
+  university_url: ''
+  industry: semiconductors
+  tier: priority
+  disciplines: [electrical, mechanical, materials, chemical, software]
+  sources:
+  - {ats: eightfold, token: careers.appliedmaterials.com, supported: true, verified: '2026-12-11', postings: 2181, intern_titles: 73, domain: appliedmaterials.com}
+  limitations: ''
+- name: Apptronik
+  aliases: []
+  domain: apptronik.com
+  careers_url: https://job-boards.greenhouse.io/apptronik
+  university_url: ''
+  industry: hardware_robotics
+  tier: standard
+  disciplines: [mechanical, electrical, computer, software]
+  sources:
+  - {ats: greenhouse, token: apptronik, supported: true, verified: '2026-12-11', postings: 77, intern_titles: 0}
+  limitations: ''
+- name: AQR Capital Management
+  aliases: [AQR]
+  domain: aqr.com
+  careers_url: https://careers.aqr.com/
+  university_url: ''
+  industry: quant_finance
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: aqr, supported: true, verified: '2026-12-11', postings: 48, intern_titles: 1}
+  limitations: ''
+- name: Arcadis
+  aliases: []
+  domain: arcadis.com
+  careers_url: https://www.arcadis.com/en-us/careers
+  university_url: ''
+  industry: civil_infrastructure
+  tier: priority
+  disciplines: [civil, environmental, mechanical, electrical]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: Phenom career site; no supported public JSON API
+- name: Archer Aviation
+  aliases: []
+  domain: archer.com
+  careers_url: https://archer.com/careers
+  university_url: ''
+  industry: aerospace_defense
+  tier: standard
+  disciplines: [aerospace, mechanical, electrical, software, computer]
+  sources:
+  - {ats: greenhouse, token: archer56, supported: true, verified: '2026-12-11', postings: 78, intern_titles: 0}
+  limitations: ''
+- name: Argonne National Laboratory
+  aliases: [Argonne]
+  domain: anl.gov
+  careers_url: https://www.anl.gov/careers
+  university_url: ''
+  industry: research_labs
+  tier: priority
+  disciplines: [nuclear, chemical, materials, computer, mechanical, electrical]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: careers page disallowed by robots.txt; platform not identified
+- name: Arkema
+  aliases: []
+  domain: arkema.com
+  careers_url: https://www.arkema.com/usa/en/careers/
+  university_url: ''
+  industry: chemicals_process
+  tier: priority
+  disciplines: [chemical, mechanical, materials, industrial, environmental]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: Arm
+  aliases: [Arm Holdings, Arm Limited]
+  domain: arm.com
+  careers_url: https://careers.arm.com/
+  university_url: ''
+  industry: semiconductors
+  tier: priority
+  disciplines: [electrical, computer, materials, chemical, software]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: Radancy TalentBrew, iCIMS career site; no supported public JSON API
+- name: Arup
+  aliases: []
+  domain: arup.com
+  careers_url: https://www.arup.com/careers/
+  university_url: ''
+  industry: civil_infrastructure
+  tier: priority
+  disciplines: [civil, environmental, mechanical, electrical]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: Asana
+  aliases: []
+  domain: asana.com
+  careers_url: https://asana.com/jobs
+  university_url: ''
+  industry: enterprise_software
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: asana, supported: true, verified: '2026-12-11', postings: 116, intern_titles: 3}
+  limitations: ''
+- name: ASML
+  aliases: []
+  domain: asml.com
+  careers_url: https://www.asml.com/en/careers
+  university_url: ''
+  industry: semiconductors
+  tier: priority
+  disciplines: [mechanical, electrical, software, materials]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: Astera Labs
+  aliases: []
+  domain: asteralabs.com
+  careers_url: https://www.asteralabs.com/careers/
+  university_url: ''
+  industry: semiconductors
+  tier: standard
+  disciplines: [electrical, computer, materials, chemical, software]
+  sources:
+  - {ats: greenhouse, token: asteralabs, supported: true, verified: '2026-12-11', postings: 179, intern_titles: 1}
+  limitations: ''
+- name: Astranis
+  aliases: []
+  domain: astranis.com
+  careers_url: https://www.astranis.com/careers
+  university_url: ''
+  industry: aerospace_defense
+  tier: standard
+  disciplines: [aerospace, mechanical, electrical, software, computer]
+  sources:
+  - {ats: greenhouse, token: astranis, supported: true, verified: '2026-12-11', postings: 164, intern_titles: 37}
+  limitations: ''
+- name: AstraZeneca
+  aliases: []
+  domain: astrazeneca.com
+  careers_url: https://careers.astrazeneca.com/
+  university_url: ''
+  industry: pharma_biotech
+  tier: priority
+  disciplines: [chemical, biomedical, industrial, software]
+  sources:
+  - {ats: eightfold, token: astrazeneca.eightfold.ai, supported: true, verified: '2026-12-11', postings: 859, intern_titles: 75, domain: astrazeneca.com}
+  limitations: ''
+- name: ATI
+  aliases: [ATI Inc., Allegheny Technologies]
+  domain: atimaterials.com
+  careers_url: https://www.atimaterials.com/careers/
+  university_url: ''
+  industry: materials
+  tier: priority
+  disciplines: [materials, chemical, mechanical, industrial, manufacturing]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: Atlassian
+  aliases: []
+  domain: atlassian.com
+  careers_url: https://www.atlassian.com/company/careers
+  university_url: ''
+  industry: dev_tools
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: atlassian.com/company/careers custom site; Lever board 'atlassian' does not answer
+- name: Autodesk
+  aliases: []
+  domain: autodesk.com
+  careers_url: https://www.autodesk.com/careers
+  university_url: ''
+  industry: enterprise_software
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: careers page blocked (HTTP 403); platform not identified
+- name: BAE Systems
+  aliases: [BAE Systems Inc.]
+  domain: baesystems.com
+  careers_url: https://www.baesystems.com/en-us/careers
+  university_url: ''
+  industry: aerospace_defense
+  tier: priority
+  disciplines: [aerospace, mechanical, electrical, software, computer]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: careers page blocked (HTTP 403); platform not identified
+- name: Baker Hughes
+  aliases: []
+  domain: bakerhughes.com
+  careers_url: https://careers.bakerhughes.com/
+  university_url: ''
+  industry: energy_utilities
+  tier: priority
+  disciplines: [mechanical, petroleum, electrical, software]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: BASF
+  aliases: []
+  domain: basf.com
+  careers_url: https://www.basf.com/us/en/careers
+  university_url: ''
+  industry: chemicals_process
+  tier: priority
+  disciplines: [chemical, mechanical, materials, industrial, environmental]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: Baxter
+  aliases: [Baxter International]
+  domain: baxter.com
+  careers_url: https://jobs.baxter.com/
+  university_url: ''
+  industry: medical_devices
+  tier: priority
+  disciplines: [biomedical, mechanical, electrical, software, manufacturing]
+  sources:
+  - {ats: workday, token: baxter.wd1|baxter, supported: false}
+  limitations: 'Workday career site (bot protection; not queried); postings arrive only via the community list; careers site: Radancy TalentBrew, Beamery'
+- name: Bayer
+  aliases: [Bayer Crop Science]
+  domain: bayer.com
+  careers_url: https://www.bayer.com/en/careers
+  university_url: ''
+  industry: pharma_biotech
+  tier: priority
+  disciplines: [chemical, biomedical, agricultural, industrial]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: careers page blocked (HTTP 403); platform not identified
+- name: Bechtel
+  aliases: []
+  domain: bechtel.com
+  careers_url: https://www.bechtel.com/careers/
+  university_url: ''
+  industry: civil_infrastructure
+  tier: priority
+  disciplines: [civil, mechanical, electrical, chemical, nuclear]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: Becton Dickinson
+  aliases: [BD]
+  domain: bd.com
+  careers_url: https://jobs.bd.com/
+  university_url: ''
+  industry: medical_devices
+  tier: priority
+  disciplines: [biomedical, mechanical, electrical, software, manufacturing]
+  sources:
+  - {ats: workday, token: bdx.wd1|EXTERNAL_CAREER_SITE_USA, supported: false}
+  limitations: 'Workday career site (bot protection; not queried); postings arrive only via the community list; careers site: Radancy TalentBrew'
+- name: Belvedere Trading
+  aliases: []
+  domain: belvederetrading.com
+  careers_url: https://www.belvederetrading.com/careers
+  university_url: ''
+  industry: quant_finance
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: lever, token: belvederetrading, supported: true, verified: '2026-12-11', postings: 10, intern_titles: 0}
+  limitations: ''
+- name: Benchling
+  aliases: []
+  domain: benchling.com
+  careers_url: https://www.benchling.com/careers
+  university_url: ''
+  industry: enterprise_software
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: benchling, supported: true, verified: '2026-12-11', postings: 56, intern_titles: 1}
+  limitations: ''
+- name: Betterment
+  aliases: []
+  domain: betterment.com
+  careers_url: https://www.betterment.com/careers
+  university_url: ''
+  industry: fintech
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: betterment, supported: true, verified: '2026-12-11', postings: 19, intern_titles: 0}
+  limitations: ''
+- name: BHP
+  aliases: []
+  domain: bhp.com
+  careers_url: https://www.bhp.com/careers
+  university_url: ''
+  industry: agriculture_mining_marine
+  tier: priority
+  disciplines: [mining, mechanical, electrical, environmental]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: careers page blocked (HTTP 403); platform not identified
+- name: Black & Veatch
+  aliases: []
+  domain: bv.com
+  careers_url: https://www.bv.com/careers/
+  university_url: ''
+  industry: civil_infrastructure
+  tier: priority
+  disciplines: [civil, electrical, mechanical, environmental]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: BlackRock
+  aliases: []
+  domain: blackrock.com
+  careers_url: https://careers.blackrock.com/
+  university_url: ''
+  industry: finance
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: Radancy TalentBrew, Beamery career site; no supported public JSON API
+- name: Bloomberg
+  aliases: [Bloomberg L.P.]
+  domain: bloomberg.com
+  careers_url: https://www.bloomberg.com/company/careers/
+  university_url: ''
+  industry: finance
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: bloomberg.com/company/careers answers HTTP 403; Avature-based careers site
+- name: Blue Origin
+  aliases: []
+  domain: blueorigin.com
+  careers_url: https://www.blueorigin.com/careers
+  university_url: ''
+  industry: aerospace_defense
+  tier: priority
+  disciplines: [aerospace, mechanical, electrical, software, manufacturing]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: careers page blocked (HTTP 429); platform not identified
+- name: BMW
+  aliases: [BMW Manufacturing, BMW Group]
+  domain: bmw.com
+  careers_url: https://www.bmwgroup.jobs/us/en.html
+  university_url: ''
+  industry: automotive
+  tier: priority
+  disciplines: [mechanical, electrical, software, manufacturing, industrial]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: careers page did not respond; platform not identified
+- name: Boeing
+  aliases: [The Boeing Company]
+  domain: boeing.com
+  careers_url: https://jobs.boeing.com/
+  university_url: https://jobs.boeing.com/internships
+  industry: aerospace_defense
+  tier: priority
+  disciplines: [aerospace, mechanical, electrical, software, computer]
+  sources:
+  - {ats: workday, token: boeing.wd1|EXTERNAL_CAREERS, supported: false}
+  limitations: 'Workday career site (bot protection; not queried); postings arrive only via the community list; careers site: Radancy TalentBrew, Avature'
+- name: Bosch
+  aliases: [Robert Bosch]
+  domain: bosch.com
+  careers_url: https://www.bosch.us/careers/
+  university_url: ''
+  industry: industrial_manufacturing
+  tier: priority
+  disciplines: [mechanical, electrical, industrial, manufacturing, software]
+  sources:
+  - {ats: smartrecruiters, token: BoschGroup, supported: true, verified: '2026-12-11', postings: 5074, intern_titles: 24}
+  limitations: ''
+- name: Boston Dynamics
+  aliases: []
+  domain: bostondynamics.com
+  careers_url: https://bostondynamics.com/careers/
+  university_url: ''
+  industry: hardware_robotics
+  tier: priority
+  disciplines: [mechanical, electrical, computer, software]
+  sources:
+  - {ats: workday, token: bostondynamics.wd1|Boston_Dynamics, supported: false}
+  limitations: Workday career site (bot protection; not queried); postings arrive only via the community list
+- name: Boston Scientific
+  aliases: []
+  domain: bostonscientific.com
+  careers_url: https://jobs.bostonscientific.com/
+  university_url: ''
+  industry: medical_devices
+  tier: priority
+  disciplines: [biomedical, mechanical, electrical, software, manufacturing]
+  sources:
+  - {ats: eightfold, token: bostonscientific.eightfold.ai, supported: true, verified: '2026-12-11', postings: 520, intern_titles: 23, domain: bostonscientific.com}
+  limitations: ''
+- name: Box
+  aliases: []
+  domain: box.com
+  careers_url: https://careers.box.com/
+  university_url: ''
+  industry: enterprise_software
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: boxinc, supported: true, verified: '2026-12-11', postings: 140, intern_titles: 0}
+  limitations: ''
+- name: BP
+  aliases: [bp]
+  domain: bp.com
+  careers_url: https://www.bp.com/en/global/corporate/careers.html
+  university_url: ''
+  industry: energy_utilities
+  tier: priority
+  disciplines: [chemical, mechanical, petroleum, electrical]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: careers page disallowed by robots.txt; platform not identified
+- name: Brex
+  aliases: []
+  domain: brex.com
+  careers_url: https://www.brex.com/careers
+  university_url: ''
+  industry: fintech
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: brex, supported: true, verified: '2026-12-11', postings: 285, intern_titles: 2}
+  limitations: ''
+- name: Bridgewater Associates
+  aliases: []
+  domain: bridgewater.com
+  careers_url: https://www.bridgewater.com/working-at-bridgewater
+  university_url: ''
+  industry: quant_finance
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: bridgewater89, supported: true, verified: '2026-12-11', postings: 17, intern_titles: 1}
+  limitations: ''
+- name: Bristol Myers Squibb
+  aliases: [BMS]
+  domain: bms.com
+  careers_url: https://careers.bms.com/
+  university_url: ''
+  industry: pharma_biotech
+  tier: priority
+  disciplines: [chemical, biomedical, industrial, software]
+  sources:
+  - {ats: workday, token: bristolmyerssquibb.wd5|BMS, supported: false}
+  limitations: Workday career site (bot protection; not queried); postings arrive only via the community list
+- name: Broadcom
+  aliases: [Broadcom Inc., VMware]
+  domain: broadcom.com
+  careers_url: https://www.broadcom.com/company/careers
+  university_url: ''
+  industry: semiconductors
+  tier: priority
+  disciplines: [electrical, computer, materials, chemical, software]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: Burns & McDonnell
+  aliases: []
+  domain: burnsmcd.com
+  careers_url: https://www.burnsmcd.com/careers
+  university_url: ''
+  industry: civil_infrastructure
+  tier: priority
+  disciplines: [civil, electrical, mechanical, environmental, chemical]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: BWXT
+  aliases: [BWX Technologies]
+  domain: bwxt.com
+  careers_url: https://www.bwxt.com/careers
+  university_url: ''
+  industry: energy_utilities
+  tier: priority
+  disciplines: [nuclear, mechanical, materials, electrical]
+  sources:
+  - {ats: smartrecruiters, token: BWXT, supported: true, verified: '2026-12-11', postings: 2, intern_titles: 0}
+  limitations: SmartRecruiters board lists only a few roles; most BWXT postings are on its main careers site
+- name: Cadence
+  aliases: [Cadence Design Systems]
+  domain: cadence.com
+  careers_url: https://www.cadence.com/en_US/home/company/careers.html
+  university_url: ''
+  industry: semiconductors
+  tier: priority
+  disciplines: [electrical, computer, materials, chemical, software]
+  sources:
+  - {ats: workday, token: cadence.wd1|External_Careers, supported: false}
+  limitations: Workday career site (bot protection; not queried); postings arrive only via the community list
+- name: Canva
+  aliases: []
+  domain: canva.com
+  careers_url: https://www.lifeatcanva.com/
+  university_url: ''
+  industry: consumer_software
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: smartrecruiters, token: Canva, supported: true, verified: '2026-12-11', postings: 40, intern_titles: 0}
+  limitations: ''
+- name: Capital One
+  aliases: []
+  domain: capitalone.com
+  careers_url: https://www.capitalonecareers.com/
+  university_url: ''
+  industry: finance
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: eightfold, token: capitalone.eightfold.ai, supported: false}
+  - {ats: workday, token: capitalone.wd12|Capital_One, supported: false}
+  limitations: 'Workday career site (bot protection; not queried); postings arrive only via the community list; eightfold site capitalone.eightfold.ai: blocked: HTTP 403; careers site: Radancy TalentBrew,
+    Eightfold'
+- name: Carpenter Technology
+  aliases: []
+  domain: carpentertechnology.com
+  careers_url: https://www.carpentertechnology.com/careers
+  university_url: ''
+  industry: materials
+  tier: priority
+  disciplines: [materials, chemical, mechanical, industrial, manufacturing]
+  sources:
+  - {ats: workday, token: cartech.wd5|CTCExternal, supported: false}
+  limitations: Workday career site (bot protection; not queried); postings arrive only via the community list
+- name: Carrier
+  aliases: [Carrier Global]
+  domain: carrier.com
+  careers_url: https://www.corporate.carrier.com/careers/
+  university_url: ''
+  industry: industrial_manufacturing
+  tier: priority
+  disciplines: [mechanical, electrical, industrial, manufacturing, software]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: Carta
+  aliases: []
+  domain: carta.com
+  careers_url: https://carta.com/careers/
+  university_url: ''
+  industry: fintech
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: carta, supported: true, verified: '2026-12-11', postings: 66, intern_titles: 2}
+  limitations: ''
+- name: Caterpillar
+  aliases: [Cat]
+  domain: caterpillar.com
+  careers_url: https://careers.caterpillar.com/
+  university_url: ''
+  industry: industrial_manufacturing
+  tier: priority
+  disciplines: [mechanical, electrical, industrial, manufacturing, software]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: Beamery career site; no supported public JSON API
+- name: Celanese
+  aliases: []
+  domain: celanese.com
+  careers_url: https://www.celanese.com/careers
+  university_url: ''
+  industry: chemicals_process
+  tier: priority
+  disciplines: [chemical, mechanical, materials, industrial, environmental]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: careers page blocked (HTTP 403); platform not identified
+- name: Cerebras
+  aliases: [Cerebras Systems]
+  domain: cerebras.ai
+  careers_url: https://www.cerebras.ai/careers
+  university_url: ''
+  industry: semiconductors
+  tier: priority
+  disciplines: [electrical, computer, materials, chemical, software]
+  sources:
+  - {ats: ashby, token: cerebras, supported: true, verified: '2026-12-11', postings: 112, intern_titles: 2}
+  limitations: ''
+- name: Character.AI
+  aliases: []
+  domain: character.ai
+  careers_url: https://character.ai/careers
+  university_url: ''
+  industry: ai
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: character, supported: true, verified: '2026-12-11', postings: 13, intern_titles: 0}
+  limitations: ''
+- name: Chevron
+  aliases: []
+  domain: chevron.com
+  careers_url: https://careers.chevron.com/
+  university_url: ''
+  industry: energy_utilities
+  tier: priority
+  disciplines: [chemical, mechanical, petroleum, civil, electrical]
+  sources:
+  - {ats: eightfold, token: chevron.eightfold.ai, supported: false}
+  limitations: 'eightfold site chevron.eightfold.ai: search API did not answer for the employer''s domain'
+- name: Chime
+  aliases: []
+  domain: chime.com
+  careers_url: https://careers.chime.com/
+  university_url: ''
+  industry: fintech
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: chime, supported: true, verified: '2026-12-11', postings: 74, intern_titles: 0}
+  limitations: ''
+- name: Cisco
+  aliases: [Cisco Systems]
+  domain: cisco.com
+  careers_url: https://careers.cisco.com/
+  university_url: ''
+  industry: big_tech
+  tier: priority
+  disciplines: [software, computer, electrical]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: Phenom career site; no supported public JSON API
+- name: Citadel
+  aliases: []
+  domain: citadel.com
+  careers_url: https://www.citadel.com/careers/
+  university_url: ''
+  industry: quant_finance
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: citadel.com/careers answers HTTP 403; custom site
+- name: Citadel Securities
+  aliases: []
+  domain: citadelsecurities.com
+  careers_url: https://www.citadelsecurities.com/careers/
+  university_url: ''
+  industry: quant_finance
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: citadelsecurities.com robots.txt disallows the careers pages; custom site
+- name: Clean Harbors
+  aliases: []
+  domain: cleanharbors.com
+  careers_url: https://careers.cleanharbors.com/
+  university_url: ''
+  industry: environmental
+  tier: priority
+  disciplines: [environmental, chemical, civil]
+  sources:
+  - {ats: oracle_hcm, token: epyc.fa.us2.oraclecloud.com|CLH-US, supported: true, verified: '2026-12-11', postings: 1266, intern_titles: 25}
+  limitations: ''
+- name: ClickHouse
+  aliases: []
+  domain: clickhouse.com
+  careers_url: https://clickhouse.com/company/careers
+  university_url: ''
+  industry: dev_tools
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: clickhouse, supported: true, verified: '2026-12-11', postings: 213, intern_titles: 1}
+  limitations: ''
+- name: Cloudflare
+  aliases: []
+  domain: cloudflare.com
+  careers_url: https://www.cloudflare.com/careers/
+  university_url: ''
+  industry: enterprise_software
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: cloudflare, supported: true, verified: '2026-12-11', postings: 551, intern_titles: 7}
+  limitations: ''
+- name: CNH Industrial
+  aliases: [CNH, Case IH, New Holland]
+  domain: cnh.com
+  careers_url: https://www.cnh.com/en-US/Careers
+  university_url: ''
+  industry: agriculture_mining_marine
+  tier: priority
+  disciplines: [mechanical, electrical, agricultural, industrial]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: careers page disallowed by robots.txt; platform not identified
+- name: Cockroach Labs
+  aliases: []
+  domain: cockroachlabs.com
+  careers_url: https://www.cockroachlabs.com/careers/
+  university_url: ''
+  industry: dev_tools
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: cockroachlabs, supported: true, verified: '2026-12-11', postings: 7, intern_titles: 0}
+  limitations: ''
+- name: Cognition
+  aliases: [Cognition AI, Windsurf]
+  domain: cognition.ai
+  careers_url: https://cognition.ai/careers
+  university_url: ''
+  industry: ai
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: cognition, supported: true, verified: '2026-12-11', postings: 136, intern_titles: 0}
+  limitations: ''
+- name: Cohere
+  aliases: []
+  domain: cohere.com
+  careers_url: https://cohere.com/careers
+  university_url: ''
+  industry: ai
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: cohere, supported: true, verified: '2026-12-11', postings: 114, intern_titles: 0}
+  limitations: ''
+- name: Coherent
+  aliases: [Coherent Corp., II-VI]
+  domain: coherent.com
+  careers_url: https://www.coherent.com/company/careers
+  university_url: ''
+  industry: semiconductors
+  tier: priority
+  disciplines: [electrical, materials, mechanical, computer]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: Coinbase
+  aliases: []
+  domain: coinbase.com
+  careers_url: https://www.coinbase.com/careers
+  university_url: ''
+  industry: fintech
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: coinbase, supported: true, verified: '2026-12-11', postings: 244, intern_titles: 20}
+  limitations: ''
+- name: ConocoPhillips
+  aliases: []
+  domain: conocophillips.com
+  careers_url: https://careers.conocophillips.com/
+  university_url: ''
+  industry: energy_utilities
+  tier: priority
+  disciplines: [petroleum, chemical, mechanical, civil]
+  sources:
+  - {ats: workday, token: conocophillips.wd1|External, supported: false}
+  limitations: Workday career site (bot protection; not queried); postings arrive only via the community list
+- name: Constellation Energy
+  aliases: []
+  domain: constellationenergy.com
+  careers_url: https://www.constellationenergy.com/careers.html
+  university_url: ''
+  industry: energy_utilities
+  tier: priority
+  disciplines: [nuclear, electrical, mechanical, chemical]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: Continental
+  aliases: [Continental AG]
+  domain: continental.com
+  careers_url: https://www.continental.com/en/career/
+  university_url: ''
+  industry: automotive
+  tier: priority
+  disciplines: [mechanical, electrical, software, manufacturing, industrial]
+  sources:
+  - {ats: smartrecruiters, token: Continental, supported: true, verified: '2026-12-11', postings: 542, intern_titles: 14}
+  limitations: ''
+- name: CoreWeave
+  aliases: []
+  domain: coreweave.com
+  careers_url: https://www.coreweave.com/careers
+  university_url: ''
+  industry: ai
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: coreweave, supported: true, verified: '2026-12-11', postings: 333, intern_titles: 0}
+  limitations: ''
+- name: Corning
+  aliases: [Corning Incorporated]
+  domain: corning.com
+  careers_url: https://www.corning.com/worldwide/en/careers.html
+  university_url: ''
+  industry: materials
+  tier: priority
+  disciplines: [materials, chemical, mechanical, electrical]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: careers page blocked (HTTP 403); platform not identified
+- name: Corteva
+  aliases: [Corteva Agriscience]
+  domain: corteva.com
+  careers_url: https://careers.corteva.com/
+  university_url: ''
+  industry: agriculture_mining_marine
+  tier: priority
+  disciplines: [chemical, agricultural, biomedical, software]
+  sources:
+  - {ats: eightfold, token: corteva.eightfold.ai, supported: true, verified: '2026-12-11', postings: 39, intern_titles: 9, domain: corteva.com}
+  limitations: ''
+- name: Crusoe
+  aliases: [Crusoe Energy]
+  domain: crusoe.ai
+  careers_url: https://www.crusoe.ai/careers
+  university_url: ''
+  industry: ai
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: crusoe, supported: true, verified: '2026-12-11', postings: 270, intern_titles: 6}
+  limitations: ''
+- name: Cummins
+  aliases: []
+  domain: cummins.com
+  careers_url: https://www.cummins.com/careers
+  university_url: ''
+  industry: industrial_manufacturing
+  tier: priority
+  disciplines: [mechanical, electrical, industrial, manufacturing, software]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: careers page blocked (HTTP 403); platform not identified
+- name: d-Matrix
+  aliases: []
+  domain: d-matrix.ai
+  careers_url: https://www.d-matrix.ai/careers/
+  university_url: ''
+  industry: semiconductors
+  tier: standard
+  disciplines: [electrical, computer, materials, chemical, software]
+  sources:
+  - {ats: ashby, token: d-matrix, supported: true, verified: '2026-12-11', postings: 40, intern_titles: 0}
+  limitations: ''
+- name: D. E. Shaw
+  aliases: [D. E. Shaw & Co., DE Shaw]
+  domain: deshaw.com
+  careers_url: https://www.deshaw.com/careers
+  university_url: ''
+  industry: quant_finance
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: custom careers site (deshaw.com); no public JSON API
+- name: Danaher
+  aliases: []
+  domain: danaher.com
+  careers_url: https://jobs.danaher.com/
+  university_url: ''
+  industry: medical_devices
+  tier: priority
+  disciplines: [biomedical, mechanical, electrical, software, manufacturing]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: Phenom career site; no supported public JSON API
+- name: Databricks
+  aliases: []
+  domain: databricks.com
+  careers_url: https://www.databricks.com/company/careers
+  university_url: https://www.databricks.com/company/careers/university-recruiting
+  industry: ai
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: databricks, supported: true, verified: '2026-12-11', postings: 809, intern_titles: 12}
+  limitations: ''
+- name: Datadog
+  aliases: []
+  domain: datadoghq.com
+  careers_url: https://careers.datadoghq.com/
+  university_url: ''
+  industry: dev_tools
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: datadog, supported: true, verified: '2026-12-11', postings: 404, intern_titles: 5}
+  limitations: ''
+- name: Decagon
+  aliases: []
+  domain: decagon.ai
+  careers_url: https://decagon.ai/careers
+  university_url: ''
+  industry: ai
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: decagon, supported: true, verified: '2026-12-11', postings: 88, intern_titles: 0}
+  limitations: ''
+- name: Dell Technologies
+  aliases: [Dell]
+  domain: dell.com
+  careers_url: https://jobs.dell.com/
+  university_url: ''
+  industry: big_tech
+  tier: priority
+  disciplines: [software, computer, electrical]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: careers page blocked (HTTP 403); platform not identified
+- name: Dexterity
+  aliases: []
+  domain: dexterity.ai
+  careers_url: https://jobs.lever.co/dexterity
+  university_url: ''
+  industry: robotics_automation
+  tier: priority
+  disciplines: [mechanical, electrical, computer, software]
+  sources:
+  - {ats: lever, token: dexterity, supported: true, verified: '2026-12-11', postings: 10, intern_titles: 0}
+  limitations: ''
+- name: DigitalOcean
+  aliases: []
+  domain: digitalocean.com
+  careers_url: https://www.digitalocean.com/careers
+  university_url: ''
+  industry: dev_tools
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: digitalocean98, supported: true, verified: '2026-12-11', postings: 118, intern_titles: 0}
+  limitations: ''
+- name: Discord
+  aliases: []
+  domain: discord.com
+  careers_url: https://discord.com/careers
+  university_url: ''
+  industry: consumer_software
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: discord, supported: true, verified: '2026-12-11', postings: 28, intern_titles: 0}
+  limitations: ''
+- name: Docker
+  aliases: []
+  domain: docker.com
+  careers_url: https://www.docker.com/careers/
+  university_url: ''
+  industry: dev_tools
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: docker, supported: true, verified: '2026-12-11', postings: 37, intern_titles: 0}
+  limitations: ''
+- name: Dolby
+  aliases: [Dolby Laboratories]
+  domain: dolby.com
+  careers_url: https://www.dolby.com/about/careers/
+  university_url: ''
+  industry: hardware_robotics
+  tier: priority
+  disciplines: [electrical, computer, software]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: Dominion Energy
+  aliases: []
+  domain: dominionenergy.com
+  careers_url: https://careers.dominionenergy.com/
+  university_url: ''
+  industry: energy_utilities
+  tier: priority
+  disciplines: [electrical, mechanical, nuclear, civil]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: SAP SuccessFactors career site; no supported public JSON API
+- name: DoorDash
+  aliases: []
+  domain: doordash.com
+  careers_url: https://careers.doordash.com/
+  university_url: ''
+  industry: consumer_software
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: doordashusa, supported: true, verified: '2026-12-11', postings: 401, intern_titles: 9}
+  limitations: ''
+- name: Dover
+  aliases: [Dover Corporation]
+  domain: dovercorporation.com
+  careers_url: https://www.dovercorporation.com/careers
+  university_url: ''
+  industry: industrial_manufacturing
+  tier: priority
+  disciplines: [mechanical, electrical, industrial, manufacturing, software]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: careers page blocked (HTTP 403); platform not identified
+- name: Dow
+  aliases: [Dow Chemical]
+  domain: dow.com
+  careers_url: https://corporate.dow.com/en-us/careers.html
+  university_url: ''
+  industry: chemicals_process
+  tier: priority
+  disciplines: [chemical, mechanical, materials, industrial, environmental]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: careers page blocked (HTTP 403); platform not identified
+- name: Dropbox
+  aliases: []
+  domain: dropbox.com
+  careers_url: https://jobs.dropbox.com/
+  university_url: ''
+  industry: consumer_software
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: dropbox, supported: true, verified: '2026-12-11', postings: 93, intern_titles: 1}
+  limitations: ''
+- name: DRW
+  aliases: []
+  domain: drw.com
+  careers_url: https://drw.com/work-at-drw/
+  university_url: ''
+  industry: quant_finance
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: drweng, supported: true, verified: '2026-12-11', postings: 144, intern_titles: 6}
+  limitations: ''
+- name: Duke Energy
+  aliases: []
+  domain: duke-energy.com
+  careers_url: https://www.duke-energy.com/our-company/careers
+  university_url: ''
+  industry: energy_utilities
+  tier: priority
+  disciplines: [electrical, mechanical, nuclear, civil]
+  sources:
+  - {ats: workday, token: dukeenergy.wd1|search, supported: false}
+  limitations: Workday career site (bot protection; not queried); postings arrive only via the community list
+- name: Duolingo
+  aliases: []
+  domain: duolingo.com
+  careers_url: https://careers.duolingo.com/
+  university_url: ''
+  industry: consumer_software
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: duolingo, supported: true, verified: '2026-12-11', postings: 62, intern_titles: 5}
+  limitations: ''
+- name: DuPont
+  aliases: []
+  domain: dupont.com
+  careers_url: https://www.dupont.com/careers.html
+  university_url: ''
+  industry: chemicals_process
+  tier: priority
+  disciplines: [chemical, mechanical, materials, industrial, environmental]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: Phenom career site; no supported public JSON API
+- name: Eastman
+  aliases: [Eastman Chemical]
+  domain: eastman.com
+  careers_url: https://www.eastman.com/en/careers
+  university_url: ''
+  industry: chemicals_process
+  tier: priority
+  disciplines: [chemical, mechanical, materials, industrial, environmental]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: Eaton
+  aliases: []
+  domain: eaton.com
+  careers_url: https://www.eaton.com/us/en-us/company/careers.html
+  university_url: ''
+  industry: industrial_manufacturing
+  tier: priority
+  disciplines: [mechanical, electrical, industrial, manufacturing, software]
+  sources:
+  - {ats: eightfold, token: jobs.eaton.com, supported: false}
+  limitations: 'eightfold site jobs.eaton.com: blocked: challenge page'
+- name: Edwards Lifesciences
+  aliases: []
+  domain: edwards.com
+  careers_url: https://www.edwards.com/careers
+  university_url: ''
+  industry: medical_devices
+  tier: priority
+  disciplines: [biomedical, mechanical, electrical, software, manufacturing]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: Beamery career site; no supported public JSON API
+- name: Elastic
+  aliases: []
+  domain: elastic.co
+  careers_url: https://www.elastic.co/careers/
+  university_url: ''
+  industry: dev_tools
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: elastic, supported: true, verified: '2026-12-11', postings: 344, intern_titles: 0}
+  limitations: ''
+- name: ElevenLabs
+  aliases: []
+  domain: elevenlabs.io
+  careers_url: https://elevenlabs.io/careers
+  university_url: ''
+  industry: ai
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: elevenlabs, supported: true, verified: '2026-12-11', postings: 85, intern_titles: 0}
+  limitations: ''
+- name: Eli Lilly
+  aliases: [Lilly]
+  domain: lilly.com
+  careers_url: https://careers.lilly.com/
+  university_url: ''
+  industry: pharma_biotech
+  tier: priority
+  disciplines: [chemical, biomedical, industrial, software]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: careers page blocked (HTTP 403); platform not identified
+- name: Emerson
+  aliases: [Emerson Electric]
+  domain: emerson.com
+  careers_url: https://www.emerson.com/en-us/careers
+  university_url: ''
+  industry: industrial_manufacturing
+  tier: priority
+  disciplines: [mechanical, electrical, industrial, manufacturing, software]
+  sources:
+  - {ats: oracle_hcm, token: hdjq.fa.us2.oraclecloud.com|CX_1, supported: true, verified: '2026-12-11', postings: 1292, intern_titles: 22}
+  limitations: ''
+- name: Enphase Energy
+  aliases: [Enphase]
+  domain: enphase.com
+  careers_url: https://enphase.com/careers
+  university_url: ''
+  industry: energy_utilities
+  tier: priority
+  disciplines: [electrical, software, computer]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: Epic Games
+  aliases: []
+  domain: epicgames.com
+  careers_url: https://www.epicgames.com/site/en-US/careers
+  university_url: ''
+  industry: consumer_software
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: epicgames, supported: true, verified: '2026-12-11', postings: 106, intern_titles: 6}
+  limitations: ''
+- name: Epirus
+  aliases: []
+  domain: epirusinc.com
+  careers_url: https://www.epirusinc.com/careers
+  university_url: ''
+  industry: aerospace_defense
+  tier: standard
+  disciplines: [aerospace, mechanical, electrical, software, computer]
+  sources:
+  - {ats: greenhouse, token: epirus, supported: true, verified: '2026-12-11', postings: 44, intern_titles: 0}
+  limitations: ''
+- name: Ericsson
+  aliases: []
+  domain: ericsson.com
+  careers_url: https://jobs.ericsson.com/careers
+  university_url: ''
+  industry: big_tech
+  tier: standard
+  disciplines: [software, computer, electrical]
+  sources:
+  - {ats: eightfold, token: jobs.ericsson.com, supported: true, verified: '2026-12-11', postings: 510, intern_titles: 56, domain: ericsson.com}
+  limitations: ''
+- name: ERM
+  aliases: [Environmental Resources Management]
+  domain: erm.com
+  careers_url: https://www.erm.com/careers/
+  university_url: ''
+  industry: environmental
+  tier: priority
+  disciplines: [environmental, civil, chemical]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: Etched
+  aliases: []
+  domain: etched.com
+  careers_url: https://www.etched.com/careers
+  university_url: ''
+  industry: semiconductors
+  tier: standard
+  disciplines: [electrical, computer, materials, chemical, software]
+  sources:
+  - {ats: ashby, token: Etched, supported: true, verified: '2026-12-11', postings: 122, intern_titles: 17}
+  limitations: ''
+- name: Evonik
+  aliases: []
+  domain: evonik.com
+  careers_url: https://careers.evonik.com/
+  university_url: ''
+  industry: chemicals_process
+  tier: priority
+  disciplines: [chemical, mechanical, materials, industrial, environmental]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: ExxonMobil
+  aliases: [Exxon Mobil]
+  domain: exxonmobil.com
+  careers_url: https://jobs.exxonmobil.com/
+  university_url: ''
+  industry: energy_utilities
+  tier: priority
+  disciplines: [chemical, mechanical, petroleum, civil, electrical]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: SAP SuccessFactors career site; no supported public JSON API
+- name: Faire
+  aliases: []
+  domain: faire.com
+  careers_url: https://www.faire.com/careers
+  university_url: ''
+  industry: consumer_software
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: faire, supported: true, verified: '2026-12-11', postings: 71, intern_titles: 0}
+  limitations: ''
+- name: FANUC
+  aliases: [FANUC America]
+  domain: fanucamerica.com
+  careers_url: https://www.fanucamerica.com/company/careers
+  university_url: ''
+  industry: robotics_automation
+  tier: priority
+  disciplines: [mechanical, electrical, computer, software]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: Fastly
+  aliases: []
+  domain: fastly.com
+  careers_url: https://www.fastly.com/about/careers
+  university_url: ''
+  industry: dev_tools
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: fastly, supported: true, verified: '2026-12-11', postings: 50, intern_titles: 0}
+  limitations: ''
+- name: Figma
+  aliases: []
+  domain: figma.com
+  careers_url: https://www.figma.com/careers/
+  university_url: ''
+  industry: dev_tools
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: figma, supported: true, verified: '2026-12-11', postings: 148, intern_titles: 7}
+  limitations: ''
+- name: Figure AI
+  aliases: [Figure]
+  domain: figure.ai
+  careers_url: https://www.figure.ai/careers
+  university_url: ''
+  industry: robotics_automation
+  tier: priority
+  disciplines: [mechanical, electrical, computer, software]
+  sources:
+  - {ats: greenhouse, token: figureai, supported: true, verified: '2026-12-11', postings: 112, intern_titles: 9}
+  limitations: ''
+- name: Fireworks AI
+  aliases: []
+  domain: fireworks.ai
+  careers_url: https://fireworks.ai/careers
+  university_url: ''
+  industry: ai
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: fireworks, supported: true, verified: '2026-12-11', postings: 103, intern_titles: 0}
+  limitations: ''
+- name: First Solar
+  aliases: []
+  domain: firstsolar.com
+  careers_url: https://www.firstsolar.com/en/About-Us/Careers
+  university_url: ''
+  industry: energy_utilities
+  tier: priority
+  disciplines: [electrical, materials, mechanical, chemical]
+  sources:
+  - {ats: oracle_hcm, token: fa-esbv-saasfaprod1.fa.ocs.oraclecloud.com|CX_1, supported: true, verified: '2026-12-11', postings: 268, intern_titles: 21}
+  limitations: ''
+- name: Five Rings
+  aliases: []
+  domain: fiverings.com
+  careers_url: https://fiverings.com/careers/
+  university_url: ''
+  industry: quant_finance
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: fiveringsllc, supported: true, verified: '2026-12-11', postings: 21, intern_titles: 4}
+  limitations: ''
+- name: Fivetran
+  aliases: []
+  domain: fivetran.com
+  careers_url: https://www.fivetran.com/careers
+  university_url: ''
+  industry: dev_tools
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: fivetran, supported: true, verified: '2026-12-11', postings: 175, intern_titles: 0}
+  limitations: ''
+- name: Flatiron Health
+  aliases: []
+  domain: flatiron.com
+  careers_url: https://flatiron.com/careers
+  university_url: ''
+  industry: other
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: flatironhealth, supported: true, verified: '2026-12-11', postings: 14, intern_titles: 0}
+  limitations: ''
+- name: Flexport
+  aliases: []
+  domain: flexport.com
+  careers_url: https://www.flexport.com/careers/
+  university_url: ''
+  industry: enterprise_software
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: flexport, supported: true, verified: '2026-12-11', postings: 226, intern_titles: 0}
+  limitations: ''
+- name: Flow Traders
+  aliases: []
+  domain: flowtraders.com
+  careers_url: https://www.flowtraders.com/careers
+  university_url: ''
+  industry: quant_finance
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: flowtraders, supported: true, verified: '2026-12-11', postings: 43, intern_titles: 2}
+  limitations: ''
+- name: Fluor
+  aliases: [Fluor Corporation]
+  domain: fluor.com
+  careers_url: https://www.fluor.com/careers
+  university_url: ''
+  industry: civil_infrastructure
+  tier: priority
+  disciplines: [civil, mechanical, electrical, chemical]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: Ford
+  aliases: [Ford Motor Company]
+  domain: ford.com
+  careers_url: https://www.careers.ford.com/
+  university_url: ''
+  industry: automotive
+  tier: priority
+  disciplines: [mechanical, electrical, software, manufacturing, industrial]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: Radancy TalentBrew career site; no supported public JSON API
+- name: Formlabs
+  aliases: []
+  domain: formlabs.com
+  careers_url: https://formlabs.com/company/careers/
+  university_url: ''
+  industry: hardware_robotics
+  tier: standard
+  disciplines: [mechanical, materials, chemical, software, manufacturing]
+  sources:
+  - {ats: greenhouse, token: formlabs, supported: true, verified: '2026-12-11', postings: 280, intern_titles: 32}
+  limitations: ''
+- name: Freeport-McMoRan
+  aliases: []
+  domain: fcx.com
+  careers_url: https://jobs.fcx.com/
+  university_url: ''
+  industry: agriculture_mining_marine
+  tier: priority
+  disciplines: [mining, mechanical, chemical, electrical, environmental]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: SAP SuccessFactors career site; no supported public JSON API
+- name: Gannett Fleming
+  aliases: [GFT, Gannett Fleming TranSystems]
+  domain: gftinc.com
+  careers_url: https://www.gftinc.com/careers/
+  university_url: ''
+  industry: civil_infrastructure
+  tier: priority
+  disciplines: [civil, environmental, mechanical, electrical]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: GE Aerospace
+  aliases: [General Electric]
+  domain: geaerospace.com
+  careers_url: https://careers.geaerospace.com/
+  university_url: ''
+  industry: aerospace_defense
+  tier: priority
+  disciplines: [aerospace, mechanical, electrical, materials, manufacturing]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: Phenom career site; no supported public JSON API
+- name: GE HealthCare
+  aliases: []
+  domain: gehealthcare.com
+  careers_url: https://careers.gehealthcare.com/
+  university_url: ''
+  industry: medical_devices
+  tier: priority
+  disciplines: [biomedical, mechanical, electrical, software, manufacturing]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: Phenom career site; no supported public JSON API
+- name: GE Vernova
+  aliases: []
+  domain: gevernova.com
+  careers_url: https://careers.gevernova.com/
+  university_url: ''
+  industry: energy_utilities
+  tier: priority
+  disciplines: [electrical, mechanical, nuclear, software]
+  sources:
+  - {ats: workday, token: gevernova.wd5|Vernova_ExternalSite, supported: false}
+  limitations: Workday career site (bot protection; not queried); postings arrive only via the community list
+- name: Gemini
+  aliases: [Gemini Trust]
+  domain: gemini.com
+  careers_url: https://job-boards.greenhouse.io/gemini
+  university_url: ''
+  industry: fintech
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: gemini, supported: true, verified: '2026-12-11', postings: 5, intern_titles: 0}
+  limitations: ''
+- name: Genentech
+  aliases: []
+  domain: gene.com
+  careers_url: https://careers.gene.com/
+  university_url: ''
+  industry: pharma_biotech
+  tier: priority
+  disciplines: [chemical, biomedical, industrial, software]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: Phenom career site; no supported public JSON API
+- name: General Dynamics
+  aliases: [GDIT, General Dynamics Mission Systems, Electric Boat, Gulfstream]
+  domain: gd.com
+  careers_url: https://www.gd.com/careers
+  university_url: ''
+  industry: aerospace_defense
+  tier: priority
+  disciplines: [aerospace, mechanical, electrical, software, computer]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: General Dynamics Electric Boat
+  aliases: [Electric Boat]
+  domain: gdeb.com
+  careers_url: https://www.gdeb.com/careers/
+  university_url: ''
+  industry: aerospace_defense
+  tier: priority
+  disciplines: [mechanical, electrical, nuclear, marine, industrial]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: careers page did not respond; platform not identified
+- name: General Motors
+  aliases: [GM]
+  domain: gm.com
+  careers_url: https://search-careers.gm.com/
+  university_url: ''
+  industry: automotive
+  tier: priority
+  disciplines: [mechanical, electrical, software, manufacturing, industrial]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: Phenom, Avature career site; no supported public JSON API
+- name: Geneva Trading
+  aliases: []
+  domain: genevatrading.com
+  careers_url: https://genevatrading.com/careers/
+  university_url: ''
+  industry: quant_finance
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: genevatrading, supported: true, verified: '2026-12-11', postings: 10, intern_titles: 3}
+  limitations: ''
+- name: Gilead Sciences
+  aliases: [Gilead]
+  domain: gilead.com
+  careers_url: https://www.gilead.com/careers
+  university_url: ''
+  industry: pharma_biotech
+  tier: priority
+  disciplines: [chemical, biomedical, industrial, software]
+  sources:
+  - {ats: workday, token: gilead.wd1|gileadcareers, supported: false}
+  limitations: Workday career site (bot protection; not queried); postings arrive only via the community list
+- name: GitHub
+  aliases: []
+  domain: github.com
+  careers_url: https://www.github.careers/
+  university_url: ''
+  industry: dev_tools
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: iCIMS career site; no supported public JSON API
+- name: GitLab
+  aliases: []
+  domain: gitlab.com
+  careers_url: https://about.gitlab.com/jobs/
+  university_url: ''
+  industry: dev_tools
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: gitlab, supported: true, verified: '2026-12-11', postings: 228, intern_titles: 0}
+  limitations: ''
+- name: Glean
+  aliases: []
+  domain: glean.com
+  careers_url: https://www.glean.com/careers
+  university_url: ''
+  industry: ai
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: gleanwork, supported: true, verified: '2026-12-11', postings: 110, intern_titles: 0}
+  limitations: ''
+- name: Goldman Sachs
+  aliases: []
+  domain: goldmansachs.com
+  careers_url: https://higher.gs.com/
+  university_url: https://www.goldmansachs.com/careers/students/
+  industry: finance
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: higher.gs.com disallowed by robots.txt; student programs via Avature (recruiting360.avature.net)
+- name: Google
+  aliases: [Google LLC, Alphabet]
+  domain: google.com
+  careers_url: https://www.google.com/about/careers/applications/
+  university_url: https://www.google.com/about/careers/applications/students/
+  industry: big_tech
+  tier: priority
+  disciplines: [software, computer, electrical]
+  sources:
+  - {ats: google, token: '', supported: true, verified: '2026-12-11', intern_titles: 55}
+  limitations: 'custom reader: listings are server-rendered HTML on google.com/about/careers/applications (no JSON API); intern_titles is the page''s own "jobs matched" count for "intern"'
+- name: Google DeepMind
+  aliases: [DeepMind]
+  domain: deepmind.google
+  careers_url: https://deepmind.google/about/careers/
+  university_url: ''
+  industry: ai
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: Greenhouse board 'deepmind' answers 404 at probe time; deepmind.google/careers links no ATS
+- name: Grafana Labs
+  aliases: []
+  domain: grafana.com
+  careers_url: https://grafana.com/about/careers/
+  university_url: ''
+  industry: dev_tools
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: grafanalabs, supported: true, verified: '2026-12-11', postings: 124, intern_titles: 0}
+  limitations: ''
+- name: Groq
+  aliases: []
+  domain: groq.com
+  careers_url: https://groq.com/careers/
+  university_url: ''
+  industry: semiconductors
+  tier: priority
+  disciplines: [electrical, computer, materials, chemical, software]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: groq.com/careers redirects to the home page; Greenhouse board 'groq' answers 404 at probe time
+- name: Gulfstream
+  aliases: [Gulfstream Aerospace]
+  domain: gulfstream.com
+  careers_url: https://www.gulfstream.com/en/careers/
+  university_url: ''
+  industry: aerospace_defense
+  tier: priority
+  disciplines: [aerospace, mechanical, electrical, software, computer]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: careers page disallowed by robots.txt; platform not identified
+- name: Gusto
+  aliases: []
+  domain: gusto.com
+  careers_url: https://gusto.com/about/careers
+  university_url: ''
+  industry: fintech
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: gusto, supported: true, verified: '2026-12-11', postings: 85, intern_titles: 0}
+  limitations: ''
+- name: Hadrian
+  aliases: []
+  domain: hadrian.co
+  careers_url: https://www.hadrian.co/careers
+  university_url: ''
+  industry: aerospace_defense
+  tier: standard
+  disciplines: [aerospace, mechanical, electrical, software, computer]
+  sources:
+  - {ats: ashby, token: hadrian-automation, supported: true, verified: '2026-12-11', postings: 199, intern_titles: 3}
+  limitations: ''
+- name: Halliburton
+  aliases: []
+  domain: halliburton.com
+  careers_url: https://careers.halliburton.com/
+  university_url: ''
+  industry: energy_utilities
+  tier: priority
+  disciplines: [petroleum, mechanical, chemical, electrical]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: Radancy TalentBrew, SAP SuccessFactors career site; no supported public JSON API
+- name: Harvey
+  aliases: []
+  domain: harvey.ai
+  careers_url: https://www.harvey.ai/careers
+  university_url: ''
+  industry: ai
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: harvey, supported: true, verified: '2026-12-11', postings: 341, intern_titles: 0}
+  limitations: ''
+- name: HDR
+  aliases: [HDR Inc.]
+  domain: hdrinc.com
+  careers_url: https://www.hdrinc.com/careers
+  university_url: ''
+  industry: civil_infrastructure
+  tier: priority
+  disciplines: [civil, environmental, mechanical, electrical]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: Oracle Taleo career site; no supported public JSON API
+- name: Headlands Technologies
+  aliases: []
+  domain: headlandstech.com
+  careers_url: https://www.headlandstech.com/careers/
+  university_url: ''
+  industry: quant_finance
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: headlandstechnologiesllc, supported: true, verified: '2026-12-11', postings: 8, intern_titles: 0}
+  limitations: ''
+- name: Hebbia
+  aliases: []
+  domain: hebbia.com
+  careers_url: https://www.hebbia.com/careers
+  university_url: ''
+  industry: ai
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: hebbia-ai, supported: true, verified: '2026-12-11', postings: 23, intern_titles: 0}
+  limitations: ''
+- name: Hermeus
+  aliases: []
+  domain: hermeus.com
+  careers_url: https://www.hermeus.com/careers
+  university_url: ''
+  industry: aerospace_defense
+  tier: standard
+  disciplines: [aerospace, mechanical, electrical, software, computer]
+  sources:
+  - {ats: lever, token: hermeus, supported: true, verified: '2026-12-11', postings: 81, intern_titles: 21}
+  limitations: ''
+- name: Hexcel
+  aliases: []
+  domain: hexcel.com
+  careers_url: https://www.hexcel.com/Careers/
+  university_url: ''
+  industry: materials
+  tier: priority
+  disciplines: [materials, chemical, aerospace, manufacturing]
+  sources:
+  - {ats: workday, token: hexcel.wd5|EarlyHexcelCareers, supported: false}
+  - {ats: workday, token: hexcel.wd5|HexcelCareers, supported: false}
+  limitations: Workday career site (bot protection; not queried); postings arrive only via the community list
+- name: HII
+  aliases: [Huntington Ingalls Industries, Newport News Shipbuilding, Ingalls Shipbuilding]
+  domain: hii.com
+  careers_url: https://careers.hii.com/
+  university_url: ''
+  industry: aerospace_defense
+  tier: priority
+  disciplines: [mechanical, electrical, nuclear, industrial, marine]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: careers page did not respond; platform not identified
+- name: Hitachi Energy
+  aliases: []
+  domain: hitachienergy.com
+  careers_url: https://www.hitachienergy.com/careers
+  university_url: ''
+  industry: energy_utilities
+  tier: priority
+  disciplines: [electrical, mechanical, software]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: HNTB
+  aliases: []
+  domain: hntb.com
+  careers_url: https://www.hntb.com/careers/
+  university_url: ''
+  industry: civil_infrastructure
+  tier: priority
+  disciplines: [civil, environmental, mechanical, electrical]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: Honda
+  aliases: [American Honda, Honda Development & Manufacturing of America]
+  domain: honda.com
+  careers_url: https://careers.honda.com/
+  university_url: ''
+  industry: automotive
+  tier: priority
+  disciplines: [mechanical, electrical, software, manufacturing, industrial]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: Phenom career site; no supported public JSON API
+- name: Honeywell
+  aliases: []
+  domain: honeywell.com
+  careers_url: https://careers.honeywell.com/
+  university_url: ''
+  industry: industrial_manufacturing
+  tier: priority
+  disciplines: [mechanical, electrical, industrial, manufacturing, software]
+  sources:
+  - {ats: oracle_hcm, token: ibqbjb.fa.ocs.oraclecloud.com|Honeywell, supported: true, verified: '2026-12-11', postings: 1254, intern_titles: 20}
+  limitations: ''
+- name: HP
+  aliases: [HP Inc., Hewlett-Packard]
+  domain: hp.com
+  careers_url: https://jobs.hp.com/
+  university_url: ''
+  industry: big_tech
+  tier: priority
+  disciplines: [software, computer, electrical]
+  sources:
+  - {ats: greenhouse, token: hp, supported: true, verified: '2026-12-11', postings: 26, intern_titles: 0}
+  limitations: Greenhouse board 'hp' lists only a subset of HP roles; the main careers site jobs.hp.com names no ATS in its HTML
+- name: HubSpot
+  aliases: []
+  domain: hubspot.com
+  careers_url: https://www.hubspot.com/careers
+  university_url: ''
+  industry: enterprise_software
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: hubspotjobs, supported: true, verified: '2026-12-11', postings: 51, intern_titles: 0}
+  limitations: ''
+- name: Hudson River Trading
+  aliases: [HRT]
+  domain: hudsonrivertrading.com
+  careers_url: https://www.hudsonrivertrading.com/careers/
+  university_url: ''
+  industry: quant_finance
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: wehrtyou, supported: true, verified: '2026-12-11', postings: 84, intern_titles: 6}
+  limitations: ''
+- name: Hugging Face
+  aliases: []
+  domain: huggingface.co
+  careers_url: https://apply.workable.com/huggingface/
+  university_url: ''
+  industry: ai
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: workable, token: huggingface, supported: true, verified: '2026-12-11', postings: 7, intern_titles: 0}
+  limitations: ''
+- name: Hyundai
+  aliases: [Hyundai Motor America, Hyundai Motor Group]
+  domain: hyundai.com
+  careers_url: https://www.hyundaiusa.com/us/en/careers
+  university_url: ''
+  industry: automotive
+  tier: priority
+  disciplines: [mechanical, electrical, software, manufacturing, industrial]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: IBM
+  aliases: [International Business Machines]
+  domain: ibm.com
+  careers_url: https://www.ibm.com/careers
+  university_url: https://www.ibm.com/careers/internships
+  industry: big_tech
+  tier: priority
+  disciplines: [software, computer, electrical]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: Idaho National Laboratory
+  aliases: [INL]
+  domain: inl.gov
+  careers_url: https://inl.gov/careers/
+  university_url: ''
+  industry: research_labs
+  tier: priority
+  disciplines: [nuclear, mechanical, electrical, chemical, computer]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: careers page blocked (HTTP 403); platform not identified
+- name: Illinois Tool Works
+  aliases: [ITW]
+  domain: itw.com
+  careers_url: https://www.itw.com/careers/
+  university_url: ''
+  industry: industrial_manufacturing
+  tier: priority
+  disciplines: [mechanical, electrical, industrial, manufacturing, software]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: Phenom career site; no supported public JSON API
+- name: IMC Trading
+  aliases: [IMC]
+  domain: imc.com
+  careers_url: https://www.imc.com/us/careers
+  university_url: ''
+  industry: quant_finance
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: imc, supported: true, verified: '2026-12-11', postings: 138, intern_titles: 9}
+  limitations: ''
+- name: Ingersoll Rand
+  aliases: []
+  domain: irco.com
+  careers_url: https://www.irco.com/en-us/careers
+  university_url: ''
+  industry: industrial_manufacturing
+  tier: priority
+  disciplines: [mechanical, electrical, industrial, manufacturing, software]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: careers page blocked (HTTP 429); platform not identified
+- name: Instacart
+  aliases: [Maplebear]
+  domain: instacart.com
+  careers_url: https://instacart.careers/
+  university_url: ''
+  industry: consumer_software
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: instacart, supported: true, verified: '2026-12-11', postings: 109, intern_titles: 0}
+  limitations: ''
+- name: Instructure
+  aliases: []
+  domain: instructure.com
+  careers_url: https://www.instructure.com/careers
+  university_url: ''
+  industry: enterprise_software
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: instructure, supported: true, verified: '2026-12-11', postings: 47, intern_titles: 0}
+  limitations: ''
+- name: Intel
+  aliases: [Intel Corporation]
+  domain: intel.com
+  careers_url: https://jobs.intel.com/
+  university_url: ''
+  industry: semiconductors
+  tier: priority
+  disciplines: [electrical, computer, materials, chemical, software]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: careers page disallowed by robots.txt; platform not identified
+- name: Intuitive Surgical
+  aliases: [Intuitive]
+  domain: intuitive.com
+  careers_url: https://careers.intuitive.com/
+  university_url: ''
+  industry: hardware_robotics
+  tier: priority
+  disciplines: [biomedical, mechanical, electrical, software]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: IonQ
+  aliases: []
+  domain: ionq.com
+  careers_url: https://ionq.com/careers
+  university_url: ''
+  industry: hardware_robotics
+  tier: standard
+  disciplines: [mechanical, electrical, computer, software]
+  sources:
+  - {ats: greenhouse, token: ionq, supported: true, verified: '2026-12-11', postings: 117, intern_titles: 0}
+  limitations: ''
+- name: Jacobs
+  aliases: [Jacobs Engineering]
+  domain: jacobs.com
+  careers_url: https://www.jacobs.com/careers
+  university_url: ''
+  industry: civil_infrastructure
+  tier: priority
+  disciplines: [civil, environmental, mechanical, electrical]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: Avature career site; no supported public JSON API
+- name: Jane Street
+  aliases: []
+  domain: janestreet.com
+  careers_url: https://www.janestreet.com/join-jane-street/
+  university_url: https://www.janestreet.com/join-jane-street/programs-and-events/
+  industry: quant_finance
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: janestreet, token: '', supported: true, verified: '2026-12-11', postings: 220, intern_titles: 0}
+  limitations: 'custom reader: janestreet.com/jobs/main.json lists open roles; internships are not in that file at probe time'
+- name: John Deere
+  aliases: [Deere & Company]
+  domain: deere.com
+  careers_url: https://www.deere.com/en/our-company/john-deere-careers/
+  university_url: ''
+  industry: agriculture_mining_marine
+  tier: priority
+  disciplines: [mechanical, electrical, agricultural, software, industrial]
+  sources:
+  - {ats: eightfold, token: careers.deere.com, supported: true, verified: '2026-12-11', postings: 289, intern_titles: 39, domain: johndeere.com}
+  limitations: ''
+- name: Johnson & Johnson
+  aliases: [J&J, Johnson & Johnson MedTech, Janssen]
+  domain: jnj.com
+  careers_url: https://www.careers.jnj.com/
+  university_url: ''
+  industry: medical_devices
+  tier: priority
+  disciplines: [biomedical, mechanical, electrical, software, manufacturing]
+  sources:
+  - {ats: workday, token: jj.wd5|JJ, supported: false}
+  limitations: Workday career site (bot protection; not queried); postings arrive only via the community list
+- name: JPMorgan Chase
+  aliases: [JPMorgan, J.P. Morgan, Chase]
+  domain: jpmorganchase.com
+  careers_url: https://careers.jpmorgan.com/
+  university_url: https://careers.jpmorgan.com/us/en/students
+  industry: finance
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: oracle_hcm, token: jpmc.fa.oraclecloud.com|CX_1001, supported: false}
+  limitations: 'oracle_hcm site jpmc.fa.oraclecloud.com|CX_1001: robots disallow hcmRestApi'
+- name: Jump Trading
+  aliases: []
+  domain: jumptrading.com
+  careers_url: https://www.jumptrading.com/careers/
+  university_url: ''
+  industry: quant_finance
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: jumptrading, supported: true, verified: '2026-12-11', postings: 71, intern_titles: 16}
+  limitations: ''
+- name: Kalshi
+  aliases: []
+  domain: kalshi.com
+  careers_url: https://kalshi.com/careers
+  university_url: ''
+  industry: fintech
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: kalshi, supported: true, verified: '2026-12-11', postings: 45, intern_titles: 0}
+  limitations: ''
+- name: Keysight Technologies
+  aliases: [Keysight]
+  domain: keysight.com
+  careers_url: https://jobs.keysight.com/
+  university_url: ''
+  industry: hardware_robotics
+  tier: priority
+  disciplines: [electrical, computer, software]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: iCIMS career site; no supported public JSON API
+- name: Kiewit
+  aliases: []
+  domain: kiewit.com
+  careers_url: https://www.kiewit.com/careers/
+  university_url: ''
+  industry: civil_infrastructure
+  tier: priority
+  disciplines: [civil, mechanical, electrical]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: Kimberly-Clark
+  aliases: []
+  domain: kimberly-clark.com
+  careers_url: https://careers.kimberly-clark.com/
+  university_url: ''
+  industry: chemicals_process
+  tier: priority
+  disciplines: [chemical, mechanical, industrial, electrical]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: careers page blocked (HTTP 403); platform not identified
+- name: Kimley-Horn
+  aliases: []
+  domain: kimley-horn.com
+  careers_url: https://careers.kimley-horn.com/
+  university_url: ''
+  industry: civil_infrastructure
+  tier: priority
+  disciplines: [civil, environmental, mechanical, electrical]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: iCIMS career site; no supported public JSON API
+- name: Klaviyo
+  aliases: []
+  domain: klaviyo.com
+  careers_url: https://www.klaviyo.com/careers
+  university_url: ''
+  industry: enterprise_software
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: klaviyo, supported: true, verified: '2026-12-11', postings: 126, intern_titles: 0}
+  limitations: ''
+- name: Kodiak Robotics
+  aliases: [Kodiak]
+  domain: kodiak.ai
+  careers_url: https://kodiak.ai/careers
+  university_url: ''
+  industry: automotive
+  tier: standard
+  disciplines: [software, computer, mechanical, electrical]
+  sources:
+  - {ats: greenhouse, token: kodiak, supported: true, verified: '2026-12-11', postings: 43, intern_titles: 0}
+  limitations: ''
+- name: Kraken
+  aliases: [Payward]
+  domain: kraken.com
+  careers_url: https://www.kraken.com/careers
+  university_url: ''
+  industry: fintech
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: kraken.com, supported: true, verified: '2026-12-11', postings: 46, intern_titles: 0}
+  limitations: ''
+- name: KUKA
+  aliases: [KUKA Robotics]
+  domain: kuka.com
+  careers_url: https://www.kuka.com/en-us/company/jobs-careers
+  university_url: ''
+  industry: robotics_automation
+  tier: priority
+  disciplines: [mechanical, electrical, computer, software]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: L3Harris
+  aliases: [L3Harris Technologies]
+  domain: l3harris.com
+  careers_url: https://careers.l3harris.com/
+  university_url: ''
+  industry: aerospace_defense
+  tier: priority
+  disciplines: [aerospace, mechanical, electrical, software, computer]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: Radancy TalentBrew career site; no supported public JSON API
+- name: Lam Research
+  aliases: []
+  domain: lamresearch.com
+  careers_url: https://careers.lamresearch.com/
+  university_url: ''
+  industry: semiconductors
+  tier: priority
+  disciplines: [mechanical, electrical, chemical, materials, software]
+  sources:
+  - {ats: eightfold, token: careers.lamresearch.com, supported: true, verified: '2026-12-11', postings: 1415, intern_titles: 30, domain: lamresearch.com}
+  limitations: ''
+- name: Lambda
+  aliases: [Lambda Labs]
+  domain: lambda.ai
+  careers_url: https://lambda.ai/careers
+  university_url: ''
+  industry: ai
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: lambda, supported: true, verified: '2026-12-11', postings: 116, intern_titles: 1}
+  limitations: ''
+- name: LangChain
+  aliases: []
+  domain: langchain.com
+  careers_url: https://www.langchain.com/careers
+  university_url: ''
+  industry: ai
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: langchain, supported: true, verified: '2026-12-11', postings: 105, intern_titles: 0}
+  limitations: ''
+- name: Lattice
+  aliases: []
+  domain: lattice.com
+  careers_url: https://lattice.com/careers
+  university_url: ''
+  industry: enterprise_software
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: lattice, supported: true, verified: '2026-12-11', postings: 7, intern_titles: 0}
+  limitations: ''
+- name: Lawrence Livermore National Laboratory
+  aliases: [LLNL]
+  domain: llnl.gov
+  careers_url: https://www.llnl.gov/join-our-team/careers
+  university_url: ''
+  industry: research_labs
+  tier: priority
+  disciplines: [mechanical, electrical, nuclear, computer, materials, software]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: Lightmatter
+  aliases: []
+  domain: lightmatter.co
+  careers_url: https://job-boards.greenhouse.io/lightmatter
+  university_url: ''
+  industry: semiconductors
+  tier: standard
+  disciplines: [electrical, computer, materials, chemical, software]
+  sources:
+  - {ats: greenhouse, token: lightmatter, supported: true, verified: '2026-12-11', postings: 85, intern_titles: 22}
+  limitations: ''
+- name: Linde
+  aliases: []
+  domain: linde.com
+  careers_url: https://www.linde.com/careers
+  university_url: ''
+  industry: chemicals_process
+  tier: priority
+  disciplines: [chemical, mechanical, materials, industrial, environmental]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: Linear
+  aliases: []
+  domain: linear.app
+  careers_url: https://linear.app/careers
+  university_url: ''
+  industry: dev_tools
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: linear, supported: true, verified: '2026-12-11', postings: 31, intern_titles: 0}
+  limitations: ''
+- name: Lockheed Martin
+  aliases: []
+  domain: lockheedmartin.com
+  careers_url: https://www.lockheedmartinjobs.com/
+  university_url: ''
+  industry: aerospace_defense
+  tier: priority
+  disciplines: [aerospace, mechanical, electrical, software, computer]
+  sources:
+  - {ats: eightfold, token: lockheedmartin.eightfold.ai, supported: true, verified: '2026-12-11', postings: 6742, intern_titles: 96, domain: lockheedmartin.com}
+  limitations: ''
+- name: Los Alamos National Laboratory
+  aliases: [LANL]
+  domain: lanl.gov
+  careers_url: https://lanl.jobs/
+  university_url: ''
+  industry: research_labs
+  tier: priority
+  disciplines: [nuclear, mechanical, electrical, computer, materials, chemical]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: Lucid Motors
+  aliases: [Lucid Group]
+  domain: lucidmotors.com
+  careers_url: https://lucidmotors.com/careers
+  university_url: ''
+  industry: automotive
+  tier: priority
+  disciplines: [mechanical, electrical, software, manufacturing, materials]
+  sources:
+  - {ats: greenhouse, token: lucidmotors, supported: true, verified: '2026-12-11', postings: 564, intern_titles: 42}
+  limitations: ''
+- name: Lyft
+  aliases: []
+  domain: lyft.com
+  careers_url: https://www.lyft.com/careers
+  university_url: ''
+  industry: consumer_software
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: lyft, supported: true, verified: '2026-12-11', postings: 144, intern_titles: 15}
+  limitations: ''
+- name: LyondellBasell
+  aliases: []
+  domain: lyondellbasell.com
+  careers_url: https://www.lyondellbasell.com/en/careers/
+  university_url: ''
+  industry: chemicals_process
+  tier: priority
+  disciplines: [chemical, mechanical, materials, industrial, environmental]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: Magna International
+  aliases: [Magna]
+  domain: magna.com
+  careers_url: https://www.magna.com/careers
+  university_url: ''
+  industry: automotive
+  tier: priority
+  disciplines: [mechanical, electrical, software, manufacturing, industrial]
+  sources:
+  - {ats: workday, token: magna.wd3|Magna, supported: false}
+  limitations: Workday career site (bot protection; not queried); postings arrive only via the community list
+- name: Mastercard
+  aliases: []
+  domain: mastercard.com
+  careers_url: https://careers.mastercard.com/
+  university_url: ''
+  industry: fintech
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: workday, token: mastercard.wd1|CorporateCareers, supported: false}
+  limitations: 'Workday career site (bot protection; not queried); postings arrive only via the community list; careers site: Phenom'
+- name: McCarthy Building Companies
+  aliases: [McCarthy]
+  domain: mccarthy.com
+  careers_url: https://www.mccarthy.com/careers
+  university_url: ''
+  industry: civil_infrastructure
+  tier: priority
+  disciplines: [civil, mechanical, electrical]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: Jobvite career site; no supported public JSON API
+- name: Medtronic
+  aliases: []
+  domain: medtronic.com
+  careers_url: https://www.medtronic.com/us-en/our-company/careers.html
+  university_url: ''
+  industry: medical_devices
+  tier: priority
+  disciplines: [biomedical, mechanical, electrical, software, manufacturing]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: careers page disallowed by robots.txt; platform not identified
+- name: Mercedes-Benz
+  aliases: [Mercedes-Benz USA, Mercedes-Benz R&D North America]
+  domain: mercedes-benz.com
+  careers_url: https://group.mercedes-benz.com/careers/
+  university_url: ''
+  industry: automotive
+  tier: priority
+  disciplines: [mechanical, electrical, software, manufacturing, industrial]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: Oracle Taleo career site; no supported public JSON API
+- name: Merck
+  aliases: [Merck & Co., MSD]
+  domain: merck.com
+  careers_url: https://jobs.merck.com/
+  university_url: ''
+  industry: pharma_biotech
+  tier: priority
+  disciplines: [chemical, biomedical, industrial, software]
+  sources:
+  - {ats: workday, token: msd.wd5|SearchJobs, supported: false}
+  limitations: 'Workday career site (bot protection; not queried); postings arrive only via the community list; careers site: Phenom'
+- name: Mercury
+  aliases: []
+  domain: mercury.com
+  careers_url: https://mercury.com/jobs
+  university_url: ''
+  industry: fintech
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: mercury, supported: true, verified: '2026-12-11', postings: 66, intern_titles: 1}
+  limitations: ''
+- name: Meta
+  aliases: [Meta Platforms, Facebook]
+  domain: meta.com
+  careers_url: https://www.metacareers.com/
+  university_url: https://www.metacareers.com/careerprograms/students
+  industry: big_tech
+  tier: priority
+  disciplines: [software, computer, electrical]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: metacareers.com is a custom site (GraphQL behind the page); no supported public JSON API
+- name: Micron
+  aliases: [Micron Technology]
+  domain: micron.com
+  careers_url: https://careers.micron.com/
+  university_url: ''
+  industry: semiconductors
+  tier: priority
+  disciplines: [electrical, computer, materials, chemical, software]
+  sources:
+  - {ats: eightfold, token: careers.micron.com, supported: true, verified: '2026-12-11', postings: 3002, intern_titles: 224, domain: micron.com}
+  - {ats: workday, token: micron.wd1|External, supported: false}
+  limitations: ''
+- name: Microsoft
+  aliases: [Microsoft Corporation]
+  domain: microsoft.com
+  careers_url: https://careers.microsoft.com/
+  university_url: ''
+  industry: big_tech
+  tier: priority
+  disciplines: [software, computer, electrical]
+  sources:
+  - {ats: eightfold, token: apply.careers.microsoft.com, supported: true, verified: '2026-12-11', postings: 2191, intern_titles: 113, domain: microsoft.com}
+  limitations: ''
+- name: Millennium
+  aliases: [Millennium Management]
+  domain: mlp.com
+  careers_url: https://www.mlp.com/careers/
+  university_url: ''
+  industry: quant_finance
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: eightfold, token: mlp.eightfold.ai, supported: false}
+  limitations: 'eightfold site mlp.eightfold.ai: blocked: HTTP 403'
+- name: Miro
+  aliases: []
+  domain: miro.com
+  careers_url: https://miro.com/careers/
+  university_url: ''
+  industry: enterprise_software
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: realtimeboardglobal, supported: true, verified: '2026-12-11', postings: 11, intern_titles: 0}
+  limitations: ''
+- name: Mistral AI
+  aliases: [Mistral]
+  domain: mistral.ai
+  careers_url: https://mistral.ai/careers
+  university_url: ''
+  industry: ai
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: mistral.ai, supported: true, verified: '2026-12-11', postings: 291, intern_titles: 8}
+  limitations: ''
+- name: Modal
+  aliases: [Modal Labs]
+  domain: modal.com
+  careers_url: https://modal.com/careers
+  university_url: ''
+  industry: ai
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: modal, supported: true, verified: '2026-12-11', postings: 63, intern_titles: 1}
+  limitations: ''
+- name: Moderna
+  aliases: []
+  domain: modernatx.com
+  careers_url: https://www.modernatx.com/careers
+  university_url: ''
+  industry: pharma_biotech
+  tier: priority
+  disciplines: [chemical, biomedical, software]
+  sources:
+  - {ats: workday, token: modernatx.wd1|M_tx, supported: false}
+  limitations: Workday career site (bot protection; not queried); postings arrive only via the community list
+- name: Moloco
+  aliases: []
+  domain: moloco.com
+  careers_url: https://www.moloco.com/careers
+  university_url: ''
+  industry: enterprise_software
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: moloco, supported: true, verified: '2026-12-11', postings: 48, intern_titles: 5}
+  limitations: ''
+- name: MongoDB
+  aliases: []
+  domain: mongodb.com
+  careers_url: https://www.mongodb.com/company/careers
+  university_url: ''
+  industry: dev_tools
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: mongodb, supported: true, verified: '2026-12-11', postings: 451, intern_titles: 5}
+  limitations: ''
+- name: Morgan Stanley
+  aliases: []
+  domain: morganstanley.com
+  careers_url: https://www.morganstanley.com/careers
+  university_url: ''
+  industry: finance
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: eightfold, token: morganstanley.eightfold.ai, supported: true, verified: '2026-12-11', postings: 1057, intern_titles: 213, domain: morganstanley.com}
+  limitations: ''
+- name: Motional
+  aliases: []
+  domain: motional.com
+  careers_url: https://motional.com/careers
+  university_url: ''
+  industry: automotive
+  tier: standard
+  disciplines: [software, computer, electrical, mechanical]
+  sources:
+  - {ats: greenhouse, token: motional, supported: true, verified: '2026-12-11', postings: 74, intern_titles: 2}
+  limitations: ''
+- name: NASA
+  aliases: [National Aeronautics and Space Administration, Jet Propulsion Laboratory]
+  domain: nasa.gov
+  careers_url: https://www.nasa.gov/careers/
+  university_url: https://www.nasa.gov/learning-resources/internship-programs/
+  industry: government
+  tier: priority
+  disciplines: [aerospace, mechanical, electrical, computer, software, materials]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: Federal hiring via USAJOBS (API needs a registered key) and NASA STEM Gateway internships; no supported public JSON API
+- name: National Grid
+  aliases: []
+  domain: nationalgrid.com
+  careers_url: https://www.nationalgrid.com/careers
+  university_url: ''
+  industry: energy_utilities
+  tier: priority
+  disciplines: [electrical, civil, mechanical]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: careers page blocked (HTTP 403); platform not identified
+- name: Navan
+  aliases: [TripActions]
+  domain: navan.com
+  careers_url: https://navan.com/careers
+  university_url: ''
+  industry: enterprise_software
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: tripactions, supported: true, verified: '2026-12-11', postings: 227, intern_titles: 0}
+  limitations: ''
+- name: Netflix
+  aliases: []
+  domain: netflix.com
+  careers_url: https://explore.jobs.netflix.net/careers
+  university_url: ''
+  industry: consumer_software
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: eightfold, token: explore.jobs.netflix.net, supported: false}
+  - {ats: eightfold, token: netflix.eightfold.ai, supported: false}
+  limitations: 'eightfold site explore.jobs.netflix.net: blocked: HTTP 403; eightfold site netflix.eightfold.ai: blocked: HTTP 403'
+- name: Neuralink
+  aliases: []
+  domain: neuralink.com
+  careers_url: https://neuralink.com/careers/
+  university_url: ''
+  industry: hardware_robotics
+  tier: standard
+  disciplines: [biomedical, electrical, mechanical, software]
+  sources:
+  - {ats: greenhouse, token: neuralink, supported: true, verified: '2026-12-11', postings: 79, intern_titles: 19}
+  limitations: ''
+- name: Newmont
+  aliases: []
+  domain: newmont.com
+  careers_url: https://www.newmont.com/careers/
+  university_url: ''
+  industry: agriculture_mining_marine
+  tier: priority
+  disciplines: [mining, mechanical, electrical, environmental]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: Phenom career site; no supported public JSON API
+- name: Nextdoor
+  aliases: []
+  domain: nextdoor.com
+  careers_url: https://about.nextdoor.com/careers
+  university_url: ''
+  industry: consumer_software
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: nextdoor, supported: true, verified: '2026-12-11', postings: 26, intern_titles: 0}
+  limitations: ''
+- name: NextEra Energy
+  aliases: [Florida Power & Light, FPL]
+  domain: nexteraenergy.com
+  careers_url: https://www.nexteraenergy.com/careers.html
+  university_url: ''
+  industry: energy_utilities
+  tier: priority
+  disciplines: [electrical, mechanical, civil, nuclear]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: Nooks
+  aliases: []
+  domain: nooks.ai
+  careers_url: https://www.nooks.ai/careers
+  university_url: ''
+  industry: ai
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: nooks, supported: true, verified: '2026-12-11', postings: 64, intern_titles: 1}
+  limitations: ''
+- name: Northrop Grumman
+  aliases: []
+  domain: northropgrumman.com
+  careers_url: https://www.northropgrumman.com/careers
+  university_url: ''
+  industry: aerospace_defense
+  tier: priority
+  disciplines: [aerospace, mechanical, electrical, software, computer]
+  sources:
+  - {ats: eightfold, token: ngc.eightfold.ai, supported: true, verified: '2026-12-11', postings: 3473, intern_titles: 104, domain: ngc.com}
+  limitations: ''
+- name: Notion
+  aliases: [Notion Labs]
+  domain: notion.so
+  careers_url: https://www.notion.com/careers
+  university_url: ''
+  industry: enterprise_software
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: notion, supported: true, verified: '2026-12-11', postings: 172, intern_titles: 4}
+  limitations: ''
+- name: Novartis
+  aliases: []
+  domain: novartis.com
+  careers_url: https://www.novartis.com/careers
+  university_url: ''
+  industry: pharma_biotech
+  tier: priority
+  disciplines: [chemical, biomedical, industrial, software]
+  sources:
+  - {ats: workday, token: novartis.wd3|Novartis_Careers, supported: false}
+  limitations: Workday career site (bot protection; not queried); postings arrive only via the community list
+- name: NREL
+  aliases: [National Renewable Energy Laboratory, National Laboratory of the Rockies]
+  domain: nrel.gov
+  careers_url: https://www.nrel.gov/careers/
+  university_url: ''
+  industry: research_labs
+  tier: priority
+  disciplines: [electrical, mechanical, chemical, materials, environmental, computer]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: careers page did not respond; platform not identified
+- name: Nubank
+  aliases: []
+  domain: nubank.com.br
+  careers_url: https://international.nubank.com.br/careers/
+  university_url: ''
+  industry: fintech
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: nubank, supported: true, verified: '2026-12-11', postings: 99, intern_titles: 1}
+  limitations: ''
+- name: Nucor
+  aliases: []
+  domain: nucor.com
+  careers_url: https://nucor.com/careers
+  university_url: ''
+  industry: materials
+  tier: priority
+  disciplines: [materials, chemical, mechanical, industrial, manufacturing]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: Nuro
+  aliases: []
+  domain: nuro.ai
+  careers_url: https://www.nuro.ai/careers
+  university_url: ''
+  industry: automotive
+  tier: standard
+  disciplines: [software, computer, electrical, mechanical]
+  sources:
+  - {ats: greenhouse, token: nuro, supported: true, verified: '2026-12-11', postings: 90, intern_titles: 0}
+  limitations: ''
+- name: NVIDIA
+  aliases: [NVIDIA Corporation]
+  domain: nvidia.com
+  careers_url: https://www.nvidia.com/en-us/about-nvidia/careers/
+  university_url: https://www.nvidia.com/en-us/about-nvidia/careers/university-recruiting/
+  industry: semiconductors
+  tier: priority
+  disciplines: [electrical, computer, materials, chemical, software]
+  sources:
+  - {ats: eightfold, token: jobs.nvidia.com, supported: true, verified: '2026-12-11', postings: 2662, intern_titles: 261, domain: nvidia.com}
+  limitations: ''
+- name: Oak Ridge National Laboratory
+  aliases: [ORNL]
+  domain: ornl.gov
+  careers_url: https://www.ornl.gov/careers
+  university_url: ''
+  industry: research_labs
+  tier: priority
+  disciplines: [nuclear, materials, mechanical, electrical, computer, chemical]
+  sources:
+  - {ats: smartrecruiters, token: OakRidgeNationalLaboratory, supported: true, verified: '2026-12-11', postings: 3, intern_titles: 0}
+  limitations: SmartRecruiters board lists only a few (senior/fellowship) roles; internships go through ORNL's own education programs
+- name: Oceaneering
+  aliases: [Oceaneering International]
+  domain: oceaneering.com
+  careers_url: https://www.oceaneering.com/careers/
+  university_url: ''
+  industry: agriculture_mining_marine
+  tier: priority
+  disciplines: [mechanical, electrical, marine, software]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: Okta
+  aliases: []
+  domain: okta.com
+  careers_url: https://www.okta.com/company/careers/
+  university_url: ''
+  industry: enterprise_software
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: okta, supported: true, verified: '2026-12-11', postings: 343, intern_titles: 0}
+  limitations: ''
+- name: Old Mission
+  aliases: [Old Mission Capital]
+  domain: oldmissioncapital.com
+  careers_url: https://www.oldmissioncapital.com/careers
+  university_url: ''
+  industry: quant_finance
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: old-mission-capital, supported: true, verified: '2026-12-11', postings: 38, intern_titles: 0}
+  limitations: ''
+- name: OpenAI
+  aliases: []
+  domain: openai.com
+  careers_url: https://openai.com/careers/
+  university_url: ''
+  industry: ai
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: openai, supported: true, verified: '2026-12-11', postings: 904, intern_titles: 0}
+  limitations: ''
+- name: Optiver
+  aliases: []
+  domain: optiver.com
+  careers_url: https://optiver.com/working-at-optiver/career-opportunities/
+  university_url: ''
+  industry: quant_finance
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: optiverus, supported: true, verified: '2026-12-11', postings: 138, intern_titles: 15}
+  limitations: ''
+- name: Oracle
+  aliases: [Oracle Corporation]
+  domain: oracle.com
+  careers_url: https://careers.oracle.com/
+  university_url: ''
+  industry: enterprise_software
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: oracle_hcm, token: eeho.fa.us2.oraclecloud.com|CX_45001, supported: true, verified: '2026-12-11', postings: 3263, intern_titles: 4}
+  limitations: ''
+- name: Oura
+  aliases: []
+  domain: ouraring.com
+  careers_url: https://ouraring.com/careers
+  university_url: ''
+  industry: hardware_robotics
+  tier: standard
+  disciplines: [electrical, biomedical, software]
+  sources:
+  - {ats: greenhouse, token: oura, supported: true, verified: '2026-12-11', postings: 108, intern_titles: 0}
+  limitations: ''
+- name: PACCAR
+  aliases: [Kenworth, Peterbilt]
+  domain: paccar.com
+  careers_url: https://www.paccar.com/careers/
+  university_url: ''
+  industry: automotive
+  tier: priority
+  disciplines: [mechanical, electrical, software, manufacturing, industrial]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: careers page disallowed by robots.txt; platform not identified
+- name: Pacific Northwest National Laboratory
+  aliases: [PNNL]
+  domain: pnnl.gov
+  careers_url: https://www.pnnl.gov/careers
+  university_url: ''
+  industry: research_labs
+  tier: priority
+  disciplines: [chemical, electrical, computer, environmental, nuclear, materials]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: Phenom career site; no supported public JSON API
+- name: PagerDuty
+  aliases: []
+  domain: pagerduty.com
+  careers_url: https://job-boards.greenhouse.io/pagerduty
+  university_url: ''
+  industry: dev_tools
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: pagerduty, supported: true, verified: '2026-12-11', postings: 52, intern_titles: 0}
+  limitations: ''
+- name: Palantir
+  aliases: [Palantir Technologies]
+  domain: palantir.com
+  careers_url: https://www.palantir.com/careers/
+  university_url: https://www.palantir.com/careers/students/
+  industry: enterprise_software
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: lever, token: palantir, supported: true, verified: '2026-12-11', postings: 309, intern_titles: 45}
+  limitations: ''
+- name: Parker Hannifin
+  aliases: [Parker]
+  domain: parker.com
+  careers_url: https://www.parker.com/us/en/careers.html
+  university_url: ''
+  industry: industrial_manufacturing
+  tier: priority
+  disciplines: [mechanical, electrical, industrial, manufacturing, software]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: careers page blocked (HTTP 403); platform not identified
+- name: Parsons
+  aliases: [Parsons Corporation]
+  domain: parsons.com
+  careers_url: https://www.parsons.com/careers/
+  university_url: ''
+  industry: civil_infrastructure
+  tier: priority
+  disciplines: [civil, environmental, mechanical, electrical]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: Phenom career site; no supported public JSON API
+- name: PayPal
+  aliases: [Venmo]
+  domain: paypal.com
+  careers_url: https://careers.pypl.com/
+  university_url: ''
+  industry: fintech
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: eightfold, token: paypal.eightfold.ai, supported: true, verified: '2026-12-11', postings: 443, intern_titles: 9, domain: paypal.com}
+  limitations: ''
+- name: PDT Partners
+  aliases: []
+  domain: pdtpartners.com
+  careers_url: https://www.pdtpartners.com/careers
+  university_url: ''
+  industry: quant_finance
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: pdtpartners, supported: true, verified: '2026-12-11', postings: 15, intern_titles: 3}
+  limitations: ''
+- name: Peloton
+  aliases: []
+  domain: onepeloton.com
+  careers_url: https://careers.onepeloton.com/
+  university_url: ''
+  industry: consumer_software
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: peloton, supported: true, verified: '2026-12-11', postings: 50, intern_titles: 0}
+  limitations: ''
+- name: Perplexity
+  aliases: [Perplexity AI]
+  domain: perplexity.ai
+  careers_url: https://www.perplexity.ai/hub/careers
+  university_url: ''
+  industry: ai
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: perplexity, supported: true, verified: '2026-12-11', postings: 146, intern_titles: 3}
+  limitations: ''
+- name: Pfizer
+  aliases: []
+  domain: pfizer.com
+  careers_url: https://www.pfizer.com/about/careers
+  university_url: ''
+  industry: pharma_biotech
+  tier: priority
+  disciplines: [chemical, biomedical, industrial, software]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: careers page blocked (HTTP 403); platform not identified
+- name: Philips
+  aliases: [Royal Philips]
+  domain: philips.com
+  careers_url: https://www.careers.philips.com/
+  university_url: ''
+  industry: medical_devices
+  tier: priority
+  disciplines: [biomedical, mechanical, electrical, software, manufacturing]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: Phenom career site; no supported public JSON API
+- name: Phillips 66
+  aliases: []
+  domain: phillips66.com
+  careers_url: https://www.phillips66.com/careers/
+  university_url: ''
+  industry: energy_utilities
+  tier: priority
+  disciplines: [chemical, mechanical, electrical]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: Physical Intelligence
+  aliases: []
+  domain: physicalintelligence.company
+  careers_url: https://www.physicalintelligence.company/join-us
+  university_url: ''
+  industry: ai
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: physicalintelligence, supported: true, verified: '2026-12-11', postings: 43, intern_titles: 1}
+  limitations: ''
+- name: Pinecone
+  aliases: []
+  domain: pinecone.io
+  careers_url: https://www.pinecone.io/careers/
+  university_url: ''
+  industry: ai
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: pinecone, supported: true, verified: '2026-12-11', postings: 9, intern_titles: 0}
+  limitations: ''
+- name: Pinterest
+  aliases: []
+  domain: pinterest.com
+  careers_url: https://www.pinterestcareers.com/
+  university_url: ''
+  industry: consumer_software
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: pinterest, supported: true, verified: '2026-12-11', postings: 130, intern_titles: 15}
+  limitations: ''
+- name: Plaid
+  aliases: []
+  domain: plaid.com
+  careers_url: https://plaid.com/careers/
+  university_url: ''
+  industry: fintech
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: plaid, supported: true, verified: '2026-12-11', postings: 141, intern_titles: 0}
+  limitations: ''
+- name: Planet Labs
+  aliases: [Planet]
+  domain: planet.com
+  careers_url: https://www.planet.com/company/careers/
+  university_url: ''
+  industry: aerospace_defense
+  tier: standard
+  disciplines: [aerospace, mechanical, electrical, software, computer]
+  sources:
+  - {ats: greenhouse, token: planetlabs, supported: true, verified: '2026-12-11', postings: 122, intern_titles: 11}
+  limitations: ''
+- name: PlanetScale
+  aliases: []
+  domain: planetscale.com
+  careers_url: https://planetscale.com/careers
+  university_url: ''
+  industry: dev_tools
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: planetscale, supported: true, verified: '2026-12-11', postings: 5, intern_titles: 0}
+  limitations: ''
+- name: Point72
+  aliases: [Cubist Systematic Strategies]
+  domain: point72.com
+  careers_url: https://job-boards.greenhouse.io/point72
+  university_url: ''
+  industry: quant_finance
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: point72, supported: true, verified: '2026-12-11', postings: 199, intern_titles: 20}
+  limitations: ''
+- name: Poolside
+  aliases: []
+  domain: poolside.ai
+  careers_url: https://poolside.ai/careers
+  university_url: ''
+  industry: ai
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: poolside, supported: true, verified: '2026-12-11', postings: 4, intern_titles: 0}
+  limitations: ''
+- name: Procter & Gamble
+  aliases: [P&G]
+  domain: pg.com
+  careers_url: https://www.pgcareers.com/
+  university_url: ''
+  industry: chemicals_process
+  tier: priority
+  disciplines: [chemical, mechanical, industrial, electrical]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: Phenom career site; no supported public JSON API
+- name: PsiQuantum
+  aliases: []
+  domain: psiquantum.com
+  careers_url: https://www.psiquantum.com/careers
+  university_url: ''
+  industry: hardware_robotics
+  tier: standard
+  disciplines: [mechanical, electrical, computer, software]
+  sources:
+  - {ats: greenhouse, token: psiquantum, supported: true, verified: '2026-12-11', postings: 103, intern_titles: 6}
+  limitations: ''
+- name: Pure Storage
+  aliases: []
+  domain: purestorage.com
+  careers_url: https://www.purestorage.com/company/careers.html
+  university_url: ''
+  industry: hardware_robotics
+  tier: standard
+  disciplines: [software, computer, electrical]
+  sources:
+  - {ats: greenhouse, token: purestorage, supported: true, verified: '2026-12-11', postings: 451, intern_titles: 1}
+  limitations: ''
+- name: Qualcomm
+  aliases: [Qualcomm Technologies]
+  domain: qualcomm.com
+  careers_url: https://careers.qualcomm.com/
+  university_url: ''
+  industry: semiconductors
+  tier: priority
+  disciplines: [electrical, computer, materials, chemical, software]
+  sources:
+  - {ats: eightfold, token: careers.qualcomm.com, supported: true, verified: '2026-12-11', postings: 2087, intern_titles: 127, domain: qualcomm.com}
+  limitations: ''
+- name: Quora
+  aliases: []
+  domain: quora.com
+  careers_url: https://careers.quora.com/
+  university_url: ''
+  industry: consumer_software
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: quora, supported: true, verified: '2026-12-11', postings: 7, intern_titles: 0}
+  limitations: ''
+- name: Ramboll
+  aliases: []
+  domain: ramboll.com
+  careers_url: https://www.ramboll.com/careers
+  university_url: ''
+  industry: environmental
+  tier: priority
+  disciplines: [environmental, civil, chemical]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: Ramp
+  aliases: []
+  domain: ramp.com
+  careers_url: https://ramp.com/careers
+  university_url: ''
+  industry: fintech
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: ramp, supported: true, verified: '2026-12-11', postings: 185, intern_titles: 6}
+  limitations: ''
+- name: Reddit
+  aliases: []
+  domain: reddit.com
+  careers_url: https://www.redditinc.com/careers
+  university_url: ''
+  industry: consumer_software
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: reddit, supported: true, verified: '2026-12-11', postings: 180, intern_titles: 0}
+  limitations: ''
+- name: Regeneron
+  aliases: []
+  domain: regeneron.com
+  careers_url: https://careers.regeneron.com/
+  university_url: ''
+  industry: pharma_biotech
+  tier: priority
+  disciplines: [chemical, biomedical, industrial, software]
+  sources:
+  - {ats: eightfold, token: careers.regeneron.com, supported: false}
+  limitations: 'eightfold site careers.regeneron.com: search API did not answer for the employer''s domain'
+- name: Relativity Space
+  aliases: []
+  domain: relativityspace.com
+  careers_url: https://www.relativityspace.com/careers
+  university_url: ''
+  industry: aerospace_defense
+  tier: standard
+  disciplines: [aerospace, mechanical, electrical, software, computer]
+  sources:
+  - {ats: greenhouse, token: relativity, supported: true, verified: '2026-12-11', postings: 403, intern_titles: 0}
+  limitations: ''
+- name: Replit
+  aliases: []
+  domain: replit.com
+  careers_url: https://replit.com/careers
+  university_url: ''
+  industry: dev_tools
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: replit, supported: true, verified: '2026-12-11', postings: 36, intern_titles: 0}
+  limitations: ''
+- name: ResMed
+  aliases: []
+  domain: resmed.com
+  careers_url: https://careers.resmed.com/
+  university_url: ''
+  industry: medical_devices
+  tier: priority
+  disciplines: [biomedical, mechanical, electrical, software, manufacturing]
+  sources:
+  - {ats: workday, token: resmed.wd3|ResMed_External_Careers, supported: false}
+  - {ats: workday, token: resmed.wd3|Brightree_External_Careers, supported: false}
+  limitations: Workday career site (bot protection; not queried); postings arrive only via the community list
+- name: Rigetti Computing
+  aliases: [Rigetti]
+  domain: rigetti.com
+  careers_url: https://www.rigetti.com/careers
+  university_url: ''
+  industry: hardware_robotics
+  tier: standard
+  disciplines: [mechanical, electrical, computer, software]
+  sources:
+  - {ats: lever, token: rigetti, supported: true, verified: '2026-12-11', postings: 13, intern_titles: 0}
+  limitations: ''
+- name: Rio Tinto
+  aliases: []
+  domain: riotinto.com
+  careers_url: https://www.riotinto.com/en/careers
+  university_url: ''
+  industry: agriculture_mining_marine
+  tier: priority
+  disciplines: [mining, mechanical, chemical, electrical, environmental]
+  sources:
+  - {ats: workday, token: riotinto.wd3|RioTinto_Careers, supported: false}
+  limitations: Workday career site (bot protection; not queried); postings arrive only via the community list
+- name: Riot Games
+  aliases: []
+  domain: riotgames.com
+  careers_url: https://www.riotgames.com/en/work-with-us
+  university_url: ''
+  industry: consumer_software
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: riotgames, supported: true, verified: '2026-12-11', postings: 194, intern_titles: 14}
+  limitations: ''
+- name: Ripple
+  aliases: []
+  domain: ripple.com
+  careers_url: https://ripple.com/careers/
+  university_url: ''
+  industry: fintech
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: ripple, supported: true, verified: '2026-12-11', postings: 98, intern_titles: 0}
+  limitations: ''
+- name: Rivian
+  aliases: [Rivian Automotive]
+  domain: rivian.com
+  careers_url: https://rivian.com/careers
+  university_url: ''
+  industry: automotive
+  tier: priority
+  disciplines: [mechanical, electrical, software, manufacturing, materials]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: iCIMS career site; no supported public JSON API
+- name: Robinhood
+  aliases: []
+  domain: robinhood.com
+  careers_url: https://careers.robinhood.com/
+  university_url: ''
+  industry: fintech
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: robinhood, supported: true, verified: '2026-12-11', postings: 188, intern_titles: 22}
+  limitations: ''
+- name: Roblox
+  aliases: []
+  domain: roblox.com
+  careers_url: https://careers.roblox.com/
+  university_url: ''
+  industry: consumer_software
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: roblox, supported: true, verified: '2026-12-11', postings: 259, intern_titles: 3}
+  limitations: ''
+- name: Roche
+  aliases: []
+  domain: roche.com
+  careers_url: https://careers.roche.com/
+  university_url: ''
+  industry: pharma_biotech
+  tier: priority
+  disciplines: [chemical, biomedical, industrial, software]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: Phenom career site; no supported public JSON API
+- name: Rocket Lab
+  aliases: [Rocket Lab USA]
+  domain: rocketlabusa.com
+  careers_url: https://www.rocketlabusa.com/careers/
+  university_url: ''
+  industry: aerospace_defense
+  tier: priority
+  disciplines: [aerospace, mechanical, electrical, software, computer]
+  sources:
+  - {ats: greenhouse, token: rocketlab, supported: true, verified: '2026-12-11', postings: 554, intern_titles: 41}
+  limitations: ''
+- name: Rockwell Automation
+  aliases: []
+  domain: rockwellautomation.com
+  careers_url: https://www.rockwellautomation.com/en-us/company/careers.html
+  university_url: ''
+  industry: robotics_automation
+  tier: priority
+  disciplines: [electrical, computer, software, mechanical, industrial]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: careers page blocked (HTTP 403); platform not identified
+- name: RTX
+  aliases: [Raytheon, Pratt & Whitney, Collins Aerospace, Raytheon Technologies]
+  domain: rtx.com
+  careers_url: https://careers.rtx.com/
+  university_url: ''
+  industry: aerospace_defense
+  tier: priority
+  disciplines: [aerospace, mechanical, electrical, software, computer]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: Phenom career site; no supported public JSON API
+- name: Rubrik
+  aliases: []
+  domain: rubrik.com
+  careers_url: https://www.rubrik.com/company/careers
+  university_url: ''
+  industry: enterprise_software
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: rubrik, supported: true, verified: '2026-12-11', postings: 230, intern_titles: 7}
+  limitations: ''
+- name: Runway
+  aliases: [Runway ML]
+  domain: runwayml.com
+  careers_url: https://runwayml.com/careers
+  university_url: ''
+  industry: ai
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: runway-ml, supported: true, verified: '2026-12-11', postings: 38, intern_titles: 0}
+  limitations: ''
+- name: SABIC
+  aliases: []
+  domain: sabic.com
+  careers_url: https://www.sabic.com/en/careers
+  university_url: ''
+  industry: chemicals_process
+  tier: priority
+  disciplines: [chemical, mechanical, materials, industrial, environmental]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: Saint-Gobain
+  aliases: [CertainTeed]
+  domain: saint-gobain.com
+  careers_url: https://www.saint-gobain-northamerica.com/careers
+  university_url: ''
+  industry: materials
+  tier: priority
+  disciplines: [materials, chemical, mechanical, industrial, manufacturing]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: careers page blocked (HTTP 403); platform not identified
+- name: Salesforce
+  aliases: ['Salesforce, Inc.', Slack, Tableau]
+  domain: salesforce.com
+  careers_url: https://careers.salesforce.com/
+  university_url: ''
+  industry: enterprise_software
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: SambaNova Systems
+  aliases: [SambaNova]
+  domain: sambanova.ai
+  careers_url: https://sambanova.ai/careers
+  university_url: ''
+  industry: semiconductors
+  tier: standard
+  disciplines: [electrical, computer, materials, chemical, software]
+  sources:
+  - {ats: greenhouse, token: sambanovasystems, supported: true, verified: '2026-12-11', postings: 98, intern_titles: 12}
+  limitations: ''
+- name: Samsara
+  aliases: []
+  domain: samsara.com
+  careers_url: https://www.samsara.com/company/careers
+  university_url: ''
+  industry: enterprise_software
+  tier: standard
+  disciplines: [software, computer, electrical]
+  sources:
+  - {ats: greenhouse, token: samsara, supported: true, verified: '2026-12-11', postings: 314, intern_titles: 9}
+  limitations: ''
+- name: Samsung
+  aliases: [Samsung Semiconductor, Samsung Research America, Samsung Electronics America, Samsung Austin Semiconductor]
+  domain: samsung.com
+  careers_url: https://semiconductor.samsung.com/us/careers/
+  university_url: ''
+  industry: semiconductors
+  tier: priority
+  disciplines: [electrical, computer, materials, chemical, software]
+  sources:
+  - {ats: greenhouse, token: samsungsemiconductor, supported: true, verified: '2026-12-11', postings: 70, intern_titles: 15}
+  - {ats: greenhouse, token: samsungresearchamerica, supported: true, verified: '2026-12-11', postings: 23, intern_titles: 0}
+  limitations: ''
+- name: Sandia National Laboratories
+  aliases: [Sandia]
+  domain: sandia.gov
+  careers_url: https://www.sandia.gov/careers/
+  university_url: https://www.sandia.gov/careers/career-possibilities/students-and-postdocs/
+  industry: research_labs
+  tier: priority
+  disciplines: [mechanical, electrical, aerospace, nuclear, computer, materials]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: Avature career site; no supported public JSON API
+- name: Saronic
+  aliases: [Saronic Technologies]
+  domain: saronic.com
+  careers_url: https://www.saronic.com/careers
+  university_url: ''
+  industry: aerospace_defense
+  tier: standard
+  disciplines: [aerospace, mechanical, electrical, software, computer]
+  sources:
+  - {ats: ashby, token: saronic, supported: true, verified: '2026-12-11', postings: 323, intern_titles: 10}
+  limitations: ''
+- name: Scale AI
+  aliases: [Scale]
+  domain: scale.com
+  careers_url: https://scale.com/careers
+  university_url: ''
+  industry: ai
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: scaleai, supported: true, verified: '2026-12-11', postings: 162, intern_titles: 3}
+  limitations: ''
+- name: Schneider Electric
+  aliases: []
+  domain: se.com
+  careers_url: https://www.se.com/us/en/about-us/careers/overview.jsp
+  university_url: ''
+  industry: energy_utilities
+  tier: priority
+  disciplines: [electrical, mechanical, software, industrial]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: iCIMS, Oracle Taleo career site; no supported public JSON API
+- name: Schonfeld
+  aliases: [Schonfeld Strategic Advisors]
+  domain: schonfeld.com
+  careers_url: https://www.schonfeld.com/careers/
+  university_url: ''
+  industry: quant_finance
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: schonfeld, supported: true, verified: '2026-12-11', postings: 64, intern_titles: 13}
+  limitations: ''
+- name: Schweitzer Engineering Laboratories
+  aliases: [SEL]
+  domain: selinc.com
+  careers_url: https://selinc.com/careers/
+  university_url: ''
+  industry: energy_utilities
+  tier: priority
+  disciplines: [electrical, computer, software]
+  sources:
+  - {ats: workday, token: selinc.wd1|SEL, supported: false}
+  limitations: Workday career site (bot protection; not queried); postings arrive only via the community list
+- name: SentinelOne
+  aliases: []
+  domain: sentinelone.com
+  careers_url: https://www.sentinelone.com/jobs/
+  university_url: ''
+  industry: enterprise_software
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: sentinellabs, supported: true, verified: '2026-12-11', postings: 187, intern_titles: 2}
+  limitations: ''
+- name: Sentry
+  aliases: [Functional Software]
+  domain: sentry.io
+  careers_url: https://sentry.io/careers/
+  university_url: ''
+  industry: dev_tools
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: sentry, supported: true, verified: '2026-12-11', postings: 39, intern_titles: 0}
+  limitations: ''
+- name: ServiceNow
+  aliases: []
+  domain: servicenow.com
+  careers_url: https://careers.servicenow.com/
+  university_url: ''
+  industry: enterprise_software
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: smartrecruiters, token: ServiceNow, supported: true, verified: '2026-12-11', postings: 2, intern_titles: 0}
+  limitations: SmartRecruiters board lists only a few roles; main careers site careers.servicenow.com is Avature
+- name: Shell
+  aliases: [Shell USA]
+  domain: shell.com
+  careers_url: https://www.shell.com/careers.html
+  university_url: ''
+  industry: energy_utilities
+  tier: priority
+  disciplines: [chemical, mechanical, petroleum, electrical]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: Shield AI
+  aliases: [Aechelon Technology]
+  domain: shield.ai
+  careers_url: https://shield.ai/careers/
+  university_url: ''
+  industry: aerospace_defense
+  tier: standard
+  disciplines: [aerospace, mechanical, electrical, software, computer]
+  sources:
+  - {ats: greenhouse, token: aechelontechnology, supported: true, verified: '2026-12-11', postings: 21, intern_titles: 1}
+  - {ats: ashby, token: shield, supported: true, verified: '2026-12-11', postings: 708, intern_titles: 22}
+  limitations: ''
+- name: Siemens
+  aliases: [Siemens USA]
+  domain: siemens.com
+  careers_url: https://www.siemens.com/global/en/company/jobs.html
+  university_url: ''
+  industry: industrial_manufacturing
+  tier: priority
+  disciplines: [electrical, mechanical, software, industrial, computer]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: Siemens Healthineers
+  aliases: []
+  domain: siemens-healthineers.com
+  careers_url: https://www.siemens-healthineers.com/careers
+  university_url: ''
+  industry: medical_devices
+  tier: priority
+  disciplines: [biomedical, mechanical, electrical, software, manufacturing]
+  sources:
+  - {ats: workday, token: onehealthineers.wd3|SHSJB, supported: false}
+  limitations: 'Workday career site (bot protection; not queried); postings arrive only via the community list; careers site: Avature'
+- name: Sierra
+  aliases: [Sierra AI]
+  domain: sierra.ai
+  careers_url: https://sierra.ai/careers
+  university_url: ''
+  industry: ai
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: sierra, supported: true, verified: '2026-12-11', postings: 199, intern_titles: 4}
+  limitations: ''
+- name: Sierra Space
+  aliases: []
+  domain: sierraspace.com
+  careers_url: https://www.sierraspace.com/careers/
+  university_url: ''
+  industry: aerospace_defense
+  tier: priority
+  disciplines: [aerospace, mechanical, electrical, software, computer]
+  sources:
+  - {ats: workday, token: sierraspace.wd1|Sierra_Space_External_Career_Site, supported: false}
+  limitations: Workday career site (bot protection; not queried); postings arrive only via the community list
+- name: Skanska
+  aliases: [Skanska USA]
+  domain: skanska.com
+  careers_url: https://www.usa.skanska.com/careers/
+  university_url: ''
+  industry: civil_infrastructure
+  tier: priority
+  disciplines: [civil, mechanical, electrical]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: Skydio
+  aliases: []
+  domain: skydio.com
+  careers_url: https://www.skydio.com/careers
+  university_url: ''
+  industry: aerospace_defense
+  tier: standard
+  disciplines: [aerospace, mechanical, electrical, software, computer]
+  sources:
+  - {ats: ashby, token: skydio, supported: true, verified: '2026-12-11', postings: 189, intern_titles: 23}
+  limitations: ''
+- name: SLB
+  aliases: [Schlumberger]
+  domain: slb.com
+  careers_url: https://careers.slb.com/
+  university_url: ''
+  industry: energy_utilities
+  tier: priority
+  disciplines: [petroleum, mechanical, electrical, software]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: Snap
+  aliases: [Snap Inc., Snapchat]
+  domain: snap.com
+  careers_url: https://careers.snap.com/
+  university_url: ''
+  industry: consumer_software
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: careers.snap.com custom site; no ATS link in the page HTML
+- name: Snowflake
+  aliases: []
+  domain: snowflake.com
+  careers_url: https://careers.snowflake.com/
+  university_url: ''
+  industry: enterprise_software
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: snowflake, supported: true, verified: '2026-12-11', postings: 412, intern_titles: 10}
+  limitations: ''
+- name: Snyk
+  aliases: []
+  domain: snyk.io
+  careers_url: https://snyk.io/careers/
+  university_url: ''
+  industry: dev_tools
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: snyk, supported: true, verified: '2026-12-11', postings: 36, intern_titles: 0}
+  limitations: ''
+- name: SoFi
+  aliases: []
+  domain: sofi.com
+  careers_url: https://www.sofi.com/careers/
+  university_url: ''
+  industry: fintech
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: sofi, supported: true, verified: '2026-12-11', postings: 59, intern_titles: 0}
+  limitations: ''
+- name: Sourcegraph
+  aliases: [Amp]
+  domain: sourcegraph.com
+  careers_url: https://sourcegraph.com/jobs
+  university_url: ''
+  industry: dev_tools
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: sourcegraph91, supported: true, verified: '2026-12-11', postings: 9, intern_titles: 0}
+  limitations: ''
+- name: Southern Company
+  aliases: []
+  domain: southerncompany.com
+  careers_url: https://www.southerncompany.com/careers.html
+  university_url: ''
+  industry: energy_utilities
+  tier: priority
+  disciplines: [electrical, mechanical, nuclear, civil]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: SpaceX
+  aliases: [Space Exploration Technologies]
+  domain: spacex.com
+  careers_url: https://www.spacex.com/careers/
+  university_url: ''
+  industry: aerospace_defense
+  tier: priority
+  disciplines: [aerospace, mechanical, electrical, software, manufacturing, materials]
+  sources:
+  - {ats: greenhouse, token: spacex, supported: true, verified: '2026-12-11', postings: 3478, intern_titles: 13}
+  limitations: ''
+- name: Spotify
+  aliases: []
+  domain: spotify.com
+  careers_url: https://www.lifeatspotify.com/jobs
+  university_url: ''
+  industry: consumer_software
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: lifeatspotify.com is a custom site; the Lever board 'spotify' answers with 0 postings
+- name: Squarepoint Capital
+  aliases: []
+  domain: squarepoint-capital.com
+  careers_url: https://job-boards.greenhouse.io/squarepointcapital
+  university_url: ''
+  industry: quant_finance
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: squarepointcapital, supported: true, verified: '2026-12-11', postings: 86, intern_titles: 5}
+  limitations: ''
+- name: Squarespace
+  aliases: []
+  domain: squarespace.com
+  careers_url: https://www.squarespace.com/about/careers
+  university_url: ''
+  industry: consumer_software
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: squarespace, supported: true, verified: '2026-12-11', postings: 23, intern_titles: 0}
+  limitations: ''
+- name: Stanley Black & Decker
+  aliases: []
+  domain: stanleyblackanddecker.com
+  careers_url: https://www.stanleyblackanddecker.com/careers
+  university_url: ''
+  industry: industrial_manufacturing
+  tier: priority
+  disciplines: [mechanical, electrical, industrial, manufacturing, software]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: careers page did not respond; platform not identified
+- name: Stantec
+  aliases: []
+  domain: stantec.com
+  careers_url: https://www.stantec.com/en/careers
+  university_url: ''
+  industry: civil_infrastructure
+  tier: priority
+  disciplines: [civil, environmental, mechanical, electrical]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: careers page blocked (HTTP 403); platform not identified
+- name: Stellantis
+  aliases: [FCA, Chrysler]
+  domain: stellantis.com
+  careers_url: https://www.stellantis.com/en/careers
+  university_url: ''
+  industry: automotive
+  tier: priority
+  disciplines: [mechanical, electrical, software, manufacturing, industrial]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: careers page blocked (HTTP 403); platform not identified
+- name: Stoke Space
+  aliases: []
+  domain: stokespace.com
+  careers_url: https://www.stokespace.com/careers/
+  university_url: ''
+  industry: aerospace_defense
+  tier: standard
+  disciplines: [aerospace, mechanical, electrical, software, computer]
+  sources:
+  - {ats: greenhouse, token: stokespacetechnologies, supported: true, verified: '2026-12-11', postings: 66, intern_titles: 3}
+  limitations: ''
+- name: Strava
+  aliases: []
+  domain: strava.com
+  careers_url: https://www.strava.com/careers
+  university_url: ''
+  industry: consumer_software
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: strava, supported: true, verified: '2026-12-11', postings: 25, intern_titles: 0}
+  limitations: ''
+- name: Stripe
+  aliases: []
+  domain: stripe.com
+  careers_url: https://stripe.com/jobs
+  university_url: ''
+  industry: fintech
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: stripe, supported: true, verified: '2026-12-11', postings: 730, intern_titles: 19}
+  limitations: ''
+- name: Stryker
+  aliases: []
+  domain: stryker.com
+  careers_url: https://careers.stryker.com/
+  university_url: ''
+  industry: medical_devices
+  tier: priority
+  disciplines: [biomedical, mechanical, electrical, software, manufacturing]
+  sources:
+  - {ats: workday, token: stryker.wd1|StrykerCareers, supported: false}
+  limitations: Workday career site (bot protection; not queried); postings arrive only via the community list
+- name: Suno
+  aliases: []
+  domain: suno.com
+  careers_url: https://suno.com/careers
+  university_url: ''
+  industry: ai
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: suno, supported: true, verified: '2026-12-11', postings: 48, intern_titles: 0}
+  limitations: ''
+- name: Supabase
+  aliases: []
+  domain: supabase.com
+  careers_url: https://supabase.com/careers
+  university_url: ''
+  industry: dev_tools
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: supabase, supported: true, verified: '2026-12-11', postings: 80, intern_titles: 0}
+  limitations: ''
+- name: Susquehanna International Group
+  aliases: [SIG, Susquehanna]
+  domain: sig.com
+  careers_url: https://careers.sig.com/
+  university_url: ''
+  industry: quant_finance
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: iCIMS career site; no supported public JSON API
+- name: Symbotic
+  aliases: []
+  domain: symbotic.com
+  careers_url: https://www.symbotic.com/careers/
+  university_url: ''
+  industry: robotics_automation
+  tier: priority
+  disciplines: [mechanical, electrical, computer, software]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: Synopsys
+  aliases: []
+  domain: synopsys.com
+  careers_url: https://careers.synopsys.com/
+  university_url: ''
+  industry: semiconductors
+  tier: priority
+  disciplines: [electrical, computer, materials, chemical, software]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: Radancy TalentBrew, Avature career site; no supported public JSON API
+- name: Tanium
+  aliases: []
+  domain: tanium.com
+  careers_url: https://www.tanium.com/careers/
+  university_url: ''
+  industry: enterprise_software
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: tanium, supported: true, verified: '2026-12-11', postings: 70, intern_titles: 5}
+  limitations: ''
+- name: Temporal Technologies
+  aliases: [Temporal]
+  domain: temporal.io
+  careers_url: https://temporal.io/careers
+  university_url: ''
+  industry: dev_tools
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: temporal, supported: true, verified: '2026-12-11', postings: 103, intern_titles: 0}
+  limitations: ''
+- name: Tenstorrent
+  aliases: []
+  domain: tenstorrent.com
+  careers_url: https://tenstorrent.com/careers
+  university_url: ''
+  industry: semiconductors
+  tier: standard
+  disciplines: [electrical, computer, materials, chemical, software]
+  sources:
+  - {ats: greenhouse, token: tenstorrent, supported: true, verified: '2026-12-11', postings: 141, intern_titles: 0}
+  limitations: ''
+- name: Teradyne
+  aliases: []
+  domain: teradyne.com
+  careers_url: https://www.teradyne.com/careers/
+  university_url: ''
+  industry: robotics_automation
+  tier: priority
+  disciplines: [electrical, computer, mechanical, software]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: SAP SuccessFactors career site; no supported public JSON API
+- name: Terracon
+  aliases: []
+  domain: terracon.com
+  careers_url: https://www.terracon.com/careers/
+  university_url: ''
+  industry: civil_infrastructure
+  tier: priority
+  disciplines: [civil, environmental]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: Radancy TalentBrew career site; no supported public JSON API
+- name: TerraPower
+  aliases: []
+  domain: terrapower.com
+  careers_url: https://www.terrapower.com/careers
+  university_url: ''
+  industry: energy_utilities
+  tier: priority
+  disciplines: [nuclear, mechanical, chemical, materials, electrical]
+  sources:
+  - {ats: greenhouse, token: terrapowerllc, supported: true, verified: '2026-12-11', postings: 103, intern_titles: 14}
+  limitations: ''
+- name: Tesla
+  aliases: ['Tesla, Inc.']
+  domain: tesla.com
+  careers_url: https://www.tesla.com/careers
+  university_url: ''
+  industry: automotive
+  tier: priority
+  disciplines: [mechanical, electrical, software, manufacturing, industrial, materials]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: tesla.com/careers answers HTTP 403 (bot protection); not queried further
+- name: Tetra Tech
+  aliases: []
+  domain: tetratech.com
+  careers_url: https://www.tetratech.com/careers/
+  university_url: ''
+  industry: environmental
+  tier: priority
+  disciplines: [environmental, civil, chemical]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: Texas Instruments
+  aliases: [TI]
+  domain: ti.com
+  careers_url: https://careers.ti.com/
+  university_url: ''
+  industry: semiconductors
+  tier: priority
+  disciplines: [electrical, computer, materials, chemical, software]
+  sources:
+  - {ats: oracle_hcm, token: edbz.fa.us2.oraclecloud.com|CX, supported: true, verified: '2026-12-11', postings: 851, intern_titles: 25}
+  limitations: ''
+- name: Textron
+  aliases: [Bell, Textron Aviation, Textron Systems]
+  domain: textron.com
+  careers_url: https://www.textron.com/careers
+  university_url: ''
+  industry: aerospace_defense
+  tier: priority
+  disciplines: [aerospace, mechanical, electrical, software, computer]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: Oracle Taleo career site; no supported public JSON API
+- name: The Aerospace Corporation
+  aliases: [Aerospace Corporation]
+  domain: aerospace.org
+  careers_url: https://aerospace.org/careers
+  university_url: ''
+  industry: aerospace_defense
+  tier: priority
+  disciplines: [aerospace, mechanical, electrical, software, computer]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: careers page blocked (HTTP 403); platform not identified
+- name: Thermo Fisher Scientific
+  aliases: []
+  domain: thermofisher.com
+  careers_url: https://jobs.thermofisher.com/
+  university_url: ''
+  industry: medical_devices
+  tier: priority
+  disciplines: [biomedical, mechanical, electrical, software, manufacturing]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: Phenom, IBM Kenexa BrassRing career site; no supported public JSON API
+- name: Thinking Machines Lab
+  aliases: []
+  domain: thinkingmachines.ai
+  careers_url: https://thinkingmachines.ai/
+  university_url: ''
+  industry: ai
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: thinkingmachines, supported: true, verified: '2026-12-11', postings: 59, intern_titles: 0}
+  limitations: ''
+- name: Toast
+  aliases: []
+  domain: toasttab.com
+  careers_url: https://careers.toasttab.com/
+  university_url: ''
+  industry: fintech
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: toast, supported: true, verified: '2026-12-11', postings: 269, intern_titles: 0}
+  limitations: ''
+- name: Together AI
+  aliases: []
+  domain: together.ai
+  careers_url: https://www.together.ai/careers
+  university_url: ''
+  industry: ai
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: togetherai, supported: true, verified: '2026-12-11', postings: 84, intern_titles: 6}
+  limitations: ''
+- name: Tower Research Capital
+  aliases: []
+  domain: tower-research.com
+  careers_url: https://www.tower-research.com/open-positions
+  university_url: ''
+  industry: quant_finance
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: towerresearchcapital, supported: true, verified: '2026-12-11', postings: 90, intern_titles: 13}
+  limitations: ''
+- name: Toyota
+  aliases: [Toyota Motor North America]
+  domain: toyota.com
+  careers_url: https://www.toyota.com/careers/
+  university_url: ''
+  industry: automotive
+  tier: priority
+  disciplines: [mechanical, electrical, software, manufacturing, industrial]
+  sources:
+  - {ats: workday, token: toyota.wd503|TMNA, supported: false}
+  limitations: 'Workday career site (bot protection; not queried); postings arrive only via the community list; careers site: Phenom'
+- name: Trane Technologies
+  aliases: [Trane]
+  domain: tranetechnologies.com
+  careers_url: https://careers.tranetechnologies.com/
+  university_url: ''
+  industry: industrial_manufacturing
+  tier: priority
+  disciplines: [mechanical, electrical, industrial, manufacturing, software]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: Phenom career site; no supported public JSON API
+- name: True Anomaly
+  aliases: []
+  domain: trueanomaly.space
+  careers_url: https://www.trueanomaly.space/careers
+  university_url: ''
+  industry: aerospace_defense
+  tier: standard
+  disciplines: [aerospace, mechanical, electrical, software, computer]
+  sources:
+  - {ats: greenhouse, token: trueanomalyinc, supported: true, verified: '2026-12-11', postings: 205, intern_titles: 0}
+  limitations: ''
+- name: TSMC
+  aliases: [TSMC Arizona, Taiwan Semiconductor Manufacturing]
+  domain: tsmc.com
+  careers_url: https://careers.tsmc.com/
+  university_url: ''
+  industry: semiconductors
+  tier: priority
+  disciplines: [electrical, computer, materials, chemical, software]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: Avature career site; no supported public JSON API
+- name: Turner Construction
+  aliases: []
+  domain: turnerconstruction.com
+  careers_url: https://www.turnerconstruction.com/careers
+  university_url: ''
+  industry: civil_infrastructure
+  tier: priority
+  disciplines: [civil, mechanical, electrical]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: Twilio
+  aliases: []
+  domain: twilio.com
+  careers_url: https://www.twilio.com/en-us/company/jobs
+  university_url: ''
+  industry: dev_tools
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: twilio, supported: true, verified: '2026-12-11', postings: 109, intern_titles: 0}
+  - {ats: eightfold, token: jobs.twilio.com, supported: true, verified: '2026-12-11', postings: 109, intern_titles: 2, domain: twilio.com}
+  limitations: ''
+- name: Two Sigma
+  aliases: []
+  domain: twosigma.com
+  careers_url: https://careers.twosigma.com/
+  university_url: ''
+  industry: quant_finance
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: Avature career site; no supported public JSON API
+- name: U.S. Steel
+  aliases: [United States Steel]
+  domain: ussteel.com
+  careers_url: https://www.ussteel.com/careers
+  university_url: ''
+  industry: materials
+  tier: priority
+  disciplines: [materials, chemical, mechanical, industrial, manufacturing]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: IBM Kenexa BrassRing career site; no supported public JSON API
+- name: Uber
+  aliases: [Uber Technologies]
+  domain: uber.com
+  careers_url: https://www.uber.com/us/en/careers/
+  university_url: ''
+  industry: consumer_software
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: oracle_hcm, token: iaziqy.fa.ocs.oraclecloud.com|UberCareers, supported: true, verified: '2026-12-11', postings: 919, intern_titles: 7}
+  limitations: jobs.uber.com custom site backed by Oracle HCM (site UberCareers)
+- name: Unilever
+  aliases: []
+  domain: unilever.com
+  careers_url: https://careers.unilever.com/
+  university_url: ''
+  industry: chemicals_process
+  tier: priority
+  disciplines: [chemical, mechanical, industrial]
+  sources:
+  - {ats: workday, token: unilever.wd3|Unilever_Experienced_Professionals, supported: false}
+  limitations: 'Workday career site (bot protection; not queried); postings arrive only via the community list; careers site: Radancy TalentBrew'
+- name: Universal Robots
+  aliases: []
+  domain: universal-robots.com
+  careers_url: https://www.universal-robots.com/about-universal-robots/careers/
+  university_url: ''
+  industry: robotics_automation
+  tier: priority
+  disciplines: [mechanical, electrical, computer, software]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: Ursa Major
+  aliases: []
+  domain: ursamajor.com
+  careers_url: https://www.ursamajor.com/careers
+  university_url: ''
+  industry: aerospace_defense
+  tier: standard
+  disciplines: [aerospace, mechanical, electrical, software, computer]
+  sources:
+  - {ats: greenhouse, token: ursamajor, supported: true, verified: '2026-12-11', postings: 134, intern_titles: 7}
+  limitations: ''
+- name: Valero
+  aliases: [Valero Energy]
+  domain: valero.com
+  careers_url: https://www.valero.com/careers
+  university_url: ''
+  industry: energy_utilities
+  tier: priority
+  disciplines: [chemical, mechanical, electrical]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: Oracle Taleo career site; no supported public JSON API
+- name: Vannevar Labs
+  aliases: []
+  domain: vannevarlabs.com
+  careers_url: https://www.vannevarlabs.com/careers
+  university_url: ''
+  industry: aerospace_defense
+  tier: standard
+  disciplines: [aerospace, mechanical, electrical, software, computer]
+  sources:
+  - {ats: greenhouse, token: vannevarlabs, supported: true, verified: '2026-12-11', postings: 34, intern_titles: 1}
+  limitations: ''
+- name: Vanta
+  aliases: []
+  domain: vanta.com
+  careers_url: https://www.vanta.com/company/careers
+  university_url: ''
+  industry: enterprise_software
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: vanta, supported: true, verified: '2026-12-11', postings: 49, intern_titles: 0}
+  limitations: ''
+- name: Varda Space Industries
+  aliases: [Varda]
+  domain: varda.com
+  careers_url: https://www.varda.com/careers
+  university_url: ''
+  industry: aerospace_defense
+  tier: standard
+  disciplines: [aerospace, mechanical, electrical, software, computer]
+  sources:
+  - {ats: greenhouse, token: vardaspace, supported: true, verified: '2026-12-11', postings: 120, intern_titles: 15}
+  limitations: ''
+- name: Vatic Labs
+  aliases: []
+  domain: vaticlabs.com
+  careers_url: https://www.vaticlabs.com/careers
+  university_url: ''
+  industry: quant_finance
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: vaticlabs, supported: true, verified: '2026-12-11', postings: 4, intern_titles: 0}
+  limitations: ''
+- name: Veolia
+  aliases: [Veolia North America]
+  domain: veolia.com
+  careers_url: https://www.veolianorthamerica.com/careers
+  university_url: ''
+  industry: environmental
+  tier: priority
+  disciplines: [environmental, chemical, civil, mechanical]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: careers page disallowed by robots.txt; platform not identified
+- name: Vercel
+  aliases: []
+  domain: vercel.com
+  careers_url: https://vercel.com/careers
+  university_url: ''
+  industry: dev_tools
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: vercel, supported: true, verified: '2026-12-11', postings: 78, intern_titles: 0}
+  limitations: ''
+- name: Verkada
+  aliases: []
+  domain: verkada.com
+  careers_url: https://www.verkada.com/careers/
+  university_url: ''
+  industry: hardware_robotics
+  tier: standard
+  disciplines: [software, computer, electrical, mechanical]
+  sources:
+  - {ats: greenhouse, token: verkada, supported: true, verified: '2026-12-11', postings: 349, intern_titles: 6}
+  limitations: ''
+- name: Vestas
+  aliases: [Vestas Wind Systems]
+  domain: vestas.com
+  careers_url: https://www.vestas.com/en/careers
+  university_url: ''
+  industry: energy_utilities
+  tier: priority
+  disciplines: [mechanical, electrical, civil]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: Virtu Financial
+  aliases: [Virtu]
+  domain: virtu.com
+  careers_url: https://www.virtu.com/careers/
+  university_url: ''
+  industry: quant_finance
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: virtu, supported: true, verified: '2026-12-11', postings: 39, intern_titles: 7}
+  limitations: ''
+- name: Visa
+  aliases: [Visa Inc.]
+  domain: visa.com
+  careers_url: https://corporate.visa.com/en/jobs/
+  university_url: ''
+  industry: fintech
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: workday, token: visa.wd5|Visa, supported: false}
+  limitations: Workday career site (bot protection; not queried); postings arrive only via the community list
+- name: Volkswagen
+  aliases: [Volkswagen Group of America]
+  domain: vw.com
+  careers_url: https://www.vwgoa.com/careers
+  university_url: ''
+  industry: automotive
+  tier: priority
+  disciplines: [mechanical, electrical, software, manufacturing, industrial]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: careers page did not respond; platform not identified
+- name: Volvo
+  aliases: [Volvo Group, Volvo Cars, Mack Trucks]
+  domain: volvogroup.com
+  careers_url: https://www.volvogroup.com/en/careers.html
+  university_url: ''
+  industry: automotive
+  tier: priority
+  disciplines: [mechanical, electrical, software, manufacturing, industrial]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: Voyager Technologies
+  aliases: [Voyager Space]
+  domain: voyagertechnologies.com
+  careers_url: https://voyagertechnologies.com/careers/
+  university_url: ''
+  industry: aerospace_defense
+  tier: standard
+  disciplines: [aerospace, mechanical, electrical, software, computer]
+  sources:
+  - {ats: greenhouse, token: voyagertechnologiesinc, supported: true, verified: '2026-12-11', postings: 199, intern_titles: 7}
+  limitations: ''
+- name: Waymo
+  aliases: []
+  domain: waymo.com
+  careers_url: https://waymo.com/careers/
+  university_url: ''
+  industry: automotive
+  tier: priority
+  disciplines: [software, computer, electrical, mechanical]
+  sources:
+  - {ats: greenhouse, token: waymo, supported: true, verified: '2026-12-11', postings: 332, intern_titles: 47}
+  limitations: ''
+- name: Wealthfront
+  aliases: []
+  domain: wealthfront.com
+  careers_url: https://www.wealthfront.com/careers
+  university_url: ''
+  industry: fintech
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: lever, token: wealthfront, supported: true, verified: '2026-12-11', postings: 15, intern_titles: 0}
+  limitations: ''
+- name: Western Digital
+  aliases: []
+  domain: westerndigital.com
+  careers_url: https://jobs.westerndigital.com/
+  university_url: ''
+  industry: semiconductors
+  tier: standard
+  disciplines: [electrical, computer, materials, chemical, software]
+  sources:
+  - {ats: smartrecruiters, token: WesternDigital, supported: true, verified: '2026-12-11', postings: 359, intern_titles: 24}
+  limitations: ''
+- name: Westinghouse
+  aliases: [Westinghouse Electric Company]
+  domain: westinghousenuclear.com
+  careers_url: https://www.westinghousenuclear.com/careers/
+  university_url: ''
+  industry: energy_utilities
+  tier: priority
+  disciplines: [nuclear, mechanical, electrical, chemical, materials]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: Westlake
+  aliases: [Westlake Corporation]
+  domain: westlake.com
+  careers_url: https://www.westlake.com/careers
+  university_url: ''
+  industry: chemicals_process
+  tier: priority
+  disciplines: [chemical, mechanical, materials, industrial, environmental]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: careers page disallowed by robots.txt; platform not identified
+- name: Wiz
+  aliases: []
+  domain: wiz.io
+  careers_url: https://www.wiz.io/careers
+  university_url: ''
+  industry: enterprise_software
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: wizinc, supported: true, verified: '2026-12-11', postings: 86, intern_titles: 0}
+  limitations: ''
+- name: Writer
+  aliases: []
+  domain: writer.com
+  careers_url: https://writer.com/company/careers/
+  university_url: ''
+  industry: ai
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: writer, supported: true, verified: '2026-12-11', postings: 49, intern_titles: 0}
+  limitations: ''
+- name: WSP
+  aliases: [WSP USA]
+  domain: wsp.com
+  careers_url: https://www.wsp.com/en-us/careers
+  university_url: ''
+  industry: civil_infrastructure
+  tier: priority
+  disciplines: [civil, environmental, mechanical, electrical]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: xAI
+  aliases: [X.AI]
+  domain: x.ai
+  careers_url: https://x.ai/careers
+  university_url: ''
+  industry: ai
+  tier: priority
+  disciplines: [software, computer]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: x.ai/careers redirects to spacexsi.com/careers, which links the SpaceX Greenhouse board; xAI roles are read under SpaceX (greenhouse spacex)
+- name: XTX Markets
+  aliases: []
+  domain: xtxmarkets.com
+  careers_url: https://www.xtxmarkets.com/careers/
+  university_url: ''
+  industry: quant_finance
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: xtxmarketstechnologies, supported: true, verified: '2026-12-11', postings: 8, intern_titles: 0}
+  limitations: ''
+- name: Zapier
+  aliases: []
+  domain: zapier.com
+  careers_url: https://zapier.com/jobs
+  university_url: ''
+  industry: enterprise_software
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: ashby, token: zapier, supported: true, verified: '2026-12-11', postings: 6, intern_titles: 0}
+  limitations: ''
+- name: ZEISS
+  aliases: [Carl Zeiss]
+  domain: zeiss.com
+  careers_url: https://www.zeiss.com/corporate/en/careers.html
+  university_url: ''
+  industry: hardware_robotics
+  tier: priority
+  disciplines: [mechanical, electrical, biomedical, software]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: platform not identified from the careers page HTML (likely script-loaded); no supported public JSON API
+- name: ZF
+  aliases: [ZF Friedrichshafen, ZF Group]
+  domain: zf.com
+  careers_url: https://jobs.zf.com/
+  university_url: ''
+  industry: automotive
+  tier: priority
+  disciplines: [mechanical, electrical, software, manufacturing, industrial]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: SAP SuccessFactors career site; no supported public JSON API
+- name: Zimmer Biomet
+  aliases: []
+  domain: zimmerbiomet.com
+  careers_url: https://www.zimmerbiomet.com/en/careers.html
+  university_url: ''
+  industry: medical_devices
+  tier: priority
+  disciplines: [biomedical, mechanical, electrical, software, manufacturing]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: Phenom career site; no supported public JSON API
+- name: Zipline
+  aliases: []
+  domain: flyzipline.com
+  careers_url: https://www.flyzipline.com/careers
+  university_url: ''
+  industry: hardware_robotics
+  tier: standard
+  disciplines: [aerospace, mechanical, electrical, software]
+  sources:
+  - {ats: greenhouse, token: flyzipline, supported: true, verified: '2026-12-11', postings: 286, intern_titles: 11}
+  limitations: ''
+- name: Zoox
+  aliases: []
+  domain: zoox.com
+  careers_url: https://zoox.com/careers
+  university_url: ''
+  industry: automotive
+  tier: standard
+  disciplines: [software, computer, electrical, mechanical]
+  sources:
+  - {ats: lever, token: zoox, supported: true, verified: '2026-12-11', postings: 260, intern_titles: 27}
+  limitations: ''
+- name: Zscaler
+  aliases: []
+  domain: zscaler.com
+  careers_url: https://www.zscaler.com/careers
+  university_url: ''
+  industry: enterprise_software
+  tier: standard
+  disciplines: [software, computer]
+  sources:
+  - {ats: greenhouse, token: zscaler, supported: true, verified: '2026-12-11', postings: 351, intern_titles: 0}
+  limitations: ''
+- name: Ørsted
+  aliases: [Orsted]
+  domain: orsted.com
+  careers_url: https://orsted.com/en/careers
+  university_url: ''
+  industry: energy_utilities
+  tier: priority
+  disciplines: [electrical, mechanical, civil, environmental]
+  sources:
+  - {ats: other, token: '', supported: false}
+  limitations: careers page disallowed by robots.txt; platform not identified

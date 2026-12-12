@@ -1,0 +1,55 @@
+# SYNTHETIC benchmark candidate (scripts/benchmark_matching.py). Not a real person.
+personal:
+  first_name: Synthetic
+  last_name: Candidate
+  email: candidate@example.edu
+  current_location: Columbus, OH
+work_authorization:
+  authorized_us: true
+  us_citizen: null
+  needs_sponsorship: false
+  has_clearance: null
+education:
+- school: Example State University
+  degree: Bachelor of Science
+  major: Manufacturing Engineering
+  start: Aug 2024
+  end: May 2028
+  grad_month: May
+  grad_year: 2028
+  current: true
+  gpa: '3.5'
+  coursework:
+  - Manufacturing Processes
+  - Quality Engineering
+  - Automation
+  - CAD/CAM
+experience:
+- title: Manufacturing Intern
+  company: Example Automotive Supplier
+  start: May 2026
+  end: Aug 2026
+  bullets:
+  - Wrote PFMEAs and ran SPC on a stamping line, cutting scrap 8%.
+projects:
+- name: Automated Sorting Cell
+  tech:
+  - PLC programming
+  - SolidWorks
+  bullets:
+  - Designed and programmed a PLC-controlled conveyor sorting cell.
+skills:
+  tools:
+  - SolidWorks
+  - CNC programming
+  - Mastercam
+  - PLC programming
+  - Minitab
+  methods:
+  - Lean
+  - GD&T
+  - SPC
+  - PFMEA
+summary: Manufacturing Engineering student.
+preferences:
+  start_date: May 2027

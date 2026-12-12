@@ -14,6 +14,7 @@ import { FeedbackButton, FeedbackDrawer } from "./gateway/Feedback";
 import { useGateway } from "./gateway/Gate";
 
 const Explore = lazy(() => import("./pages/Explore"));
+const Companies = lazy(() => import("./pages/Companies"));
 const Attention = lazy(() => import("./pages/Attention"));
 const Applications = lazy(() => import("./pages/Applications"));
 const Outreach = lazy(() => import("./pages/Outreach"));
@@ -61,6 +62,7 @@ function MainNav({ attention }: { attention: number }) {
         pill ? "opacity-100" : "opacity-0")}
         style={{ width: pill?.w ?? 0, transform: `translateX(${(pill?.x ?? 4) - 4}px)`, left: 4 }} />
       <NavItem to="/" label="Explore" />
+      <NavItem to="/companies" label="Companies" />
       <NavItem to="/attention" label="Needs Attention" count={attention} />
       <NavItem to="/applications" label="Applications" />
       <NavItem to="/outreach" label="Outreach" />
@@ -281,6 +283,7 @@ export function App() {
             <PageTransition>
               <Routes>
                 <Route path="/" element={<Explore />} />
+                <Route path="/companies" element={<Companies />} />
                 <Route path="/attention" element={<Attention />} />
                 <Route path="/applications" element={<Applications />} />
                 <Route path="/outreach" element={<Outreach />} />

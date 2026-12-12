@@ -49,7 +49,7 @@ def test_country_in_the_title_counts(settings, db, profile_agent, title, rejecte
     """Before: a posting located "Remote" whose title ends in a foreign country or city was kept."""
     m = MatchingAgent(settings, db, profile_agent, llm=None)
     r = m.score(job(title, loc="Remote"))
-    assert any("outside the US" in x for x in r.rejections) is rejected, r.rejections
+    assert any("outside the US" in x for x in r.conflicts) is rejected, r.conflicts
 
 
 # ------------------------------------------------------------------ profile rules seen on real forms

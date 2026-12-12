@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import time
 from datetime import timedelta
 
 import pytest
@@ -151,3 +152,30 @@ def test_hold_pauses_the_agent(policy, settings):
 
 def test_no_policy_changes_nothing(settings):
     assert not tenant.is_tenant() and tenant.check_patch({"llm": {"provider": "x"}}) is None
+
+
+def test_stale_catalog_is_not_reported_as_a_fresh_success(settings, catalog):
+    """A catalog whose crawler stopped must not look freshly verified: copied rows keep the catalog's own
+    last-seen time, and the pass is reported as an error."""
+    path, cat, old, _ = catalog
+    cat.set_state("discovery_last_success", str(time.time() - 6 * 3600))
+    seen = utcnow() - timedelta(hours=6)
+    j = cat.get_job(old.id)
+    j.last_seen_at = seen
+    cat.save_job(j)
+    agent = _cell(settings, path)
+    stats = agent.run()
+    assert stats.get("errors") or stats.get("board_errors") or stats.get("catalog_stale"), stats
+    copied = agent.db.get_job(old.id)
+    assert abs((copied.last_seen_at - seen).total_seconds()) < 5
+
+
+def test_new_grad_rows_in_the_catalog_are_not_copied(settings, catalog):
+    path, cat, _, _ = catalog
+    ng = Job(source="directory", company="Acme Robotics", title="Software Engineer, New Grad", location="Atlanta, GA",
+             url="https://boards.example/acme/9", description="Full-time.", kind="new_grad", kind_confidence=0.9)
+    cat.save_job(ng)
+    cat.set_state("discovery_last_success", str(time.time()))
+    agent = _cell(settings, path)
+    agent.run()
+    assert agent.db.get_job(ng.id) is None

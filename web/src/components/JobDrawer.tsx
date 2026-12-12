@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { ApiError } from "../api/client";
 import { useApplication, useJob, useJobAction } from "../api/queries";
 import type { ApplicationView, Explain, JobDetail, JobStatus, Transition } from "../api/types";
@@ -50,9 +50,12 @@ export function ScoreBreakdown({ e, score }: { e: Explain; score: number | null 
     <div className="space-y-3">
       <div className="flex items-baseline gap-2">
         <span className="num text-[24px] font-semibold">{num(score)}</span>
-        <span className="text-ink-3">/ 100</span>
+        <span className="text-ink-3">/ 100 fit</span>
         {e.priority && <Badge tone="accent">Priority</Badge>}
+        {e.eligibility === "uncertain" && <Badge tone="warn">Eligibility unclear</Badge>}
+        {e.confidence != null && e.confidence < 0.7 && <Badge tone="neutral">Low confidence</Badge>}
       </div>
+      <p className="text-[11px] text-ink-3">How well the posting fits your profile and preferences. It is not a chance of getting an interview.</p>
       {e.components.length > 0 && (
         <div className="space-y-1.5">
           {e.components.map((c) => (
@@ -69,10 +72,14 @@ export function ScoreBreakdown({ e, score }: { e: Explain; score: number | null 
       <KV items={[
         ["Matching", e.matched.length ? <Chips items={e.matched} tone="good" /> : <span className="text-ink-3">—</span>],
         ["Missing", e.missing.length ? <Chips items={e.missing} tone="warn" /> : <span className="text-ink-3">—</span>],
+        ...(e.related?.length ? [["Transferable", <Chips key="r" items={e.related} tone="neutral" />] as [string, ReactNode]] : []),
+        ...(e.preferred_have?.length ? [["Preferred you have", <Chips key="p" items={e.preferred_have} tone="good" />] as [string, ReactNode]] : []),
         ["Closest experience", e.closest_experience ?? "—"],
         ["Interest", e.interest ?? "—"],
         ["Location", e.location ?? "—"],
-        ...(e.rejections.length ? [["Rejected because", e.rejections.join("; ")] as [string, string]] : []),
+        ...(e.rejections.length ? [["Not eligible because", e.rejections.join("; ")] as [string, string]] : []),
+        ...(e.uncertain?.length ? [["Check eligibility", e.uncertain.join("; ")] as [string, string]] : []),
+        ...(e.conflicts?.length ? [["Outside your preferences", e.conflicts.join("; ")] as [string, string]] : []),
       ]} />
       {e.notes.length > 0 && <ul className="list-disc space-y-0.5 pl-4 text-[11px] text-ink-3">{e.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
     </div>

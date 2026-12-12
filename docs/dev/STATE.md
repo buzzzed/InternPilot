@@ -5,8 +5,9 @@ Checkpoint: `a2349b0` (2026-12-11). `scripts/check_records.py` lists every commi
 ## Where things stand
 | Area | State | Evidence |
 |---|---|---|
-| Discovery (own engine, no Runway) | done: employer directory over public ATS APIs (Greenhouse, Lever, Ashby, SmartRecruiters, Eightfold incl. Microsoft/NVIDIA) + MIT community list, per-board schedule and backoff, closes a posting only after two clean misses; search reports what filters hide | `a6c0795`, `1b2860d`, `tests/test_discovery_sources.py` |
-| Matching | done: rules first, local embeddings near the line, ≤40 model reviews a pass | Phase 2, `scripts/eval_matching.py` |
+| Discovery (own engine, no Runway) | done: verified employer directory (`internpilot/sources/employers.yaml`, 430 employers, 230 readable) over public ATS APIs + official careers APIs (Amazon, Apple, Google, AMD, Oracle HCM, Workable, Jane Street); staged classifier (intern/co-op/student vs new grad/apprentice/full-time); term-aware dedupe; ETag 304s; priority tiers every 20 min; catalog freshness kept separate from tenant copy time; Workday refused on every request incl. redirects | this checkpoint, `tests/test_discovery_engine.py` |
+| Matching | done: field-neutral rubric from `internpilot/knowledge/engineering.yaml` (19 fields, 216 skills); eligibility / fit / preferences / confidence kept apart; versioned re-scores never queue | `scripts/benchmark_matching.py`, `scripts/eval_matching.py` |
+| Companies page, admin › Discovery | done: monitored / no internships now / unavailable / being added / not monitored / third-party only; catalog health metrics | `internpilot/dashboard/companies.py`, `internpilot/discovery_metrics.py` |
 | Applying (dry run) | done on Greenhouse, Lever, Ashby, SmartRecruiters forms; Workday untested past bot check | `tests/test_portals.py` |
 | Auto Submit | built; 1 confirmed real submission (Greenhouse, guided window). `dry_run: true` locally | `ccdb4f3`, `6d9d1c3` |
 | Obstacles (CAPTCHA, emailed code, refusals) | parked for the person, never bypassed; simulated only | `6010d16` |
@@ -21,7 +22,7 @@ Checkpoint: `a2349b0` (2026-12-11). `scripts/check_records.py` lists every commi
 
 ## Who is working on what (update when you start or finish)
 - Main build (agent, cloud, beta): `internpilot/gateway/`, `internpilot/tenant.py`, `deploy/`, `dashboard/security.py`.
-- Logos and discovery: finished (`1b2860d`, `1172f16`, `a2349b0`); no open claim.
+- Discovery and matching (universal engineering upgrade): this checkpoint; no open claim after it.
 - Chrome extension restyle: `extension/`. Outreach: `internpilot/outreach/`. Email: `internpilot/mail/`.
 - Memory and reliability (this checkpoint): `db.py` KB methods, `agents/resolver.py` memory, records in `docs/dev/`.
 
@@ -35,6 +36,12 @@ Checkpoint: `a2349b0` (2026-12-11). `scripts/check_records.py` lists every commi
 3. Requeue the 4 Ashby jobs failed by the old "no form" misreading; try obstacle handling on a real portal.
 
 ## Tests (measured)
+- 2026-12-11, universal engineering upgrade: `scripts/benchmark_matching.py` (15 synthetic profiles in
+  `profiles/benchmark/`, 190 postings, labels by a separate reviewer who never saw the scorer; no AI calls),
+  old → new means. Held-out 71: NDCG@10 0.30 → 0.76, P@10 0.34 → 0.62, R@20 0.55 → 0.87, core postings shown
+  0.23 → 0.81, false exclusions 16% → 0%, eligibility accuracy 0.79 → 0.95. Dev 119: NDCG 0.36 → 0.75, false
+  exclusions 30% → 0.1%. 51 ms/posting, deterministic. Owner labels (`eval_matching.py`, 110): AUC 0.939 → 0.964,
+  NDCG 0.976 → 0.973 (semantic variant 0.981).
 - 2026-12-10, before this checkpoint: 153 passed in the memory, profile, mail, LLM and worker files (targeted run).
 - 2026-12-10, after (memory checkpoint, local): 458 passed, 2 skipped, excluding `tests/test_logos.py` (fails only
   on the Logos session's uncommitted `logos.py`) and the uncommitted gateway tests; with them included and `-x`,
@@ -79,6 +86,8 @@ Not measured: LLM answer accuracy, latency and cost of model calls, because the 
 
 ## Handoff log (newest first, keep 5)
 Format: **date, session: objective.** Changes · Files · Tests · Limits · Next.
+
+- **2026-12-11, discovery + matching: universal engineering upgrade.** Root causes: SpaceX Summer 2027 postings were marked duplicates of the Spring ones (`norm_title` drops terms) and the Spring ones rejected on term; every account got the owner's computer-engineering interests and a global off-target cap; GPA took the max over all schools; unknown clearance counted as no. · Classifier, term-aware dedupe, official readers, directory, scheduler/ETags, field-neutral matcher, Companies page, admin › Discovery, Workday guard, migration 0012. · Tests and benchmark: see "Tests". · Limits: most large industrial/pharma/energy employers are unsupported (KNOWN_ISSUES); during directory building one page fetch was redirected to a Workday host (429, nothing read), now refused in code. · Next: watch admin › Discovery after deploy.
 
 - **2026-12-11, logos and discovery: Microsoft gap, search scope, verified logos.** Root cause: Microsoft's careers
   site is Eightfold (no reader), search required the whole phrase in one field, generic links merged roles. ·

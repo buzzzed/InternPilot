@@ -66,6 +66,12 @@ export interface JobRow {
   missing: string[];
   rejections: string[];
   priority: boolean;
+  kind?: string | null;
+  source_confidence?: string | null;
+  conflicts?: string[];
+  uncertain?: string[];
+  related?: string[];
+  eligibility?: "eligible" | "uncertain" | "ineligible" | null;
 }
 
 export interface Page<T> {
@@ -86,6 +92,8 @@ export interface SearchScope {
   employers: Array<{ name: string; ats: string; token: string; enabled: number; last_success_at: string | null;
     last_attempt_at: string | null; failures: number | null; last_error: string | null; internships: number | null;
     next_sync_at: string | null }>;
+  companies?: Array<{ name: string; status: string; open: number; last_verified_at: string | null; careers_url: string;
+    university_url: string; limitations: string; platform: string }>;
 }
 
 /** Is discovery current? From GET /api/discovery. */
@@ -120,6 +128,25 @@ export interface Explain {
   rejections: string[];
   priority: boolean;
   notes: string[];
+  version?: string;
+  eligibility?: "eligible" | "uncertain" | "ineligible" | null;
+  uncertain?: string[];
+  conflicts?: string[];
+  related?: string[];
+  preferred_have?: string[];
+  confidence?: number | null;
+}
+
+export interface CompanyRow {
+  name: string; domain: string; industry: string; disciplines: string[]; tier: string; careers_url: string;
+  university_url: string; platform: string; open: number; newest: string | null;
+  status: "monitored" | "verified_none" | "unavailable" | "pending" | "unsupported" | "supplemental";
+  last_verified_at: string | null; limitations: string;
+}
+
+export interface CompaniesPage {
+  total: number; items: CompanyRow[]; as_of: string;
+  facets: { status: Record<string, number>; industry: Record<string, number> };
 }
 
 export interface Transition {

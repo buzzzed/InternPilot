@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { post } from "../api/client";
-import { useApply, useApplyPreview, useDiscovery, useExplorer, useJob, type ApplyTarget, type ExplorerParams } from "../api/queries";
+import { useApply, useApplyPreview, useCompanies, useDiscovery, useExplorer, useJob, type ApplyTarget, type ExplorerParams } from "../api/queries";
 import { AutoSubmitSwitch } from "../components/AutoSubmit";
 import type { ApplyResult, Discovery, JobRow, SearchScope } from "../api/types";
 import * as Icon from "../components/icons";
@@ -46,7 +46,12 @@ export const ROLES: Array<[string, string]> = [
   ["", "All roles"], ["software", "Software"], ["hardware", "Hardware"], ["embedded", "Embedded & firmware"],
   ["ai_ml", "AI & ML"], ["robotics", "Robotics"], ["architecture", "Architecture & performance"],
   ["quant", "Quant & fintech"], ["systems", "Systems & test"], ["data", "Data"],
+  ["electrical", "Electrical & power"], ["mechanical", "Mechanical"], ["aerospace", "Aerospace"], ["civil", "Civil & structural"],
+  ["chemical", "Chemical & process"], ["biomedical", "Biomedical & medical devices"], ["industrial", "Industrial & supply chain"],
+  ["manufacturing", "Manufacturing"], ["materials", "Materials"], ["environmental", "Environmental"], ["nuclear", "Nuclear"],
+  ["business", "Business & analyst"],
 ];
+const KINDS: Array<[string, string]> = [["", "Internships & co-ops"], ["internship", "Internships"], ["coop", "Co-ops"]];
 export const LOCATIONS: Array<[string, string]> = [
   ["", "Any location"], ["remote", "Remote"], ["atlanta|georgia|, ga", "Atlanta / Georgia"],
   ["california|, ca|san francisco|bay area|san jose|santa clara|los angeles|san diego", "California"],
@@ -54,15 +59,16 @@ export const LOCATIONS: Array<[string, string]> = [
   ["washington|seattle|redmond|, wa", "Washington"], ["massachusetts|boston|cambridge|, ma", "Massachusetts"],
   ["colorado|, co|denver|boulder", "Colorado"], ["north carolina|raleigh|durham|, nc", "North Carolina"],
 ];
+export const industryLabel = (i: string) => i.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 const POSTED: Array<[number | null, string]> = [[null, "Any time"], [1, "24h"], [3, "3 days"], [7, "7 days"]];
 
 export interface Filt {
   text: string; group: string; minScore: string; ats: string; role: string; location: string; season: string;
-  postedDays: number | null; sortKey: string;
+  postedDays: number | null; sortKey: string; kind: string; industry: string;
 }
 
-function Toolbar({ f, set, platforms, seasons }: {
-  f: Filt; set: (patch: Partial<Filt>) => void; platforms: string[]; seasons: string[];
+function Toolbar({ f, set, platforms, seasons, industries }: {
+  f: Filt; set: (patch: Partial<Filt>) => void; platforms: string[]; seasons: string[]; industries: string[];
 }) {
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -107,6 +113,15 @@ function Toolbar({ f, set, platforms, seasons }: {
         <select aria-label="Role" value={f.role} onChange={(e) => set({ role: e.target.value })} className={sel}>
           {ROLES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </select>
+        <select aria-label="Type" value={f.kind} onChange={(e) => set({ kind: e.target.value })} className={sel}>
+          {KINDS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+        </select>
+        {industries.length > 0 && (
+          <select aria-label="Industry" value={f.industry} onChange={(e) => set({ industry: e.target.value })} className={sel}>
+            <option value="">All industries</option>
+            {industries.map((i) => <option key={i} value={i}>{industryLabel(i)}</option>)}
+          </select>
+        )}
         <select aria-label="Location" value={f.location} onChange={(e) => set({ location: e.target.value })} className={sel}>
           {LOCATIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </select>
@@ -348,14 +363,18 @@ export function RefreshButton({ onDone, d }: { onDone: (msg: string) => void; d:
 }
 
 const VISIT_KEY = "internpilot.lastVisit";
+// What a search looks through: everything still open, whatever its match (closed and duplicate postings excluded).
+const SEARCH_STATUSES = ["new", "queued_review", "queued_auto", "applying", "retry_scheduled", "dry_run_ok", "submitted", "needs_input",
+  "needs_human", "needs_login", "submit_uncertain", "failed", "skipped", "rejected"];
 
 export default function Explore() {
   const [f, setF] = useState<Filt>({ text: "", group: "eligible", minScore: "", ats: "", role: "", location: "", season: "",
-                                      postedDays: null, sortKey: "score" });
+                                      postedDays: null, sortKey: "score", kind: "", industry: "" });
   const set = (patch: Partial<Filt>) => setF((x) => ({ ...x, ...patch }));
   const q = useDebounced(f.text);
   const [sort, setSort] = useState({ key: "score", desc: true });
-  const [company, setCompany] = useState("");
+  // /?company=X opens Explore on one employer (the Companies page links here).
+  const [company, setCompany] = useState(() => new URLSearchParams(window.location.search).get("company") ?? "");
   const [onlyNew, setOnlyNew] = useState(false);
   const [offset, setOffset] = useState(0);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -371,26 +390,33 @@ export default function Explore() {
   const disc = useDiscovery(lastVisit);
   useEffect(() => { setSort({ key: f.sortKey, desc: true }); }, [f.sortKey]);
 
-  const statuses = STATUS_GROUPS.find((g) => g.value === f.group)!.statuses;
+  // Looking for a company or a word: low-match postings are found too (only closed and duplicate ones are left out),
+  // so "is X hiring?" never comes back empty because of your own match score.
+  const searching = !!(q || company) && f.group === "eligible";
+  const statuses = searching ? SEARCH_STATUSES : STATUS_GROUPS.find((g) => g.value === f.group)!.statuses;
+  const companiesFacets = useCompanies({ limit: 1 });
+  const industries = useMemo(() => Object.entries(companiesFacets.data?.facets?.industry ?? {}).sort((a, b) => b[1] - a[1]).map(([i]) => i),
+    [companiesFacets.data]);
   const foundAfter = onlyNew ? lastVisit : null;
   const params: ExplorerParams = {
     q, status: statuses, ats: f.ats ? [f.ats] : [], minScore: f.minScore ? Number(f.minScore) : null, company: company || undefined,
     role: f.role || undefined, location: f.location || undefined, season: f.season || undefined, postedDays: f.postedDays,
-    foundAfter, sort: sort.key, desc: sort.desc, offset, limit: LIMIT,
+    foundAfter, kind: f.kind || undefined, industry: f.industry || undefined, sort: sort.key, desc: sort.desc, offset, limit: LIMIT,
   };
-  useEffect(() => { setOffset(0); }, [q, f.group, f.ats, f.minScore, f.role, f.location, f.season, f.postedDays, company, onlyNew, sort.key, sort.desc]);
+  useEffect(() => { setOffset(0); }, [q, f.group, f.ats, f.minScore, f.role, f.location, f.season, f.postedDays, f.kind, f.industry, company, onlyNew, sort.key, sort.desc]);
   const res = useExplorer(params);
   const rows = useMemo(() => res.data?.items ?? [], [res.data]);
   const total = res.data?.total ?? 0;
   const platforms = useMemo(() => Object.keys(res.data?.facets?.ats ?? {}).filter((p) => p !== "unknown").sort(), [res.data?.facets?.ats]);
   const seasons = useMemo(() => Object.entries(res.data?.facets?.season ?? {}).sort((a, b) => b[1] - a[1]).map(([s]) => s).slice(0, 12),
     [res.data?.facets?.season]);
-  const filtered = !!(q || f.minScore || f.ats || f.role || f.location || f.season || f.postedDays || company || onlyNew);
+  const filtered = !!(q || f.minScore || f.ats || f.role || f.location || f.season || f.postedDays || f.kind || f.industry || company || onlyNew);
 
   const allTarget: ApplyTarget = {
     q: q || undefined, status: statuses.length ? statuses : undefined, ats: f.ats ? [f.ats] : undefined,
     min_score: f.minScore ? Number(f.minScore) : null, company: company || undefined, role: f.role || undefined,
     location: f.location || undefined, season: f.season || undefined, posted_days: f.postedDays, found_after: foundAfter,
+    kind: f.kind || undefined, industry: f.industry || undefined,
   };
   const preview = useApplyPreview(allTarget);
   const allCount = preview.data?.count ?? 0;
@@ -471,7 +497,7 @@ export default function Explore() {
           </Popover>
       </PageHeader>
       <div className="flex shrink-0 flex-col gap-2 px-4 pb-4 md:px-8">
-        <Toolbar f={f} set={set} platforms={platforms} seasons={seasons} />
+        <Toolbar f={f} set={set} platforms={platforms} seasons={seasons} industries={industries} />
         {(company || (lastVisit && (disc.data?.new_since ?? 0) > 0) || onlyNew) && (
           <div className="flex flex-wrap items-center gap-2">
             {lastVisit && ((disc.data?.new_since ?? 0) > 0 || onlyNew) && (
@@ -492,7 +518,7 @@ export default function Explore() {
       </div>
 
       {q && res.data?.search && <SearchScopeLine s={res.data.search} shown={total}
-        onShowAll={() => { set({ group: "all", minScore: "", ats: "", role: "", location: "", season: "", postedDays: null }); setCompany(""); setOnlyNew(false); }} />}
+        onShowAll={() => { set({ group: "all", minScore: "", ats: "", role: "", location: "", season: "", postedDays: null, kind: "", industry: "" }); setCompany(""); setOnlyNew(false); }} />}
       {notice && (
         <div role="status" className="glass mx-4 mb-3 flex min-h-10 shrink-0 animate-rise items-center gap-2.5 rounded-full py-1.5 pl-2 pr-4 text-[13px] text-ink md:mx-8">
           <SuccessCheck key={notice} /> {notice}
@@ -563,8 +589,23 @@ export function SearchScopeLine({ s, shown, onShowAll }: { s: SearchScope; shown
     const failing = (e.failures ?? 0) > 0 ? ` · last try failed (${e.last_error ?? "error"}), retrying` : "";
     return `${e.name}: read from its own careers site ${ago(e.last_success_at)}, ${e.internships ?? 0} internship${e.internships === 1 ? "" : "s"} listed${failing}`;
   });
+  // Accounts reading the shared catalog have no boards of their own: the directory says how the employer is monitored.
+  if (!emp.length) {
+    for (const c of (s.companies ?? []).slice(0, 2)) {
+      const when = c.last_verified_at ? `checked ${ago(c.last_verified_at)}` : "";
+      emp.push({
+        monitored: `${c.name}: monitored on its own careers site${when ? `, ${when}` : ""} · ${c.open} open`,
+        verified_none: `${c.name}: ${when || "checked"}, no internships listed right now`,
+        unavailable: `${c.name}: the last reads failed and are being retried; postings found earlier are kept`,
+        pending: `${c.name}: being added, its first full read is queued`,
+        unsupported: `${c.name}: not monitored automatically${c.limitations ? ` (${c.limitations})` : ""}. Check its careers site directly.`,
+        supplemental: `${c.name}: known only from public internship lists, not verified with the employer`,
+      }[c.status] ?? c.name);
+    }
+  }
   if (s.matched === 0) {
-    parts.push(s.employers.length ? "Nothing matching is listed right now." : `No employer matching “${s.terms.join(" ")}” has been discovered. Add it with Add company in Settings › Sources, or paste a posting link with Add.`);
+    const known = s.employers.length || (s.companies ?? []).length;
+    parts.push(known ? "Nothing matching is listed right now." : `No employer matching “${s.terms.join(" ")}” has been discovered. Add it with Add company in Settings › Sources, or paste a posting link with Add.`);
   }
   if (!parts.length && !emp.length) return null;
   if (shown > 0 && s.hidden === 0) return null; // everything found is already on screen

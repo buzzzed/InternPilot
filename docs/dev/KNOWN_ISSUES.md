@@ -38,6 +38,15 @@ month. A "lesson" goes here only once it was verified (a test, a measured run), 
 - **GitHub Actions jobs are not starting** (2026-12-10: "recent account payments have failed or your spending limit
   needs to be increased"). CI and the deploy that follows it cannot run until the account's billing is fixed.
 
+- **Most large industrial, pharma, energy and civil employers can't be read** (2026-12-11 directory: 156 of 174
+  expansion employers): Workday (never queried), Phenom, Avature, iCIMS, Taleo, SuccessFactors, Radancy, or
+  robots.txt/403. Caterpillar, Boeing, Siemens, ABB, AECOM, Kimley-Horn, Dow, Medtronic, Toyota, GE Vernova and
+  ExxonMobil are listed as unsupported with links; their postings arrive only through third-party lists.
+- **Oracle HCM and Jibe counts are first-page only** in the directory notes; Google is read from first result pages
+  (`page=` is disallowed by robots.txt), so a few Google internships can be missed.
+- **Discovery delay is measurable only for sources that give a time of day**; date-only postings are left out of the
+  median (admin › Discovery says so).
+
 ## Approaches that failed (don't retry without new evidence)
 - **Retrying a CAPTCHA'd Submit** only provoked more challenges (Ashby 3/3). Now: park, and stop unattended
   Submits on that host for 24 h (ADR-034).

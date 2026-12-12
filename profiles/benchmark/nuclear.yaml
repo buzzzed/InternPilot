@@ -1,0 +1,50 @@
+# SYNTHETIC benchmark candidate (scripts/benchmark_matching.py). Not a real person.
+personal:
+  first_name: Synthetic
+  last_name: Candidate
+  email: candidate@example.edu
+  current_location: Columbus, OH
+work_authorization:
+  authorized_us: true
+  us_citizen: null
+  needs_sponsorship: false
+  has_clearance: null
+education:
+- school: Example State University
+  degree: Bachelor of Science
+  major: Nuclear Engineering
+  start: Aug 2024
+  end: May 2028
+  grad_month: May
+  grad_year: 2028
+  current: true
+  gpa: '3.5'
+  coursework:
+  - Reactor Physics
+  - Radiation Detection
+  - Thermal Hydraulics
+  - Nuclear Materials
+experience:
+- title: Undergraduate Research Assistant
+  company: Example University Reactor Lab
+  start: May 2026
+  end: Aug 2026
+  bullets:
+  - Ran MCNP shielding calculations and calibrated gamma detectors.
+projects:
+- name: Microreactor Thermal Model
+  tech:
+  - Python
+  bullets:
+  - Built a thermal-hydraulics model of a heat-pipe microreactor core.
+skills:
+  software:
+  - MCNP
+  - Python
+  - MATLAB
+  lab:
+  - radiation detection
+  - health physics
+summary: Nuclear Engineering student.
+preferences:
+  start_date: May 2027

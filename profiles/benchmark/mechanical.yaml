@@ -1,0 +1,57 @@
+# SYNTHETIC benchmark candidate (scripts/benchmark_matching.py). Not a real person.
+personal:
+  first_name: Synthetic
+  last_name: Candidate
+  email: candidate@example.edu
+  current_location: Columbus, OH
+work_authorization:
+  authorized_us: true
+  us_citizen: null
+  needs_sponsorship: false
+  has_clearance: null
+education:
+- school: Example State University
+  degree: Bachelor of Science
+  major: Mechanical Engineering
+  start: Aug 2024
+  end: May 2028
+  grad_month: May
+  grad_year: 2028
+  current: true
+  gpa: '3.5'
+  coursework:
+  - Thermodynamics
+  - Fluid Mechanics
+  - Machine Design
+  - Heat Transfer
+experience:
+- title: Design Engineering Intern
+  company: Example Pumps
+  start: May 2026
+  end: Aug 2026
+  bullets:
+  - Redesigned a pump housing in SolidWorks, ran FEA in ANSYS and cut part weight
+    12% with no loss of stiffness.
+projects:
+- name: Formula SAE Suspension
+  tech:
+  - SolidWorks
+  - ANSYS
+  bullets:
+  - Designed suspension uprights, ran stress analysis and machined prototypes for
+    the student race car.
+skills:
+  cad:
+  - SolidWorks
+  - AutoCAD
+  - GD&T
+  analysis:
+  - ANSYS
+  - FEA
+  - MATLAB
+  shop:
+  - 3D printing
+  - machining
+summary: Mechanical Engineering student.
+preferences:
+  start_date: May 2027

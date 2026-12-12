@@ -24,7 +24,8 @@ def m(settings, db, profile_agent):
 
 def test_rubric_weights_sum_to_100(m):
     r = m.score(job("Software Engineering Intern (Summer 2027)", GOOD))
-    assert set(r.breakdown) == {"skills", "experience", "education", "interests", "location", "recency"}
+    assert set(r.breakdown) == {"skills", "experience", "education", "interests", "location"}
+    assert sum(__import__("internpilot.agents.matching", fromlist=["W"]).WEIGHTS.values()) == 100
     assert 0 <= r.score <= 100
     assert r.breakdown["skills"] <= 30 and r.breakdown["experience"] <= 25 and r.breakdown["education"] <= 20
 
@@ -59,11 +60,15 @@ def test_weak_match_scores_lower(m):
     ("Software Intern", GOOD + " Minimum GPA of 3.9 required.", "Austin, TX", None),  # no GPA on synthetic profile
 ])
 def test_mandatory_eligibility(m, title, desc, loc, reason):
+    """Eligibility failures reject; conflicts with the person's own preferences (term, country, a non-engineering
+    role) hold the posting below the review line without calling it ineligible."""
     r = m.score(job(title, desc, loc))
     if reason is None:
-        assert not r.rejected
+        assert not r.rejected and not r.conflicts
     else:
-        assert r.rejected and any(reason.lower() in x.lower() for x in r.rejections), r.rejections
+        found = r.rejections + r.conflicts
+        assert found and any(reason.lower() in x.lower() for x in found), found
+        assert r.rejected or r.score < m.s.matching.review_threshold
 
 
 def test_gpa_requirement_rejects_when_below(m, profile_agent):
@@ -78,10 +83,12 @@ def test_upperclassmen_preference_penalised(m):
     assert pen < base
 
 
-def test_recency_and_location(m):
-    fresh = m.score(job("Software Intern", GOOD, days=1)).breakdown["recency"]
-    stale = m.score(job("Software Intern", GOOD, days=50)).breakdown["recency"]
-    assert fresh > stale
+def test_freshness_is_not_fit_and_location_follows_preferences(m):
+    """Freshness is shown and sortable, not part of fit; location points follow the person's own preferences."""
+    fresh = m.score(job("Software Intern", GOOD, days=1)).score
+    stale = m.score(job("Software Intern", GOOD, days=50)).score
+    assert fresh == stale
+    m.s.targets.preferred_locations = ["Atlanta"]
     hub = m.score(job("Software Intern", GOOD, loc="Atlanta, GA")).breakdown["location"]
     other = m.score(job("Software Intern", GOOD, loc="Omaha, NE")).breakdown["location"]
     assert hub > other
@@ -166,13 +173,14 @@ def test_graduate_degree_preferred_is_not_rejected(m):
 ])
 def test_location_state_codes_are_real(m, loc, ok):
     r = m.score(job("Software Engineer Intern (Summer 2027)", GOOD, loc=loc))
-    assert (not any("outside the US" in x for x in r.rejections)) == ok, r.rejections
+    assert (not any("outside the US" in x for x in r.conflicts)) == ok, r.conflicts
 
 
 @pytest.mark.parametrize("title", ["June 2027 Co-op - Mission Systems Engineering", "Electrical Engineering - 2027 January Co-Op",
                                    "Year at Palantir - Software Engineer, Internship"])
 def test_off_season_programs_rejected(m, title):
-    assert m.score(job(title, GOOD)).rejected
+    r = m.score(job(title, GOOD))
+    assert r.conflicts and r.score < m.s.matching.review_threshold
 
 
 def test_same_role_in_several_cities_applies_once(m, db):
@@ -190,7 +198,7 @@ def test_recheck_rejects_queued_jobs_under_new_rules(m, db):
     j.status, j.score = JobStatus.QUEUED_REVIEW, 70.0
     db.save_job(j)
     out = m.recheck_queued()
-    assert out["rejected"] == 1 and db.get_job(j.id).status == JobStatus.REJECTED
+    assert out["skipped"] == 1 and db.get_job(j.id).status == JobStatus.SKIPPED
 
 
 @pytest.mark.skipif(not __import__("internpilot.embeddings", fromlist=["x"]).SemanticEmbedder.available()
@@ -209,3 +217,126 @@ def test_semantic_stage_ranks_and_caches(settings, db, profile_agent):
     m.release()
     m.prepare([good, off])                     # vectors come back from the content-hash cache
     assert m.embedder.misses == before and m.embedder.hits >= 2
+
+
+# ---------------------------------------------------------------- discipline-neutral matching (v2 rubric)
+from pathlib import Path  # noqa: E402
+
+from internpilot.agents.profile import CandidateProfile, ProfileAgent  # noqa: E402
+
+BENCH = Path(__file__).resolve().parents[1] / "profiles" / "benchmark"
+ME_POSTING = ("Requirements: pursuing a BS in Mechanical Engineering or a related field. Experience with SolidWorks, "
+              "GD&T and FEA (ANSYS). Design brackets and enclosures, run thermal analysis, support prototype builds. "
+              "Preferred: MATLAB, 3D printing.")
+CHE_POSTING = ("Basic qualifications: pursuing a degree in Chemical Engineering. Aspen Plus or HYSYS process "
+               "simulation, mass and energy balances, process safety. Support distillation and reactor operations.")
+
+
+def agent_for(name, settings, db):
+    return MatchingAgent(settings, db, ProfileAgent(CandidateProfile.load(BENCH / f"{name}.yaml"), db), llm=None)
+
+
+def test_mechanical_student_is_matched_to_mechanical_roles(settings, db):
+    """Before: every account got the owner's computer-engineering interests, and mechanical roles were capped as
+    off-target for everyone."""
+    settings.targets.interests = []
+    me = agent_for("mechanical", settings, db)
+    r = me.score(job("Mechanical Design Engineering Intern (Summer 2027)", ME_POSTING, loc="Peoria, IL"))
+    assert not r.rejected and not r.conflicts, (r.rejections, r.conflicts)
+    assert r.score >= settings.matching.review_threshold, me.explain(r)
+    assert "solidworks" in r.matched
+
+
+def test_each_discipline_ranks_its_own_field_first(settings, db):
+    settings.targets.interests = []
+    me_job = job("Mechanical Engineering Intern (Summer 2027)", ME_POSTING)
+    che_job = job("Process Engineering Intern (Summer 2027)", CHE_POSTING)
+    me, che = agent_for("mechanical", settings, db), agent_for("chemical", settings, db)
+    assert me.score(me_job).score > me.score(che_job).score
+    assert che.score(che_job).score > che.score(me_job).score
+
+
+def test_another_field_is_a_preference_conflict_not_ineligible(settings, db):
+    settings.targets.interests = []
+    che = agent_for("chemical", settings, db)
+    r = che.score(job("Backend Software Engineer Intern (Summer 2027)", GOOD))
+    assert not r.rejected and r.conflicts and r.score < settings.matching.review_threshold
+
+
+def test_previous_school_gpa_never_answers_a_gpa_requirement(settings, db):
+    """The transfer profile has a 3.95 at its community college and no GPA yet at its current university."""
+    settings.targets.interests = []
+    civ = agent_for("civil_transfer", settings, db)
+    r = civ.score(job("Civil Engineering Intern (Summer 2027)", "Pursuing a BS in Civil Engineering. Minimum GPA of "
+                      "3.0 required. AutoCAD Civil 3D, stormwater design, roadway plans."))
+    assert not r.rejected
+    assert any("gpa" in u.lower() for u in r.uncertain), r.uncertain
+
+
+def test_unknown_clearance_and_citizenship_are_uncertain_not_rejected(settings, db):
+    settings.targets.interests = []
+    aero = agent_for("aerospace", settings, db)   # us_citizen and has_clearance not stated
+    r = aero.score(job("Propulsion Engineering Intern (Summer 2027)", "Must hold an active Secret clearance. U.S. "
+                       "citizenship is required. CFD, ANSYS Fluent, MATLAB, propulsion test support."))
+    assert not r.rejected
+    assert any("clearance" in u for u in r.uncertain) and any("citizenship" in u for u in r.uncertain)
+    assert r.match()["eligibility"]["status"] == "uncertain"
+
+
+def test_explicit_no_still_rejects(settings, db, profile_agent):
+    profile_agent.p.work_authorization.has_clearance = False
+    m = MatchingAgent(settings, db, profile_agent, llm=None)
+    r = m.score(job("Software Intern (Summer 2027)", GOOD + " Must hold an active Secret clearance."))
+    assert any("clearance" in x for x in r.rejections)
+
+
+def test_no_prior_internship_is_not_a_penalty_floor(settings, db):
+    """Experience is evidence-based: a first-year with only a class project still gets a fair experience score."""
+    settings.targets.interests = []
+    fresh = agent_for("mechanical_freshman_no_experience", settings, db)
+    r = fresh.score(job("Mechanical Engineering Intern (Summer 2027)", ME_POSTING + " Open to freshmen."))
+    assert not r.rejected and r.breakdown["experience"] >= 0.2 * 25
+
+
+def test_related_skills_are_credited_but_never_claimed(settings, db):
+    settings.targets.interests = []
+    ee = agent_for("electrical", settings, db)
+    r = ee.score(job("Power Electronics Intern (Summer 2027)", "Requirements: PSpice, PCB layout, power electronics, "
+                     "MATLAB. Pursuing a BS in Electrical Engineering."))
+    assert "pspice" not in r.matched                      # not on the profile: never listed as a match
+    assert not any(x.startswith("ltspice") for x in r.missing)
+
+
+def test_new_grad_and_full_time_roles_are_not_internships(m):
+    r = m.score(job("Mechanical Engineer I - New Grad 2027", "Full-time position for recent graduates."))
+    assert r.rejected
+
+
+def test_rescore_never_queues_for_applying(m, db):
+    m.s.matching.auto_queue = True
+    j = job("Software Engineering Intern (Summer 2027)", GOOD)
+    j.status = JobStatus.SKIPPED
+    db.save_job(j)
+    m.apply_result(j, m.score(j), rescore=True)
+    assert j.status != JobStatus.QUEUED_AUTO
+
+
+def test_rubric_version_change_rescores_once(m, db):
+    j = job("Software Engineering Intern (Summer 2027)", GOOD)
+    j.status, j.score = JobStatus.SKIPPED, 10.0
+    j.match = {"version": "old"}
+    db.save_job(j)
+    out = m.score_pending()
+    assert any(k.startswith("rescored_") for k in out), out
+    assert db.get_job(j.id).match["version"] == MATCH_VERSION
+    assert db.get_state("match_version") == MATCH_VERSION
+    assert not any(k.startswith("rescored_") for k in m.score_pending())
+
+
+def test_match_percentage_is_never_called_a_probability(m):
+    r = m.score(job("Software Engineering Intern (Summer 2027)", GOOD))
+    text = m.explain(r).lower() + str(r.match()).lower()
+    assert "probability" not in text and "chance" not in text
+
+
+from internpilot.agents.matching import MATCH_VERSION  # noqa: E402

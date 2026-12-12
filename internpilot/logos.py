@@ -323,6 +323,10 @@ class LogoStore:
                 host = urlparse(link).hostname or ""
                 if host and not NOT_COMPANY.search(host) and domain_matches(host, name):
                     websites.append((f"https://{host}/", "description"))
+        # The verified employer directory (sources/employers.yaml) records each employer's own domain.
+        dom = _directory_domain(name) or _directory_domain(company)
+        if dom:
+            websites.insert(0, (f"https://{dom}/", "employer directory"))
         hints |= {_label(urlparse(w).hostname or "") for w, _ in websites}
         strong = bool(hints)  # real domains the employer uses, not just job-system tenant names
         # Hints from job-system tenants (nvidia.wd5.myworkdayjobs.com) corroborate but never name a domain.
@@ -689,6 +693,21 @@ class LogoStore:
                         raise ValueError("too large")
                 return r.status_code, data, r.headers.get("content-type", "")
         raise ValueError("too many redirects")
+
+
+def _directory_domain(company: str) -> str:
+    """The employer's own domain from the verified directory, or ""."""
+    try:
+        from .models import norm_company
+        from .sources import directory
+
+        canon = norm_company(directory.canonical(company))
+        for e in directory.load():
+            if e.domain and norm_company(e.name) == canon:
+                return e.domain.lower().removeprefix("www.")
+    except Exception:  # noqa: BLE001 - the directory is a hint; logos work without it
+        return ""
+    return ""
 
 
 def _commons_url(file: str | None) -> str | None:

@@ -16,7 +16,8 @@ from ..models import JobStatus
 from ..schema import applications, events, jobs, llm_usage, pending_questions, state_transitions
 
 ROOT = Path(__file__).resolve().parents[2]
-WEIGHTS = {"skills": 30, "experience": 25, "education": 20, "interests": 15, "location": 5, "recency": 5}
+from ..agents.matching import WEIGHTS  # noqa: E402
+
 NOT_ELIGIBLE = ("rejected", "duplicate", "expired")
 LIFECYCLE_ORDER = [s.value for s in Lifecycle]
 _ROLE_RX = [
@@ -75,6 +76,20 @@ def explain(job: dict) -> dict[str, Any]:
     if text.startswith("REJECTED: "):
         head, _, text = text[len("REJECTED: "):].partition(" | ")
         out["rejections"] = [r.strip() for r in head.split(";") if r.strip()]
+    match = job.get("match") or {}
+    if isinstance(match, str):
+        try:
+            match = json.loads(match or "{}")
+        except ValueError:
+            match = {}
+    if match.get("version"):
+        # Structured result (matching v2+): eligibility kept apart from fit and from the person's preferences.
+        elig = match.get("eligibility") or {}
+        out.update({"version": match["version"], "eligibility": elig.get("status"),
+                    "uncertain": elig.get("uncertain") or [], "conflicts": match.get("conflicts") or [],
+                    "related": match.get("related") or [], "preferred_have": match.get("preferred_have") or [],
+                    "confidence": match.get("confidence")})
+        text = re.sub(r"(^| \| )(not your preference|eligibility unclear): [^|]*", "", text)
     for part in re.split(r"\s*[|;]\s*", text):
         part = part.strip()
         if part.startswith("skills match:"):
@@ -85,6 +100,8 @@ def explain(job: dict) -> dict[str, Any]:
             out["closest_experience"] = part.split(":", 1)[1].strip()
         elif part.startswith("interest:"):
             out["interest"] = part.split(":", 1)[1].strip()
+        elif part.startswith(("transferable:", "preferred skills you have:")):
+            continue
         elif part.startswith("preferred location:"):
             out["location"] = part.split(":", 1)[1].strip()
         elif part and not re.match(r"^(PRIORITY|skills \d|[a-z]+ \d+(\.\d+)?/\d+)", part):
@@ -162,13 +179,36 @@ ROLES: dict[str, tuple[str, ...]] = {
     "data": ("data engineer", "analytics", "data analyst", "database"),
 }
 
+
+def role_words() -> dict[str, tuple[str, ...]]:
+    """Role filter: the software/hardware groups above plus every field in knowledge/engineering.yaml."""
+    from ..knowledge import kb
+
+    out = dict(ROLES)
+    for key, d in kb().disciplines.items():
+        out.setdefault(key, tuple(d.roles))
+    return out
+
+
+def industry_companies(industry: str) -> list[str]:
+    """Lower-cased names and aliases of directory employers in an industry (sources/employers.yaml)."""
+    from ..sources import directory
+
+    names: list[str] = []
+    for e in directory.load():
+        if (e.industry or "").lower() == industry.lower():
+            names += [e.name.lower()] + [a.lower() for a in e.aliases]
+    return names
+
+
 SORTS = {"company": jobs.c.company, "title": jobs.c.title, "location": jobs.c.location, "score": jobs.c.score,
          "posted_at": jobs.c.posted_at, "discovered_at": jobs.c.discovered_at, "status": jobs.c.status,
          "ats": jobs.c.ats, "lifecycle": jobs.c.lifecycle}
 LIST_COLS = [jobs.c.id, jobs.c.company, jobs.c.title, jobs.c.location, jobs.c.remote, jobs.c.score, jobs.c.posted_at,
              jobs.c.discovered_at, jobs.c.status, jobs.c.lifecycle, jobs.c.ats, jobs.c.apply_url, jobs.c.url,
              jobs.c.explanation, jobs.c.score_breakdown, jobs.c.retry_count, jobs.c.source, jobs.c.season,
-             jobs.c.workplace, jobs.c.compensation, jobs.c.last_seen_at, jobs.c.updated_at, jobs.c.closed_at]
+             jobs.c.workplace, jobs.c.compensation, jobs.c.last_seen_at, jobs.c.updated_at, jobs.c.closed_at,
+             jobs.c.kind, jobs.c.match, jobs.c.source_confidence]
 
 
 @dataclass
@@ -184,12 +224,14 @@ class Filters:
     season: str | None = None
     posted_days: int | None = None
     found_after: str | None = None   # ISO time: postings InternPilot first found after it ("new since last visit")
+    kind: str | None = None          # "internship" | "coop"
+    industry: str | None = None      # directory industry (sources/employers.yaml)
 
 
 def jobs_page(db, q: str | None = None, status: list[str] | None = None, lifecycle: list[str] | None = None,  # noqa: ANN001
               ats: list[str] | None = None, min_score: float | None = None, max_score: float | None = None,
               sort: str = "score", desc: bool = True, offset: int = 0, limit: int = 50,
-              f: Filters | None = None) -> dict[str, Any]:
+              f: Filters | None = None, catalog_db: str | None = None) -> dict[str, Any]:
     J = jobs.c
     f = f or Filters(q=q, status=status, ats=ats, min_score=min_score)
     cond = _job_filters(f)
@@ -212,9 +254,11 @@ def jobs_page(db, q: str | None = None, status: list[str] | None = None, lifecyc
     items = []
     for r in rows:
         e = explain(r)
-        items.append({**{k: v for k, v in r.items() if k not in {"explanation", "score_breakdown"}},
+        items.append({**{k: v for k, v in r.items() if k not in {"explanation", "score_breakdown", "match"}},
                       "matched": e["matched"], "missing": e["missing"], "rejections": e["rejections"],
-                      "priority": e["priority"]})
+                      "priority": e["priority"], "conflicts": e.get("conflicts", []),
+                      "uncertain": e.get("uncertain", []), "eligibility": e.get("eligibility"),
+                      "related": e.get("related", [])})
     facets = {
         "status": {r["status"]: r["n"] for r in db._all(select(J.status, func.count().label("n")).group_by(J.status))},
         "ats": {r["ats"] or "unknown": r["n"] for r in db._all(select(J.ats, func.count().label("n")).group_by(J.ats))},
@@ -225,11 +269,11 @@ def jobs_page(db, q: str | None = None, status: list[str] | None = None, lifecyc
     total = db._one(count_q)["n"]
     out = {"total": total, "offset": offset, "limit": limit, "items": items, "facets": facets}
     if f.q:
-        out["search"] = search_scope(db, f.q, total)
+        out["search"] = search_scope(db, f.q, total, catalog_db)
     return out
 
 
-def search_scope(db, q: str, shown: int) -> dict[str, Any]:  # noqa: ANN001
+def search_scope(db, q: str, shown: int, catalog_db: str | None = None) -> dict[str, Any]:  # noqa: ANN001
     """What a search found beyond the current filters, so the page can tell apart "hidden by your filters",
     "closed", "the employer is read but lists nothing matching" and "not discovered at all"."""
     from ..schema import employers
@@ -243,8 +287,18 @@ def search_scope(db, q: str, shown: int) -> dict[str, Any]:  # noqa: ANN001
                               E.last_error, E.internships, E.next_sync_at)
                        .where(or_(*[func.lower(E.name).like(f"%{t}%") for t in terms[:4] if len(t) >= 3]))
                        .order_by(E.internships.desc().nulls_last()).limit(5)) if terms else []
+    # The employer directory's view (monitored / verified none / unavailable / pending / unsupported / third-party),
+    # which also covers accounts that read the shared catalog and have no boards of their own.
+    found: list[dict[str, Any]] = []
+    if terms:
+        from .companies import companies_page
+
+        name_q = " ".join(t for t in terms if len(t) >= 2)
+        found = [{k: x[k] for k in ("name", "status", "open", "last_verified_at", "careers_url", "university_url",
+                                    "limitations", "platform")}
+                 for x in companies_page(db, catalog_db, q=name_q, limit=3)["items"]] if name_q else []
     return {"terms": terms, "matched": matched, "hidden": max(0, matched - shown), "by_status": by_status,
-            "employers": emp_rows}
+            "employers": emp_rows, "companies": found}
 
 
 ELIGIBLE = ["queued_review", "queued_auto", "applying", "retry_scheduled", "dry_run_ok", "submitted", "needs_input",
@@ -287,9 +341,17 @@ def _job_filters(f: Filters) -> list:
         cond.append(J.score >= f.min_score)
     if f.company:
         cond.append(func.lower(J.company) == f.company.lower())
-    if f.role and f.role in ROLES:
+    roles = role_words() if f.role else {}
+    if f.role and f.role in roles:
         t = func.lower(" " + J.title + " ")
-        cond.append(or_(*[t.like(f"%{k}%") for k in ROLES[f.role]]))
+        cond.append(or_(*[t.like(f"%{k}%") for k in roles[f.role]]))
+    if f.kind in ("coop", "internship"):
+        t = func.lower(J.title)
+        coop = or_(t.like("%co-op%"), t.like("%coop%"), t.like("%co op%"))
+        cond.append(coop if f.kind == "coop" else ~coop)
+    if f.industry:
+        names = industry_companies(f.industry)
+        cond.append(func.lower(J.company).in_(names or ["\x00"]))
     if f.location:
         if f.location == "remote":
             cond.append(or_(J.workplace == "remote", J.remote == 1))

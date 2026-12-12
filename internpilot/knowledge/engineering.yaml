@@ -1,0 +1,444 @@
+# Engineering knowledge base used by matching (internpilot/knowledge/__init__.py). Data, not code: extend it here.
+#
+# disciplines: each field of study / work.
+#   majors   : how degree names spell it (matched against the candidate's major, minor, concentration and against
+#              the majors a posting asks for)
+#   related  : fields whose students are commonly accepted or whose skills transfer (partial credit, never a claim)
+#   roles    : words in a job TITLE that say the job is in this field
+#   keywords : words in a job DESCRIPTION that point to this field (weaker evidence than the title)
+# areas: finer interests a person can pick (swe, embedded, structural, process...). Each belongs to a discipline.
+# skills: canonical skill -> aliases (spellings), related (transferable skills; partial credit, labelled as related,
+#         never added to the candidate's skills), disciplines. `ambiguous: true` skills only count when written as a
+#         list item or next to other skills ("C", "R", "Go", "Spring"...).
+
+disciplines:
+  software:
+    label: Computer Science / Software
+    majors: [computer science, software engineering, computing, informatics, computer and information science, cs]
+    related: [computer, data_science, mathematics, electrical]
+    roles: [software, developer, swe, sde, full stack, full-stack, backend, back-end, frontend, front-end, web, mobile,
+            ios, android, devops, site reliability, sre, cloud, platform engineer, programmer, application, security,
+            infrastructure engineer, data engineer, machine learning, ml engineer, ai engineer, research engineer]
+    keywords: [software development, programming, code review, api, microservices, distributed systems, algorithms]
+  computer:
+    label: Computer Engineering
+    majors: [computer engineering, electrical and computer engineering, ece, computer systems engineering]
+    related: [software, electrical, robotics, data_science]
+    roles: [embedded, firmware, hardware engineer, fpga, asic, rtl, verification, design verification, silicon,
+            soc, cpu, gpu, computer architecture, systems engineer, validation, bring-up, chip, digital design,
+            performance engineer, hardware/software]
+    keywords: [microcontroller, rtos, verilog, systemverilog, computer architecture, embedded systems, device driver]
+  electrical:
+    label: Electrical Engineering
+    majors: [electrical engineering, electrical and electronics engineering, electronics engineering,
+             electrical and computer engineering, ece, power engineering, electrical engineering technology]
+    related: [computer, mechanical, aerospace, physics, robotics, nuclear]
+    roles: [electrical, electronics, power, controls, control systems, rf, analog, mixed-signal, circuit, pcb,
+            hardware engineer, test engineer, instrumentation, power electronics, substation, protection,
+            transmission, distribution engineer, avionics, signal integrity, motor, plc, automation engineer]
+    keywords: [circuit design, power systems, schematic, oscilloscope, pcb layout, plc, scada, control systems]
+  mechanical:
+    label: Mechanical Engineering
+    majors: [mechanical engineering, mechanical, mechatronics, mechanical and aerospace engineering,
+             mechanical engineering technology, engineering mechanics]
+    related: [aerospace, manufacturing, industrial, materials, robotics, nuclear, biomedical, civil, energy]
+    roles: [mechanical, mechanical design, product design engineer, thermal, hvac, mechanisms, mechatronics,
+            structures, structural analysis, fluids, propulsion, manufacturing engineer, solidworks,
+            packaging engineer, drivetrain, powertrain, chassis, vehicle dynamics, mechanical integration]
+    keywords: [solidworks, cad, gd&t, finite element, thermodynamics, heat transfer, fluid mechanics, tolerance,
+               prototyping, machining, mechanical design]
+  aerospace:
+    label: Aerospace Engineering
+    majors: [aerospace engineering, aeronautical engineering, astronautical engineering, aeronautics,
+             astronautics, mechanical and aerospace engineering, aerospace]
+    related: [mechanical, electrical, materials, physics, systems, nuclear]
+    roles: [aerospace, aeronautical, propulsion, aerodynamics, gnc, guidance, navigation and control, flight,
+            avionics, spacecraft, satellite, launch, rocket, structures, flight test, mission, orbital, payload]
+    keywords: [aerodynamics, propulsion, orbital mechanics, flight dynamics, cfd, composite, spacecraft]
+  civil:
+    label: Civil Engineering
+    majors: [civil engineering, civil and environmental engineering, structural engineering, construction engineering,
+             architectural engineering, transportation engineering, geotechnical engineering, construction management]
+    related: [environmental, mechanical, industrial, materials, architecture]
+    roles: [civil, structural, transportation, traffic, geotechnical, water resources, hydraulic, stormwater,
+            land development, site engineer, construction, field engineer, project engineer, bridge, highway,
+            infrastructure, surveying, building, estimator, project controls, roadway, municipal, utilities engineer]
+    keywords: [autocad, civil 3d, revit, structural design, concrete, steel design, site plan, stormwater,
+               construction management, geotechnical, transportation planning]
+  environmental:
+    label: Environmental Engineering
+    majors: [environmental engineering, civil and environmental engineering, environmental science,
+             environmental engineering science, sustainability engineering]
+    related: [civil, chemical, agricultural]
+    roles: [environmental, water, wastewater, stormwater, remediation, air quality, sustainability, ehs,
+            environmental health and safety, permitting, compliance engineer, hydrogeolog, solid waste]
+    keywords: [water treatment, wastewater, remediation, environmental compliance, permitting, hydrology]
+  chemical:
+    label: Chemical Engineering
+    majors: [chemical engineering, chemical and biomolecular engineering, chemical and biological engineering,
+             process engineering, biochemical engineering, petroleum engineering]
+    related: [materials, environmental, biomedical, mechanical, industrial, nuclear]
+    roles: [chemical, process engineer, process engineering, process development, manufacturing engineer,
+            production engineer, unit operations, refinery, plant engineer, reliability engineer, formulation,
+            polymer, catalyst, upstream, downstream, process safety, operations engineer]
+    keywords: [aspen plus, aspen hysys, process simulation, mass and energy balance, unit operations, reactor,
+               distillation, p&id, process safety, separations]
+  biomedical:
+    label: Biomedical Engineering
+    majors: [biomedical engineering, bioengineering, biological engineering, biomedical, medical engineering]
+    related: [mechanical, electrical, chemical, materials]
+    roles: [biomedical, medical device, quality engineer, design quality, regulatory, clinical,
+            biomechanics, tissue, imaging, diagnostics, verification and validation, biotech, bioprocess]
+    keywords: [medical device, fda, iso 13485, biocompatibility, design controls, biomechanics, cell culture,
+               clinical, medical imaging]
+  industrial:
+    label: Industrial and Systems Engineering
+    majors: [industrial engineering, industrial and systems engineering, systems engineering, operations research,
+             manufacturing engineering, engineering management]
+    related: [mechanical, manufacturing, data_science, mathematics, software]
+    roles: [industrial, operations research, supply chain, logistics, process improvement, continuous improvement,
+            lean, six sigma, production planning, operations engineer, quality, manufacturing engineer,
+            ergonomics, human factors, industrial engineer]
+    keywords: [lean manufacturing, six sigma, simulation, optimization, supply chain, time study, kaizen,
+               statistical process control, value stream]
+  manufacturing:
+    label: Manufacturing Engineering
+    majors: [manufacturing engineering, manufacturing engineering technology, industrial technology, mechatronics]
+    related: [mechanical, industrial, materials]
+    roles: [manufacturing, production, process engineer, quality, tooling, assembly, cnc, additive, welding,
+            automation, industrialization, npi, operations engineer]
+    keywords: [cnc, machining, additive manufacturing, injection molding, welding, assembly line, fixtures, ppap]
+  materials:
+    label: Materials Science and Engineering
+    majors: [materials science, materials engineering, materials science and engineering, metallurgical engineering,
+             metallurgy, polymer science, ceramic engineering]
+    related: [chemical, mechanical, physics, manufacturing, nuclear]
+    roles: [materials, metallurg, failure analysis, composites, polymer, ceramics, corrosion, coatings, materials
+            characterization, thin film, process engineer]
+    keywords: [sem, xrd, metallography, materials characterization, mechanical testing, composites, heat treatment]
+  nuclear:
+    label: Nuclear Engineering
+    majors: [nuclear engineering, nuclear science, radiological engineering, health physics]
+    related: [mechanical, physics, electrical, chemical, materials]
+    roles: [nuclear, reactor, radiation, radiological, fuel, health physics, criticality, fusion]
+    keywords: [reactor physics, radiation, neutronics, mcnp, nuclear fuel, shielding]
+  petroleum:
+    label: Petroleum and Energy Engineering
+    majors: [petroleum engineering, energy engineering, geological engineering, mining engineering, geophysics]
+    related: [chemical, mechanical, civil, environmental]
+    roles: [petroleum, reservoir, drilling, completions, production engineer, subsurface, geoscience, mining,
+            energy engineer, wells, pipeline]
+    keywords: [reservoir, drilling, completions, well, subsurface, pipeline]
+  agricultural:
+    label: Agricultural and Biological Systems Engineering
+    majors: [agricultural engineering, biological systems engineering, biosystems engineering, food engineering]
+    related: [mechanical, environmental, chemical, civil]
+    roles: [agricultural, precision ag, food, irrigation, biosystems]
+    keywords: [agricultural, irrigation, food processing, precision agriculture]
+  robotics:
+    label: Robotics
+    majors: [robotics, robotics engineering, mechatronics]
+    related: [mechanical, electrical, computer, software]
+    roles: [robot, robotics, autonomy, autonomous, perception, motion planning, controls, mechatronics, manipulation]
+    keywords: [ros, slam, kinematics, motion planning, sensor fusion, perception]
+  data_science:
+    label: Data Science and Statistics
+    majors: [data science, statistics, applied mathematics, mathematics and statistics, analytics, operations research]
+    related: [software, mathematics, industrial]
+    roles: [data scientist, data science, analytics, data analyst, machine learning, quantitative, statistician]
+    keywords: [statistics, regression, machine learning, data analysis, sql, python]
+  mathematics:
+    label: Mathematics and Physics
+    majors: [mathematics, applied mathematics, physics, engineering physics, applied physics, computational science]
+    related: [data_science, software, electrical, mechanical, aerospace, nuclear]
+    roles: [quantitative, quant, research scientist, physicist, mathematician, modeling, simulation]
+    keywords: [probability, stochastic, numerical methods, modeling]
+  business:
+    label: Business, Finance and Operations
+    majors: [business, finance, economics, accounting, marketing, management, business administration, mba]
+    related: [industrial, data_science]
+    roles: [analyst, finance, accounting, marketing, sales, business development, strategy, operations,
+            product manager, program manager, project manager, consultant, investment, banking, trading]
+    keywords: [financial modeling, excel, market research, stakeholder]
+
+# Interests finer than a discipline. A person may also type any interest of their own; it is matched as a phrase.
+areas:
+  swe: {discipline: software, words: [software engineer, software development, software developer, sde, swe, full stack, full-stack, developer, programming, software]}
+  backend: {discipline: software, words: [backend, back-end, back end, api, server, microservice, database]}
+  frontend: {discipline: software, words: [frontend, front-end, front end, ui engineer, web developer]}
+  full_stack: {discipline: software, words: [full stack, full-stack, web application]}
+  mobile: {discipline: software, words: [ios, android, mobile]}
+  ai_ml: {discipline: software, words: [machine learning, artificial intelligence, " ai ", ai engineer, ai/ml, ml engineer, llm, deep learning, genai, generative ai, computer vision, nlp, data science]}
+  ai_automation: {discipline: software, words: [automation, agentic, ai agent, llm agent, workflow automation]}
+  data: {discipline: data_science, words: [data engineer, data engineering, analytics, etl, data platform, data scientist]}
+  security: {discipline: software, words: [security, cyber, infosec]}
+  cloud: {discipline: software, words: [cloud, aws, gcp, azure, kubernetes, serverless]}
+  infrastructure: {discipline: software, words: [infrastructure, site reliability, " sre ", devops, platform engineer, hpc]}
+  systems: {discipline: software, words: [systems software, operating system, kernel, distributed systems, performance engineer]}
+  networking: {discipline: software, words: [networking, network engineer, network software, tcp/ip, routing, switching]}
+  embedded: {discipline: computer, words: [embedded, microcontroller, rtos, bare metal, bare-metal, device driver]}
+  firmware: {discipline: computer, words: [firmware, bios, bootloader, uefi]}
+  computer_engineering: {discipline: computer, words: [computer engineering, hardware/software, hardware-software, co-design]}
+  hardware: {discipline: computer, words: [hardware, fpga, asic, rtl, verilog, pcb, circuit]}
+  fpga: {discipline: computer, words: [fpga, rtl, verilog, vhdl, systemverilog, hls]}
+  semiconductor: {discipline: computer, words: [semiconductor, silicon, chip, soc, wafer, dram, nand, fab, lithography]}
+  computer_architecture: {discipline: computer, words: [computer architecture, microarchitecture, cpu, gpu, accelerator, compiler, performance modeling]}
+  test_validation: {discipline: computer, words: [validation, verification, test engineer, hardware test, test automation, bring-up]}
+  electrical: {discipline: electrical, words: [electrical engineer, electrical engineering, electronics, power electronics, analog, mixed-signal]}
+  power_systems: {discipline: electrical, words: [power systems, substation, transmission, distribution, grid, protection, utility]}
+  controls: {discipline: electrical, words: [controls, control systems, plc, scada, automation, motion control]}
+  rf: {discipline: electrical, words: [rf, radio frequency, antenna, microwave, wireless]}
+  robotics: {discipline: robotics, words: [robot, robotics, autonomy, autonomous, perception, ros, slam, drone]}
+  mechanical_design: {discipline: mechanical, words: [mechanical design, design engineer, product design, cad, mechanisms]}
+  thermal_fluids: {discipline: mechanical, words: [thermal, fluids, heat transfer, hvac, cfd, thermodynamics]}
+  automotive: {discipline: mechanical, words: [automotive, vehicle, powertrain, chassis, drivetrain, ev, battery]}
+  energy: {discipline: mechanical, words: [energy, renewable, solar, wind, battery, hydrogen, power generation]}
+  aerospace: {discipline: aerospace, words: [aerospace, aeronautical, spacecraft, satellite, launch, rocket, flight]}
+  propulsion: {discipline: aerospace, words: [propulsion, engine, combustion, turbine]}
+  gnc: {discipline: aerospace, words: [gnc, guidance, navigation, flight software, flight dynamics]}
+  structural: {discipline: civil, words: [structural, structures, bridge, building, steel, concrete]}
+  transportation: {discipline: civil, words: [transportation, traffic, highway, roadway, transit]}
+  geotechnical: {discipline: civil, words: [geotechnical, soils, foundation]}
+  water_resources: {discipline: environmental, words: [water resources, hydraulic, hydrology, stormwater, water, wastewater]}
+  construction: {discipline: civil, words: [construction, field engineer, project engineer, estimator, superintendent]}
+  process: {discipline: chemical, words: [process engineer, process engineering, process development, unit operations, refinery]}
+  pharma: {discipline: chemical, words: [pharmaceutical, biopharma, bioprocess, drug, formulation, gmp]}
+  medical_devices: {discipline: biomedical, words: [medical device, implant, surgical, diagnostic, catheter]}
+  biotech: {discipline: biomedical, words: [biotech, cell culture, assay, tissue, bioprocess]}
+  manufacturing: {discipline: manufacturing, words: [manufacturing, production, assembly, tooling, cnc, additive]}
+  quality: {discipline: industrial, words: [quality, reliability, six sigma, inspection, metrology]}
+  supply_chain: {discipline: industrial, words: [supply chain, logistics, procurement, inventory, operations research]}
+  materials: {discipline: materials, words: [materials, metallurgy, composites, polymer, coatings, failure analysis]}
+  nuclear: {discipline: nuclear, words: [nuclear, reactor, radiation, fusion]}
+  environmental: {discipline: environmental, words: [environmental, remediation, sustainability, air quality, ehs]}
+  research: {discipline: mathematics, words: [research, r&d, research and development]}
+  quant: {discipline: mathematics, words: [quantitative, quant, trading, algorithmic trading]}
+  business: {discipline: business, words: [analyst, finance, strategy, consulting, product manager, operations]}
+
+skills:
+  # ---------------- software
+  python: {disciplines: [software, data_science], related: [matlab, r]}
+  java: {disciplines: [software], related: [kotlin, scala, c#]}
+  c: {ambiguous: true, disciplines: [computer, software, electrical], related: [c++, embedded]}
+  c++: {aliases: [cpp], disciplines: [software, computer], related: [c, rust]}
+  c#: {disciplines: [software], related: [java]}
+  go: {ambiguous: true, aliases: [golang], disciplines: [software]}
+  rust: {disciplines: [software, computer], related: [c++]}
+  javascript: {aliases: [js], disciplines: [software], related: [typescript]}
+  typescript: {disciplines: [software], related: [javascript]}
+  kotlin: {disciplines: [software], related: [java]}
+  swift: {ambiguous: true, disciplines: [software]}
+  scala: {disciplines: [software], related: [java]}
+  ruby: {ambiguous: true, disciplines: [software]}
+  php: {disciplines: [software]}
+  r: {ambiguous: true, disciplines: [data_science], related: [python]}
+  sql: {aliases: [postgresql, postgres, mysql, sqlite, t-sql], disciplines: [software, data_science]}
+  bash: {aliases: [shell scripting], disciplines: [software], related: [linux]}
+  html: {disciplines: [software], related: [css, javascript]}
+  css: {disciplines: [software], related: [html]}
+  react: {aliases: [react.js, reactjs], disciplines: [software], related: [javascript, vue, angular]}
+  react native: {disciplines: [software], related: [react]}
+  node: {aliases: [node.js, nodejs], disciplines: [software], related: [javascript]}
+  angular: {disciplines: [software], related: [react]}
+  vue: {disciplines: [software], related: [react]}
+  next.js: {disciplines: [software], related: [react]}
+  fastapi: {disciplines: [software], related: [flask, django, rest]}
+  flask: {disciplines: [software], related: [fastapi, django]}
+  django: {disciplines: [software], related: [flask, fastapi]}
+  spring: {ambiguous: true, aliases: [spring boot], disciplines: [software], related: [java]}
+  graphql: {disciplines: [software], related: [rest]}
+  rest: {ambiguous: true, aliases: [rest api, rest apis, restful], disciplines: [software]}
+  grpc: {disciplines: [software]}
+  kafka: {disciplines: [software]}
+  spark: {aliases: [pyspark, apache spark], disciplines: [software, data_science]}
+  airflow: {disciplines: [software, data_science]}
+  docker: {disciplines: [software], related: [kubernetes]}
+  kubernetes: {aliases: [k8s], disciplines: [software], related: [docker]}
+  terraform: {disciplines: [software]}
+  aws: {aliases: [amazon web services], disciplines: [software], related: [gcp, azure]}
+  gcp: {aliases: [google cloud], disciplines: [software], related: [aws, azure]}
+  azure: {disciplines: [software], related: [aws, gcp]}
+  linux: {aliases: [unix], disciplines: [software, computer]}
+  git: {disciplines: [software]}
+  ci/cd: {disciplines: [software]}
+  mongodb: {disciplines: [software]}
+  redis: {disciplines: [software]}
+  pytorch: {disciplines: [software, data_science], related: [tensorflow, jax, machine learning]}
+  tensorflow: {disciplines: [software, data_science], related: [pytorch]}
+  jax: {disciplines: [software], related: [pytorch]}
+  scikit-learn: {aliases: [sklearn], disciplines: [data_science], related: [machine learning]}
+  pandas: {disciplines: [data_science, software], related: [numpy]}
+  numpy: {disciplines: [data_science, software], related: [pandas, matlab]}
+  opencv: {disciplines: [software, robotics], related: [computer vision]}
+  cuda: {disciplines: [computer, software], related: [gpu programming, c++]}
+  llm: {aliases: [llms, large language models, claude api, openai api], disciplines: [software], related: [nlp, machine learning, agents]}
+  rag: {aliases: [retrieval-augmented generation, rag pipelines], disciplines: [software], related: [llm]}
+  agents: {ambiguous: true, aliases: [ai agents, llm agents, agentic], disciplines: [software], related: [llm]}
+  nlp: {aliases: [natural language processing], disciplines: [software], related: [llm, machine learning]}
+  computer vision: {disciplines: [software, robotics], related: [opencv, machine learning, image processing]}
+  machine learning: {aliases: [deep learning, ml], disciplines: [software, data_science], related: [statistics, pytorch]}
+  reinforcement learning: {disciplines: [software, robotics], related: [machine learning]}
+  data structures: {fundamental: true, disciplines: [software]}
+  algorithms: {fundamental: true, disciplines: [software]}
+  object-oriented: {fundamental: true, aliases: [object-oriented programming, oop], disciplines: [software]}
+  distributed systems: {disciplines: [software]}
+  operating systems: {disciplines: [software, computer]}
+  networking: {aliases: [tcp/ip, computer networks], disciplines: [software, computer]}
+  compilers: {aliases: [llvm, mlir], disciplines: [software, computer]}
+  ios: {disciplines: [software], related: [swift]}
+  android: {disciplines: [software], related: [kotlin]}
+  # ---------------- computer / embedded / semiconductor
+  embedded: {aliases: [embedded systems, embedded software], disciplines: [computer, electrical], related: [firmware, microcontroller, rtos, c]}
+  firmware: {disciplines: [computer, electrical], related: [embedded, microcontroller, c]}
+  rtos: {aliases: [freertos, zephyr, real-time operating system], disciplines: [computer], related: [embedded]}
+  microcontroller: {aliases: [microcontrollers, mcu, stm32, esp32, atmega328p], disciplines: [computer, electrical], related: [embedded, arduino, raspberry pi]}
+  arm: {ambiguous: true, aliases: [arm cortex], disciplines: [computer], related: [embedded, microcontroller]}
+  risc-v: {disciplines: [computer], related: [computer architecture]}
+  fpga: {disciplines: [computer, electrical], related: [verilog, vhdl, digital design, rtl]}
+  asic: {disciplines: [computer, electrical], related: [rtl, verilog, digital design]}
+  rtl: {aliases: [rtl design], disciplines: [computer], related: [verilog, systemverilog, fpga]}
+  verilog: {disciplines: [computer, electrical], related: [systemverilog, vhdl, rtl, fpga, digital design]}
+  systemverilog: {aliases: [uvm], disciplines: [computer], related: [verilog, design verification]}
+  vhdl: {disciplines: [computer, electrical], related: [verilog, fpga]}
+  digital design: {aliases: [digital logic, logic design], disciplines: [computer, electrical], related: [verilog, fpga, computer architecture]}
+  computer architecture: {aliases: [microarchitecture], disciplines: [computer], related: [digital design, verilog, operating systems]}
+  design verification: {disciplines: [computer], related: [systemverilog, verilog]}
+  i2c: {disciplines: [computer, electrical], related: [spi, uart, embedded]}
+  spi: {ambiguous: true, disciplines: [computer, electrical], related: [i2c, uart]}
+  uart: {disciplines: [computer, electrical], related: [i2c, spi]}
+  can bus: {disciplines: [computer, electrical, mechanical], related: [embedded]}
+  gpio: {disciplines: [computer], related: [embedded, raspberry pi, microcontroller]}
+  raspberry pi: {disciplines: [computer], related: [embedded, linux, gpio, microcontroller]}
+  arduino: {disciplines: [computer, electrical, mechanical], related: [microcontroller, embedded]}
+  semiconductor fabrication: {aliases: [semiconductor processing, cleanroom, wafer fabrication, lithography, photolithography, etch], disciplines: [materials, chemical, electrical], related: [thin films, materials characterization]}
+  thin films: {aliases: [thin film, deposition, cvd, pvd, ald], disciplines: [materials, chemical], related: [semiconductor fabrication]}
+  # ---------------- electrical / controls / power
+  matlab: {disciplines: [electrical, mechanical, aerospace, biomedical, chemical, civil], related: [simulink, python]}
+  simulink: {disciplines: [electrical, mechanical, aerospace], related: [matlab, control systems]}
+  ltspice: {aliases: [spice, pspice, cadence virtuoso], disciplines: [electrical], related: [circuit design]}
+  altium: {aliases: [altium designer], disciplines: [electrical], related: [kicad, pcb design]}
+  kicad: {disciplines: [electrical], related: [altium, pcb design]}
+  pcb design: {aliases: [pcb, pcb layout, printed circuit board], disciplines: [electrical, computer], related: [altium, kicad, circuit design]}
+  circuit design: {aliases: [circuit analysis, analog design, analog circuits, schematic design], disciplines: [electrical], related: [ltspice, pcb design, power electronics]}
+  power electronics: {aliases: [dc-dc converters, inverters], disciplines: [electrical], related: [circuit design, power systems, motor controls]}
+  power systems: {aliases: [power system analysis, electrical distribution, substation design, protection and control, relay protection], disciplines: [electrical], related: [power electronics, etap]}
+  etap: {aliases: [pss/e, pscad, skm], disciplines: [electrical], related: [power systems]}
+  control systems: {aliases: [controls, control theory, feedback control, pid], disciplines: [electrical, mechanical, aerospace, chemical], related: [simulink, matlab, process controls, plc programming]}
+  plc programming: {aliases: [plc, plcs, ladder logic, allen-bradley, rslogix, studio 5000, tia portal], disciplines: [electrical, manufacturing, industrial], related: [scada, control systems, motor controls]}
+  scada: {aliases: [hmi, dcs], disciplines: [electrical, chemical], related: [plc programming]}
+  signal processing: {aliases: [dsp, digital signal processing], disciplines: [electrical, biomedical], related: [matlab, image processing]}
+  instrumentation: {aliases: [sensors, data acquisition, daq, labview], disciplines: [electrical, mechanical, chemical], related: [signal processing]}
+  motor controls: {aliases: [motor control, motor drives, vfd], disciplines: [electrical], related: [power electronics, plc programming]}
+  rf: {ambiguous: true, aliases: [rf design, microwave, antenna design], disciplines: [electrical]}
+  oscilloscope: {aliases: [multimeter, logic analyzer, soldering], disciplines: [electrical, computer], related: [circuit design]}
+  # ---------------- mechanical / aerospace
+  solidworks: {disciplines: [mechanical, aerospace, biomedical, manufacturing], related: [creo, catia, siemens nx, inventor, fusion 360, cad]}
+  catia: {disciplines: [mechanical, aerospace], related: [solidworks, siemens nx, creo, cad]}
+  creo: {aliases: [pro/engineer, ptc creo], disciplines: [mechanical], related: [solidworks, catia, cad]}
+  siemens nx: {aliases: [nx cad, unigraphics], disciplines: [mechanical, aerospace], related: [solidworks, catia, cad]}
+  inventor: {ambiguous: true, aliases: [autodesk inventor], disciplines: [mechanical], related: [solidworks, cad]}
+  fusion 360: {disciplines: [mechanical, manufacturing], related: [solidworks, cad]}
+  cad: {aliases: [3d modeling, computer-aided design, 3d cad], disciplines: [mechanical, aerospace, civil, manufacturing, biomedical], related: [solidworks, autocad]}
+  ansys: {aliases: [ansys mechanical, ansys fluent, fluent, ansys workbench], disciplines: [mechanical, aerospace], related: [finite element analysis, computational fluid dynamics, abaqus]}
+  abaqus: {disciplines: [mechanical, aerospace, civil], related: [finite element analysis, ansys]}
+  comsol: {disciplines: [mechanical, electrical, chemical, biomedical], related: [finite element analysis]}
+  star-ccm+: {aliases: [openfoam], disciplines: [mechanical, aerospace], related: [computational fluid dynamics]}
+  finite element analysis: {aliases: [fea, fem, finite element], disciplines: [mechanical, aerospace, civil, biomedical], related: [ansys, abaqus, structural analysis]}
+  computational fluid dynamics: {aliases: [cfd], disciplines: [mechanical, aerospace, chemical], related: [ansys, star-ccm+, fluid mechanics]}
+  thermodynamics: {disciplines: [mechanical, aerospace, chemical, nuclear], related: [heat transfer, fluid mechanics]}
+  fluid mechanics: {aliases: [fluid dynamics, fluids], disciplines: [mechanical, aerospace, civil, chemical], related: [computational fluid dynamics, thermodynamics]}
+  heat transfer: {aliases: [thermal analysis, thermal management], disciplines: [mechanical, aerospace, chemical], related: [thermodynamics]}
+  gd&t: {aliases: [geometric dimensioning and tolerancing, tolerance analysis, tolerance stack-up], disciplines: [mechanical, manufacturing], related: [mechanical design, cad]}
+  mechanical design: {aliases: [machine design, mechanism design, design for manufacturing, dfm, dfma], disciplines: [mechanical, aerospace, biomedical], related: [cad, gd&t, solidworks]}
+  structural analysis: {aliases: [stress analysis, structural mechanics, mechanics of materials, statics], disciplines: [mechanical, aerospace, civil], related: [finite element analysis, structural design]}
+  propulsion: {aliases: [rocket propulsion, combustion, turbomachinery], disciplines: [aerospace, mechanical], related: [thermodynamics, fluid mechanics]}
+  aerodynamics: {disciplines: [aerospace], related: [computational fluid dynamics, fluid mechanics]}
+  orbital mechanics: {aliases: [astrodynamics, stk], disciplines: [aerospace], related: [guidance navigation and control]}
+  guidance navigation and control: {aliases: [gnc, guidance, navigation and control, kalman filter], disciplines: [aerospace, electrical, robotics], related: [control systems, orbital mechanics]}
+  manufacturing processes: {aliases: [manufacturing process, injection molding, casting, sheet metal, machining processes], disciplines: [mechanical, manufacturing, industrial], related: [cnc machining, additive manufacturing]}
+  vibrations: {aliases: [structural dynamics, modal analysis], disciplines: [mechanical, aerospace, civil], related: [structural analysis]}
+  hvac: {aliases: [mechanical systems design, plumbing design], disciplines: [mechanical, civil], related: [heat transfer, thermodynamics]}
+  # ---------------- civil / structural / environmental
+  autocad: {disciplines: [civil, mechanical, electrical, environmental], related: [civil 3d, revit, cad]}
+  civil 3d: {aliases: [autocad civil 3d], disciplines: [civil, environmental], related: [autocad, microstation]}
+  microstation: {aliases: [openroads], disciplines: [civil], related: [civil 3d, autocad]}
+  revit: {disciplines: [civil, mechanical, electrical], related: [bim, autocad]}
+  bim: {aliases: [building information modeling, navisworks], disciplines: [civil], related: [revit]}
+  arcgis: {disciplines: [civil, environmental], related: [gis]}
+  gis: {aliases: [qgis, geographic information systems], disciplines: [civil, environmental, agricultural], related: [arcgis]}
+  sap2000: {disciplines: [civil], related: [etabs, structural design, risa]}
+  etabs: {disciplines: [civil], related: [sap2000, structural design]}
+  risa: {aliases: [risa-3d, staad, staad.pro, ram structural system], disciplines: [civil], related: [sap2000, etabs]}
+  structural design: {aliases: [steel design, concrete design, reinforced concrete, timber design, aisc, aci 318], disciplines: [civil], related: [structural analysis, sap2000, etabs]}
+  transportation engineering: {aliases: [traffic engineering, highway design, roadway design, traffic signal, synchro, vissim], disciplines: [civil], related: [civil 3d]}
+  geotechnical engineering: {aliases: [soil mechanics, foundation design, geotechnics, slope stability], disciplines: [civil], related: [structural analysis]}
+  hydrology: {aliases: [hydraulics, hec-ras, hec-hms, swmm, stormwater management, stormwater design], disciplines: [civil, environmental], related: [water resources]}
+  water resources: {aliases: [water resources engineering, water distribution, watershed], disciplines: [civil, environmental], related: [hydrology, water treatment]}
+  water treatment: {aliases: [wastewater treatment, water and wastewater, drinking water], disciplines: [environmental, civil, chemical], related: [water resources]}
+  construction management: {aliases: [construction scheduling, primavera p6, procore, cost estimating, estimating, bluebeam], disciplines: [civil], related: [project management]}
+  surveying: {aliases: [land surveying, gps surveying, total station], disciplines: [civil], related: [gis, civil 3d]}
+  environmental compliance: {aliases: [environmental permitting, nepa, phase i esa, environmental site assessment, remediation], disciplines: [environmental], related: [water treatment]}
+  air quality: {aliases: [air permitting, emissions], disciplines: [environmental, chemical], related: [environmental compliance]}
+  # ---------------- chemical / process
+  aspen plus: {disciplines: [chemical], related: [aspen hysys, process simulation]}
+  aspen hysys: {aliases: [hysys], disciplines: [chemical, petroleum], related: [aspen plus, process simulation]}
+  process simulation: {aliases: [process modeling, chemcad, pro/ii], disciplines: [chemical], related: [aspen plus, aspen hysys]}
+  mass and energy balances: {aliases: [material balances, mass balance, energy balance, material and energy balances], disciplines: [chemical], related: [unit operations, thermodynamics]}
+  chemical kinetics: {aliases: [kinetics], disciplines: [chemical], related: [reaction engineering]}
+  reaction engineering: {aliases: [reactor design, chemical reaction engineering, catalysis], disciplines: [chemical], related: [chemical kinetics]}
+  separation processes: {aliases: [separations, distillation, absorption, crystallization, filtration], disciplines: [chemical], related: [unit operations]}
+  unit operations: {disciplines: [chemical], related: [separation processes, mass and energy balances, heat transfer]}
+  process controls: {aliases: [process control, deltav], disciplines: [chemical, electrical], related: [control systems, scada]}
+  process safety: {aliases: [hazop, psm, process hazard analysis, lopa], disciplines: [chemical], related: [p&id]}
+  p&id: {aliases: [p&ids, piping and instrumentation diagram, pfd, process flow diagram], disciplines: [chemical, mechanical], related: [process safety]}
+  pharmaceutical manufacturing: {aliases: [gmp, cgmp, good manufacturing practice, bioprocessing, biomanufacturing, fermentation, chromatography, aseptic processing], disciplines: [chemical, biomedical], related: [quality systems]}
+  polymers: {aliases: [polymer science, polymer processing, extrusion], disciplines: [chemical, materials], related: [composite materials]}
+  # ---------------- biomedical
+  biomechanics: {disciplines: [biomedical, mechanical], related: [finite element analysis, mechanical design]}
+  biomaterials: {disciplines: [biomedical, materials], related: [biocompatibility]}
+  medical device design: {aliases: [medical devices, device design], disciplines: [biomedical], related: [design controls, mechanical design]}
+  design controls: {aliases: [design history file, dhf, risk management, iso 14971], disciplines: [biomedical], related: [quality systems, design verification testing]}
+  design verification testing: {aliases: [verification and validation, v&v, test method validation], disciplines: [biomedical, mechanical], related: [design controls]}
+  biocompatibility: {aliases: [iso 10993], disciplines: [biomedical], related: [biomaterials]}
+  quality systems: {aliases: [iso 13485, qms, capa, iso 9001, quality management system], disciplines: [biomedical, industrial, manufacturing], related: [design controls, regulatory engineering]}
+  regulatory engineering: {aliases: [regulatory affairs, fda 510(k), 510(k), fda regulations, regulatory submissions], disciplines: [biomedical], related: [quality systems]}
+  cell culture: {aliases: [tissue culture, aseptic technique, mammalian cell culture], disciplines: [biomedical, chemical], related: [laboratory techniques]}
+  laboratory techniques: {aliases: [lab techniques, pcr, elisa, western blot, microscopy, wet lab, spectroscopy, hplc], disciplines: [biomedical, chemical, materials], related: [cell culture]}
+  medical imaging: {aliases: [mri, ct imaging, ultrasound imaging], disciplines: [biomedical], related: [image processing, signal processing]}
+  image processing: {disciplines: [biomedical, electrical, software], related: [computer vision, signal processing, medical imaging]}
+  # ---------------- industrial / systems
+  lean manufacturing: {aliases: [kaizen, 5s, value stream mapping, continuous improvement], disciplines: [industrial, manufacturing], related: [six sigma, process improvement]}
+  six sigma: {aliases: [lean six sigma, dmaic, green belt, yellow belt], disciplines: [industrial, manufacturing], related: [lean manufacturing, statistical process control]}
+  operations research: {aliases: [linear programming, integer programming, mathematical optimization], disciplines: [industrial, data_science], related: [optimization, simulation]}
+  optimization: {ambiguous: true, disciplines: [industrial, data_science, mathematics], related: [operations research]}
+  supply chain management: {aliases: [supply chain, logistics, inventory management, procurement, sap erp], disciplines: [industrial, business], related: [production planning]}
+  statistical process control: {aliases: [spc, design of experiments, minitab, jmp], disciplines: [industrial, manufacturing, chemical], related: [six sigma, statistics]}
+  simulation: {aliases: [discrete event simulation, arena simulation, anylogic, simio], disciplines: [industrial], related: [operations research]}
+  process improvement: {aliases: [root cause analysis, fmea, 8d], disciplines: [industrial, manufacturing], related: [lean manufacturing, six sigma]}
+  production planning: {aliases: [capacity planning, production scheduling, mrp], disciplines: [industrial, manufacturing], related: [supply chain management]}
+  human factors: {aliases: [ergonomics, usability engineering], disciplines: [industrial, biomedical]}
+  systems modeling: {aliases: [systems engineering, mbse, sysml, requirements management, doors], disciplines: [industrial, aerospace], related: [simulation]}
+  statistics: {aliases: [probability, statistical analysis, regression analysis], disciplines: [data_science, industrial, mathematics], related: [machine learning, statistical process control]}
+  excel: {fundamental: true, ambiguous: true, aliases: [microsoft excel, vba], disciplines: [business, industrial]}
+  tableau: {aliases: [power bi], disciplines: [data_science, business], related: [sql]}
+  project management: {aliases: [ms project], disciplines: [business, civil, industrial], related: [construction management]}
+  # ---------------- materials / manufacturing / energy
+  materials characterization: {aliases: [sem, xrd, tem, eds, xps, afm, metallography, dsc, tga], disciplines: [materials, chemical], related: [materials testing, failure analysis]}
+  metallurgy: {aliases: [physical metallurgy, heat treatment, phase diagrams], disciplines: [materials], related: [materials characterization, welding]}
+  failure analysis: {aliases: [fractography, root cause failure analysis], disciplines: [materials, mechanical], related: [materials characterization, metallurgy]}
+  composite materials: {aliases: [composites, carbon fiber, layup], disciplines: [materials, aerospace, mechanical], related: [polymers]}
+  additive manufacturing: {aliases: [3d printing, fdm, sla printing, metal am], disciplines: [manufacturing, mechanical, materials], related: [manufacturing processes, cad]}
+  cnc machining: {aliases: [cnc, machining, lathe, mastercam, g-code], disciplines: [manufacturing, mechanical], related: [manufacturing processes]}
+  welding: {aliases: [gmaw, gtaw, tig welding, mig welding, weld inspection], disciplines: [manufacturing, materials], related: [metallurgy]}
+  materials testing: {aliases: [tensile testing, hardness testing, fatigue testing, mechanical testing, ndt, nondestructive testing], disciplines: [materials, mechanical], related: [materials characterization]}
+  corrosion: {aliases: [corrosion engineering, cathodic protection], disciplines: [materials, chemical], related: [metallurgy]}
+  renewable energy systems: {aliases: [renewable energy, solar energy, photovoltaics, pv systems, wind energy, wind turbines], disciplines: [electrical, mechanical, environmental], related: [power systems, battery technology]}
+  battery technology: {aliases: [batteries, lithium-ion, battery cells, battery management systems, bms, electrochemistry], disciplines: [chemical, electrical, materials, mechanical], related: [power electronics, renewable energy systems]}
+  nuclear engineering: {aliases: [reactor physics, neutronics, mcnp, radiation transport, nuclear fuel, radiation shielding, health physics], disciplines: [nuclear], related: [thermodynamics, heat transfer]}
+  reliability engineering: {aliases: [weibull analysis, rams, maintainability], disciplines: [industrial, mechanical, electrical], related: [failure analysis, statistical process control]}
+  # ---------------- robotics
+  ros: {aliases: [ros2, robot operating system], disciplines: [robotics, software], related: [slam, robotics]}
+  slam: {disciplines: [robotics], related: [ros, computer vision, sensor fusion]}
+  robotics: {disciplines: [robotics, mechanical, electrical], related: [ros, control systems, kinematics]}
+  kinematics: {aliases: [inverse kinematics, motion planning], disciplines: [robotics, mechanical], related: [robotics]}
+  sensor fusion: {disciplines: [robotics, aerospace, electrical], related: [guidance navigation and control, slam]}

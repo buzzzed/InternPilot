@@ -1,0 +1,55 @@
+# SYNTHETIC benchmark candidate (scripts/benchmark_matching.py). Not a real person.
+personal:
+  first_name: Synthetic
+  last_name: Candidate
+  email: candidate@example.edu
+  current_location: Columbus, OH
+work_authorization:
+  authorized_us: true
+  us_citizen: null
+  needs_sponsorship: false
+  has_clearance: null
+education:
+- school: Example State University
+  degree: Bachelor of Science
+  major: Aerospace Engineering
+  start: Aug 2024
+  end: May 2028
+  grad_month: May
+  grad_year: 2028
+  current: true
+  gpa: '3.5'
+  coursework:
+  - Aerodynamics
+  - Propulsion
+  - Orbital Mechanics
+  - Flight Dynamics
+experience:
+- title: Propulsion Intern
+  company: Example Rocketry
+  start: May 2026
+  end: Aug 2026
+  bullets:
+  - Ran CFD on an injector design in ANSYS Fluent and supported hot-fire test data
+    reduction.
+projects:
+- name: CubeSat ADCS
+  tech:
+  - MATLAB
+  - Simulink
+  bullets:
+  - Designed the attitude determination and control algorithm for a student CubeSat.
+skills:
+  software:
+  - MATLAB
+  - Simulink
+  - SolidWorks
+  - ANSYS Fluent
+  - Python
+  methods:
+  - CFD
+  - FEA
+  - composites
+summary: Aerospace Engineering student.
+preferences:
+  start_date: May 2027

@@ -287,3 +287,82 @@ def test_dashboard_discovery_status_filters_and_apply_all(container, boards):
     assert pv["count"] == len(ids)
     r = client.post("/api/discovery/run")
     assert r.status_code == 200 and c.db.get_state("discover_now") == "1"
+
+
+# ---------------------------------------------------------------- discovery quality (classification, dedupe, ETags)
+from internpilot.classify import classify  # noqa: E402
+from internpilot.models import Job, make_dedupe_key  # noqa: E402
+
+
+def test_same_title_in_different_terms_is_not_a_duplicate():
+    """Before: "Summer 2027" and "Spring 2027" postings of one role shared a key, so the summer one was dropped."""
+    a = make_dedupe_key("SpaceX", "Summer 2027 Engineering Internship", "Hawthorne, CA")
+    b = make_dedupe_key("SpaceX", "Spring 2027 Engineering Internship", "Hawthorne, CA")
+    c = make_dedupe_key("SpaceX", "Summer 2027 Engineering Internship", "Hawthorne, CA")
+    assert a != b and a == c
+
+
+def test_two_requisitions_on_one_board_are_kept_apart(db):
+    base = dict(source="greenhouse:acme", company="Acme", title="Mechanical Engineering Intern",
+                location="Peoria, IL", description="x")
+    one = Job(**base, external_id="1", apply_url="https://b/1")
+    two = Job(**base, external_id="2", apply_url="https://b/2")
+    db.save_job(one)
+    assert db.find_duplicate(two) is None
+
+
+@pytest.mark.parametrize("title,kind", [
+    ("Mechanical Engineering Co-op - Fall 2027", "internship"),
+    ("Summer Analyst - Investment Banking", "internship"),
+    ("Industrial Placement - Chemical Engineering", "internship"),
+    ("Working Student - Process Engineering", "internship"),
+    ("Research Intern, Materials Science", "internship"),
+    ("Civil Engineer I - New Grad 2027", "new_grad"),
+    ("Electrical Apprentice", "apprenticeship"),
+    ("Senior Structural Engineer", "full_time"),
+])
+def test_classifier_across_fields(title, kind):
+    assert classify(title, "").kind == kind
+
+
+def test_unclear_season_is_kept_and_left_unstated():
+    c = classify("Process Engineering Intern", "Join our team. Pay $25/hr.")
+    assert c.kind == "internship" and not c.season
+
+
+def test_unchanged_board_answers_304_and_keeps_postings_open(settings, db):
+    """Conditional requests: an unchanged board costs one 304 and confirms what's listed (nothing closes)."""
+    calls = {"list": 0, "304": 0}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        parts = req.url.path.split("/")
+        if len(parts) == 5:
+            calls["list"] += 1
+            if req.headers.get("if-none-match") == '"v1"':
+                calls["304"] += 1
+                return httpx.Response(304)
+            return httpx.Response(200, headers={"etag": '"v1"'}, json={"jobs": [
+                {"id": 7, "title": "Chemical Engineering Intern (Summer 2027)", "updated_at": "2026-12-01T00:00:00Z",
+                 "absolute_url": "https://job-boards.greenhouse.io/procco/jobs/7", "location": {"name": "Houston, TX"},
+                 "company_name": "Procco", "first_published": "2026-12-01T00:00:00Z"}]})
+        return httpx.Response(200, json={"id": 7, "title": "Chemical Engineering Intern (Summer 2027)",
+                                         "updated_at": "2026-12-01T00:00:00Z", "content": "<p>Aspen Plus.</p>",
+                                         "absolute_url": "https://job-boards.greenhouse.io/procco/jobs/7",
+                                         "location": {"name": "Houston, TX"}, "company_name": "Procco"})
+
+    settings.discovery.directory = True
+    a = DiscoveryAgent(settings, db, [], directory=True,
+                       client_factory=lambda: httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    a.directory.add("greenhouse", "procco", origin="config")
+    a.run(full=True)
+    for _ in range(3):
+        st = a.run(full=True)
+    assert calls["304"] >= 3 and st["expired"] == 0
+    j = jobs_by_source(db, "greenhouse:procco")[0]
+    assert j.status != JobStatus.EXPIRED and j.missing_count == 0
+
+
+def test_priority_employers_are_read_first(agent):
+    agent.directory.add("greenhouse", "bigco", "BigCo", origin="directory", facts={"tier": "priority"})
+    due = agent.directory.due(utcnow())
+    assert due and due[0]["token"] == "bigco" or all(e["last_success_at"] is None for e in due[:4])

@@ -1,0 +1,54 @@
+# SYNTHETIC benchmark candidate (scripts/benchmark_matching.py). Not a real person.
+personal:
+  first_name: Synthetic
+  last_name: Candidate
+  email: candidate@example.edu
+  current_location: Columbus, OH
+work_authorization:
+  authorized_us: true
+  us_citizen: null
+  needs_sponsorship: false
+  has_clearance: null
+education:
+- school: Example State University
+  degree: Bachelor of Science
+  major: Biomedical Engineering
+  start: Aug 2024
+  end: May 2028
+  grad_month: May
+  grad_year: 2028
+  current: true
+  gpa: '3.5'
+  coursework:
+  - Biomechanics
+  - Biomaterials
+  - Medical Device Design
+  - Physiology
+experience:
+- title: Undergraduate Researcher
+  company: Example University Biomechanics Lab
+  start: May 2026
+  end: Aug 2026
+  bullets:
+  - Ran tensile tests on tissue scaffolds and analyzed data in MATLAB.
+projects:
+- name: Low-cost Pulse Oximeter
+  tech:
+  - Arduino
+  - SolidWorks
+  bullets:
+  - Designed a pulse oximeter enclosure and signal processing for a global health
+    design course.
+skills:
+  software:
+  - SolidWorks
+  - MATLAB
+  - Python
+  lab:
+  - cell culture
+  - mechanical testing
+  - ISO 13485
+  - design controls
+summary: Biomedical Engineering student.
+preferences:
+  start_date: May 2027

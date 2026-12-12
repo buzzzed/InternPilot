@@ -70,12 +70,15 @@ class ApplyIn(BaseModel):
     season: str | None = Field(None, max_length=40)
     posted_days: int | None = Field(None, ge=1, le=365)
     found_after: str | None = Field(None, max_length=40)
+    kind: str | None = Field(None, max_length=20)
+    industry: str | None = Field(None, max_length=60)
     preview: bool = False
 
     def filters(self):  # noqa: ANN201
         return queries.Filters(q=self.q, status=self.status, ats=self.ats, min_score=self.min_score,
                                company=self.company, role=self.role, location=self.location, season=self.season,
-                               posted_days=self.posted_days, found_after=self.found_after)
+                               posted_days=self.posted_days, found_after=self.found_after, kind=self.kind,
+                               industry=self.industry)
 
 
 class EmployerIn(BaseModel):
@@ -357,12 +360,14 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
                  company: str | None = Query(None, max_length=200), role: str | None = Query(None, max_length=40),
                  location: str | None = Query(None, max_length=200), season: str | None = Query(None, max_length=40),
                  posted_days: int | None = Query(None, ge=1, le=365),
-                 found_after: str | None = Query(None, max_length=40)):
+                 found_after: str | None = Query(None, max_length=40),
+                 kind: str | None = Query(None, max_length=20), industry: str | None = Query(None, max_length=60)):
         split = lambda v: [x for x in v.split(",") if x] if v else None  # noqa: E731
         f = queries.Filters(q=q, status=split(status), ats=split(ats), min_score=min_score, company=company, role=role,
-                            location=location, season=season, posted_days=posted_days, found_after=found_after)
+                            location=location, season=season, posted_days=posted_days, found_after=found_after,
+                            kind=kind, industry=industry)
         return queries.jobs_page(db, lifecycle=split(lifecycle_state), max_score=max_score, sort=sort, desc=desc,
-                                 offset=offset, limit=limit, f=f)
+                                 offset=offset, limit=limit, f=f, catalog_db=c.settings.discovery.catalog_db)
 
     # ------------------------------------------------------------ discovery (independent; no Runway needed)
     @app.get("/api/discovery")
@@ -433,6 +438,16 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
         return {"added": added, "ats": found.board.ats, "token": found.board.token,
                 "name": found.result.company or found.board.name or found.board.token,
                 "internships": len(found.result.jobs) + len(found.result.unchanged), "new": stats.get("new", 0)}
+
+    @app.get("/api/companies/browse")
+    def companies_browse(q: str = Query("", max_length=200), industry: str = Query("", max_length=60),
+                         status: str = Query("", max_length=20), discipline: str = Query("", max_length=40),
+                         offset: int = Query(0, ge=0), limit: int = Query(100, ge=1, le=500)):
+        """Every known employer with its open internships and how it's monitored (dashboard/companies.py)."""
+        from . import companies as companies_mod
+
+        return companies_mod.companies_page(db, c.settings.discovery.catalog_db, q=q, industry=industry,
+                                            status=status, discipline=discipline, offset=offset, limit=limit)
 
     @app.post("/api/employers/{emp_id}")
     def employer_toggle(emp_id: int, body: EmployerToggle):

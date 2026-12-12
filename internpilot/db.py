@@ -316,6 +316,8 @@ class Database:
             updated_at=_dt(r.get("updated_at")), content_hash=r.get("content_hash") or "",
             closed_at=_dt(r.get("closed_at")), missing_count=r.get("missing_count") or 0,
             season=r.get("season") or "", compensation=r.get("compensation") or "", workplace=r.get("workplace") or "",
+            kind=r.get("kind") or "internship", kind_confidence=r.get("kind_confidence"),
+            source_confidence=r.get("source_confidence") or "", match=json.loads(r.get("match") or "{}"),
         )
 
     def save_job(self, j: Job, actor: str = "system", reason: str = "") -> None:
@@ -330,6 +332,8 @@ class Database:
             updated_at=_iso(j.updated_at or j.discovered_at), content_hash=j.content_hash or None,
             closed_at=_iso(j.closed_at), missing_count=j.missing_count, season=j.season or None,
             compensation=j.compensation or None, workplace=j.workplace or None,
+            kind=j.kind or "internship", kind_confidence=j.kind_confidence, source_confidence=j.source_confidence or None,
+            match=json.dumps(j.match) if j.match else None,
         )
         with self._tx() as conn:
             old, old_lc = self._status_of(conn, j.id)
@@ -350,10 +354,18 @@ class Database:
         posting. A generic careers page ("https://example.com/careers") is shared by many roles, so it never makes
         two postings duplicates on its own."""
         key = job.dedupe_key or make_dedupe_key(job.company, job.title, job.location)
-        same = [jobs.c.dedupe_key == key]
+        key_match: Any = jobs.c.dedupe_key == key
+        if job.external_id and ":" in (job.source or ""):
+            # Two requisitions on one employer board ("greenhouse:spacex") are two positions, even with the same
+            # title and city (the same posting URL still makes them one, below). Feeds that mix many employers'
+            # postings (no board in the source name) carry cross-posts, so the key alone decides there.
+            key_match = and_(key_match, or_(jobs.c.source != job.source, jobs.c.source.is_(None),
+                                            jobs.c.external_id.is_(None), jobs.c.external_id == job.external_id))
+        same = [key_match]
         if specific_url(job.apply_url):
             same.append(jobs.c.apply_url == job.apply_url)
-        q = select(jobs).where(jobs.c.id != job.id, jobs.c.duplicate_of.is_(None), or_(*same)).limit(1)
+        cond = [jobs.c.id != job.id, jobs.c.duplicate_of.is_(None), or_(*same)]
+        q = select(jobs).where(*cond).limit(1)
         rows = self._all(q)
         return self._row_to_job(rows[0]) if rows else None
 

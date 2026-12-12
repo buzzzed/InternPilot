@@ -12,6 +12,7 @@ import httpx
 
 from ..models import Job
 from ..security import html_to_text
+from . import policy
 from .base import JobSource, canonical_url, detect_ats, parse_time
 
 UA = {"User-Agent": "InternPilot/0.1 (personal job search tool)"}
@@ -21,7 +22,8 @@ class _HTTPSource(JobSource):
     def __init__(self, token: str, title_regex: str, timeout: float = 20.0, client: httpx.Client | None = None):
         self.token = token
         self.title_rx = re.compile(title_regex, re.I)
-        self.client = client or httpx.Client(timeout=timeout, headers=UA, follow_redirects=True)
+        self.client = client or httpx.Client(timeout=timeout, headers=UA, follow_redirects=True,
+                                                event_hooks=policy.SYNC_HOOKS)
 
     def scope(self) -> str:
         return f"{self.name}:{self.token}"

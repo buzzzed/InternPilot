@@ -1,0 +1,38 @@
+# SYNTHETIC benchmark candidate (scripts/benchmark_matching.py). Not a real person.
+personal:
+  first_name: Synthetic
+  last_name: Candidate
+  email: candidate@example.edu
+  current_location: Columbus, OH
+work_authorization:
+  authorized_us: true
+  us_citizen: null
+  needs_sponsorship: false
+  has_clearance: null
+education:
+- school: Example State University
+  degree: Bachelor of Science
+  major: Mechanical Engineering
+  start: Aug 2026
+  end: May 2030
+  grad_month: May
+  grad_year: 2030
+  current: true
+  gpa: ''
+  coursework:
+  - Thermodynamics
+experience: []
+projects:
+- name: Intro Design Project
+  tech:
+  - SolidWorks
+  bullets:
+  - Designed a cardboard chair to hold 200 lbs in an intro engineering course.
+skills:
+  cad:
+  - SolidWorks
+  languages:
+  - MATLAB
+summary: Mechanical Engineering student.
+preferences:
+  start_date: May 2027

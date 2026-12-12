@@ -30,11 +30,13 @@ from typing import Any
 import httpx
 from sqlalchemy import and_, func, or_, select, update
 
+from ..classify import CANDIDATE, classify
 from ..config import Settings
 from ..db import Database
 from ..models import ACTIVE_TERMINAL, Job, JobStatus, clean_company, utcnow
-from ..schema import employers, jobs
+from ..schema import employer_syncs, employers, jobs
 from ..security import sanitize_untrusted
+from ..sources import policy
 from ..sources.ats_api import API_ATS, READERS, UA, Board, BoardResult
 from ..sources.base import JobSource
 from ..sources.other import FixtureSource, JSONImportSource
@@ -44,6 +46,16 @@ log = logging.getLogger(__name__)
 
 CLOSE_AFTER_MISSES = 2
 CLOSE_MIN_AGE = timedelta(hours=6)
+# Monitoring tiers (minutes between reads). Priority employers (the directory's major employers in every field)
+# are read every 20 minutes; employers with open internships, or with a new one in the last week (recruiting
+# season), hourly or faster; quiet ones every 4 hours. A board never read before is read at once.
+PRIORITY_MINUTES = 20
+RECRUITING_MINUTES = 30
+QUIET_HOURS = 4
+SYNC_LOG_DAYS = 14
+STALE_CATALOG = timedelta(hours=3)        # a shared catalog not refreshed for this long is reported as stale
+FLAG_EMPTY_AFTER = 3                      # successful reads in a row with no internships after having several
+TOKENLESS = {"amazon", "apple", "google", "janestreet"}   # one employer per reader: no board id
 RESCORE = {JobStatus.NEW, JobStatus.SKIPPED, JobStatus.REJECTED}  # changed content is scored again only here
 
 
@@ -83,10 +95,12 @@ class EmployerDirectory:
     def __init__(self, db: Database):
         self.db = db
 
-    def add(self, ats: str, token: str, name: str = "", origin: str = "user", careers_url: str = "") -> bool:
-        """Add a board (case-insensitive on the board id). Returns True when it is new."""
+    def add(self, ats: str, token: str, name: str = "", origin: str = "user", careers_url: str = "",
+            facts: dict[str, Any] | None = None) -> bool:
+        """Add a board (case-insensitive on the board id). Returns True when it is new. `facts` are directory facts
+        (tier, domain, industry, aliases, university_url, limitations, employer_key) stored on the row."""
         token = token.strip().strip("/")
-        if ats not in API_ATS or not token:
+        if ats not in API_ATS or (not token and ats not in TOKENLESS):
             raise ValueError(f"unsupported board: {ats}:{token}")
         same = func.lower(employers.c.token) == token.lower()
         if ats == "eightfold" and name:  # one employer's Eightfold site can answer on two hosts (tenant + own domain)
@@ -97,10 +111,15 @@ class EmployerDirectory:
             if origin == "user":  # adding it yourself re-enables it and keeps it on the frequent schedule
                 self.db._exec(update(employers).where(employers.c.id == exists[0]["id"]).values(
                     enabled=1, origin="user", next_sync_at=None, failures=0))
+            if facts:  # the verified directory's facts and canonical name replace a slug or board title
+                vals = {k: v for k, v in facts.items() if v not in (None, "")}
+                if name and origin == "directory":
+                    vals["name"] = name
+                self.db._exec(update(employers).where(employers.c.id == exists[0]["id"]).values(**vals))
             return False
         self.db._exec(employers.insert().values(
-            name=name or token, ats=ats, token=token, careers_url=careers_url or None, origin=origin, enabled=1,
-            created_at=_iso(utcnow()), failures=0))
+            name=name or token or ats, ats=ats, token=token, careers_url=careers_url or None, origin=origin, enabled=1,
+            created_at=_iso(utcnow()), failures=0, **{k: v for k, v in (facts or {}).items() if v not in (None, "")}))
         return True
 
     def get(self, emp_id: int) -> dict | None:
@@ -109,22 +128,53 @@ class EmployerDirectory:
 
     def due(self, now: datetime, limit: int = 400) -> list[dict]:
         E = employers.c
+        # Never read first, then priority employers, then the most overdue: a large backlog of quiet boards never
+        # holds back a priority employer.
+        from sqlalchemy import case
+
+        prio = case((E.tier == "priority", 0), else_=1)
         q = (select(employers).where(E.enabled == 1, or_(E.next_sync_at.is_(None), E.next_sync_at <= _iso(now)))
-             .order_by(E.next_sync_at.asc().nulls_first(), E.id).limit(limit))
+             .order_by(E.next_sync_at.is_(None).desc(), prio, E.next_sync_at.asc(), E.id).limit(limit))
         return self.db._all(q)
 
     def record(self, emp_id: int, now: datetime, next_at: datetime, ok: bool, error: str = "",
-               result: BoardResult | None = None, name: str = "") -> None:
-        vals: dict[str, Any] = {"last_attempt_at": _iso(now), "next_sync_at": _iso(next_at)}
+               result: BoardResult | None = None, name: str = "", internships: int | None = None,
+               ms: int | None = None, new: int = 0, prev: dict | None = None) -> None:
+        """Store a read's outcome, its health facts, a sync-log row, and a flag when the board looks broken:
+        failing repeatedly, or suddenly listing nothing after it had several internships."""
+        prev = prev or {}
+        vals: dict[str, Any] = {"last_attempt_at": _iso(now), "next_sync_at": _iso(next_at), "last_ms": ms}
+        flag = None
         if ok:
             vals.update(last_success_at=_iso(now), failures=0, last_error=None)
             if result is not None:
-                vals.update(postings=result.postings, internships=len(result.jobs) + len(result.unchanged))
+                if not result.not_modified:
+                    vals.update(postings=result.postings)
+                vals["etag"] = result.etag or None
+                vals["internships"] = internships
+                if internships:
+                    vals.update(empty_streak=0, last_nonempty_at=_iso(now))
+                else:
+                    streak = (prev.get("empty_streak") or 0) + 1
+                    vals["empty_streak"] = streak
+                    if streak >= FLAG_EMPTY_AFTER and (prev.get("internships") or 0) >= 3:
+                        flag = f"stopped listing internships (had {prev.get('internships')})"
+                    elif streak >= FLAG_EMPTY_AFTER and str(prev.get("flag") or "").startswith("stopped listing"):
+                        flag = prev.get("flag")
+                if result.partial:
+                    flag = flag or f"partial read: {internships} of the {result.postings} the site states"
             if name:
                 vals["name"] = name
         else:
+            failures = (prev.get("failures") or 0) + 1
             vals.update(failures=employers.c.failures + 1, last_error=error[:300])
+            if failures >= 3:
+                flag = f"failing ({failures} reads in a row): {error[:120]}"
+        vals["flag"] = flag
         self.db._exec(update(employers).where(employers.c.id == emp_id).values(**vals))
+        self.db._exec(employer_syncs.insert().values(
+            employer_id=emp_id, at=_iso(now), ok=int(ok), ms=ms, internships=internships, new=new,
+            not_modified=int(bool(result and result.not_modified)), error=(error or None) and error[:200]))
 
     def disable(self, emp_id: int, reason: str) -> None:
         self.db._exec(update(employers).where(employers.c.id == emp_id).values(enabled=0, last_error=reason[:300]))
@@ -135,15 +185,20 @@ class EmployerDirectory:
 
     def summary(self) -> dict[str, Any]:
         E = employers.c
-        rows = self.db._all(select(E.ats, E.enabled, E.failures, E.internships, E.last_success_at))
+        rows = self.db._all(select(E.ats, E.enabled, E.failures, E.internships, E.last_success_at, E.flag, E.tier))
         return {
             "employers": sum(1 for r in rows if r["enabled"]),
             "disabled": sum(1 for r in rows if not r["enabled"]),
             "failing": sum(1 for r in rows if r["enabled"] and (r["failures"] or 0) > 0),
             "with_internships": sum(1 for r in rows if r["enabled"] and (r["internships"] or 0) > 0),
             "never_read": sum(1 for r in rows if r["enabled"] and not r["last_success_at"]),
+            "flagged": sum(1 for r in rows if r["enabled"] and r["flag"]),
+            "priority": sum(1 for r in rows if r["enabled"] and r["tier"] == "priority"),
             "by_ats": {a: sum(1 for r in rows if r["ats"] == a and r["enabled"]) for a in API_ATS},
         }
+
+    def prune_log(self, now: datetime) -> None:
+        self.db._exec(employer_syncs.delete().where(employer_syncs.c.at < _iso(now - timedelta(days=SYNC_LOG_DAYS))))
 
     def page(self, q: str = "", problems: bool = False, offset: int = 0, limit: int = 100) -> dict[str, Any]:
         E = employers.c
@@ -172,10 +227,13 @@ class DiscoveryAgent:
         self.use_directory = directory        # off when tests inject their own sources
         self.community = community            # sources.community.CommunityList, or None
         self.client_factory = client_factory or (lambda: httpx.AsyncClient(
-            timeout=settings.discovery.request_timeout_s, headers=UA, follow_redirects=True,
+            timeout=settings.discovery.request_timeout_s, headers=UA, follow_redirects=True, event_hooks=policy.ASYNC_HOOKS,
             limits=httpx.Limits(max_connections=16, max_keepalive_connections=8)))
-        self.wanted = re.compile(settings.discovery.title_must_match, re.I)
+        # The configured title test, widened by classify.CANDIDATE (student, co-op, summer analyst, placement...):
+        # the readers fetch details for these, and classify() decides what each one is.
+        self.wanted = re.compile(f"(?:{settings.discovery.title_must_match})|(?:{CANDIDATE.pattern})", re.I)
         self._progress: dict[str, Any] = {}
+        self._aliases: dict[str, str] | None = None
 
     # ------------------------------------------------------------------ directory seeding
     def seed_directory(self) -> int:
@@ -185,10 +243,41 @@ class DiscoveryAgent:
                             ("ashby", d.ashby_orgs), ("smartrecruiters", d.smartrecruiters_companies)):
             for t in tokens:
                 n += self.directory.add(ats, t, origin="config")
+        if self.use_directory or self.s.discovery.directory:
+            n += self.seed_verified()
         n += self.seed_from_postings()
         self.repair_generic_duplicates()
         self.repair_company_names()
         return n
+
+    def seed_verified(self) -> int:
+        """Employers from the verified directory (sources/employers.yaml): every supported source becomes a board
+        with the employer's canonical name, tier, domain and industry. Unsupported employers stay in the YAML only
+        (the companies page lists them with the reason)."""
+        from ..sources import directory
+
+        n = 0
+        for e in directory.load():
+            for src in e.supported:
+                if src.ats not in API_ATS:
+                    continue
+                facts = {"tier": e.tier, "domain": e.domain or None, "industry": e.industry,
+                         "aliases": json.dumps(e.aliases) if e.aliases else None,
+                         "university_url": e.university_url or None, "limitations": e.limitations or None,
+                         "employer_key": e.name}
+                try:
+                    n += self.directory.add(src.ats, src.token, e.name, origin="directory",
+                                            careers_url=e.careers_url, facts=facts)
+                except ValueError:
+                    continue
+        return n
+
+    def canonical_company(self, name: str) -> str:
+        from ..sources import directory
+
+        if self._aliases is None:
+            self._aliases = directory.alias_index()
+        return directory.canonical(name, self._aliases)
 
     def rename_company(self, old: str, new: str, source: str | None = None) -> int:
         """Store an employer's proper name in place of a board slug or board title (postings and directory)."""
@@ -251,22 +340,36 @@ class DiscoveryAgent:
 
         J = jobs.c
         prim = jobs.alias("p")
-        rows = self.db._all(select(J.id, J.dedupe_key, J.apply_url, prim.c.dedupe_key.label("pkey"))
+        from ..models import make_dedupe_key
+
+        # Keys written before the term was part of them ("Spring 2027 …" and "Summer 2027 …" collided).
+        for r in self.db._all(select(J.id, J.company, J.title, J.location, J.dedupe_key)):
+            key = make_dedupe_key(r["company"], r["title"], r["location"])
+            if key != r["dedupe_key"]:
+                self.db._exec(update(jobs).where(J.id == r["id"]).values(dedupe_key=key))
+        rows = self.db._all(select(J.id, J.dedupe_key, J.apply_url, J.source, J.external_id,
+                                   prim.c.dedupe_key.label("pkey"), prim.c.apply_url.label("purl"),
+                                   prim.c.source.label("psource"), prim.c.external_id.label("pext"))
                             .select_from(jobs.join(prim, prim.c.id == J.duplicate_of))
-                            .where(J.status == JobStatus.DUPLICATE.value, J.apply_url == prim.c.apply_url))
+                            .where(J.status == JobStatus.DUPLICATE.value))
         n = 0
         for r in rows:
-            if specific_url(r["apply_url"]) or r["dedupe_key"] == r["pkey"]:
+            same_board = (r["source"] == r["psource"] and r["external_id"] and r["pext"]
+                          and r["external_id"] != r["pext"])     # two requisitions on one board
+            kparts, pparts = (r["dedupe_key"] or "").split("|"), (r["pkey"] or "").split("|")
+            other_term = kparts != pparts and kparts[:3] == pparts[:3]     # only the term differs
+            generic_link = (kparts != pparts and r["apply_url"] == r["purl"] and not specific_url(r["apply_url"]))
+            if not (same_board or other_term or generic_link):
                 continue
             j = self.db.get_job(r["id"])
             if j is None:
                 continue
             j.status, j.duplicate_of = JobStatus.NEW, None
-            self.db.save_job(j, reason="not a duplicate: only a generic careers link was shared")
+            self.db.save_job(j, reason="not a duplicate: a different position")
             n += 1
         if n:
-            self.db.log(f"Discovery: {n} postings were wrongly marked duplicates (shared careers link); "
-                        "they are listed again", "discovery")
+            self.db.log(f"Discovery: {n} postings were wrongly marked duplicates (shared careers link, another "
+                        "term or another requisition on the same board); they are listed again", "discovery")
         return n
 
     # ------------------------------------------------------------------ progress (shown on Explore)
@@ -321,7 +424,7 @@ class DiscoveryAgent:
     CATALOG_COLS = ("id", "source", "external_id", "company", "title", "location", "remote", "description", "url",
                     "apply_url", "posted_at", "deadline", "discovered_at", "last_seen_at", "ats", "status", "flags",
                     "dedupe_key", "duplicate_of", "updated_at", "content_hash", "closed_at", "season", "compensation",
-                    "workplace")
+                    "workplace", "kind", "kind_confidence", "source_confidence")
 
     def _catalog_rows(self) -> list[dict]:
         """Public listing columns only, read through a read-only connection: no score, status of an application or
@@ -335,8 +438,15 @@ class DiscoveryAgent:
             self._catalog_engine = eng
         with eng.connect() as conn:
             res = conn.execute(text(f"SELECT {', '.join(self.CATALOG_COLS)} FROM jobs "
-                                    "WHERE duplicate_of IS NULL AND status != 'duplicate'"))
-            return [dict(r._mapping) for r in res]
+                                    "WHERE duplicate_of IS NULL AND status != 'duplicate' "
+                                    "AND (kind IS NULL OR kind IN ('internship', 'uncertain'))"))
+            rows = [dict(r._mapping) for r in res]
+            try:
+                last = conn.execute(text("SELECT value FROM state WHERE key = 'discovery_last_success'")).scalar()
+            except Exception:  # noqa: BLE001 - an older catalog without the state row
+                last = None
+        self._catalog_last_success = float(last) if last else None
+        return rows
 
     def _run_catalog(self, stats: dict) -> None:
         if not Path(str(self.s.discovery.catalog_db)).exists():  # the first crawl hasn't finished yet
@@ -346,9 +456,28 @@ class DiscoveryAgent:
         stats["sources"] += 1
         stats["fetched"] += len(rows)
         now = utcnow()
+        last = self._catalog_last_success
+        self.db.set_state("catalog_last_success", str(last or ""))
+        if last is None or time.time() - last > STALE_CATALOG.total_seconds():
+            # Copying a stale catalog must not look like a fresh check of the employers.
+            stats["errors"] += 1
+            age = f"{(time.time() - last) / 3600:.1f} h old" if last else "never completed a pass"
+            self.db.log(f"Discovery: the shared listing catalog is stale ({age}); its listings are copied, but "
+                        "this pass doesn't count as a successful check", "discovery", "warn")
+        J = jobs.c
+        mine = {r["id"]: r for r in self.db._all(select(J.id, J.content_hash, J.closed_at, J.last_seen_at, J.status))}
         for r in rows:
             closed = bool(r["closed_at"]) or r["status"] == JobStatus.EXPIRED.value
-            existing = self.db.get_job(r["id"])
+            m = mine.get(r["id"])
+            if m is not None and not closed and m["content_hash"] and m["content_hash"] == r["content_hash"] \
+                    and not m["closed_at"] and m["status"] != JobStatus.EXPIRED.value:
+                # Unchanged and open: carry over when the employer's source last confirmed it (never "now").
+                if r["last_seen_at"] and r["last_seen_at"] != m["last_seen_at"]:
+                    self.db._exec(update(jobs).where(J.id == r["id"]).values(last_seen_at=r["last_seen_at"],
+                                                                              missing_count=0))
+                stats["updated"] = stats.get("updated", 0) + 1
+                continue
+            existing = self.db.get_job(r["id"]) if m is not None else None
             if closed:
                 if existing and existing.closed_at is None and existing.status not in ACTIVE_TERMINAL:
                     existing.closed_at = _dt(r["closed_at"]) or now
@@ -359,7 +488,7 @@ class DiscoveryAgent:
                     self.db.save_job(existing)
                 continue
             if existing and existing.content_hash and existing.content_hash == r["content_hash"]:
-                self._confirm_open(existing.id, now)
+                self._confirm_open(existing.id, _dt(r["last_seen_at"]) or now)   # a closed listing reopened
                 stats["updated"] = stats.get("updated", 0) + 1
                 continue
             job = Job(id=r["id"], source=r["source"] or "catalog", external_id=r["external_id"] or "",
@@ -367,13 +496,20 @@ class DiscoveryAgent:
                       remote=bool(r["remote"]), description=r["description"] or "", url=r["url"] or "",
                       apply_url=r["apply_url"] or "", posted_at=_dt(r["posted_at"]), deadline=_dt(r["deadline"]),
                       ats=r["ats"] or "unknown", flags=json.loads(r["flags"] or "[]"),
-                      season=r["season"] or "", compensation=r["compensation"] or "", workplace=r["workplace"] or "")
-            result = self.ingest(job)
+                      season=r["season"] or "", compensation=r["compensation"] or "", workplace=r["workplace"] or "",
+                      kind=r.get("kind") or "internship", kind_confidence=r.get("kind_confidence"),
+                      source_confidence=r.get("source_confidence") or "")
+            result = self.ingest(job, classified=True)
             stats[result] = stats.get(result, 0) + 1
-            if result == "new" and r["discovered_at"]:
-                # When InternPilot first found it, not when this account first copied it: an old listing never
-                # looks newly found because a new user joined.
-                self.db._exec(update(jobs).where(jobs.c.id == job.id).values(discovered_at=r["discovered_at"]))
+            # Source facts come from the catalog, not from this copy: when InternPilot first found it (an old
+            # listing never looks new because a new user joined), and when the employer last confirmed it.
+            vals = {k: r[k] for k in ("discovered_at", "last_seen_at") if r.get(k)}
+            if result == "new" and r.get("updated_at"):
+                vals["updated_at"] = r["updated_at"]
+            if result != "new":
+                vals.pop("discovered_at", None)
+            if vals:
+                self.db._exec(update(jobs).where(jobs.c.id == job.id).values(**vals))
 
     def _run_plain(self, stats: dict) -> None:
         for src in self.sources:
@@ -410,17 +546,21 @@ class DiscoveryAgent:
                                      limit=5000 if full else self.s.discovery.max_boards_per_run)
             self._report(phase="employer boards", total=len(due), done=0)
             sem = asyncio.Semaphore(self.s.discovery.concurrency)
-            hosts: dict[str, asyncio.Semaphore] = {a: asyncio.Semaphore(4) for a in API_ATS}
+            hosts: dict[str, asyncio.Semaphore] = {a: asyncio.Semaphore(1 if a in TOKENLESS else 4) for a in API_ATS}
+            self.directory.prune_log(now)
 
             async def one(emp: dict) -> tuple[dict, BoardResult | None, BaseException | None]:
                 async with sem, hosts[emp["ats"]]:
-                    known = self._known(f"{emp['ats']}:{emp['token']}")
-                    board = Board(emp["ats"], emp["token"], emp["name"])
+                    known = self._known(self._scope(emp))
+                    board = Board(emp["ats"], emp["token"], emp["name"], etag=emp.get("etag") or "")
+                    t0 = time.monotonic()
                     try:
                         res = await with_retries_async(
                             lambda: READERS[emp["ats"]](client, board, self.wanted, known), attempts=3, base=2.0)
+                        emp["_ms"] = int((time.monotonic() - t0) * 1000)
                         return emp, res, None
                     except Exception as e:  # noqa: BLE001
+                        emp["_ms"] = int((time.monotonic() - t0) * 1000)
                         return emp, None, e
 
             for fut in asyncio.as_completed([one(e) for e in due]):
@@ -431,43 +571,93 @@ class DiscoveryAgent:
                 if self._progress["done"] % 10 == 0 or self._progress["done"] == len(due):
                     self._report()
 
+    @staticmethod
+    def _scope(emp: dict) -> str:
+        return f"{emp['ats']}:{emp['token']}" if emp["token"] else emp["ats"]
+
+    def next_read(self, emp: dict, now: datetime, internships: int, interval: timedelta) -> datetime:
+        """When to read this board again: priority employers every PRIORITY_MINUTES, boards with a new internship in
+        the last week (recruiting season) every RECRUITING_MINUTES, boards with open internships (or that you
+        added) every `interval`, quiet boards every QUIET_HOURS."""
+        if emp.get("tier") == "priority":
+            gap = timedelta(minutes=PRIORITY_MINUTES)
+        elif internships and self._recently_new(self._scope(emp), now):
+            gap = min(interval, timedelta(minutes=RECRUITING_MINUTES))
+        elif internships or emp.get("origin") in {"user", "config"}:
+            gap = interval
+        else:
+            gap = max(interval, timedelta(hours=QUIET_HOURS))
+        return now + gap
+
+    def _recently_new(self, scope: str, now: datetime) -> bool:
+        J = jobs.c
+        return bool(self.db._all(select(J.id).where(J.source == scope, J.discovered_at >= _iso(now - timedelta(days=7)))
+                                 .limit(1)))
+
     def _finish_board(self, emp: dict, res: BoardResult | None, err: BaseException | None, stats: dict,
                       interval: timedelta) -> None:
         now = utcnow()
-        scope = f"{emp['ats']}:{emp['token']}"
+        scope = self._scope(emp)
         stats["boards"] += 1
+        ms = emp.get("_ms")
         if err is not None or res is None:
             stats["board_errors"] += 1
             code = err.response.status_code if isinstance(err, httpx.HTTPStatusError) else None
             msg = f"HTTP {code}" if code else f"{type(err).__name__}: {err}"[:200]
             failures = (emp.get("failures") or 0) + 1
             if code == 404 and failures >= 3:
-                self.directory.record(emp["id"], now, now + timedelta(days=7), ok=False, error=msg)
+                self.directory.record(emp["id"], now, now + timedelta(days=7), ok=False, error=msg, ms=ms, prev=emp)
                 self.directory.disable(emp["id"], f"Board not found {failures} times in a row (HTTP 404)")
                 return
             backoff = min(timedelta(hours=24), interval * (2 ** min(failures, 6)))
-            self.directory.record(emp["id"], now, now + backoff, ok=False, error=msg)
+            self.directory.record(emp["id"], now, now + backoff, ok=False, error=msg, ms=ms, prev=emp)
             return
         seen: set[str] = set()
-        for job in res.jobs:
-            if not job.company or job.company == emp["token"]:
-                job.company = res.company or emp["name"] or job.company
-            if emp["name"] and emp["name"] != emp["token"] and job.company.lower() == emp["token"].lower():
-                job.company = emp["name"]  # a proper name already learned for this board beats its slug
-            job.company = clean_company(job.company)
-            seen.add(job.id)
-            r = self.ingest(job)
-            stats[r] = stats.get(r, 0) + 1
-        for ext in res.unchanged:
-            jid = Job(source=scope, external_id=ext, company="-", title="-").id
-            seen.add(jid)
-            self._confirm_open(jid, now)
-        stats["fetched"] += len(res.jobs) + len(res.unchanged)
+        new_before = stats.get("new", 0)
+        if res.not_modified:
+            # HTTP 304: the board's list is exactly as at the last read. Everything still open there stays open.
+            stats["not_modified"] = stats.get("not_modified", 0) + 1
+            J = jobs.c
+            for r in self.db._all(select(J.id).where(J.source == scope, J.closed_at.is_(None),
+                                                     J.missing_count == 0, J.status != JobStatus.EXPIRED.value)):
+                seen.add(r["id"])
+                self.db._exec(update(jobs).where(J.id == r["id"]).values(last_seen_at=_iso(now)))
+            internships = emp.get("internships") or 0
+        else:
+            for job in res.jobs:
+                if not job.company or job.company == emp["token"]:
+                    job.company = res.company or emp["name"] or job.company
+                if emp["name"] and emp["name"] != emp["token"] and job.company.lower() == emp["token"].lower():
+                    job.company = emp["name"]  # a proper name already learned for this board beats its slug
+                if emp.get("origin") == "directory" and emp["name"]:
+                    job.company = emp["name"]  # the verified directory's canonical name
+                job.company = clean_company(job.company)
+                seen.add(job.id)
+                outcome = self.ingest(job)
+                stats[outcome] = stats.get(outcome, 0) + 1
+            for ext in res.unchanged:
+                jid = Job(source=scope, external_id=ext, company="-", title="-").id
+                seen.add(jid)
+                self._confirm_open(jid, now)
+            stats["fetched"] += len(res.jobs) + len(res.unchanged)
+            internships = self._listed_count(scope, seen)
         stats["expired"] += self._close_missing(scope, seen)
-        hot = bool(res.jobs or res.unchanged) or emp.get("origin") in {"user", "config"}
-        nxt = now + (interval if hot else min(interval * 6, timedelta(hours=12)))
         name = clean_company(res.company) if res.company and emp["name"] in ("", emp["token"]) else ""
-        self.directory.record(emp["id"], now, nxt, ok=True, result=res, name=name)
+        self.directory.record(emp["id"], now, self.next_read(emp, now, internships, interval), ok=True, result=res,
+                              name=name, internships=internships, ms=ms, new=stats.get("new", 0) - new_before,
+                              prev=emp)
+
+    def _listed_count(self, scope: str, ids: set[str]) -> int:
+        """How many of the board's current postings are internships (or possibly one), not new-grad roles."""
+        if not ids:
+            return 0
+        J = jobs.c
+        n = 0
+        idl = list(ids)
+        for i in range(0, len(idl), 500):
+            n += self.db._one(select(func.count().label("n")).where(
+                J.id.in_(idl[i:i + 500]), or_(J.kind.is_(None), J.kind.in_(("internship", "uncertain")))))["n"]
+        return n
 
     def _known(self, scope: str) -> dict[str, datetime | None]:
         """External ids already stored for this board, with when their content last changed."""
@@ -510,8 +700,20 @@ class DiscoveryAgent:
             self.db.log(f"Employer directory: {added} employer job boards added from the community list", "discovery")
 
     # ------------------------------------------------------------------ one posting
-    def ingest(self, job: Job) -> str:
-        """Insert or refresh a posting. Returns 'new' | 'changed' | 'updated' (seen again) | 'duplicates'."""
+    def ingest(self, job: Job, classified: bool = False) -> str:
+        """Insert or refresh a posting. Returns 'new' | 'changed' | 'updated' (seen again) | 'duplicates'.
+        Every posting is classified here (classify.py), independently of any candidate."""
+        job.company = self.canonical_company(job.company)
+        if not classified:
+            c = classify(job.title, job.description)
+            job.kind, job.kind_confidence = c.kind, c.confidence
+            job.season = job.season or c.season
+        if not job.source_confidence:
+            src = job.source.split(":")[0]
+            job.source_confidence = ("community" if src == "community" else
+                                     "import" if src in {"import", "manual", "fixture", "runway"} else "official")
+        job.dedupe_key = ""
+        job.model_post_init(None)   # recompute the dedupe key from the canonical company
         job.description, flags = sanitize_untrusted(job.description)
         job.flags = sorted(set(job.flags + flags))
         job.content_hash = content_hash(job)
@@ -535,6 +737,9 @@ class DiscoveryAgent:
             for f in ("season", "workplace"):
                 if getattr(job, f) and not getattr(existing, f):
                     setattr(existing, f, getattr(job, f))
+            if changed or existing.kind_confidence is None or classified:
+                existing.kind, existing.kind_confidence = job.kind, job.kind_confidence
+            existing.source_confidence = existing.source_confidence or job.source_confidence
             existing.posted_at = existing.posted_at or job.posted_at
             existing.apply_url = existing.apply_url or job.apply_url
             existing.content_hash = job.content_hash

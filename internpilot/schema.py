@@ -30,8 +30,12 @@ jobs = Table(
     Column("updated_at", Text), Column("content_hash", Text), Column("closed_at", Text),
     Column("missing_count", Integer, server_default=text("0")), Column("season", Text), Column("compensation", Text),
     Column("workplace", Text),
+    # 0012_discovery_quality: what the posting is (classify.py) and how sure; where it came from (official employer
+    # source, community list, import); the structured match result (eligibility, fit components, explanation).
+    Column("kind", Text), Column("kind_confidence", Float), Column("source_confidence", Text), Column("match", Text),
 )
 Index("ix_jobs_status", jobs.c.status)
+Index("ix_jobs_company", jobs.c.company)                 # 0012
 Index("ix_jobs_posted", jobs.c.posted_at)                # 0010
 Index("ix_jobs_source", jobs.c.source)                   # 0010
 
@@ -46,8 +50,25 @@ employers = Table(
     Column("created_at", Text), Column("last_attempt_at", Text), Column("last_success_at", Text),
     Column("next_sync_at", Text), Column("failures", Integer, server_default=text("0")), Column("last_error", Text),
     Column("postings", Integer), Column("internships", Integer),
+    # 0012_discovery_quality: directory facts (sources/employers.yaml), conditional-request validator, and health:
+    # successful reads in a row that found no internships, when it last had some, the last read's duration, and a
+    # flag when it looks broken (stopped listing, repeated failures).
+    Column("tier", Text), Column("domain", Text), Column("industry", Text), Column("aliases", Text),
+    Column("university_url", Text), Column("limitations", Text), Column("etag", Text),
+    Column("last_nonempty_at", Text), Column("flag", Text), Column("employer_key", Text),
+    Column("empty_streak", Integer, server_default=text("0")), Column("last_ms", Integer),
     **_AUTO,
 )
+
+# 0012: one row per employer read (kept 14 days) for success rate, latency and regression checks.
+employer_syncs = Table(
+    "employer_syncs", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("employer_id", Integer), Column("at", Text), Column("ok", Integer), Column("ms", Integer),
+    Column("internships", Integer), Column("new", Integer), Column("not_modified", Integer), Column("error", Text),
+    **_AUTO,
+)
+Index("ix_employer_syncs_at", employer_syncs.c.at)
 Index("ux_employers_board", employers.c.ats, employers.c.token, unique=True)
 Index("ix_employers_next", employers.c.next_sync_at)
 Index("ix_jobs_dedupe", jobs.c.dedupe_key)

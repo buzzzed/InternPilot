@@ -148,7 +148,18 @@ class Supervisor:
                        float(self.db.get_state("last_discovery_attempt") or 0))
         except ValueError:
             last = 0.0
-        return time.time() - last >= self.s.discovery.interval_minutes * 60
+        return time.time() - last >= self._cycle_seconds()
+
+    def _cycle_seconds(self) -> float:
+        """Seconds between discovery passes. With the employer directory each board keeps its own schedule, so the
+        agent wakes every tick to read whichever boards are due; an account on the shared catalog copies it every
+        catalog_copy_minutes; plain sources only every interval_minutes."""
+        d = self.s.discovery
+        if d.catalog_db:
+            return d.catalog_copy_minutes * 60
+        if d.directory and getattr(self.discovery, "use_directory", False):
+            return d.tick_minutes * 60
+        return d.interval_minutes * 60
 
     def _discover_requested(self) -> bool:
         if self.db.get_state("discover_now") == "1":
@@ -247,7 +258,7 @@ class Supervisor:
                 except Exception as e:  # noqa: BLE001 - supervisor must survive anything
                     self.db.log(f"Cycle error: {type(e).__name__}: {e}", "supervisor", "error")
                 self._handle_human_requests()
-                self._interruptible_sleep(self.s.discovery.interval_minutes * 60)
+                self._interruptible_sleep(self._cycle_seconds())
             else:
                 # Paused or stopped from the dashboard: stay alive (the dashboard keeps working) and idle
                 # until resumed. Checked every 2 s, so a dashboard in another process can resume it too.

@@ -1,0 +1,58 @@
+# SYNTHETIC benchmark candidate (scripts/benchmark_matching.py). Not a real person.
+personal:
+  first_name: Synthetic
+  last_name: Candidate
+  email: candidate@example.edu
+  current_location: Columbus, OH
+work_authorization:
+  authorized_us: true
+  us_citizen: null
+  needs_sponsorship: false
+  has_clearance: null
+education:
+- school: Example State University
+  degree: Master of Science
+  major: Electrical Engineering
+  start: Aug 2023
+  end: May 2027
+  grad_month: May
+  grad_year: 2027
+  current: true
+  gpa: '3.8'
+  coursework:
+  - Circuits
+  - Signals and Systems
+  - Power Electronics
+  - Control Systems
+  - Advanced Power Systems
+experience:
+- title: Power Electronics Intern
+  company: Example Energy
+  start: May 2025
+  end: Aug 2025
+  bullets:
+  - Designed and tested a 48 V buck converter PCB in Altium and characterized efficiency
+    on the bench.
+projects:
+- name: Motor Controller
+  tech:
+  - Simulink
+  - PCB design
+  bullets:
+  - Built a field-oriented motor controller and tuned PID loops in Simulink.
+skills:
+  design:
+  - PCB design
+  - Altium
+  - LTspice
+  - analog circuits
+  tools:
+  - MATLAB
+  - Simulink
+  - oscilloscope
+  languages:
+  - Python
+  - C
+summary: Electrical Engineering student.
+preferences:
+  start_date: May 2027

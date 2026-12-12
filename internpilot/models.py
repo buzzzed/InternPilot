@@ -77,8 +77,18 @@ def city_of(location: str | None) -> str:
     return norm((location or "").split(",")[0])
 
 
+_TERM = re.compile(r"\b(summer|fall|autumn|spring|winter)\s*[-'’]?\s*(20\d\d)\b", re.I)
+
+
 def make_dedupe_key(company: str, title: str, location: str | None) -> str:
-    return f"{norm_company(company)}|{norm_title(title)}|{city_of(location)}"
+    """Same employer, same normalized title, same city. The term stays in the key: "Spring 2027 Software
+    Engineering Internship" and "Summer 2027 Software Engineering Internship" are different positions."""
+    key = f"{norm_company(company)}|{norm_title(title)}|{city_of(location)}"
+    m = _TERM.search(title or "")
+    if m:
+        term = "fall" if m.group(1).lower() == "autumn" else m.group(1).lower()
+        key += f"|{term}{m.group(2)}"
+    return key
 
 
 class Job(BaseModel):
@@ -116,6 +126,12 @@ class Job(BaseModel):
     season: str = ""                       # as the posting states it (e.g. "Summer 2027"), else ""
     compensation: str = ""                 # as the source states it, else "" (never estimated)
     workplace: str = ""                    # remote | hybrid | onsite when the source says, else ""
+    # 0012: classify.py's verdict (internship | uncertain | new_grad | apprenticeship | full_time) and confidence;
+    # where the listing came from (official | community | import); the structured match result.
+    kind: str = "internship"
+    kind_confidence: float | None = None
+    source_confidence: str = ""
+    match: dict = Field(default_factory=dict)
 
     def model_post_init(self, __context) -> None:  # noqa: D401
         if not self.dedupe_key:
