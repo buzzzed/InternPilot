@@ -16,7 +16,7 @@ Checkpoint: `8e2ac06` (2026-12-12). `scripts/check_records.py` lists every commi
 | Email (Gmail read-only; Outlook blocked on school admin consent) | done on the real mailbox (Gmail) | `4995fbc` |
 | Outreach (recruiter research + drafts; user sends) | done; verified on 7 real companies; nothing sent | `950804d`, `8bf69e8` |
 | Cloud (one server, Caddy, backups, sign-in + TOTP) | done for one person | `50275ef`, `deploy/README.md` |
-| Multi-user beta (invitation gateway, process per user, admin, tenant caps) | deployed 2026-12-11 (`0e9a270`); owner data migrated; admin not created yet; no invitations sent | `159a57c`, `0e9a270`, `docs/BETA.md` |
+| Multi-user beta (invitation gateway, process per user, admin, tenant caps) | deployed 2026-12-12 (`8e2ac06`: discovery/matching upgrade + homepage; catalog on 0012, accounts migrate on next start, tested on a copy); live audit: SpaceX 13/13, NVIDIA 94%, Microsoft 89%, Lockheed 74% recall vs their own boards; owner data migrated; admin not created yet; no invitations sent | `159a57c`, `0e9a270`, `docs/BETA.md` |
 | Public homepage + access pages | done: `/` homepage for signed-out visitors, `/login`, `/join` (and `/invite`), `/waitlist` (and `/request-access`), `/forgot`; `/welcome` for signed-in readers | `web/src/gateway/Home.tsx`, `web/src/test/home.test.tsx` |
 | Logos (verified official domain; board, employer site, Wikidata/Commons) | done; sample of 60 eligible companies 9 → 39 with a logo; first full pass is slow (Wikimedia rate limits) | `1b2860d`, `a2349b0`, `tests/test_logos.py` |
 | Warm ambient look (dashboard + extension) | done | `15583c2`, `82e81f1` |
