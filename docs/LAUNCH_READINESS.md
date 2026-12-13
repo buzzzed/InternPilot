@@ -4,10 +4,9 @@
 (Vultr, Linux 7.3, 1 vCPU, 1.6 GB RAM), in throwaway containers that had no network and no production data. Raw
 results are in `docs/benchmarks/` (`gateway-soak-*.json`, `release-gate-*.txt`).
 
-**Verdict: ready for a small invited beta (about 5–10 people) once three things are done: this release is deployed,
-the restore drill passes in production, and the owner finishes the four actions under "Blocks invitations".** Every
-measured engineering criterion passes. What remains is a deploy, one drill, and owner setup: an AI key, email, MFA
-and the backup key.
+**Verdict: ready for a small invited beta (about 5–10 people) once the owner finishes the four actions under "Blocks
+invitations".** The release is live, the restore drill passed in production, and every measured engineering criterion
+passes. What remains is owner setup: an AI key, email, MFA and the backup key.
 
 ## Release criteria and results
 
@@ -22,17 +21,18 @@ and the backup key.
 | 7 | AI outages, no credit, rate limits | classified, shown to the owner, rules-only fallback | **pass**: errors classified as no_credit, rate_limited, unreachable, invalid_key, forbidden, outage; the Health card shows the cause and the fix (tests) |
 | 8 | Discovery and matching for any engineering discipline | real public listings reach each synthetic student; ranking holds across fields | **pass with a limit**: all 7,923 public listings copied for every account. Ranking quality comes from `scripts/benchmark_matching.py` (15 disciplines, held-out NDCG@10 0.76, false exclusions 0%). Limit: a new account's first scoring pass is slow on 1 vCPU (about 1,300–1,600 of 7,923 scored after 2–3 minutes). The soak's top 5 were on-field for electrical but not yet for civil and biomedical, whose best matches had not been scored |
 | 9 | Monitoring a non-technical owner can read | 12 health areas, each healthy / degraded / unavailable / unknown, with what to do; unknown never shown as healthy; no private data | **pass**: Admin → Health is the default admin tab, rechecked every 5 minutes, changes emailed (outbox until SMTP). Only counts and 6-character account references |
-| 10 | Backups restorable | nightly encrypted backups, restore drill in isolation, off-server copy | **built, not yet run in production**: `restore-drill.sh` (network-off container, integrity, schema, secrets decrypt per account) and `pull_backups.sh` ship with the release image. They run after the deploy below |
+| 10 | Backups restorable | nightly encrypted backups, restore drill in isolation, off-server copy | **pass in production**: drill on the newest backup in 10 s (integrity, schema at head, every account's secrets decrypt, network off). Off-server copy (`pull_backups.sh`) not yet run |
 | 11 | Quality gate | records, ruff, mypy, backend, web and extension suites on a clean export | **pass** at `4fe7461`: backend 600 passed, 6 skipped, 1 deselected (needs a display); web 63; extension 19. Changes after it: 70 targeted tests pass, and 19 Linux tests pass in the production image |
 | 12 | Independent security review | no open high or medium finding | **pass after fixes**: 2 high and 3 medium findings fixed and tested (below); remaining residual risks are documented |
 
 ## Deployment status
 
-* **Release image built on the server and verified:** `internpilot:a14d260b103b`. The isolation check passes 20/20 inside this image with nothing mounted, and the image includes the fail-closed compose setting and the restore drill.
-* **Not released yet.** The release step (`deploy.sh release a14d260b103b`) was refused by this session's permission check, so production still runs `4517b2969429`. To ship, the owner (or a session they approve) runs:
-  `ssh root@SERVER /srv/internpilot/bin/deploy.sh release a14d260b103b`
-  It takes a pre-deploy backup and rolls back by itself if health checks fail. There is no schema change.
-* **After it,** run on the server `bin/restore-drill.sh` and `docker exec internpilot-app-1 python scripts/isolation_check.py --browser`. Then run `scripts/pull_backups.sh` on the Mac and check that Admin → Health shows Backups and Isolation as working.
+* **Live since 2026-12-13 22:10 UTC as `999185c5bca7`.** This is the combined release of launch readiness, application reliability and design refinement, with a pre-deploy backup and a release gate of 628 passed.
+* **Verified live:**
+  * `restore-drill.sh` passed in 10 s on the newest backup: schema at head, 1 of 1 accounts' secrets decrypt, network off.
+  * `isolation_check.py --browser` inside the app container: 20/20.
+  * The live agent, crawler and private display run under `landlock-11`.
+* **Left:** run `scripts/pull_backups.sh` on the Mac for the first off-server copy, then check Admin → Health.
 
 ## What changed in this work
 
