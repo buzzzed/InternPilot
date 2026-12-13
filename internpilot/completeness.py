@@ -33,7 +33,7 @@ def check(p: CandidateProfile, resume: bool, self_id: dict[str, dict[str, Any]] 
     per, wa, prefs = p.personal, p.work_authorization, p.preferences
     cur = next((e for e in p.education if e.current), p.education[0] if p.education else None)
     req: list[Item] = [
-        Item("resume", "resume", "Resume uploaded", resume),
+        Item("resume", "resume", "Resume (PDF)", resume),
         Item("name", "personal", "Legal first and last name", bool(per.first_name and per.last_name)),
         Item("email", "personal", "Email address", bool(per.email)),
         Item("phone", "personal", "Phone number", bool(per.phone)),

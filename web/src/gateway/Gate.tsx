@@ -121,25 +121,39 @@ function Pending() {
   );
 }
 
-function ConfirmEmail({ email, emailConfigured }: { email: string; emailConfigured: boolean }) {
-  const [sent, setSent] = useState<string | null>(null);
+export function ConfirmEmail({ email, emailConfigured }: { email: string; emailConfigured: boolean }) {
+  const refresh = useRefreshMe();
+  const [note, setNote] = useState<{ text: string; tone: "good" | "info" | "bad" } | null>(null);
+  const [busy, setBusy] = useState(false);
   const resend = async () => {
+    setBusy(true);
     try {
       const r = await gw<{ sent: boolean }>("/gw/verify/resend", {});
-      setSent(r.sent ? "Sent. Check your inbox (and spam)." : "Email isn't set up on this beta yet. Ask the administrator to confirm your address.");
+      setNote(r.sent ? { text: "Sent. Check your inbox (and spam).", tone: "good" }
+        : { text: "Email isn't set up on this beta yet. Ask the administrator to confirm your address.", tone: "info" });
     } catch (e) {
-      setSent(e instanceof Error ? e.message : "Couldn't send it.");
-    }
+      setNote({ text: e instanceof Error ? e.message : "Couldn't send it. Try again in a minute.", tone: "bad" });
+    } finally { setBusy(false); }
+  };
+  // Without email on the server there is no link to send: the administrator confirms the address, and this page
+  // only needs a way to see that it happened without signing out and in again.
+  const check = async () => {
+    setBusy(true);
+    await refresh();
+    setBusy(false);
+    setNote({ text: "Not confirmed yet. Ask the beta administrator to confirm your address, then check again.", tone: "info" });
   };
   return (
     <AuthShell title="Confirm your email" sub={emailConfigured
       ? <>We sent a link to <span className="text-ink">{email}</span>. Open it to start using InternPilot.</>
       : <>Your address, <span className="text-ink">{email}</span>, needs confirming before you start.</>}>
       <div className="space-y-4">
-        {sent && <Notice tone="info">{sent}</Notice>}
-        {!emailConfigured && !sent && <Notice tone="info">Email isn't set up on this beta yet, so the administrator will confirm your address for you.</Notice>}
+        {note && <Notice tone={note.tone}>{note.text}</Notice>}
+        {!emailConfigured && !note && <Notice tone="info">Email isn't set up on this beta yet, so the administrator will confirm your address for you.</Notice>}
         <div className="flex items-center justify-between gap-3">
-          <Button onClick={() => void resend()}>Send the link again</Button>
+          {emailConfigured
+            ? <Button disabled={busy} onClick={() => void resend()}>Send the link again</Button>
+            : <Button disabled={busy} onClick={() => void check()}>Check again</Button>}
           <SignOutLink />
         </div>
       </div>

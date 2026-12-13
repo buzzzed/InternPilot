@@ -1,6 +1,14 @@
 import { useAutoSubmit, useSetAutoSubmit } from "../api/queries";
 import { cx } from "./ui";
 
+/** Why Auto Submit can't be switched on yet, as a next step rather than a server reason. */
+export function unlockHint(reason: string): string {
+  if (/no successful dry run/.test(reason)) return "unlocks after one application is filled in dry run";
+  if (/daily application limit/.test(reason)) return "to turn it on, set a daily application limit (1–50) in Settings";
+  if (/spending limit/.test(reason)) return "to turn it on, set a daily API budget in Settings";
+  return `to turn it on: ${reason}`;
+}
+
 /** The Auto Submit switch (same switch as the Chrome side panel's). On: an Apply click authorizes that batch to be
  * filled, checked, submitted and verified, with no prompt per application. Off: Apply fills forms only (dry run),
  * and anything already queued is no longer submitted. */
@@ -14,7 +22,7 @@ export function AutoSubmitSwitch({ detailed = false }: { detailed?: boolean }) {
   const sub = on
     ? "On · Apply submits each one where automation is allowed"
     : forced ? "Off · dry run was forced when the agent started"
-      : blocked.length ? `Off · first: ${blocked[0]}` : "Off · Apply fills forms without submitting";
+      : blocked.length ? `Off · ${unlockHint(blocked[0]!)}` : "Off · Apply fills forms without submitting";
   return (
     <div className={cx("flex items-center gap-3 rounded-[16px] px-3.5 py-1.5 transition-[background-color,box-shadow] duration-300", on ? "bg-good/[0.12] shadow-[inset_0_0_0_1px_rgb(77_185_141/0.3)]" : "bg-white/[0.04] shadow-[inset_0_0_0_1px_rgb(214_226_250/0.07)]", detailed && "py-3")}>
       <div className="min-w-0 text-[12.5px] leading-tight">

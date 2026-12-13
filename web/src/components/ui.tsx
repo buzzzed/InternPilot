@@ -1,5 +1,6 @@
 import { useEffect, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { humanize } from "../lib/format";
+import { statusView } from "../lib/status";
 
 export function cx(...c: Array<string | false | null | undefined>): string {
   return c.filter(Boolean).join(" ");
@@ -67,7 +68,9 @@ const GLYPH: Record<Tone, string> = { good: "✓", info: "◌", accent: "●", w
 export function StatusBadge({ status }: { status: string | null | undefined }) {
   if (!status) return <span className="text-ink-3">—</span>;
   const tone = STATUS_TONE[status] ?? "neutral";
-  const label = status === status.toUpperCase() ? humanize(status) : humanize(status);
+  // Job statuses read the same words as everywhere else in the app ("Filled · not submitted", never "Dry run ok");
+  // lifecycle states (upper case) keep their technical names for Diagnostics.
+  const label = status === status.toUpperCase() ? humanize(status) : statusView(status).label;
   return (
     <Badge tone={tone}>
       <span aria-hidden className="text-[9px]">{GLYPH[tone]}</span>
