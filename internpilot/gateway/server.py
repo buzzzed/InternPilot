@@ -171,11 +171,6 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
     root = Path(root)
     master_key = master_key or os.environ.get("INTERNPILOT_SECRET_KEY", "")
     public_url = (public_url if public_url is not None else os.environ.get("INTERNPILOT_PUBLIC_URL", "")).rstrip("/")
-    # The administrator signs in with password + authenticator app. INTERNPILOT_ADMIN_MFA=off (the owner's call, in
-    # the server's .env) lets the admin in with the password alone until they set the app up; anything else keeps it.
-    admin_mfa = os.environ.get("INTERNPILOT_ADMIN_MFA", "on").strip().lower() != "off"
-    if not admin_mfa:
-        log.warning("INTERNPILOT_ADMIN_MFA=off: the administrator can sign in without an authenticator app")
     origin = public_url or ""
     secure = origin.startswith("https://")
     cookie = "__Host-ip_session" if secure else "ip_session"
@@ -274,7 +269,7 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
         if s.user["role"] != "admin":
             store.security("admin_refused", ip_of(request), s.user["id"], {"path": request.url.path[:80]})
             raise AuthError("Not found.", 404)
-        if admin_mfa and (not s.user["totp_enabled"] or not s.mfa):
+        if not s.user["totp_enabled"] or not s.mfa:
             raise AuthError("Set up your authenticator app to open the admin dashboard.", 403, "mfa_setup")
         return s
 
@@ -295,7 +290,7 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
         st = store.settings()
         return {"beta": True, "registration_enabled": bool(st["registration_enabled"]),
                 "waitlist_enabled": bool(st["waitlist_enabled"]), "terms_version": TERMS_VERSION,
-                "waitlist_fields": list(WAITLIST_FIELDS), "admin_mfa_required": admin_mfa,
+                "waitlist_fields": list(WAITLIST_FIELDS), "admin_mfa_required": True,
                 "email_configured": mailer.configured, "setup_needed": store.one(
                     select(users.c.id).where(users.c.role == "admin")) is None}
 
@@ -439,7 +434,7 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
     def mfa_begin(body: PasswordOnlyIn, request: Request):
         try:
             s = need_user(request)  # the password too: a stolen session cookie must not enrol its own authenticator
-            return accounts.mfa_begin(s.user["id"], body.password, ip_of(request))
+            return accounts.mfa_begin(s, body.password, ip_of(request))
         except AuthError as e:
             return err(e)
 
@@ -447,12 +442,12 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
     def mfa_enable(body: CodeIn, request: Request):
         try:
             s = need_user(request)
-            codes = accounts.mfa_enable(s.user["id"], body.code, ip_of(request))
+            codes, token = accounts.mfa_enable(s, body.code, ip_of(request))
         except AuthError as e:
             return err(e)
-        store.run(update(sessions).where(sessions.c.id == s.id).values(mfa=1))
-        accounts.revoke_all(s.user["id"], keep=s.id)
-        return {"ok": True, "recovery_codes": codes}
+        resp = JSONResponse({"ok": True, "recovery_codes": codes})
+        set_session(resp, token)
+        return resp
 
     @app.post("/gw/account/mfa/disable")
     def mfa_disable(body: ConfirmIn, request: Request):
@@ -885,7 +880,7 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
     def can_use_agent(s: Session) -> AuthError | None:
         u = s.user
         if u["role"] == "admin":  # the owner's agent has no beta limits: password plus authenticator, as before
-            if admin_mfa and (not u["totp_enabled"] or not s.mfa):
+            if not u["totp_enabled"] or not s.mfa:
                 return AuthError("Set up your authenticator app and sign in with it to open your agent.", 403,
                                  "admin_mfa")
             return None

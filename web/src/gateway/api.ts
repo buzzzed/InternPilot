@@ -12,8 +12,6 @@ export type GwConfig = {
   email_configured: boolean; setup_needed: boolean;
   /** Engineering disciplines the request-access form offers (older servers don't send it). */
   waitlist_fields?: string[];
-  /** False only when the server owner turned off the admin authenticator requirement (INTERNPILOT_ADMIN_MFA=off). */
-  admin_mfa_required?: boolean;
 };
 
 export class GwError extends Error {
@@ -56,6 +54,9 @@ export async function detectGateway(): Promise<GwConfig | null> {
 export function useMe(enabled = true) {
   return useQuery({
     queryKey: ["gw", "me"], enabled, retry: false, staleTime: 60_000,
+    // A focus refresh while copying recovery codes would unmount the only copy.
+    refetchOnWindowFocus: (q) => q.state.data?.user.mfa !== false,
+    refetchOnReconnect: (q) => q.state.data?.user.mfa !== false,
     queryFn: async () => {
       try {
         const r = await gw<GwMe | { user: null }>("/gw/me");
