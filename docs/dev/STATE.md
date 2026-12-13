@@ -1,6 +1,6 @@
 # State, tasks and handoff
 
-Checkpoint: `dd26a4e` (2026-12-12). `scripts/check_records.py` lists every commit after it.
+Checkpoint: `a70a554` (2026-12-12). `scripts/check_records.py` lists every commit after it.
 
 ## Where things stand
 | Area | State | Evidence |
@@ -19,7 +19,7 @@ Checkpoint: `dd26a4e` (2026-12-12). `scripts/check_records.py` lists every commi
 | Multi-user beta (invitation gateway, process per user, admin, tenant caps) | deployed 2026-12-12 (`8e2ac06`: discovery/matching upgrade + homepage; catalog on 0012, accounts migrate on next start, tested on a copy); live audit: SpaceX 13/13, NVIDIA 94%, Microsoft 89%, Lockheed 74% recall vs their own boards; owner data migrated; admin enrollment pending confirmation. MFA enforcement, atomic waitlist decisions and shared spend controls deployed at ce322cb | `159a57c`, `0e9a270`, `docs/BETA.md` |
 | Public homepage + access pages | deployed dd26a4e with six-profile demo, paused-access and retry handling. `/` homepage for signed-out visitors, `/login`, `/join` (and `/invite`), `/waitlist` (and `/request-access`), `/forgot`; `/welcome` for signed-in readers | `web/src/gateway/Home.tsx`, `web/src/test/home.test.tsx` |
 | Logos (verified official domain; board, employer site, Wikidata/Commons) | done; sample of 60 eligible companies 9 → 39 with a logo; first full pass is slow (Wikimedia rate limits) | `1b2860d`, `a2349b0`, `tests/test_logos.py` |
-| Warm ambient look (dashboard + extension) | done | `15583c2`, `82e81f1` |
+| Visual identity (flight deck; decision 048) | done for dashboard, public pages, brand marks; extension keeps the warm look | `a70a554` |
 
 ## Who is working on what (update when you start or finish)
 - Main build (agent, cloud, beta): `internpilot/gateway/`, `internpilot/tenant.py`, `deploy/`, `dashboard/security.py`.
@@ -31,6 +31,7 @@ Checkpoint: `dd26a4e` (2026-12-12). `scripts/check_records.py` lists every commi
 1. Before invitations, owner completes authenticator enrollment, saves recovery codes privately, checks
    a fresh sign-in and runs their manual production smoke test. Remove obsolete MFA environment flag after confirmation.
    Then address mixed-degree exclusions and coverage in civil, environmental, petroleum and mining roles.
+   Restyle the Chrome extension to the flight-deck identity (048) so it matches the dashboard.
    **GitHub Actions is not running:** every CI run since 2026-12-09 fails in seconds with "recent account
    payments have failed or your spending limit needs to be increased". The owner must fix billing; until then the
    gate is the full suite on a clean export of `main` (`git archive HEAD | tar -x -C <dir>`).
@@ -39,6 +40,9 @@ Checkpoint: `dd26a4e` (2026-12-12). `scripts/check_records.py` lists every commi
 3. Requeue the 4 Ashby jobs failed by the old "no form" misreading; try obstacle handling on a real portal.
 
 ## Tests (measured)
+- 2026-12-12, `a70a554` identity. Web 49 passed, typecheck and build; gateway 39 passed. Local Chromium at
+  1440/768/375 (no overflow at 375), homepage, account pages and the app (Explore, drawer, My Profile) on sample
+  data. axe-core 4.10.3: zero WCAG A/AA violations on home/login/join/waitlist at 1280px.
 - 2026-12-12, release. Two formerly blocked Chromium tests passed on macOS. Linux ce322cb image with
   network disabled and no production mounts passed 66 tests including Chromium journey and batch apply.
   Final dd26a4e image passed 5 targeted tests including the real browser journey. Both releases passed
@@ -106,6 +110,11 @@ Not measured: LLM answer accuracy, latency and cost of model calls, because the 
 ## Handoff log (newest first, keep 5)
 Format: **date, session: objective.** Changes · Files · Tests · Limits · Next.
 
+- **2026-12-12, Claude Code: original visual identity + shared memory.** Owner asked to drop the recognizable
+  Claude-generated look and keep one memory for both tools. · Flight-deck identity across tokens, homepage, account
+  pages, app controls, favicon and marks (048); `AGENTS.md` names both tools, `.claude/agents/` wrap the Codex roles
+  and `check_records.py` verifies them. · Tests above. · Limits: extension not restyled. · Next: unchanged.
+
 - **2026-12-12, public design and beta release.** Follow one fictional application to a student decision.
   Design brief in REQUIREMENTS.md. Closed beta routes and gateway outage handling corrected. See Tests and Next step.
   No manual production smoke test by agent, no real invitations or applications.
@@ -124,5 +133,3 @@ Format: **date, session: objective.** Changes · Files · Tests · Limits · Nex
   `/welcome` for signed-in readers; request access gains a field choice and a bot trap. · `web/src/gateway/Home.tsx`,
   `web/src/gateway/PublicChrome.tsx`. · Checked in a browser at 375, 1024 and 1440 wide. · Limits: no testimonials
   or customer logos (none exist). · Next: owner creates the admin and approves invitations.
-
-- **2026-12-11, discovery + matching: universal engineering upgrade.** Root causes: SpaceX Summer 2027 postings were marked duplicates of the Spring ones (`norm_title` drops terms) and the Spring ones rejected on term; every account got the owner's computer-engineering interests and a global off-target cap; GPA took the max over all schools; unknown clearance counted as no. · Classifier, term-aware dedupe, official readers, directory, scheduler/ETags, field-neutral matcher, Companies page, admin › Discovery, Workday guard, migration 0012. · Tests and benchmark: see "Tests". · Limits: most large industrial/pharma/energy employers are unsupported (KNOWN_ISSUES); during directory building one page fetch was redirected to a Workday host (429, nothing read), now refused in code. · Next: watch admin › Discovery after deploy.

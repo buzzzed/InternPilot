@@ -25,7 +25,7 @@ for the person only when a fact or a human check is genuinely theirs. Invitation
 | Accurate recruiter discovery and personalized outreach | done; code verifies every person the model proposes; the user sends | `internpilot/outreach/` |
 | Invitation-only registration, admin controls, strict multi-user security | built and deployed 2026-12-11; no invitations sent yet | `internpilot/gateway/`, `internpilot/tenant.py` |
 | Cloud-hosted execution | done; multi-user beta deployed 2026-12-11 | `deploy/` |
-| Warm ambient look: copper, champagne, sage green, warm charcoal | done (dashboard and extension) | `web/src`, `extension/static`, `docs/brand/` |
+| Flight-deck identity: Archivo, night navy, orange signal for actions only, dawn amber, squared geometry | done (dashboard, public pages, brand marks); extension still warm | `web/src/index.css`, `web/src/gateway/flight.css`, `docs/brand/` |
 
 ## Public experience brief (2026-12-12)
 - Audience and search intent. [Handshake](https://joinhandshake.com/network-trends/handshake-internships-index-2025/)
@@ -41,6 +41,9 @@ for the person only when a fact or a human check is genuinely theirs. Invitation
   References: [Linear](https://linear.app/) product storytelling, [Raycast](https://www.raycast.com/) concise copy,
   [Framer](https://www.framer.com/workflows) workflow sequence, [Arc](https://uiarc.dev/) controls and
   [Magic UI](https://magicui.design/) accents. Keep implementation native to React and CSS.
+- Identity (2026-12-12, owner feedback: not the recognizable Claude-generated look). Aviation chart, not warm serif:
+  Archivo display, no italics or gradient text, one flat orange reserved for the primary action, diamond waypoints,
+  squared controls, hairlines over glow. Keep the dawn photo, flight path and glider (decision 048).
 
 ## Multi-user (rules every change must keep)
 - Every memory read and write, cache, embedding search, worker and prompt belongs to exactly one person: in the

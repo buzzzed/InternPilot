@@ -101,3 +101,6 @@ re-fetched (content hash) or re-scored; identical prompts are served from `llm_c
 - **045 Beta admission.** Session-bound MFA enrollment rotates the session. Waitlist decisions and redemption share the gateway write transaction boundary.
 - **046 Beta AI.** Managed cells require complete policy and gateway admission for paid calls. Serialize through usage commit and stop on unknown accounting (docs/BETA.md).
 - **047 Gateway detection.** Only a recognized personal app shell selects local mode. Unexpected responses and outages show a retry screen.
+- **048 Flight-deck identity, same token names.** Archivo + Inter, night navy, `#ff6a2b` only for primary actions
+  and active state, dawn amber for captions/focus, squared radii. Tailwind tokens keep their names (copper = signal,
+  champagne = amber, teal = sky) so a restyle edits `web/src/index.css` and `flight.css`, not every component.
