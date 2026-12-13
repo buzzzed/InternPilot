@@ -323,3 +323,21 @@ def test_launcher_kills_processes_that_left_the_group(tmp_path):
         time.sleep(0.1)
     else:
         raise AssertionError("a process that left the group outlived the launcher")
+
+
+def test_the_catalog_index_exists_when_an_agent_starts(beta):
+    """Agents may write only the catalog's -shm index, a rule fixed at start: the gateway keeps it present."""
+    import sqlite3
+
+    app, admin, uid, root = beta
+    cells = app.state.cells
+    cells.catalog_db.parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(cells.catalog_db)
+    con.execute("PRAGMA journal_mode=WAL")
+    con.execute("CREATE TABLE IF NOT EXISTS jobs (id TEXT)")
+    con.commit()
+    con.close()  # the last connection: SQLite removes -shm, as when the crawler restarts
+    shm = cells.catalog_db.parent / (cells.catalog_db.name + "-shm")
+    assert not shm.exists()
+    assert cells._catalog_files() == [str(shm)]
+    assert shm.exists()

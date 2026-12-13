@@ -1,0 +1,79 @@
+{
+  "label": "linux-vultr-2users",
+  "platform": "Linux-7.3.0-11-generic-x86_64-with-glibc2.41",
+  "users": 2,
+  "max_running": 1,
+  "started": 1797180745.9107785,
+  "landlock_abi": 11,
+  "concurrent_cold": {
+    "ok": 2,
+    "of": 2,
+    "seconds_p50": 67.845,
+    "seconds_max": 128.48,
+    "visits_that_waited": 1,
+    "cross_account_leaks": 0
+  },
+  "sandbox": [
+    "?"
+  ],
+  "warm_seconds_max": 0.02,
+  "cross_account_request_leaks": false,
+  "discovery_by_discipline": {
+    "electrical": {
+      "listings": 0,
+      "scored": 0,
+      "top": []
+    }
+  },
+  "crash_recovery": {
+    "ok": true,
+    "total_s": 5.7,
+    "last_s": 5.7,
+    "waited": 0,
+    "leak": false,
+    "recorded": [
+      "stopped by the system (likely out of memory)"
+    ]
+  },
+  "gateway_stop_seconds": 1.6,
+  "processes_left_after_stop": 0,
+  "after_gateway_restart": {
+    "ok": true,
+    "total_s": 5.68,
+    "last_s": 5.68,
+    "waited": 0,
+    "leak": false
+  },
+  "health": {
+    "website": "healthy",
+    "agents": "healthy",
+    "queue": "healthy",
+    "applications": "unknown",
+    "discovery": "healthy",
+    "ai": "degraded",
+    "spending": "healthy",
+    "memory": "healthy",
+    "storage": "healthy",
+    "backups": "unknown",
+    "email": "degraded",
+    "isolation": "healthy"
+  },
+  "memory": {
+    "agent_mb_p50": 137.0,
+    "agent_mb_max": 160.3,
+    "all_agents_mb_max": 160.3,
+    "gateway_mb_max": 115.4,
+    "headroom_mb_min": 744.7
+  },
+  "events": [
+    {
+      "kind": "started",
+      "detail": "visit"
+    },
+    {
+      "kind": "stopped",
+      "detail": "gateway stopping"
+    }
+  ],
+  "seconds": 266.4
+}

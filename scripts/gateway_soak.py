@@ -146,8 +146,14 @@ class Sampler(threading.Thread):
 
 
 def sandbox_of(pid: int) -> str:
+    """The agent's sandbox mode. On Linux the launcher stays as its supervisor, so the agent is the launcher's child."""
     try:
-        return psutil.Process(pid).environ().get("INTERNPILOT_SANDBOX", "?")
+        p = psutil.Process(pid)
+        for q in [*p.children(), p]:
+            mode = q.environ().get("INTERNPILOT_SANDBOX")
+            if mode:
+                return mode
+        return "?"
     except psutil.Error:
         return "unreadable"
 

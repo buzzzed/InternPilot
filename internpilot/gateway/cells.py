@@ -436,7 +436,31 @@ class CellManager:
 
     def _catalog_files(self) -> list[str]:
         # A read-only connection to a WAL database maps its -shm index; nothing else in the catalog is writable.
+        # The rule is fixed when an agent starts, so the index must exist then: the gateway holds the catalog open
+        # (SQLite deletes -shm when the last connection closes, e.g. while the crawler restarts).
+        self._hold_catalog()
         return [str(self.catalog_db) + "-shm"]
+
+    def _hold_catalog(self) -> None:
+        held = getattr(self, "_catalog_hold", None)
+        shm = Path(str(self.catalog_db) + "-shm")
+        if held is not None and shm.exists():
+            return
+        if held is not None:
+            held.close()
+            self._catalog_hold = None
+        if not self.catalog_db.exists() or self.catalog_db.is_symlink():
+            return
+        try:
+            con = sqlite3.connect(str(self.catalog_db), timeout=5, check_same_thread=False)
+            con.execute("PRAGMA trusted_schema = OFF")
+            if str(con.execute("PRAGMA journal_mode").fetchone()[0]).lower() != "wal":
+                con.close()
+                return
+            con.execute("SELECT count(*) FROM sqlite_master").fetchone()
+            self._catalog_hold = con
+        except sqlite3.Error:
+            log.warning("could not open the listing catalog to keep its index for agents")
 
     def _confined(self, d: Path, cmd: list[str], oom: int, ro: Sequence[str], rw_files: Sequence[str] = (),
                   rw: Sequence[str] = ()) -> list[str]:
