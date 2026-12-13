@@ -223,11 +223,13 @@ function UsersTab() {
 // ------------------------------------------------------------------ waitlist
 function WaitlistTab() {
   const q = useAdmin<Wait[]>("waitlist");
-  const approve = useAct((id: number) => gw<{ url: string; code: string; emailed: boolean }>(`/gw/admin/waitlist/${id}/approve`, {}));
+  const approve = useAct((id: number) => gw<{ url: string; code: string; emailed: boolean } | { already_approved: true }>(`/gw/admin/waitlist/${id}/approve`, {}));
   const deny = useAct((id: number) => gw(`/gw/admin/waitlist/${id}/deny`, {}));
   const [made, setMade] = useState<{ url: string; code: string; emailed: boolean } | null>(null);
   return (
     <Panel title="Waitlist">
+      {approve.data && "already_approved" in approve.data && <p role="status">Already approved. No new invitation was issued.</p>}
+      {(approve.error || deny.error) && <p role="alert">Decision could not be confirmed. Refresh the waitlist before retrying.</p>}
       {made && <div className="mb-3 space-y-1 rounded-[14px] bg-black/20 p-3 text-[12.5px]"><div className="text-ink-2">{made.emailed ? "Invitation emailed." : "Send this invitation yourself:"}</div><div className="flex flex-wrap items-center gap-2"><code className="min-w-0 flex-1 break-all">{made.url}</code><Copy text={made.url} label="Copy link" /></div></div>}
       <Table head={["Person", "School", "Note", "Asked", "Status", ""]} empty={!q.data?.length}>
         {(q.data ?? []).map((w) => (
@@ -239,8 +241,10 @@ function WaitlistTab() {
             <td><Pill tone={w.status === "pending" ? "warn" : w.status === "denied" ? "muted" : "good"}>{w.status}</Pill></td>
             <td className="text-right">{w.status === "pending" && (
               <div className="flex justify-end gap-1">
-                <Button size="sm" variant="primary" onClick={async () => setMade(await approve.mutateAsync(w.id))}>Invite</Button>
-                <Button size="sm" variant="ghost" onClick={() => deny.mutate(w.id)}>Decline</Button>
+                <Button size="sm" variant="primary" disabled={approve.isPending || deny.isPending} onClick={() => approve.mutate(w.id, {
+                  onSuccess: (result) => { if ("url" in result) setMade(result); },
+                })}>Invite</Button>
+                <Button size="sm" variant="ghost" disabled={approve.isPending || deny.isPending} onClick={() => deny.mutate(w.id)}>Decline</Button>
               </div>
             )}</td>
           </tr>

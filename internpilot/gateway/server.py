@@ -776,26 +776,28 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
     @app.post("/gw/admin/waitlist/{wid}/approve")
     @admin_route
     def admin_waitlist_approve(wid: int, request: Request, admin: Session):
-        w = store.one(select(waitlist).where(waitlist.c.id == wid))
-        if not w:
-            raise AuthError("Not found.", 404)
-        inv = accounts.create_invitation(admin.user["id"], w["email"], 1, None, "waitlist", waitlist_id=wid)
+        inv = accounts.create_invitation(admin.user["id"], note="waitlist", waitlist_id=wid)
+        if inv.get("already_approved"):
+            return inv
         url = link(f"/join?invite={inv['token']}")
-        sent = mailer.send(w["email"], "Your invitation to the InternPilot private beta",
-                           f"A place opened in the InternPilot private beta.\n\nCreate your account:\n{url}\n\n"
-                           f"Or enter this code at {link('/join')}: {inv['code']}\n")
+        # Only the winning request has credentials. SMTP runs outside the write transaction.
+        try:
+            sent = mailer.send(inv["email"], "Your invitation to the InternPilot private beta",
+                               f"A place opened in the InternPilot private beta.\n\nCreate your account:\n{url}\n\n"
+                               f"Or enter this code at {link('/join')}: {inv['code']}\n", wait=True)
+        except Exception as exc:
+            log.warning("waitlist email unavailable: %s", type(exc).__name__)
+            sent = False
         if sent:
             store.run(update(invitations).where(invitations.c.id == inv["id"]).values(emailed=1))
-        store.run(update(waitlist).where(waitlist.c.id == wid).values(status="invited", decided_at=int(time.time()),
-                                                                     invitation_id=inv["id"]))
         store.audit(admin.user["id"], "waitlist.approved", str(wid), {"emailed": sent}, ip_of(request))
         return {**inv, "url": url, "emailed": sent}
 
     @app.post("/gw/admin/waitlist/{wid}/deny")
     @admin_route
     def admin_waitlist_deny(wid: int, request: Request, admin: Session):
-        store.run(update(waitlist).where(waitlist.c.id == wid).values(status="denied", decided_at=int(time.time())))
-        store.audit(admin.user["id"], "waitlist.denied", str(wid), {}, ip_of(request))
+        if accounts.deny_waitlist(wid):
+            store.audit(admin.user["id"], "waitlist.denied", str(wid), {}, ip_of(request))
         return {"ok": True}
 
     @app.get("/gw/admin/feedback")

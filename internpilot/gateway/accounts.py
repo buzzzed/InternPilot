@@ -109,12 +109,40 @@ class Accounts:
         token, code = crypto.new_token(), crypto.new_code()
         now = int(time.time())
         with self.store.tx() as conn:
+            if waitlist_id is not None:
+                row = conn.execute(select(waitlist).where(waitlist.c.id == waitlist_id)).mappings().first()
+                if not row:
+                    raise AuthError("Not found.", 404)
+                if row["status"] in {"invited", "joined"}:
+                    # Never replay the token or queue another email after a lost response.
+                    return {"id": row["invitation_id"], "already_approved": True}
+                if row["status"] != "pending":
+                    raise AuthError("This request was declined.", 409)
+                em, max_uses = row["email"], 1
             iid = conn.execute(insert(invitations).values(
                 token_hash=crypto.token_hash(token), code_hash=crypto.token_hash(code), email=em, note=note[:200],
                 max_uses=max_uses, uses=0, expires_at=now + days * 86400, created_by=actor, created_at=now,
                 waitlist_id=waitlist_id)).inserted_primary_key[0]  # type: ignore[index]
+            if waitlist_id is not None:
+                conn.execute(update(waitlist).where(waitlist.c.id == waitlist_id).values(
+                    status="invited", invitation_id=iid, decided_at=now))
         return {"id": iid, "token": token, "code": code, "email": em, "expires_at": now + days * 86400,
                 "max_uses": max_uses}
+
+    def deny_waitlist(self, wid: int) -> bool:
+        """Serialize with approval and redemption. Preserve joined accounts and close legacy duplicates."""
+        now = int(time.time())
+        with self.store.tx() as conn:
+            status = conn.execute(select(waitlist.c.status).where(waitlist.c.id == wid)).scalar()
+            if status is None:
+                raise AuthError("Not found.", 404)
+            revoked = conn.execute(update(invitations).where(
+                invitations.c.waitlist_id == wid, invitations.c.revoked_at.is_(None),
+                invitations.c.uses < invitations.c.max_uses).values(revoked_at=now)).rowcount
+            if status in {"denied", "joined"}:
+                return bool(revoked)
+            conn.execute(update(waitlist).where(waitlist.c.id == wid).values(status="denied", decided_at=now))
+            return True
 
     def _find_invitation(self, conn: Any, invite: str) -> dict[str, Any] | None:
         invite = (invite or "").strip()
@@ -123,6 +151,12 @@ class Accounts:
         h_tok, h_code = crypto.token_hash(invite), crypto.token_hash(crypto.normalize_code(invite))
         row = conn.execute(select(invitations).where(
             (invitations.c.token_hash == h_tok) | (invitations.c.code_hash == h_code))).first()
+        if row and row.waitlist_id is not None:
+            # Older gateways could leave duplicate or denied invitations unrevoked.
+            current = conn.execute(select(waitlist.c.invitation_id).where(
+                waitlist.c.id == row.waitlist_id, waitlist.c.status == "invited")).scalar()
+            if current != row.id:
+                return None
         return dict(row._mapping) if row else None
 
     @staticmethod
@@ -453,7 +487,7 @@ class Accounts:
         text = note.strip()
         if field:
             text = f"Field: {field}" + (f"\n{text}" if text else "")
-        self.store.run(insert(waitlist).values(email=em, name=" ".join(name.split())[:80],
+        self.store.run(insert(waitlist).prefix_with("OR IGNORE").values(email=em, name=" ".join(name.split())[:80],
                                                school=" ".join(school.split())[:120], note=text[:700],
                                                status="pending", created_at=int(time.time())))
 
