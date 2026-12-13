@@ -1,6 +1,6 @@
 # State, tasks and handoff
 
-Checkpoint: `ea14e8e` (2026-12-13). `scripts/check_records.py` lists every commit after it.
+Checkpoint: `180f0a6` (2026-12-13). `scripts/check_records.py` lists every commit after it.
 
 ## Where things stand
 | Area | State | Evidence |
@@ -20,12 +20,11 @@ Checkpoint: `ea14e8e` (2026-12-13). `scripts/check_records.py` lists every commi
 | Multi-user beta (invitation gateway, process per user, admin, tenant caps) | deployed 2026-12-12 (`8e2ac06`: discovery/matching upgrade + homepage; catalog on 0012, accounts migrate on next start, tested on a copy); live audit: SpaceX 13/13, NVIDIA 94%, Microsoft 89%, Lockheed 74% recall vs their own boards; owner data migrated; admin enrollment pending confirmation. MFA enforcement, atomic waitlist decisions and shared spend controls deployed at ce322cb | `159a57c`, `0e9a270`, `docs/BETA.md` |
 | Public homepage + access pages | deployed dd26a4e with six-profile demo, paused-access and retry handling. `/` homepage for signed-out visitors, `/login`, `/join` (and `/invite`), `/waitlist` (and `/request-access`), `/forgot`; `/welcome` for signed-in readers | `web/src/gateway/Home.tsx`, `web/src/test/home.test.tsx` |
 | Logos (verified official domain; board, employer site, Wikidata/Commons) | done; sample of 60 eligible companies 9 → 39 with a logo; first full pass is slow (Wikimedia rate limits) | `1b2860d`, `a2349b0`, `tests/test_logos.py` |
-| Operations and isolation (051–053) | deployed 2026-12-13 in the combined release `999185c` (gate 628 passed): Landlock per agent + confined private Xvfb, subreaper launcher, no-follow gateway file ops, fail-closed compose; Admin › Health (12 areas, email alerts); memory-admitted capacity, crash backoff; restore drill and off-server backup scripts | `docs/LAUNCH_READINESS.md`, `internpilot:8637f6704ec2` on the server |
-| Visual identity (Departures / 27, 055) | done for dashboard, public pages, brand marks and the Chrome extension (popup, side panel, icons) | `a70a554`, `52f0008` |
-| Design refinement + link previews + auto-continuation (049) | deployed 2026-12-13 (bd4312e, then the HEAD fix): server-rendered route metadata, preview image, robots/sitemap; status glyphs; OKLCH scales; motion tokens; tablet nav/table fixes; usage-limit resume. Chart Your Course (054) live 8637f6704ec2 | `docs/dev/DESIGN.md`, `scripts/autocontinue.py` |
+| Operations and isolation (051–053) | deployed 2026-12-13 in the combined release `999185c` (gate 628 passed): Landlock per agent + confined private Xvfb, subreaper launcher, no-follow gateway file ops, fail-closed compose; Admin › Health (12 areas, email alerts); memory-admitted capacity, crash backoff; restore drill and off-server backup scripts | `docs/LAUNCH_READINESS.md`, `internpilot:180f0a64b2d2` on the server |
+| Visual identity (Departures / 27, 055) | done for dashboard, public pages, brand marks and the Chrome extension (popup, side panel, icons) | `180f0a6`, [research](DEPARTURES.md) |
+| Design refinement + link previews + auto-continuation (049) | deployed 2026-12-13 (bd4312e, then the HEAD fix): server-rendered route metadata, preview image, robots/sitemap; status glyphs; OKLCH scales; motion tokens; tablet nav/table fixes; usage-limit resume. Chart Your Course (054) superseded by 055 | `docs/dev/DESIGN.md`, `scripts/autocontinue.py` |
 
 ## Who is working on what (update when you start or finish)
-- Codex Departures / 27 on codex/departures from ea14e8e. See docs/dev/DEPARTURES.md. Next: gate and verify deployment.
 - Main build (agent, cloud, beta): `internpilot/gateway/`, `internpilot/tenant.py`, `deploy/`, `dashboard/security.py`.
 - Discovery and matching (universal engineering upgrade): this checkpoint; no open claim after it.
 - Chrome extension: `extension/` (055, logic unchanged). Outreach: `internpilot/outreach/`. Email: `internpilot/mail/`.
@@ -49,6 +48,8 @@ Checkpoint: `ea14e8e` (2026-12-13). `scripts/check_records.py` lists every commi
    SmartRecruiters dry run on a real posting and obstacle handling on a real portal.
 
 ## Tests (measured)
+- 2026-12-13, live 180f0a64b2d2. Clean gate 628 backend passed, 6 skipped, 1 excluded, web 74, extension 19.
+  Linux image 75 passed. Live public assets, motion, metadata verified. CI 49179554240 blocked by billing.
 - 2026-12-13, 8637f6704ec2. Clean gate 628 backend passed, 6 skipped, 1 excluded, web 67, extension 19. Live
   320–2560px 58.8–60 fps, p95 ≤16.8ms in headless Chromium. CI 49173794807 blocked by billing. See DEVELOPMENT_PROGRESS.md.
 - 2026-12-13, live `999185c`: restore drill passed (10 s, schema at head, 1/1 secrets decrypt, network off); isolation
@@ -125,7 +126,7 @@ Format: **date, session: objective.** Changes · Files · Tests · Limits · Nex
 
 - **2026-12-13, Codex: Departures / 27.** UI and identity, opportunity index and performance, ticket, responsive
   and keyboard checks. Web 74, extension 19, metadata + beta journey 10 passed. Safari driver disabled, tested
-  Playwright WebKit. See DEPARTURES.md and release step above. No production submissions.
+  Playwright WebKit. See DEPARTURES.md and DEVELOPMENT_PROGRESS.md. No production submissions.
 - **2026-12-13, Codex: Chart Your Course.** Public flight, interactive student journey, new mark across surfaces.
   See DESIGN.md. Web 67, extension 19, gateway/metadata/journey 49 passed. Six Playwright widths, axe clean on
   home/login/join/waitlist. No authenticated production smoke. Next: owner checks above.

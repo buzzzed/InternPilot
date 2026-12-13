@@ -4,6 +4,8 @@ Keep entries short: symptom, cause, status. Mark fixed ones ~~struck~~ with the 
 month. A "lesson" goes here only once it was verified (a test, a measured run), not on suspicion.
 
 ## Open
+- Pre-deploy backup can abort before switching releases if a tenant directory changes during archiving.
+  Observed 2026-12-13. Retrying the release with a fresh backup succeeded. Preserve the backup check.
 - Admin MFA enforced from ce322cb. Confirm owner enrollment, recovery-code storage and fresh sign-in.
   Autofill mismatch reproduced in a component test, exact historical cause unconfirmed. See docs/BETA.md.
 - Landlock and private Xvfb verified on 999185c. Shared host UID and unsandboxed Chromium remain limitations.
