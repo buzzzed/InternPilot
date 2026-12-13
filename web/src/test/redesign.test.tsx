@@ -60,6 +60,23 @@ describe("Needs Attention", () => {
     expect(await screen.findByText("You're all caught up.")).toBeInTheDocument();
   });
 
+  it("offers to pick up older stopped applications as dry runs, and only runs them on a click", async () => {
+    const plan = { actionable: 1, rechecks: 1, steps: [
+      { job_id: "j9", company: "Acme", title: "Test Intern", status: "queued_review", action: "recheck_dry_run",
+        why: "Nothing was submitted. Re-checked as a dry run.", questions_closed: [], questions_left: 0 },
+      { job_id: "j8", company: "Beta", title: "Other Intern", status: "submit_uncertain", action: "person",
+        why: "Only you can say whether it went through.", questions_closed: [], questions_left: 0 },
+    ] };
+    const fetchMock = mockApi({ "/api/attention": () => emptyAttention, "/api/recovery": () => plan });
+    wrap(<Attention />);
+    expect(await screen.findByText(/1 older application can be re-checked as a dry run/)).toBeInTheDocument();
+    expect(screen.getByText(/Nothing is submitted/)).toBeInTheDocument();
+    expect(screen.queryByText("Other Intern")).not.toBeInTheDocument();  // the person's items are not offered here
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
+    await userEvent.click(screen.getByRole("button", { name: "Pick these up" }));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([u, init]) => String(u) === "/api/recovery" && init?.method === "POST")).toBe(true));
+  });
+
   it("explains a question and saves the answer to the server", async () => {
     const data: AttentionData = {
       ...emptyAttention,

@@ -2,8 +2,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { ApiError } from "../api/client";
 import { useDismissEmail } from "../api/mail";
-import { useAnswer, useAttention, useJobAction } from "../api/queries";
-import type { AttentionJob, MailEmail, QuestionGroup } from "../api/types";
+import { useAnswer, useAttention, useJobAction, useRecovery, useRunRecovery } from "../api/queries";
+import type { AttentionJob, MailEmail, QuestionGroup, StopReason } from "../api/types";
 import * as Icon from "../components/icons";
 import { CompanyLogo, useCompanyName } from "../components/CompanyLogo";
 import { CodeChip, EmailRow } from "../components/EmailCard";
@@ -29,6 +29,17 @@ function Section({ title, count, children }: { title: string; count: number; chi
       <h2 className="mb-3 flex items-baseline gap-2 px-1 font-display text-[22px] leading-none text-ink">{title}<span className="num font-sans text-[12px] text-ink-3">{count}</span></h2>
       <div className="divide-y divide-white/[0.06] overflow-hidden surface">{children}</div>
     </section>
+  );
+}
+
+/** What stopped it, what the student needs to do, and what happens next (from the server's stop reason). */
+function Why({ stop, extra }: { stop: StopReason; extra?: ReactNode }) {
+  return (
+    <span className="block space-y-0.5">
+      <span className="block">{stop.why}</span>
+      {stop.need && <span className="block text-ink">{stop.need}{extra}</span>}
+      {stop.next && <span className="block text-[12.5px] text-ink-3">{stop.next}</span>}
+    </span>
   );
 }
 
@@ -82,7 +93,8 @@ function JobItem({ j, kind }: { j: AttentionJob; kind: "authentication" | "verif
       <Icon.Window size={13} /> {opened ? "Opening…" : "Open browser"}
     </Button>
   );
-  const help: Record<typeof kind, ReactNode> = {
+  const code = j.code_email?.code ? <span className="ml-1 inline-block align-middle"><CodeChip code={j.code_email.code} /></span> : null;
+  const fallback: Record<typeof kind, ReactNode> = {
     authentication: <>{portal} needs you to sign in. Open the browser, sign in yourself, and the application continues from where it stopped. InternPilot never types passwords.</>,
     verification: j.code_email?.code
       ? <>The portal emailed a verification code. Open the browser and type it in yourself: <span className="ml-1 inline-block align-middle"><CodeChip code={j.code_email.code} /></span></>
@@ -90,10 +102,11 @@ function JobItem({ j, kind }: { j: AttentionJob; kind: "authentication" | "verif
     uncertain: <>Submit was clicked, but no confirmation appeared. Check your email or the portal, then say what happened. Until you do, this role is locked against resubmission.</>,
     failed: <>{err ? <span className="text-ink">{err}. </span> : null}Retry it, or open the browser to finish it yourself.</>,
   };
+  const help = j.stop?.why ? <Why stop={j.stop} extra={kind === "verification" ? code : null} /> : fallback[kind];
   const icon = { authentication: <Icon.Key />, verification: <Icon.Shield />, uncertain: <Icon.Help />, failed: <Icon.Alert /> }[kind];
   return (
     <Item id={j.id} icon={icon} company={j.company} title={j.title} error={act.error}
-      help={<>{help[kind]}{opened && kind !== "uncertain" && <span className="mt-1 block text-[12.5px] text-ink">Opening the application in the agent's browser…</span>}
+      help={<>{help}{opened && kind !== "uncertain" && <span className="mt-1 block text-[12.5px] text-ink">Opening the application in the agent's browser…</span>}
         {shots.length > 0 && <span className="mt-1 flex gap-3 text-[12px]">{shots.map((u, i) => <a key={u} href={u} target="_blank" rel="noreferrer" className="text-ink-3 underline-offset-2 hover:text-ink hover:underline">Screenshot {i + 1}</a>)}</span>}</>}>
       {kind === "uncertain" ? (
         <>
@@ -153,7 +166,7 @@ function QuestionItem({ g }: { g: QuestionGroup }) {
       <Who company={g.company} title={g.title} icon={<Icon.Message />} />
       <div className="min-w-0 pl-[52px]">
         <div className="mt-2 text-[13px] text-ink-2">
-          {g.questions.length === 1 ? "One question" : `${g.questions.length} questions`} only you can answer. The application resumes by itself once the last one is saved.
+          {g.stop?.why ? <Why stop={g.stop} /> : <>{g.questions.length === 1 ? "One question" : `${g.questions.length} questions`} only you can answer. The application resumes by itself once the last one is saved.</>}
         </div>
         <div className="mt-1 divide-y divide-line">{g.questions.map((q) => <QuestionField key={q.id} q={q} />)}</div>
       </div>
@@ -198,6 +211,39 @@ function useFocusJob(ready: boolean) {
   }, [ready, job]);
 }
 
+/** Older stopped applications InternPilot can safely pick back up itself: re-checks run as dry runs only (any
+ * earlier authorization is withdrawn), and anything that may have been submitted is never touched. */
+function RecoveryCard() {
+  const r = useRecovery();
+  const run = useRunRecovery();
+  const steps = (r.data?.steps ?? []).filter((s) => s.action !== "person");
+  if (!steps.length) return null;
+  const rechecks = steps.filter((s) => s.action === "recheck_dry_run").length;
+  const tidy = steps.length - rechecks;
+  const parts = [rechecks ? `${rechecks} older application${rechecks === 1 ? "" : "s"} can be re-checked as a dry run` : "",
+    tidy ? `${tidy} out-of-date question${tidy === 1 ? "" : "s"} can be closed or answered from your profile` : ""].filter(Boolean);
+  return (
+    <section className="mb-8 animate-rise">
+      <h2 className="mb-3 flex items-baseline gap-2 px-1 font-display text-[22px] leading-none text-ink">Pick up where it stopped<span className="num font-sans text-[12px] text-ink-3">{steps.length}</span></h2>
+      <div className="surface px-4 py-4">
+        <div className="text-[13px] leading-relaxed text-ink-2">
+          <span className="block text-ink">{parts.join("; ")}.</span>
+          <span className="block">Nothing is submitted. A re-check fills the form as a dry run and stops before Submit; you press Apply again to send it. Anything that might already have been submitted stays with you.</span>
+        </div>
+        <ul className="mt-3 space-y-1.5 text-[12.5px] text-ink-3">
+          {steps.slice(0, 8).map((s) => <li key={`${s.job_id}-${s.action}`}><span className="text-ink-2">{s.title}</span> · {s.why}</li>)}
+          {steps.length > 8 && <li>and {steps.length - 8} more</li>}
+        </ul>
+        <div className="mt-3 flex items-center gap-3">
+          <Button variant="accent" disabled={run.isPending} onClick={() => run.mutate()}>{run.isPending ? "Working" : "Pick these up"}</Button>
+          {run.isSuccess && <span className="text-[12.5px] text-ink-3">Done. Re-checks are running in the background.</span>}
+        </div>
+        {run.error ? <div className="mt-2"><ErrorState error={run.error instanceof ApiError ? run.error.message : run.error} /></div> : null}
+      </div>
+    </section>
+  );
+}
+
 export default function Attention() {
   const a = useAttention();
   useFocusJob(Boolean(a.data));
@@ -205,19 +251,27 @@ export default function Attention() {
   if (a.error) return <div className="mx-auto max-w-3xl p-8"><ErrorState error={a.error} /></div>;
   const d = a.data!;
   const total = attentionCount(d.counts);
+  const retrying = d.retries ?? [];
   if (!total) {
-    return <EmptyState title="You're all caught up." icon={<Icon.Check size={20} />}>Nothing needs you right now. Applications keep running in the background.</EmptyState>;
+    return <><div className="mx-auto max-w-3xl px-4 pt-8 md:px-8"><RecoveryCard /></div><EmptyState title="You're all caught up." icon={<Icon.Check size={20} />}>Nothing needs you right now. Applications keep running in the background.{retrying.length ? ` ${retrying.length} ${retrying.length === 1 ? "is" : "are"} retrying automatically after a temporary portal problem.` : ""}</EmptyState></>;
   }
   return (
     <div className="mx-auto max-w-3xl pb-10">
       <PageHeader title="Needs Attention" sub={`${total} item${total === 1 ? "" : "s"} waiting on you. Everything else keeps running.`} />
       <div className="px-4 md:px-8">
+      <RecoveryCard />
       <Section title="From your email" count={d.emails?.length ?? 0}>{(d.emails ?? []).map((e) => <EmailItem key={e.id} e={e} />)}</Section>
       <Section title="Sign in" count={d.authentication.length}>{d.authentication.map((j) => <JobItem key={j.id} j={j} kind="authentication" />)}</Section>
       <Section title="Verification" count={d.verification.length}>{d.verification.map((j) => <JobItem key={j.id} j={j} kind="verification" />)}</Section>
       <Section title="Questions" count={d.questions.length}>{d.questions.map((g) => <QuestionItem key={g.job_id} g={g} />)}</Section>
       <Section title="Unconfirmed submissions" count={d.uncertain.length}>{d.uncertain.map((j) => <JobItem key={j.id} j={j} kind="uncertain" />)}</Section>
       <Section title="Failed" count={d.failed.length}>{d.failed.map((j) => <JobItem key={j.id} j={j} kind="failed" />)}</Section>
+      <Section title="Retrying automatically" count={retrying.length}>{retrying.map((j) => (
+        <div key={j.id} data-job={j.id} className="px-4 py-3">
+          <Who company={j.company} title={j.title} icon={<Icon.Retry />} />
+          <div className="mt-1.5 pl-[52px] text-[12.5px] text-ink-3">{j.stop ? `${j.stop.why} ${j.stop.next}` : "Retrying automatically."}</div>
+        </div>
+      ))}</Section>
       </div>
     </div>
   );

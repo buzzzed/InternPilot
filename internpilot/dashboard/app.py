@@ -685,6 +685,29 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
     def attention():
         return attention_view()
 
+    # Recovery of stale records (internpilot/agents/recovery_review.py): the plan is read-only; running it re-checks
+    # jobs as dry runs only (authorizations withdrawn first) and closes questions that can't be acted on.
+    @app.get("/api/recovery")
+    def recovery_plan():
+        from ..agents.recovery_review import plan
+
+        steps = [s.view() for s in plan(c)]
+        doable = [s for s in steps if s["action"] in {"recheck_dry_run", "resolve_from_profile",
+                                                       "dismiss_stale_questions"}]
+        return {"steps": steps, "actionable": len(doable),
+                "rechecks": sum(s["action"] == "recheck_dry_run" for s in steps)}
+
+    @app.post("/api/recovery")
+    def recovery_run():
+        from ..agents.recovery_review import execute, plan
+
+        steps = [s for s in plan(c) if s.action != "person"]
+        done = execute(c, steps)
+        if done.get("recheck_dry_run"):
+            resume_work()
+        db.log(f"Recovery run from the dashboard: {done}", "dashboard")
+        return {"ok": True, "done": done}
+
     @app.get("/api/questions")
     def questions():
         out = []

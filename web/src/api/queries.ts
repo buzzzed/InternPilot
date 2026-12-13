@@ -113,6 +113,15 @@ export const useBulk = () =>
   useInvalidating(({ ids, action }: { ids: string[]; action: "approve" | "skip" }) => post<{ changed: number }>("/api/jobs/bulk", { ids, action }),
     [["explorer"], ["attention"], ["overview"], ["pipeline"]]);
 
+export interface RecoveryStep { job_id: string; company: string; title: string; status: string; action: string; why: string; questions_closed: number[]; questions_left: number }
+export interface RecoveryPlan { steps: RecoveryStep[]; actionable: number; rechecks: number }
+
+export const useRecovery = () => useQuery({ queryKey: ["recovery"], queryFn: () => api<RecoveryPlan>("/api/recovery") });
+
+export const useRunRecovery = () =>
+  useInvalidating(() => post<{ ok: boolean; done: Record<string, number> }>("/api/recovery", {}),
+    [["recovery"], ["attention"], ["overview"], ["job"], ["explorer"]]);
+
 export const useAnswer = () =>
   useInvalidating(({ id, answer }: { id: number; answer: string }) => post<{ ok: boolean; resumed: string[] }>(`/api/questions/${id}`, { answer }),
     [["attention"], ["overview"], ["profile"], ["job"]]);

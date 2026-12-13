@@ -23,6 +23,10 @@ from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 app = FastAPI()
+
+from .scenarios import router as _scenarios  # noqa: E402 - the benchmark's portal dialects
+
+app.include_router(_scenarios)
 SUBMISSIONS: list[dict] = []
 _flaky_hits: dict[str, int] = {}
 _counter = itertools.count(1001)

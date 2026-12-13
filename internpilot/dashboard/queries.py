@@ -14,6 +14,7 @@ from sqlalchemy import and_, func, or_, select
 from ..core.lifecycle import CHECKPOINTS, STATUS_LIFECYCLE, Lifecycle
 from ..models import JobStatus
 from ..schema import applications, events, jobs, llm_usage, pending_questions, state_transitions
+from .stops import stop_reason
 
 ROOT = Path(__file__).resolve().parents[2]
 from ..agents.matching import WEIGHTS  # noqa: E402
@@ -475,6 +476,14 @@ def application_detail(db, app_id: int) -> dict[str, Any] | None:  # noqa: ANN00
     a = db._row_to_app(rows[0])
     detail = job_detail(db, a.job_id) or {}
     detail["application"] = app_view(a)
+    # Where this attempt left things: the job's status when it is the latest attempt, else the attempt's own.
+    job = detail.get("job") or {}
+    latest = max((x["id"] for x in detail.get("applications", [])), default=a.id) == a.id
+    st = str(job.get("status")) if latest and job.get("status") else \
+        {"uncertain": "submit_uncertain", "running": "applying"}.get(a.status.value, a.status.value)
+    detail["stop"] = stop_reason(st, detail["application"], ats=a.ats,
+                                 questions=sum(q["status"] == "open" for q in detail.get("questions", [])),
+                                 next_attempt_at=job.get("next_attempt_at"), retry_count=job.get("retry_count") or 0)
     detail["application_transitions"] = [t for t in detail.get("transitions", []) if t["application_id"] == app_id]
     return detail
 
@@ -513,6 +522,8 @@ def attention(db) -> dict[str, Any]:  # noqa: ANN001
         for j in out:
             a = latest.get(j["id"])
             j["last_application"] = app_view(a) if a else None
+            j["stop"] = stop_reason(st, j["last_application"], ats=j["ats"], next_attempt_at=j["next_attempt_at"],
+                                    retry_count=j["retry_count"] or 0)
         return out
 
     P = pending_questions.c
@@ -529,6 +540,8 @@ def attention(db) -> dict[str, Any]:  # noqa: ANN001
         g["questions"].append({"id": q["id"], "question": q["question"], "field_type": q["field_type"],
                                "options": json.loads(q["options"] or "[]"), "reason": q["reason"],
                                "sensitive": q["reason"] in {"sensitive", "attestation"}})
+    for g in groups.values():
+        g["stop"] = stop_reason("needs_input", questions=len(g["questions"]))
     out: dict[str, Any] = {
         "authentication": by_status(JobStatus.NEEDS_LOGIN.value),
         "verification": by_status(JobStatus.NEEDS_HUMAN.value),
@@ -537,6 +550,9 @@ def attention(db) -> dict[str, Any]:  # noqa: ANN001
         "failed": by_status(JobStatus.FAILED.value),
         "retries": retries(db),
     }
+    for r in out["retries"]:
+        r["stop"] = stop_reason("retry_scheduled", None, ats=r["ats"], next_attempt_at=r["next_attempt_at"],
+                                retry_count=r["retry_count"] or 0)
     out["counts"] = {k: (sum(len(g["questions"]) for g in v) if k == "questions" else len(v))
                      for k, v in out.items()}
     out["counts"]["sensitive"] = sum(1 for g in groups.values() for q in g["questions"] if q["sensitive"])
