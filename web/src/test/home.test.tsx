@@ -59,3 +59,12 @@ it("follows a selected profile to the point where the student must answer", () =
   fireEvent.click(example.getByText("Back to discovery"));
   expect(example.getByText("New on the careers page")).toBeVisible();
 });
+
+it("opens a sample match and carries the selected project into the fictional follow-up", () => {
+  render(<MemoryRouter><Home /></MemoryRouter>);
+  fireEvent.click(screen.getByRole("link", {name: /sample match/i}));
+  expect(screen.getByText("Why this role fits")).toBeVisible();
+  fireEvent.change(screen.getByLabelText("Sample profile"), {target: {value: "4"}});
+  expect(screen.getByText(/We’d love.*prosthetic grip study/)).toBeVisible();
+  expect(screen.getByRole("link", {name: /sample match/i})).toHaveTextContent("Medical Devices Intern");
+});

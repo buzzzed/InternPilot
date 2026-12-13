@@ -2,7 +2,7 @@
 // a quiet header with the two ways in, and a footer. Signed-in visitors see "Go to app" in place of the ways in.
 import { type ReactNode, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Mark } from "../components/Logo";
+import { Wordmark } from "../components/Logo";
 import { cx } from "../components/ui";
 
 export function Backdrop() {
@@ -34,8 +34,7 @@ export function LinkButton({ to, children, variant = "primary", size = "md", cla
 export function Brand({ size = 22 }: { size?: number }) {
   return (
     <Link to="/" className="flex items-center gap-2.5 rounded-[8px]" aria-label="InternPilot home">
-      <Mark size={size} />
-      <span className="font-display leading-none tracking-[-0.01em] text-ink" style={{ fontSize: size + 2 }}>InternPilot</span>
+      <Wordmark size={size} />
     </Link>
   );
 }
@@ -54,7 +53,7 @@ export function PublicHeader({ signedIn = false, anchors = false, minimal = fals
   return (
     <header className="sticky top-0 z-30 px-3 pt-3 sm:px-5">
       <div className={cx("mx-auto flex h-14 max-w-[1240px] items-center justify-between gap-3 rounded-[12px] pl-4 pr-2 transition-[background-color,box-shadow,backdrop-filter] duration-300 sm:pl-5",
-        scrolled ? "glass" : "border border-transparent")}>
+        scrolled && !anchors ? "glass" : "border border-transparent")}>
         <Brand />
         {anchors && (
           <nav aria-label="On this page" className="hidden items-center gap-1 lg:flex">
@@ -68,9 +67,9 @@ export function PublicHeader({ signedIn = false, anchors = false, minimal = fals
             <LinkButton to="/" size="sm">Go to app <Arrow /></LinkButton>
           ) : (
             <>
-              {anchors && <Link to="/join" className="hidden rounded-[7px] px-3 text-[13.5px] hover:bg-white/10 lg:inline-flex">Use invitation</Link>}
+              {anchors && <Link to="/join" className="invite-route whitespace-nowrap rounded-[7px] px-3 text-[13.5px] hover:bg-white/10">Use invitation</Link>}
               <LinkButton to="/login" variant="ghost" size="sm" className="px-3 sm:px-4">Sign in</LinkButton>
-              <LinkButton to="/waitlist" size="sm" className="px-3.5 sm:px-4"><span className="sm:hidden" aria-label="Request access">Request</span><span className="hidden sm:inline">Request access</span></LinkButton>
+              <LinkButton to="/waitlist" size="sm" className={anchors ? "hidden px-3.5 sm:inline-flex sm:px-4" : "px-3.5 sm:px-4"}><span className="sm:hidden" aria-label="Request access">Request</span><span className="hidden sm:inline">Request access</span></LinkButton>
             </>
           )}
         </div>
@@ -86,7 +85,7 @@ export function PublicFooter({ signedIn = false }: { signedIn?: boolean }) {
         <div className="max-w-sm">
           <Brand size={20} />
           <p className="mt-3 text-[13px] leading-relaxed text-ink-3">
-            An internship agent for engineering students, in a small invitation-only beta. It finds, scores and prepares; you decide.
+            Engineering internships, from first search to follow-up.
           </p>
         </div>
         <nav aria-label="Footer" className="grid grid-cols-2 gap-x-12 gap-y-2.5 text-[13.5px] sm:grid-cols-3">
