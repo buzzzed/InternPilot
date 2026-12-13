@@ -1,6 +1,6 @@
 # State, tasks and handoff
 
-Checkpoint: `ffd6264` (2026-12-12). `scripts/check_records.py` lists every commit after it.
+Checkpoint: `dd26a4e` (2026-12-12). `scripts/check_records.py` lists every commit after it.
 
 ## Where things stand
 | Area | State | Evidence |
@@ -16,8 +16,8 @@ Checkpoint: `ffd6264` (2026-12-12). `scripts/check_records.py` lists every commi
 | Email (Gmail read-only; Outlook blocked on school admin consent) | done on the real mailbox (Gmail) | `4995fbc` |
 | Outreach (recruiter research + drafts; user sends) | done; verified on 7 real companies; nothing sent | `950804d`, `8bf69e8` |
 | Cloud (one server, Caddy, backups, sign-in + TOTP) | done for one person | `50275ef`, `deploy/README.md` |
-| Multi-user beta (invitation gateway, process per user, admin, tenant caps) | deployed 2026-12-12 (`8e2ac06`: discovery/matching upgrade + homepage; catalog on 0012, accounts migrate on next start, tested on a copy); live audit: SpaceX 13/13, NVIDIA 94%, Microsoft 89%, Lockheed 74% recall vs their own boards; owner data migrated; admin enrollment pending confirmation. New MFA, waitlist, policy and spending controls tested locally, not deployed | `159a57c`, `0e9a270`, `docs/BETA.md` |
-| Public homepage + access pages | done: `/` homepage for signed-out visitors, `/login`, `/join` (and `/invite`), `/waitlist` (and `/request-access`), `/forgot`; `/welcome` for signed-in readers | `web/src/gateway/Home.tsx`, `web/src/test/home.test.tsx` |
+| Multi-user beta (invitation gateway, process per user, admin, tenant caps) | deployed 2026-12-12 (`8e2ac06`: discovery/matching upgrade + homepage; catalog on 0012, accounts migrate on next start, tested on a copy); live audit: SpaceX 13/13, NVIDIA 94%, Microsoft 89%, Lockheed 74% recall vs their own boards; owner data migrated; admin enrollment pending confirmation. MFA enforcement, atomic waitlist decisions and shared spend controls deployed at ce322cb | `159a57c`, `0e9a270`, `docs/BETA.md` |
+| Public homepage + access pages | deployed dd26a4e with six-profile demo, paused-access and retry handling. `/` homepage for signed-out visitors, `/login`, `/join` (and `/invite`), `/waitlist` (and `/request-access`), `/forgot`; `/welcome` for signed-in readers | `web/src/gateway/Home.tsx`, `web/src/test/home.test.tsx` |
 | Logos (verified official domain; board, employer site, Wikidata/Commons) | done; sample of 60 eligible companies 9 → 39 with a logo; first full pass is slow (Wikimedia rate limits) | `1b2860d`, `a2349b0`, `tests/test_logos.py` |
 | Warm ambient look (dashboard + extension) | done | `15583c2`, `82e81f1` |
 
@@ -28,8 +28,8 @@ Checkpoint: `ffd6264` (2026-12-12). `scripts/check_records.py` lists every commi
 - Memory and reliability (this checkpoint): `db.py` KB methods, `agents/resolver.py` memory, records in `docs/dev/`.
 
 ## Next step
-1. Before invitations, validate the Docker image and Chromium journey on Linux. Coordinate rollout and
-   administrator enrollment with the owner (docs/BETA.md). Confirm a fresh login and recovery-code storage.
+1. Before invitations, owner completes authenticator enrollment, saves recovery codes privately, checks
+   a fresh sign-in and runs their manual production smoke test. Remove obsolete MFA environment flag after confirmation.
    Then address mixed-degree exclusions and coverage in civil, environmental, petroleum and mining roles.
    **GitHub Actions is not running:** every CI run since 2026-12-09 fails in seconds with "recent account
    payments have failed or your spending limit needs to be increased". The owner must fix billing; until then the
@@ -39,6 +39,12 @@ Checkpoint: `ffd6264` (2026-12-12). `scripts/check_records.py` lists every commi
 3. Requeue the 4 Ashby jobs failed by the old "no form" misreading; try obstacle handling on a real portal.
 
 ## Tests (measured)
+- 2026-12-12, release. Two formerly blocked Chromium tests passed on macOS. Linux ce322cb image with
+  network disabled and no production mounts passed 66 tests including Chromium journey and batch apply.
+  Final dd26a4e image passed 5 targeted tests including the real browser journey. Both releases passed
+  built-in health checks after pre-deploy backups. Frontend passed 49 tests, typecheck and build. Local Chromium checked 1440/768/390/320 widths,
+  six profiles × four stages each. axe-core 4.10.3 reported zero violations on home/login/join/waitlist
+  at 1280px. Production preview subresources transferred 311,448 bytes with mocked gateway responses.
 - 2026-12-12, beta readiness at `ffd6264`. Backend selection 134 passed, one live lookup skipped,
   one dashboard batch test excluded after macOS blocked Chromium startup. Two-account journey passed
   with INTERNPILOT_TEST_TEXT_ONLY=1 (simulated page, real form filler, gateway and loopback dashboards).
@@ -100,6 +106,10 @@ Not measured: LLM answer accuracy, latency and cost of model calls, because the 
 ## Handoff log (newest first, keep 5)
 Format: **date, session: objective.** Changes · Files · Tests · Limits · Next.
 
+- **2026-12-12, public design and beta release.** Follow one fictional application to a student decision.
+  Design brief in REQUIREMENTS.md. Closed beta routes and gateway outage handling corrected. See Tests and Next step.
+  No manual production smoke test by agent, no real invitations or applications.
+
 - **2026-12-12, beta security.** Session-bound enrollment, atomic waitlist decisions, validated tenant
   limits, shared spending admission and constrained child environments. See Tests and Next step.
   Security review found residual shared-UID and browser risks. Production unchanged.
@@ -116,12 +126,3 @@ Format: **date, session: objective.** Changes · Files · Tests · Limits · Nex
   or customer logos (none exist). · Next: owner creates the admin and approves invitations.
 
 - **2026-12-11, discovery + matching: universal engineering upgrade.** Root causes: SpaceX Summer 2027 postings were marked duplicates of the Spring ones (`norm_title` drops terms) and the Spring ones rejected on term; every account got the owner's computer-engineering interests and a global off-target cap; GPA took the max over all schools; unknown clearance counted as no. · Classifier, term-aware dedupe, official readers, directory, scheduler/ETags, field-neutral matcher, Companies page, admin › Discovery, Workday guard, migration 0012. · Tests and benchmark: see "Tests". · Limits: most large industrial/pharma/energy employers are unsupported (KNOWN_ISSUES); during directory building one page fetch was redirected to a Workday host (429, nothing read), now refused in code. · Next: watch admin › Discovery after deploy.
-
-- **2026-12-11, logos and discovery: Microsoft gap, search scope, verified logos.** Root cause: Microsoft's careers
-  site is Eightfold (no reader), search required the whole phrase in one field, generic links merged roles. ·
-  `1b2860d` Eightfold reader + seeding, posting-specific URL dedupe + repair, `clean_company`, search scope in
-  Explore, logos from verified domains only; `1172f16` non-US ISO codes; `a2349b0` brand TLDs, trailing-only legal
-  words in logo keys. · Measured on a data copy: Microsoft 68/68 US internships; one pass 350 boards, 775 new;
-  logo sample 9 → 39 of 60; details in DEVELOPMENT_PROGRESS.md. · Limits: first logo pass takes hours (Wikimedia);
-  AMD and Meta have no postings (Workday / not listed); stored postings need `internpilot recheck` for the location
-  fix. · Next: deploy (see "Next step").

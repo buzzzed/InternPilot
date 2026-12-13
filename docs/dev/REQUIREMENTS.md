@@ -27,6 +27,21 @@ for the person only when a fact or a human check is genuinely theirs. Invitation
 | Cloud-hosted execution | done; multi-user beta deployed 2026-12-11 | `deploy/` |
 | Warm ambient look: copper, champagne, sage green, warm charcoal | done (dashboard and extension) | `web/src`, `extension/static`, `docs/brand/` |
 
+## Public experience brief (2026-12-12)
+- Audience and search intent. [Handshake](https://joinhandshake.com/network-trends/handshake-internships-index-2025/)
+  describes growing competition. Student discussions flag [expired listings](https://www.reddit.com/r/EngineeringStudents/comments/1p9miwi/been_applying_for_weeks_is_this_internship_mess/)
+  and [shared spreadsheets](https://www.reddit.com/r/EngineeringStudents/comments/1r9z158/public_spreadsheet_of_open_20262027_internships/).
+  Design for both discipline + season searches and application tracking. These are qualitative signals, not conversion measurements.
+- Positioning. [Simplify](https://simplify.jobs/) emphasizes automation and [Teal](https://www.tealhq.com/) offers tracking.
+  Show a student why a specific project matters and where automation stops. Use plain language and labeled fictional data.
+- Map. Home → field-specific demo → tracking, email and outreach → FAQ/privacy → request access.
+  Returning users get direct sign-in and invite routes. Requests never create accounts. Keep accepted users’ app at /.
+- Direction. Pick a dawn flight and one interactive narrative over a dashboard collage. The folded brand mark
+  traces a short route. Preserve keyboard controls, reduced motion, readable mobile typography and no autoplay carousel.
+  References: [Linear](https://linear.app/) product storytelling, [Raycast](https://www.raycast.com/) concise copy,
+  [Framer](https://www.framer.com/workflows) workflow sequence, [Arc](https://uiarc.dev/) controls and
+  [Magic UI](https://magicui.design/) accents. Keep implementation native to React and CSS.
+
 ## Multi-user (rules every change must keep)
 - Every memory read and write, cache, embedding search, worker and prompt belongs to exactly one person: in the
   beta that relies on one agent process and one data folder per person. Never add a cross-person cache,

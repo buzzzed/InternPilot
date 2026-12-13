@@ -5,9 +5,11 @@ authorized) submits applications on employers' own portals. Python 3.12+/FastAPI
 async Playwright, React dashboard (`web/`), MV3 Chrome extension (`extension/`). Invitation-only beta.
 
 ## Engineering ownership
-Treat product feedback as desired outcomes. Exercise independent engineering and design judgment,
+Own engineering, architecture, creative direction and product design. Treat feedback as desired outcomes,
 challenge assumptions and fix root causes. Own usability, accessibility and reliability through validation.
-Inspect actual results, distinguish evidence from assumptions, and report changes, limits and next priorities.
+Break complex work into outcomes, dependencies and acceptance checks. Research where useful, implement,
+inspect actual results (including rendered UI across screen sizes), refine and integrate. Coordinate specialists
+when useful and verify their work. Report measured results, limits and priorities in the existing handoff.
 Preserve working systems and keep context focused. Use the authorization boundaries below.
 
 ## Start of every session (and after a context reset or compaction)

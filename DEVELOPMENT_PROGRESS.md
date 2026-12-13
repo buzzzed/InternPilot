@@ -1835,3 +1835,12 @@ Old Phase 2 plan:
   (`test_legacy_demo_runs`, passes alone). CI not run (Actions billing). · Limits: agents share one OS user and
   Chromium is unsandboxed (docs/BETA.md); the extension talks to the local agent, not the beta server; no SMTP.
   · Next: "Next step" 1.
+
+- **2026-12-11, logos and discovery: Microsoft gap, search scope, verified logos.** Root cause: Microsoft's careers
+  site is Eightfold (no reader), search required the whole phrase in one field, generic links merged roles. ·
+  `1b2860d` Eightfold reader + seeding, posting-specific URL dedupe + repair, `clean_company`, search scope in
+  Explore, logos from verified domains only; `1172f16` non-US ISO codes; `a2349b0` brand TLDs, trailing-only legal
+  words in logo keys. · Measured on a data copy: Microsoft 68/68 US internships; one pass 350 boards, 775 new;
+  logo sample 9 → 39 of 60; details in DEVELOPMENT_PROGRESS.md. · Limits: first logo pass takes hours (Wikimedia);
+  AMD and Meta have no postings (Workday / not listed); stored postings need `internpilot recheck` for the location
+  fix. · Next: deploy (see "Next step").

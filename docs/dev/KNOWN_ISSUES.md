@@ -4,10 +4,9 @@ Keep entries short: symptom, cause, status. Mark fixed ones ~~struck~~ with the 
 month. A "lesson" goes here only once it was verified (a test, a measured run), not on suspicion.
 
 ## Open
-- **Beta rollout pending.** The last deployment record reports password-only admin access. New code
-  ignores the bypass. Coordinate live enrollment before invitations. Autofill mismatch reproduced in a
-  component test, exact historical cause unconfirmed. See docs/BETA.md for rollout and spend reconciliation.
-- Same OS user, shared display and unsandboxed Chromium remain. Verify Docker and browser flows on Linux.
+- Admin MFA enforced from ce322cb. Confirm owner enrollment, recovery-code storage and fresh sign-in.
+  Autofill mismatch reproduced in a component test, exact historical cause unconfirmed. See docs/BETA.md.
+- Same OS user, shared display and unsandboxed Chromium remain despite agent environment restrictions.
 - `agents/matching.py` treats mixed titles like BS/MS/PhD as PhD-only and a missing degree as undergraduate.
   Test mixed and unknown credentials alongside explicit graduate-only requirements.
 - **No Anthropic credit** (first seen 2026-12-06, resolved, then reported again by another session). The API returns "credit balance is too low"; every
@@ -24,7 +23,7 @@ month. A "lesson" goes here only once it was verified (a test, a measured run), 
 - **`test_assist_mode_clicks_submit_itself`** fails in the agent's shell (a headed Chromium cannot start); passes in
   CI under xvfb. `test_resilience` SIGKILL test was seen failing locally on committed code (2026-12-07); passes in CI.
 - **CI test job** has outgrown 20 min; the limit is 35 min. Keep new tests fast (no browser unless needed).
-- **Docker** is not installed on the development Mac; the image is only built and smoke-tested in CI.
+- **Docker** is not installed on the development Mac; use isolated Linux containers on the deployment host for image tests.
 - The local launchd service may run code older than `main` until someone restarts it (coordinate first).
 
 - **Wikimedia rate limits anonymous clients** (429, Retry-After 15–1000 s; the SPARQL service banned the client for
