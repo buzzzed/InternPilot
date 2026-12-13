@@ -1,6 +1,7 @@
 // Decides what to show: the app on a personal install; on the beta server, the public homepage and account pages
 // until someone is signed in (and has confirmed their email), then their own InternPilot at the same "/".
-import { createContext, lazy, Suspense, useContext, useEffect, useState } from "react";
+import { createContext, lazy, Suspense, useContext, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { Mark } from "../components/Logo";
 import { Button } from "../components/ui";
@@ -25,8 +26,17 @@ function Splash() {
 }
 
 export function Root() {
-  const [config, setConfig] = useState<GwConfig | null | undefined>(undefined);
-  useEffect(() => { void detectGateway().then(setConfig); }, []);
+  const { data: config, isError, refetch } = useQuery({
+    queryKey: ["gw", "config"], queryFn: detectGateway, retry: false, networkMode: "always", staleTime: Infinity,
+  });
+  if (isError) return (
+    <main className="flex min-h-full flex-col items-center justify-center gap-4 px-6 text-center">
+      <Mark size={28} />
+      <h1 className="font-display text-3xl">Can't reach InternPilot</h1>
+      <p role="alert">Check your connection and try again.</p>
+      <Button onClick={() => void refetch()}>Try again</Button>
+    </main>
+  );
   if (config === undefined) return <Splash />;
   if (config === null) return <LiveProvider><Suspense fallback={<Splash />}><App /></Suspense></LiveProvider>;
   window.__ipGateway = true;

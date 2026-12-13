@@ -187,7 +187,7 @@ export function Join({ config }: { config: GwConfig }) {
   };
   useEffect(() => {
     const fromLink = params.get("invite");
-    if (fromLink) void check(fromLink);
+    if (config.registration_enabled && fromLink) void check(fromLink);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -201,8 +201,11 @@ export function Join({ config }: { config: GwConfig }) {
 
   if (!config.registration_enabled) {
     return (
-      <AuthShell title="New accounts are paused" sub="The beta isn't taking new accounts right now. Your invitation still works when it reopens.">
-        <Link to="/waitlist" className="text-[13.5px] text-champagne hover:text-ink">Request access instead</Link>
+      <AuthShell title="New accounts are paused" sub="Please try again later. If your invitation expires, ask the person who invited you for a new one.">
+        <div className="flex flex-wrap gap-4 text-[13.5px] text-champagne">
+          <Link to="/login">Sign in to an existing account</Link>
+          {config.waitlist_enabled && !params.get("invite") && <Link to="/waitlist">Request access</Link>}
+        </div>
       </AuthShell>
     );
   }
@@ -332,16 +335,18 @@ export function Waitlist({ config }: { config: GwConfig }) {
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => setForm({ ...form, [k]: e.target.value });
   const fields = config.waitlist_fields?.length ? config.waitlist_fields : FALLBACK_FIELDS;
   return (
-    <AuthShell title="Request access" sub="The beta is small and invitation-only. This doesn't create an account: when a place opens, you'll get an invitation by email.">
+    <AuthShell title="Request access" sub={config.waitlist_enabled
+      ? "The beta is invitation-only. If your request is approved, you’ll receive an invitation by email."
+      : "We’re not taking new requests right now."}>
       {!config.waitlist_enabled ? (
         <div className="space-y-4">
-          <Notice tone="info">The request list is closed right now. If you already have an invitation, you can still create your account.</Notice>
-          <Link to="/join" className="text-[13.5px] text-champagne hover:text-ink">Accept an invitation</Link>
+          {config.registration_enabled && <Link to="/join" className="block text-[13.5px] text-champagne hover:text-ink">Accept an invitation</Link>}
+          <Link to="/login" className="block text-[13.5px] text-champagne hover:text-ink">Sign in to an existing account</Link>
         </div>
       ) : done ? (
           <div className="space-y-4">
             <div className="flex items-center gap-3"><SuccessCheck size={32} /><Notice tone="good">{done}</Notice></div>
-            <p className="text-[13px] leading-relaxed text-ink-3">Nothing else to do for now. The invitation comes from this site and includes a link to create your account.</p>
+            <p className="text-[13px] leading-relaxed text-ink-3">Requesting access doesn’t create an account or guarantee a place in the beta.</p>
             <Link to="/" className="text-[13.5px] text-champagne hover:text-ink">Back to the homepage</Link>
           </div>
         ) : (
@@ -369,7 +374,7 @@ export function Waitlist({ config }: { config: GwConfig }) {
             </div>
             <Submit busy={s.busy}>Request access</Submit>
             <p className="text-center text-[13px] text-ink-3">
-              Invited already? <Link to="/join" className="text-champagne hover:text-ink">Create your account</Link> · <Link to="/login" className="text-ink-2 hover:text-ink">Sign in</Link>
+              {config.registration_enabled && <>Invited already? <Link to="/join" className="text-champagne hover:text-ink">Create your account</Link> · </>}<Link to="/login" className="text-ink-2 hover:text-ink">Sign in</Link>
             </p>
           </form>
         )}

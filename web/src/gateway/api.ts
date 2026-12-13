@@ -41,14 +41,14 @@ export async function gw<T>(path: string, json?: unknown, method?: string): Prom
 
 /** Whether this page is served by the beta gateway (JSON at /gw/config) or by a personal install (the app's HTML). */
 export async function detectGateway(): Promise<GwConfig | null> {
-  try {
-    const res = await fetch("/gw/config", { credentials: "same-origin" });
-    if (!res.ok || !(res.headers.get("content-type") ?? "").includes("application/json")) return null;
-    const c = (await res.json()) as GwConfig;
-    return c && c.beta ? c : null;
-  } catch {
-    return null;
+  const res = await fetch("/gw/config", { credentials: "same-origin", signal: AbortSignal.timeout(15000) });
+  const type = res.headers.get("content-type") ?? "";
+  if (res.ok && type.includes("text/html") && (await res.text()).includes('id="root"')) return null;
+  if (res.ok && type.includes("application/json")) {
+    const config = await res.json();
+    if (config?.beta === true) return config;
   }
+  throw new Error("Unexpected gateway configuration response.");
 }
 
 export function useMe(enabled = true) {

@@ -34,15 +34,15 @@ export function Privacy() {
       <H>What's stored</H>
       <P>Your account (email, name, a hashed password, sign-in sessions), and what you give your agent: your profile, resume and documents, saved answers, matches, applications and receipts, outreach drafts, and settings. Work authorization and optional self-identification answers are kept encrypted, and you can always decline to answer them.</P>
       <H>Who can see it</H>
-      <P>Only you. Each account's data lives in its own separate store, used by its own agent, and no other beta user can reach it. The administrator can see account-level facts (email, when you joined and signed in, usage and cost totals, storage used) to run the beta, but the admin dashboard doesn't show your profile, resume, answers or applications.</P>
-      <H>What's never used</H>
-      <P>Demographic, disability, veteran or work-authorization answers are never used to rank internships, research recruiters or write anything. They're only placed into application forms that ask for them, and only if you provided them.</P>
+      <P>Each account has separate storage and its own agent. The administrator can see account-level facts (email, when you joined and signed in, usage and cost totals, storage used) to run the beta, but the admin dashboard doesn't show your profile, resume, answers or applications.</P>
+      <H>How sensitive answers are used</H>
+      <P>Optional self-identification answers are used to fill the corresponding fields on applications. InternPilot also uses work authorization, citizenship, sponsorship and clearance information to check eligibility against job requirements and answer related application questions.</P>
       <H>Other services</H>
       <P>To rank listings and draft text, parts of your profile and of job postings may be sent to an AI provider (Anthropic) under its API terms, which exclude training on that data. Self-identification answers (gender, race and ethnicity, veteran status, disability, pronouns) are filled into forms locally and never sent to the AI provider; work-authorization answers can be included when your agent drafts a reply to an application question about them. If you connect an email account, InternPilot reads only messages about your applications. Email for sign-in links may be delivered through an email provider.</P>
       <H>Your controls</H>
       <P>From Account you can download everything, revoke your agent's permission, sign out other devices, and delete your account, which removes your data from the service. Backups are encrypted; the service keeps the last 14 nightly copies and the copies taken before the last 6 updates, so deleted data leaves the backups as they rotate out (usually within two weeks).</P>
       <H>Security</H>
-      <P>Passwords are hashed with Argon2id, sign-in links and invitations are single-use and stored only as hashes, and the site is served over HTTPS. No system is perfectly secure; tell the administrator through Feedback if you notice anything wrong.</P>
+      <P>Passwords are hashed with Argon2id. Sign-in links are single-use. Invitations expire and have a limit on how many times they can be used. The service stores hashes of these codes and links and uses HTTPS. No system is perfectly secure; tell the administrator through Feedback if you notice anything wrong.</P>
     </AuthShell>
   );
 }
