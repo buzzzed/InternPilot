@@ -1,4 +1,8 @@
-# InternPilot: Codex development
+# InternPilot: development instructions (Codex and Claude Code)
+
+This file is the one shared source for both tools: Codex reads it directly, Claude Code reads it through
+`CLAUDE.md` (which only imports it). Project memory lives in `docs/dev/` and git, never in a tool's private
+memory, so either tool can pick up where the other stopped. Edit this file, not `CLAUDE.md`.
 
 InternPilot finds internships, scores them against the candidate's verified profile, and fills and (only when
 authorized) submits applications on employers' own portals. Python 3.12+/FastAPI, SQLAlchemy Core + Alembic,
@@ -34,7 +38,7 @@ The code, tests and git history are the source of truth. If a record disagrees w
 - Stash, reset, switch branches or rewrite history: other sessions' uncommitted work lives in this checkout.
 
 ## Parallel work
-- Start independent edits in separate Codex Worktree chats from the same reviewed commit. Give each a
+- Start independent edits in separate worktrees (Codex Worktree chats or Claude Code worktree sessions) from the same reviewed commit. Give each a
   distinct branch, scope and tests. Keep private config, live databases and launchd out of worktrees.
   Use isolated dependencies, synthetic fixtures and separate ports. Serialize schema changes and handoffs.
 - Check staged and unstaged diffs before editing. Preserve other work and stage only your hunks.
@@ -72,6 +76,7 @@ gh run list --limit 3                                    # CI: green on SQLite a
 `test_assist_mode_clicks_submit_itself` needs a display: it fails in the agent's shell and passes in CI under xvfb.
 
 ## Subagents
-Delegate independent checks when useful. Use qa-runner for scoped verification and security-reviewer
+Roles are defined once in `.codex/agents/*.toml` (Codex); `.claude/agents/*.md` are thin Claude Code wrappers that
+load the same instructions. Change a role in the `.toml` only. Delegate independent checks when useful. Use qa-runner for scoped verification and security-reviewer
 for submission, email, outreach, memory, prompt, API, deployment and tenant changes. Pass the base
 commit and touched paths. Keep implementation ownership with the parent and request concise evidence.

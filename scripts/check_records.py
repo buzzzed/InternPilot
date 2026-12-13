@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 RECORDS = {"AGENTS.md": 120, "docs/dev/STATE.md": 160, "docs/dev/ARCHITECTURE.md": 200,
            "docs/dev/REQUIREMENTS.md": 90, "docs/dev/KNOWN_ISSUES.md": 110}
 AGENTS = ROOT / ".codex" / "agents"
+CLAUDE_AGENTS = ROOT / ".claude" / "agents"
 # Paths records may name that are never in git (local, personal or generated).
 LOCAL_ONLY = ("data/", "config.yaml", ".env", "web/node_modules", "extension/dist", "users/", "catalog/")
 PATH_RX = re.compile(r"`([A-Za-z0-9_.\-/]+/[A-Za-z0-9_.\-/]*|[A-Za-z0-9_\-]+\.(?:py|md|ts|tsx|yml|yaml|sh|json|toml))"
@@ -109,6 +110,11 @@ def check() -> tuple[list[str], list[str]]:
                 problems.append(f"{f.name}: missing or empty {key}")
         if SECRET_RX.search(raw):
             problems.append(f"{f.name}: possible secret or personal contact detail")
+        # Claude Code loads the same role through a thin wrapper; the instructions stay in the .toml only.
+        w = CLAUDE_AGENTS / f"{name}.md"
+        wrapper = w.read_text() if w.exists() else ""
+        if f"name: {name}" not in wrapper or f".codex/agents/{name}.toml" not in wrapper:
+            problems.append(f".claude/agents/{name}.md: missing, or not pointing at .codex/agents/{name}.toml")
     state = ROOT / "docs/dev/STATE.md"
     if state.exists():
         checkpoint = re.search(r"Checkpoint:\s*`?([0-9a-f]{7,40})`?", state.read_text())
