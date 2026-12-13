@@ -22,7 +22,7 @@ from urllib.parse import urlparse
 
 import httpx
 from fastapi import FastAPI, Request, WebSocket
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, desc, func, insert, select, update
@@ -30,7 +30,7 @@ from starlette.background import BackgroundTask
 from starlette.websockets import WebSocketDisconnect
 
 from ..dashboard.security import GATEWAY_HEADER
-from . import crypto
+from . import crypto, meta
 from .accounts import TERMS_VERSION, WAITLIST_FIELDS, Accounts, AuthError, Session
 from .cells import CellManager
 from .mailer import Mailer
@@ -1011,16 +1011,28 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
     if (DIST / "assets").is_dir():
         app.mount("/assets", StaticFiles(directory=DIST / "assets"), name="assets")
 
+    @app.get("/robots.txt", include_in_schema=False)
+    def robots():
+        return PlainTextResponse(meta.robots_txt(public_url), headers={"Cache-Control": "public, max-age=3600"})
+
+    @app.get("/sitemap.xml", include_in_schema=False)
+    def sitemap():
+        return Response(meta.sitemap_xml(public_url), media_type="application/xml",
+                        headers={"Cache-Control": "public, max-age=3600"})
+
     @app.get("/{path:path}", include_in_schema=False)
     def spa(path: str):
         f = (DIST / path).resolve()
         if path and f.is_file() and DIST.resolve() in f.parents and f.suffix in {
-                ".svg", ".png", ".ico", ".webmanifest", ".woff2", ".txt"}:
-            return FileResponse(f)
+                ".svg", ".png", ".jpg", ".ico", ".webmanifest", ".woff2", ".txt"}:
+            return FileResponse(f, headers={"Cache-Control": "public, max-age=86400"} if f.suffix in {".png", ".jpg"} else None)
         index = DIST / "index.html"
+        robots_header = {} if meta.page_for(path).index else {"X-Robots-Tag": "noindex, nofollow"}
         if index.exists():
-            return FileResponse(index, headers={"Cache-Control": "no-cache"})
-        return HTMLResponse("<!doctype html><title>InternPilot</title><p>The web app is not built.</p>")
+            return HTMLResponse(meta.render(index.read_text(), path, public_url),
+                                headers={"Cache-Control": "no-cache", **robots_header})
+        return HTMLResponse("<!doctype html><title>InternPilot</title><p>The web app is not built.</p>",
+                            headers=robots_header)
 
     return app
 
