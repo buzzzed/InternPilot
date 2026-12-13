@@ -13,7 +13,7 @@ const hrefs = (name: RegExp) => screen.getAllByRole("link", { name }).map((a) =>
 describe("public homepage", () => {
   it("offers the three ways in, all to real pages, and never open sign-up", () => {
     render(<MemoryRouter><Home /></MemoryRouter>);
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/internships that fit/i);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/your next.*move/i);
     expect(hrefs(/request access/i).every((h) => h === "/waitlist")).toBe(true);
     expect(hrefs(/invitation/i).every((h) => h === "/join")).toBe(true);
     expect(hrefs(/^sign in$/i).every((h) => h === "/login")).toBe(true);
@@ -67,4 +67,17 @@ it("opens a sample match and carries the selected project into the fictional fol
   fireEvent.change(screen.getByLabelText("Sample profile"), {target: {value: "4"}});
   expect(screen.getByText(/We’d love.*prosthetic grip study/)).toBeVisible();
   expect(screen.getByRole("link", {name: /sample match/i})).toHaveTextContent("Medical Devices Intern");
+});
+
+it("keeps a change local to one board row and separates a simulated send from confirmation", () => {
+  render(<MemoryRouter><Home /></MemoryRouter>);
+  const board = within(screen.getByRole("region", {name: /inside internpilot/i}));
+  fireEvent.click(board.getByRole("button",{name:/Larch Labs/}));
+  expect(board.getByText("Nothing sent")).toBeVisible();
+  fireEvent.click(board.getByText("Simulate submission"));
+  expect(board.getByText("No receipt yet")).toBeVisible();
+  expect(board.getByRole("button",{name:/Helio Works/})).toHaveTextContent("Discovered");
+  fireEvent.click(board.getByText("See confirmation"));
+  expect(board.getByText("Example only · No application sent")).toBeVisible();
+  expect(board.queryByRole("article")).toBeNull();
 });

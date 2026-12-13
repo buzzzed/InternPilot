@@ -54,8 +54,8 @@ export const useDiscovery = (since?: string | null) =>
     refetchInterval: (q) => (q.state.data?.progress?.running || q.state.data?.pending ? 2_000 : 60_000),
   });
 
-export const useExplorer = (p: ExplorerParams) =>
-  useQuery({ queryKey: ["explorer", p], queryFn: () => api<Page<JobRow>>(explorerUrl(p)), placeholderData: keepPreviousData });
+export const useExplorer = (p: ExplorerParams, enabled = true) =>
+  useQuery({ queryKey: ["explorer", p], enabled, queryFn: () => api<Page<JobRow>>(explorerUrl(p)), placeholderData: keepPreviousData });
 
 export interface CompaniesParams { q?: string; industry?: string; status?: string; discipline?: string; offset?: number; limit?: number }
 

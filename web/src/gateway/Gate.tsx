@@ -8,10 +8,18 @@ import { Button } from "../components/ui";
 import { LiveProvider } from "../lib/LiveProvider";
 import { detectGateway, type GwConfig, type GwMe, gw, signOut, useMe, useRefreshMe } from "./api";
 import { AuthShell, Forgot, Join, Login, Notice, Reset, Setup, VerifyEmail, Waitlist } from "./AuthPages";
-import Home from "./Home";
+
 import { Privacy, Terms } from "./Legal";
 
 // The app is its own chunk, so a visitor reading the homepage doesn't download the dashboard.
+// Avoid a second Suspense fallback after account resolution. Fetch the public
+// chunk only for a visitor who actually opens the page.
+function PublicPage({signedIn=false}:{signedIn?:boolean}){
+  const page=useQuery({queryKey:["public-home"],queryFn:()=>import("./Home"),staleTime:Infinity,retry:false});
+  if(page.isError)return <main className="p-8"><p>Couldn’t load this page.</p><a className="underline" href="/login">Sign in</a> · <button onClick={()=>window.location.reload()}>Reload</button></main>;
+  const Home=page.data?.default;
+  return Home?<Home signedIn={signedIn}/>:<Splash/>;
+}
 const App = lazy(() => import("../App").then((m) => ({ default: m.App })));
 const MfaSetup = lazy(() => import("./Account").then((m) => ({ default: m.MfaSetup })));
 
@@ -64,7 +72,7 @@ function GatewayRoot({ config }: { config: GwConfig }) {
     return (
       <Routes>
         {shared}
-        <Route path="/" element={<Home />} />
+        <Route path="/" element={<PublicPage />} />
         <Route path="/welcome" element={<Navigate to="/" replace />} />
         <Route path="/login" element={<Login />} />
         <Route path="/join" element={<Join config={config} />} />
@@ -87,7 +95,7 @@ function GatewayRoot({ config }: { config: GwConfig }) {
     <Routes>
       {shared}
       {/* The homepage stays readable when signed in, with "Go to app" in place of the ways in. */}
-      <Route path="/welcome" element={<Home signedIn />} />
+      <Route path="/welcome" element={<PublicPage signedIn />} />
       <Route path="*" element={gate ?? (
         <GatewayContext.Provider value={me.data}>
           <LiveProvider><Suspense fallback={<Splash />}><App /></Suspense></LiveProvider>

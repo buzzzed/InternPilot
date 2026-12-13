@@ -11,11 +11,6 @@ const TEXT: Record<Tone, string> = {
   neutral: "text-ink-2", accent: "text-accent-ink", good: "text-good-ink", info: "text-info-ink", warn: "text-warn-ink",
   bad: "text-bad-ink", muted: "text-ink-3",
 };
-const GLOW: Partial<Record<Tone, string>> = {
-  good: "shadow-[0_0_6px_rgb(77_185_141/0.55)]", accent: "shadow-[0_0_6px_rgb(255_195_138/0.5)]",
-  warn: "shadow-[0_0_6px_rgb(225_178_94/0.5)]", bad: "shadow-[0_0_6px_rgb(226_100_92/0.5)]", info: "shadow-[0_0_6px_rgb(127_176_224/0.5)]",
-};
-
 /** The glyph for a status family, so states differ by shape as well as colour (WCAG 1.4.1): a ring while it is
  *  waiting or moving, a hollow waypoint diamond when a form is filled but not sent, a check only for a confirmed
  *  submission, a question mark when Submit was clicked without confirmation, a cross for a failure. */
@@ -66,7 +61,7 @@ export function Status({ s, className }: { s: string | null | undefined; classNa
 }
 
 export function Dot({ tone }: { tone: Tone }) {
-  return <span className={cx("inline-block size-1.5 rounded-full", DOT[tone], GLOW[tone])} />;
+  return <span className={cx("inline-block size-1.5 rounded-full", DOT[tone])} />;
 }
 
 /** Match quality as a band: strong matches glow sage into emerald, good ones champagne, the rest stay quiet. */
@@ -104,7 +99,7 @@ export function Popover({ trigger, children, align = "right", label }: {
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") {setOpen(false);ref.current?.querySelector("button")?.focus()} };
     document.addEventListener("mousedown", onDown);
     document.addEventListener("keydown", onKey);
     return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey); };
@@ -117,7 +112,7 @@ export function Popover({ trigger, children, align = "right", label }: {
       </button>
       {open && (
         <div role="dialog" aria-label={label}
-          className={cx("glass-strong absolute top-[calc(100%+8px)] z-50 min-w-56 animate-pop rounded-[12px] p-1",
+          className={cx("glass-strong pop-menu absolute top-[calc(100%+8px)] z-50 min-w-56 animate-pop rounded-[12px] p-1",
             align === "right" ? "right-0 origin-top-right" : "left-0 origin-top-left")}>
           {children(() => setOpen(false))}
         </div>

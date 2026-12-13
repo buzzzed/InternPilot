@@ -159,7 +159,7 @@ export default function Settings() {
     <div className="flex min-h-full flex-col md:flex-row">
       <aside className="shrink-0 border-b border-line px-3 py-3 md:w-52 md:border-b-0 md:border-r md:py-8">
         <div className="mb-3 hidden px-2.5 text-[13px] text-ink-3 md:block">Settings</div>
-        <nav aria-label="Settings" className="flex gap-1 overflow-x-auto md:block md:space-y-px">
+        <nav aria-label="Settings" className="flex flex-wrap gap-1 md:block md:space-y-px">
           {SECTIONS.map((s) => (
             <NavLink key={s.to} to={s.to} end={s.to === "/settings"}
               className={({ isActive }) => cx("flex h-8 shrink-0 items-center whitespace-nowrap rounded-[8px] px-2.5 text-[14px] transition-colors", isActive ? "bg-white/[0.08] text-ink" : "text-ink-2 hover:text-ink")}>

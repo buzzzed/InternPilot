@@ -182,7 +182,7 @@ export default function Account() {
     <div className="mx-auto max-w-4xl pb-16">
       <PageHeader title="Account" sub={<>{u.email} · member since {day(u.created_at)}</>} />
       <div className="space-y-4 px-4 md:px-8">
-        <Section title="Your data" sub={<>Your profile, resume and answers are edited in <Link to="/profile" className="text-champagne hover:text-ink">My Profile</Link>; connected email and outreach keys in <Link to="/settings" className="text-champagne hover:text-ink">Settings</Link>. Everything stays private to this account.</>}>
+        <Section title="Your data" sub={<>Your profile, resume and answers are edited in <Link to="/profile" className="text-champagne underline underline-offset-2 hover:text-ink">My Profile</Link>; connected email and outreach keys in <Link to="/settings" className="text-champagne underline underline-offset-2 hover:text-ink">Settings</Link>. Everything stays private to this account.</>}>
           <a href="/gw/account/export" className="inline-flex h-[34px] items-center rounded-[7px] bg-white/[0.08] px-4 text-[13.5px] font-medium text-ink hover:bg-white/[0.13]">Download everything (.zip)</a>
         </Section>
         <Section title="Password"><PasswordForm /></Section>

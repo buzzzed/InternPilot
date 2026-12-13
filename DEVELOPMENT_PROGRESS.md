@@ -1908,3 +1908,10 @@ Older test results moved from STATE.md (2026-12-13, second batch):
   critique led to reverse banking, tail fade, faster direct feedback and narrow layout changes.
 - Figma MCP created the editable study linked in DESIGN.md. Codex resume verified at configuration level only.
   No live user journey, real application, email or invite. Extension tested by harness only.
+
+- **2026-12-12, Claude Code: extension in the flight-deck identity.** Popup, side panel and Outreach match the
+  dashboard (048): navy, Archivo + Inter bundled (Instrument Serif removed), flat orange only on the primary action,
+  amber focus/progress, squared radii, hairlines; icons re-rendered from `docs/brand/app-icon.svg`; palette badge
+  colours with explicit text colour. Fixed the "Queued" status label styled as a button (`.accent` clash). ·
+  `extension/static/`, `extension/src/logic.ts` · Tests above. · Limits: not loaded in real Chrome (harness only);
+  branch not merged or pushed. · Next: owner review, merge.

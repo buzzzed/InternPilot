@@ -1,3 +1,6 @@
+# Departures / 27 · current standards
+See [decision and evidence](DEPARTURES.md), [master](../../design-system/internpilot/MASTER.md) and [workspace overrides](../../design-system/internpilot/pages/workspace.md). Decisions 048, 049 and 054 below are retained for history. Verified-only success, legibility, motion preferences and indexing rules still apply.
+
 # Design standards (flight deck, decision 048)
 
 Persistent rules for the dashboard, the public pages and the extension. Tokens live in `web/src/index.css`;

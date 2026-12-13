@@ -1,20 +1,9 @@
-// The frame every public page shares (homepage, sign-in, invitation, request access, recovery, legal): ambient light,
-// a quiet header with the two ways in, and a footer. Signed-in visitors see "Go to app" in place of the ways in.
-import { type ReactNode, useEffect, useState } from "react";
+// Shared public navigation and account entry points.
+import { type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Wordmark } from "../components/Logo";
 import { cx } from "../components/ui";
 
-export function Backdrop() {
-  return (
-    <>
-      <div aria-hidden className="ambient" />
-      <div aria-hidden className="grain" />
-    </>
-  );
-}
-
-/** A link styled as the primary (champagne into copper) or secondary (glass) button. */
 export function LinkButton({ to, children, variant = "primary", size = "md", className }: {
   to: string; children: ReactNode; variant?: "primary" | "glass" | "ghost"; size?: "sm" | "md" | "lg"; className?: string;
 }) {
@@ -39,21 +28,14 @@ export function Brand({ size = 22 }: { size?: number }) {
   );
 }
 
-const ANCHORS = [["#how", "How it works"], ["#features", "After you apply"], ["#trust", "FAQ"]] as const;
+const ANCHORS = [["#opportunities", "Opportunities"], ["#how", "How it works"], ["#trust", "FAQ"]] as const;
 
 /** `minimal`: the brand only, for the screens a signed-in person sees before the app opens (confirm email, approval). */
 export function PublicHeader({ signedIn = false, anchors = false, minimal = false }: { signedIn?: boolean; anchors?: boolean; minimal?: boolean }) {
-  const [scrolled, setScrolled] = useState(false);
-  useEffect(() => {
-    const on = () => setScrolled(window.scrollY > 8);
-    on();
-    window.addEventListener("scroll", on, { passive: true });
-    return () => window.removeEventListener("scroll", on);
-  }, []);
   return (
-    <header className="sticky top-0 z-30 px-3 pt-3 sm:px-5">
-      <div className={cx("mx-auto flex h-14 max-w-[1240px] items-center justify-between gap-3 rounded-[12px] pl-4 pr-2 transition-[background-color,box-shadow,backdrop-filter] duration-300 sm:pl-5",
-        scrolled && !anchors ? "glass" : "border border-transparent")}>
+    <header className="public-head relative z-30 px-3 pt-3 sm:px-5">
+      <div className={cx("mx-auto flex h-14 max-w-[1240px] items-center justify-between gap-3 rounded-[4px] pl-4 pr-2 transition-[background-color,box-shadow,backdrop-filter] duration-300 sm:pl-5",
+        "border border-transparent")}>
         <Brand />
         {anchors && (
           <nav aria-label="On this page" className="hidden items-center gap-1 lg:flex">

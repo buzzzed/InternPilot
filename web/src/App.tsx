@@ -1,4 +1,6 @@
-import { lazy, Suspense, useLayoutEffect, useRef, useState } from "react";
+import {ShortlistProvider} from "./lib/Shortlist";
+import {Jump} from "./components/Jump";
+import { lazy, Suspense, useState } from "react";
 import { Link, NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { useAttention, useBatch, useControl, useOverview } from "./api/queries";
 import type { Batch } from "./api/types";
@@ -10,7 +12,7 @@ import { useLive } from "./lib/LiveProvider";
 import type { ConnectionStatus } from "./lib/live";
 import { attentionCount } from "./lib/status";
 import { signOut } from "./gateway/api";
-import { FeedbackButton, FeedbackDrawer } from "./gateway/Feedback";
+import { FeedbackDrawer } from "./gateway/Feedback";
 import { useGateway } from "./gateway/Gate";
 
 const Explore = lazy(() => import("./pages/Explore"));
@@ -29,7 +31,7 @@ function NavItem({ to, label, count }: { to: string; label: string; count?: numb
     <NavLink to={to} end={to === "/"} data-nav={to}
       className={({ isActive }) => cx(
         "relative z-10 flex h-8 items-center gap-1.5 rounded-[7px] px-2.5 text-[13.5px] transition-colors duration-200 xl:px-3.5",
-        isActive ? "text-ink" : "text-ink-2 hover:text-ink",
+        isActive ? "font-semibold text-accent-ink underline decoration-2 underline-offset-8" : "text-ink-2 hover:text-ink",
       )}>
       {label}
       {count ? <span className="num rounded-[7px] bg-warn/15 px-1.5 text-[11px] font-medium leading-[18px] text-warn-ink">{count}</span> : null}
@@ -37,30 +39,9 @@ function NavItem({ to, label, count }: { to: string; label: string; count?: numb
   );
 }
 
-const SECTIONS = ["/attention", "/applications", "/outreach", "/profile"];
-const section = (path: string) => SECTIONS.find((s) => path === s || path.startsWith(s + "/")) ?? (path === "/" ? "/" : null);
-
-/** The main sections in one glass capsule; a lit pill glides to the section you are in. */
 function MainNav({ attention }: { attention: number }) {
-  const loc = useLocation();
-  const ref = useRef<HTMLElement>(null);
-  const [pill, setPill] = useState<{ x: number; w: number } | null>(null);
-  const active = section(loc.pathname);
-  useLayoutEffect(() => {
-    const measure = () => {
-      const el = active ? ref.current?.querySelector<HTMLElement>(`[data-nav="${active}"]`) : null;
-      setPill(el ? { x: el.offsetLeft, w: el.offsetWidth } : null);
-    };
-    measure();
-    void document.fonts?.ready.then(measure);
-    window.addEventListener("resize", measure);
-    return () => window.removeEventListener("resize", measure);
-  }, [active, attention]);
   return (
-    <nav ref={ref} aria-label="Main" className="glass relative hidden items-center gap-0.5 rounded-[10px] p-1 lg:flex">
-      <span aria-hidden className={cx("absolute top-1 h-8 rounded-[7px] bg-white/[0.1] shadow-[inset_0_1px_0_rgb(236_242_255/0.12),0_6px_18px_-8px_rgb(255_106_43/0.55)] transition-[transform,width,opacity] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]",
-        pill ? "opacity-100" : "opacity-0")}
-        style={{ width: pill?.w ?? 0, transform: `translateX(${(pill?.x ?? 4) - 4}px)`, left: 4 }} />
+    <nav aria-label="Main" className="hidden items-center lg:flex">
       <NavItem to="/" label="Explore" />
       <NavItem to="/companies" label="Companies" />
       <NavItem to="/attention" label="Needs Attention" count={attention} />
@@ -100,13 +81,13 @@ function AgentMenu() {
     <Popover label="Agent" trigger={(open) => (
       <span className={cx("flex h-8 items-center gap-1.5 rounded-[7px] px-3 text-[13px] transition-colors", open ? "bg-white/[0.1] text-ink" : "text-ink-2 hover:bg-white/[0.07] hover:text-ink")}>
         <Dot tone={tone} />
-        <span data-testid="agent-state" className="lg:max-xl:sr-only">{label}</span>
+        <span data-testid="agent-state" className="max-xl:sr-only">{label}</span>
         <Icon.ChevronDown size={12} className="text-ink-3" />
       </span>
     )}>
       {(close) => (
         <div className="w-64">
-          <div className="px-2 pb-1.5 pt-1 text-[11.5px] text-ink-3">
+          <strong className="block p-2">{label}</strong><div className="px-2 pb-1.5 pt-1 text-[11.5px] text-ink-3">
             {alive ? "The agent applies to queued internships in the background." : window.__ipGateway ? "Your agent is starting. It runs while you use InternPilot and at intervals in the background." : "No agent heartbeat. Start InternPilot with ./run.sh to process the queue."}
             <div className="mt-1 flex items-center gap-1.5"><Dot tone={CONN[conn].tone} /> Dashboard <ConnectionIndicator /></div>
           </div>
@@ -215,11 +196,11 @@ function ModeChip() {
   );
 }
 
-/** Re-keys the page on a section change so it rises into place; tabs inside a section do not re-animate. */
+/** Reset a section only when navigating between sections. */
 function PageTransition({ children }: { children: React.ReactNode }) {
   const loc = useLocation();
   const key = "/" + (loc.pathname.split("/")[1] ?? "");
-  return <div key={key} className="h-full animate-page">{children}</div>;
+  return <div key={key} className="h-full">{children}</div>;
 }
 
 /** Beta server only: who is signed in, their account, the admin dashboard, feedback and signing out. */
@@ -261,14 +242,13 @@ export function App() {
   const attention = attentionCount(a.data?.counts);
   return (
     <>
-      <div aria-hidden className="ambient" />
-      <div aria-hidden className="grain" />
+      <ShortlistProvider key={gateway?.user.id ?? "personal"}>
       <div className="relative z-10 flex h-full flex-col">
-        <header className="relative z-30 flex h-14 shrink-0 items-center gap-4 whitespace-nowrap px-4 md:h-[72px] md:px-6 lg:grid lg:grid-cols-[auto_1fr_auto] lg:gap-6 xl:grid-cols-[1fr_auto_1fr]">
+        <header className="workspace-head relative z-30 flex h-14 shrink-0 items-center gap-4 whitespace-nowrap px-4 md:h-[72px] md:px-6 lg:grid lg:grid-cols-[auto_1fr_auto] lg:gap-6 xl:grid-cols-[1fr_auto_1fr]">
           <Link to="/" className="shrink-0 justify-self-start rounded-[6px]"><Wordmark /></Link>
           <div className="hidden justify-self-center lg:block"><MainNav attention={attention} /></div>
           <div className="ml-auto flex items-center gap-1 justify-self-end lg:ml-0">
-            <BatchProgress />
+            <Jump/><BatchProgress />
             <span className="hidden sm:contents"><ModeChip /></span>
             <AgentMenu />
             <NavLink to="/settings" aria-label="Settings" title="Settings"
@@ -298,24 +278,24 @@ export function App() {
           </Suspense>
         </main>
         <MobileNav attention={attention} />
-        {gateway && <FeedbackButton />}
       </div>
+      </ShortlistProvider>
     </>
   );
 }
 
-/** Phones: the sections as a floating glass tab bar (the header has no room for them). */
+/** Phones: compact bottom navigation (the header has no room for them). */
 function MobileNav({ attention }: { attention: number }) {
   const tab = (to: string, label: string, count?: number) => (
     <NavLink to={to} end={to === "/"}
-      className={({ isActive }) => cx("relative flex flex-1 flex-col items-center justify-center rounded-[16px] text-[11.5px] transition-colors duration-200",
+      className={({ isActive }) => cx("relative flex min-h-14 flex-1 flex-col items-center justify-center rounded-[16px] text-[11.5px] transition-colors duration-200",
         isActive ? "bg-white/[0.1] text-ink" : "text-ink-3")}>
       {label}
       {count ? <span className="num absolute right-[12%] top-1 rounded-[7px] bg-warn/20 px-1 text-[10px] leading-[14px] text-warn-ink">{count}</span> : null}
     </NavLink>
   );
   return (
-    <nav aria-label="Sections" className="glass fixed !bg-panel/75 inset-x-3 bottom-[calc(10px+env(safe-area-inset-bottom))] z-30 flex h-14 gap-0.5 rounded-[22px] p-1 lg:hidden">
+    <nav aria-label="Sections" className="fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-panel pb-[env(safe-area-inset-bottom)] lg:hidden">
       {tab("/", "Explore")}
       {tab("/attention", "Attention", attention)}
       {tab("/applications", "Applied")}

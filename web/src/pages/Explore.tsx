@@ -1,6 +1,7 @@
+import {useShortlist, type Saved} from "../lib/Shortlist";
 import { useQueryClient } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
 import { post } from "../api/client";
 import { useApply, useApplyPreview, useCompanies, useDiscovery, useExplorer, useJob, type ApplyTarget, type ExplorerParams } from "../api/queries";
@@ -72,7 +73,7 @@ export function ProfileNotice({ missing }: { missing: Missing | undefined }) {
       <Icon.Alert size={13} className="shrink-0 text-warn-ink" />
       <span className="min-w-0 flex-1 text-ink-2">
         <span className="text-warn-ink">{blocking ? "Finish My Profile before applying." : `My Profile is missing ${missing.length} thing${missing.length === 1 ? "" : "s"} applications ask for.`}</span>{" "}
-        <span className={blocking ? "hidden sm:inline" : undefined}>{blocking
+        <span className="hidden sm:inline">{blocking
           ? "Without your resume, name and email no application can be filled, and matches stay rough until InternPilot knows your skills."
           : `Missing: ${missingList(missing)}. Fill ${missing.length === 1 ? "it" : "them"} in once so applications don't stop to ask.`}</span>
       </span>
@@ -143,84 +144,92 @@ const POSTED: Array<[number | null, string]> = [[null, "Any time"], [1, "24h"], 
 
 export interface Filt {
   text: string; group: string; minScore: string; ats: string; role: string; location: string; season: string;
-  postedDays: number | null; sortKey: string; kind: string; industry: string;
+  postedDays: number | null; kind: string; industry: string;
 }
 
-function Toolbar({ f, set, platforms, seasons, industries }: {
+const DEFAULT_FILTERS: Filt = { text: "", group: "eligible", minScore: "", ats: "", role: "", location: "", season: "",
+  postedDays: null, kind: "", industry: "" };
+type Sort = { key: string; desc: boolean };
+
+
+function Bookmark({ filled = false }: { filled?: boolean }) {
+  return <svg aria-hidden="true" viewBox="0 0 16 18" width="14" height="16" stroke="currentColor" strokeWidth={1.5}
+    fill={filled ? "currentColor" : "none"}><path d="M2.5 1.5h11v15L8 12.7l-5.5 3.8z" /></svg>;
+}
+
+function Toolbar({ f, set, platforms, seasons, industries, sort, order, saved, showSaved }: {
   f: Filt; set: (patch: Partial<Filt>) => void; platforms: string[]; seasons: string[]; industries: string[];
+  sort: Sort; order: (s: Sort) => void; saved: number; showSaved: () => void;
 }) {
   const ref = useRef<HTMLInputElement>(null);
+  const [filters, showFilters] = useState(false);
   useEffect(() => {
-    const h = (e: KeyboardEvent) => {
-      if ((e.key === "/" || (e.key === "k" && (e.metaKey || e.ctrlKey))) && document.activeElement?.tagName !== "INPUT") {
-        e.preventDefault();
-        ref.current?.focus();
-      }
+    const focusSearch = (e: KeyboardEvent) => {
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented ||
+        document.querySelector('[role="dialog"]') || document.activeElement?.closest("input,textarea,select,[contenteditable]")) return;
+      e.preventDefault();
+      ref.current?.focus();
     };
-    window.addEventListener("keydown", h);
-    return () => window.removeEventListener("keydown", h);
+    window.addEventListener("keydown", focusSearch);
+    return () => window.removeEventListener("keydown", focusSearch);
   }, []);
-  const sel = "h-8 shrink-0 rounded-[7px] border border-transparent bg-white/[0.05] pl-3.5 text-[13px] text-ink-2 shadow-[inset_0_0_0_1px_rgb(214_226_250/0.06)] outline-none transition-colors hover:bg-white/[0.08] hover:text-ink focus:border-champagne/50";
+  const field = "h-10 w-full min-w-0 rounded border border-line-strong bg-panel px-3 text-base text-ink sm:text-sm";
+  const choices = (key: Exclude<keyof Filt, "text" | "postedDays">, label: string, options: [string, string][]) => (
+    <label className="grid gap-1 text-[13px] font-medium text-ink-2">
+      {label}
+      <select aria-label={label} className={field} value={f[key]} onChange={e => set({ [key]: e.target.value })}>
+        {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+      </select>
+    </label>
+  );
+  const n = Object.keys(DEFAULT_FILTERS).filter(k => k !== "text" && f[k as keyof Filt] !== DEFAULT_FILTERS[k as keyof Filt]).length;
+  const tools = "inline-flex h-10 items-center justify-center gap-2 rounded border border-line-strong px-3 text-sm font-medium hover:bg-panel";
   return (
-    <div className="flex min-w-0 flex-1 flex-col gap-2">
-      <div className="flex min-w-0 items-center gap-2 overflow-x-auto pb-0.5">
-        <label className="relative flex h-8 w-full max-w-80 shrink-0 items-center sm:w-80">
-          <Icon.Search size={14} className="pointer-events-none absolute left-3.5 text-ink-3" />
-          <input ref={ref} aria-label="Search" placeholder="Search company, role, location" value={f.text} onChange={(e) => set({ text: e.target.value })}
-            className="h-full w-full rounded-[7px] border border-transparent bg-white/[0.05] pl-9 pr-7 text-[13px] text-ink shadow-[inset_0_0_0_1px_rgb(214_226_250/0.07)] outline-none transition-[background-color,border-color,box-shadow] duration-200 placeholder:text-ink-3 hover:bg-white/[0.08] focus:border-champagne/50 focus:bg-white/[0.08] focus:shadow-[0_0_0_4px_rgb(255_195_138/0.08)]" />
-          {f.text
-            ? <button aria-label="Clear search" onClick={() => set({ text: "" })} className="absolute right-2 text-ink-3 hover:text-ink"><Icon.X size={12} /></button>
-            : <kbd className="pointer-events-none absolute right-2.5 font-mono text-[10.5px] text-ink-3">/</kbd>}
-        </label>
-        <select aria-label="Sort" value={f.sortKey} onChange={(e) => set({ sortKey: e.target.value })} className={sel}>
-          <option value="score">Best match</option>
-          <option value="posted_at">Newest</option>
-        </select>
-        <div role="group" aria-label="Posted within" className="flex h-8 shrink-0 items-center rounded-[9px] bg-white/[0.05] p-0.5 shadow-[inset_0_0_0_1px_rgb(214_226_250/0.06)]">
-          {POSTED.map(([d, label]) => (
-            <button key={label} onClick={() => set({ postedDays: d })} aria-pressed={f.postedDays === d}
-              className={cx("h-7 rounded-[7px] px-3 text-[12.5px] transition-[background-color,color] duration-200", f.postedDays === d ? "bg-white/[0.12] text-ink shadow-[inset_0_1px_0_rgb(236_242_255/0.1)]" : "text-ink-3 hover:text-ink")}>
-              {label}
-            </button>
-          ))}
+    <div className="flex flex-wrap items-center gap-2">
+      <div className="relative flex h-10 min-w-0 basis-full items-center sm:flex-1">
+        <Icon.Search size={16} className="pointer-events-none absolute left-3 text-ink-3" />
+        <input ref={ref} aria-label="Search" aria-keyshortcuts="/" placeholder="Search company, role, location" value={f.text}
+          onChange={e => set({ text: e.target.value })} className={cx(field, "pl-10 pr-10 placeholder:text-ink-3")} />
+        {f.text
+          ? <button aria-label="Clear search" onClick={() => { set({ text: "" }); ref.current?.focus(); }} className="absolute right-0 grid size-10 place-items-center text-ink-2"><Icon.X size={14} /></button>
+          : <kbd className="pointer-events-none absolute right-3 font-mono text-xs text-ink-3">/</kbd>}
+      </div>
+      <select aria-label="Sort" value={sort.key + (sort.desc ? "-" : "+")} onChange={e => order({ key:e.target.value.slice(0,-1),desc:e.target.value.endsWith("-") })}
+        className="h-10 min-w-0 flex-1 rounded border border-line-strong bg-panel px-2 text-[13px] sm:max-w-44 sm:text-sm">
+        <option value="score-">Best match</option>
+        <option value="posted_at-">Newest</option>
+        <option value="company+">Company A–Z</option>
+        <option value="title+">Role A–Z</option>
+        {!["score-", "posted_at-", "company+", "title+"].includes(sort.key + (sort.desc ? "-" : "+")) &&
+          <option value={sort.key + (sort.desc ? "-" : "+")}>{({posted_at:"Posted",title:"Role",company:"Company",score:"Match",status:"Status",location:"Location"} as Record<string,string>)[sort.key]} {sort.desc ? "↓" : "↑"}</option>}
+      </select>
+      <button className={cx(tools,n>0 && "text-accent-ink")} aria-haspopup="dialog" aria-expanded={filters} onClick={() => showFilters(true)}>
+        Filters{n > 0 && <span className="num">{n}</span>}
+      </button>
+      <button className={tools} aria-haspopup="dialog" onClick={showSaved}>
+        <Bookmark filled={!!saved} /> Saved{saved>0 && <span className="num">{saved}</span>}
+      </button>
+      <Drawer title="Filters" open={filters} width={440} onClose={() => showFilters(false)}>
+        <div className="grid gap-4">
+          {choices("group","Status",STATUS_GROUPS.map(g => [g.value,g.label]))}
+          {choices("role","Role",ROLES)}
+          {choices("location","Location",LOCATIONS)}
+          <label className="grid gap-1 text-[13px] font-medium text-ink-2">Posted within
+            <select className={field} value={f.postedDays ?? ""} onChange={e => set({postedDays:Number(e.target.value)||null})}>
+              {POSTED.map(([d,l]) => <option key={l} value={d??""}>{l}</option>)}
+            </select>
+          </label>
+          {choices("kind","Type",KINDS)}
+          {choices("season","Season",[["","Any season"],...seasons.map((s):[string,string] => [s,s])])}
+          {choices("minScore","Minimum match",[["","Any match"],["60","60+ match"],["70","70+ match"],["80","80+ match"]])}
+          {!!industries.length && choices("industry","Industry",[["","All industries"],...industries.map((i):[string,string] => [i,industryLabel(i)])])}
+          {platforms.length > 1 && choices("ats","Platform",[["","All platforms"],...platforms.map((p):[string,string] => [p,p[0]!.toUpperCase()+p.slice(1)])])}
+          <div className="sticky bottom-0 flex justify-between gap-3 border-t border-line bg-panel py-3">
+            <Button disabled={!n} onClick={() => set({...DEFAULT_FILTERS,text:f.text})}>Reset filters</Button>
+            <Button variant="primary" onClick={() => showFilters(false)}>Show results</Button>
+          </div>
         </div>
-      </div>
-      <div className="flex min-w-0 items-center gap-2 overflow-x-auto pb-0.5">
-        <select aria-label="Status" value={f.group} onChange={(e) => set({ group: e.target.value })} className={sel}>
-          {STATUS_GROUPS.map((g) => <option key={g.value} value={g.value}>{g.label}</option>)}
-        </select>
-        <select aria-label="Role" value={f.role} onChange={(e) => set({ role: e.target.value })} className={sel}>
-          {ROLES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-        </select>
-        <select aria-label="Type" value={f.kind} onChange={(e) => set({ kind: e.target.value })} className={sel}>
-          {KINDS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-        </select>
-        {industries.length > 0 && (
-          <select aria-label="Industry" value={f.industry} onChange={(e) => set({ industry: e.target.value })} className={sel}>
-            <option value="">All industries</option>
-            {industries.map((i) => <option key={i} value={i}>{industryLabel(i)}</option>)}
-          </select>
-        )}
-        <select aria-label="Location" value={f.location} onChange={(e) => set({ location: e.target.value })} className={sel}>
-          {LOCATIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-        </select>
-        <select aria-label="Season" value={f.season} onChange={(e) => set({ season: e.target.value })} className={sel}>
-          <option value="">Any season</option>
-          {seasons.map((s) => <option key={s} value={s}>{s}</option>)}
-        </select>
-        <select aria-label="Minimum match" value={f.minScore} onChange={(e) => set({ minScore: e.target.value })} className={sel}>
-          <option value="">Any match</option>
-          <option value="60">60+ match</option>
-          <option value="70">70+ match</option>
-          <option value="80">80+ match</option>
-        </select>
-        {platforms.length > 1 && (
-          <select aria-label="Platform" value={f.ats} onChange={(e) => set({ ats: e.target.value })} className={sel}>
-            <option value="">All platforms</option>
-            {platforms.map((p) => <option key={p} value={p}>{p[0]!.toUpperCase() + p.slice(1)}</option>)}
-          </select>
-        )}
-      </div>
+      </Drawer>
     </div>
   );
 }
@@ -259,49 +268,103 @@ function Header({ sort, onSort, allChecked, someChecked, onAll }: {
   );
 }
 
-function Row({ r, checked, onCheck, onOpen, onApply, pending }: {
-  r: JobRow; checked: boolean; onCheck: () => void; onOpen: () => void; onApply: () => void; pending: boolean;
+type Actions = {
+  onCheck: (id: string) => void; onOpen: (id: string) => void; onApply: (id: string) => void; pending: boolean;
+};
+const Row = memo(function Row({ r, checked, onCheck, onOpen, onApply, pending, current, saved, index }: Actions & {
+  r: JobRow; checked: boolean; current: boolean; saved: boolean; index: number;
 }) {
-  const canApply = APPLYABLE.has(r.status);
   const name = useCompanyName(r.company);
+  const location = r.location || (r.remote ? "Remote" : "—");
+  const when = posted(r.posted_at);
   return (
-    <div role="row" onClick={onOpen}
-      className={cx("group relative grid h-full cursor-default items-center border-b border-line px-4 text-[14px] transition-[background-color,box-shadow] duration-200 md:px-8", GRID,
-        checked ? "bg-[linear-gradient(90deg,rgb(255_195_138/0.1),rgb(255_195_138/0.03)_60%,transparent)] shadow-[inset_2px_0_0_var(--color-accent)]"
-          : "hover:bg-[linear-gradient(90deg,rgb(214_226_250/0.05),rgb(214_226_250/0.02)_70%,transparent)]")}
+    <div role="row" aria-rowindex={index + 2} onClick={() => onOpen(r.id)}
+      className={cx("group relative grid h-full cursor-pointer items-center border-b border-line px-4 text-sm transition-colors duration-100 md:px-8", GRID,
+        current || checked ? "bg-accent/10 shadow-[inset_3px_0_var(--color-accent)]" : "hover:bg-ink/5 focus-within:bg-ink/5")}
       style={{ "--cols": COLS } as CSSProperties}>
-      <div role="cell" className="flex items-center" onClick={(e) => e.stopPropagation()}>
-        <input type="checkbox" aria-label={`Select ${name} ${r.title}`} checked={checked} onChange={onCheck} />
+      <div role="cell" onClick={e => e.stopPropagation()}>
+        <label className="-ml-2 flex h-10 w-8 items-center justify-center">
+          <input type="checkbox" aria-label={`Select ${name} ${r.title}`} checked={checked} onChange={() => onCheck(r.id)} />
+        </label>
       </div>
-      <div role="cell" className="flex min-w-0 items-center gap-3 pr-2 md:pr-4">
-        <CompanyLogo company={r.company} size={40} className="transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.04]" />
-        <div className="min-w-0">
-          <div className="truncate font-medium tracking-[-0.01em] text-ink" title={r.title}>{r.title}</div>
-          <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[13px] text-ink-2">
+      <div role="cell" className="flex min-w-0 items-center gap-2 pr-2 sm:gap-3 md:pr-4">
+        <CompanyLogo company={r.company} size={34} className="bg-panel" />
+        <div className="min-w-0 flex-1">
+          <button data-row={index} aria-haspopup="dialog" aria-current={current || undefined}
+            className="block max-w-full truncate text-left text-[15px] font-medium text-ink hover:underline" title={r.title}>
+            {r.title}
+          </button>
+          <div className="flex min-w-0 items-center gap-2 text-[13px] text-ink-2">
             <span className="truncate">{name}</span>
-            {r.priority && <span className="shrink-0 rounded-[7px] bg-champagne/10 px-2 text-[10.5px] font-medium leading-[17px] text-accent-ink shadow-[inset_0_0_0_1px_rgb(255_195_138/0.22)]">Top match</span>}
-            {r.status !== "queued_review" && <Status s={r.status} className="shrink-0 !text-[12px] md:hidden" />}
+            {saved && <span className="flex shrink-0 items-center text-accent-ink"><Bookmark filled /><span className="sr-only">Saved</span></span>}
+            {r.priority && <span className="hidden shrink-0 text-xs font-medium text-good-ink sm:inline">Top match</span>}
           </div>
+          <div className="truncate text-[12px] text-ink-2 lg:hidden">{location}{when !== "—" && " · " + when}</div>
+          <Status s={r.status} className="!text-xs lg:!hidden" />
         </div>
       </div>
-      <div role="cell" className={cx("min-w-0 truncate pr-3 text-ink-2", WIDE)}>{r.location || (r.remote ? "Remote" : "—")}</div>
-      <div role="cell"><Score v={r.score} /></div>
-      <div role="cell" className={cx("num text-ink-3", WIDE)}
+      <div role="cell" className={cx("min-w-0 truncate pr-3 text-ink-2", WIDE)}>{location}</div>
+      <div role="cell">
+        <span className="hidden lg:block"><Score v={r.score} /></span>
+        <span className="num font-medium lg:hidden">{r.score == null ? "—" : Math.round(r.score)}</span>
+      </div>
+      <div role="cell" className={cx("num text-[13px] text-ink-3", WIDE)}
         title={r.posted_at ? `Posted ${date(r.posted_at)} · found ${date(r.discovered_at)}` : `Posting date not given · found ${date(r.discovered_at)}`}>
-        {posted(r.posted_at)}
+        {when}
       </div>
       <div role="cell" className={cx("min-w-0 truncate", WIDE)}><Status s={r.status} /></div>
-      <div role="cell" className="hidden justify-end lg:flex" onClick={(e) => e.stopPropagation()}>
-        {canApply && (
-          <button onClick={onApply} disabled={pending}
-            className="btn-copper h-7 translate-x-1 rounded-[7px] px-3.5 text-[12px] font-medium opacity-0 transition-[opacity,transform] duration-200 focus:translate-x-0 focus:opacity-100 group-hover:translate-x-0 group-hover:opacity-100 disabled:opacity-40">
+      <div role="cell" className="hidden justify-end lg:flex" onClick={e => e.stopPropagation()}>
+        {APPLYABLE.has(r.status) && (
+          <button onClick={() => onApply(r.id)} disabled={pending}
+            className="h-9 rounded px-3 text-[13px] font-medium text-accent-ink transition-colors duration-100 hover:bg-accent/10 disabled:opacity-40">
             Apply
           </button>
         )}
       </div>
     </div>
   );
-}
+});
+
+// Only the window of rows observes scrolling. Keep queries and the rest of the page off this render path.
+const Results = memo(function Results({ rows, selected, open, saved, fetching, ...actions }: Actions & {
+  rows: JobRow[]; selected: Set<string>; open: string | null; saved: Saved[]; fetching: boolean;
+}) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const [compact, setCompact] = useState(() => !window.matchMedia?.("(min-width: 64rem)").matches);
+  useEffect(() => {
+    const media = window.matchMedia?.("(min-width: 64rem)");
+    if (!media) return;
+    const change = () => setCompact(!media.matches);
+    media.addEventListener("change", change);
+    return () => media.removeEventListener("change", change);
+  }, []);
+  const height = compact ? 96 : ROW;
+  const v = useVirtualizer({ count: rows.length, getScrollElement: () => scroller.current, estimateSize: () => height, overscan: 5 });
+  useEffect(() => { v.measure(); }, [height, v]);
+  return (
+    <div ref={scroller} role="rowgroup" aria-busy={fetching} className={cx("min-h-0 flex-1 overflow-y-auto", fetching && "opacity-75")}
+      onKeyDown={e => {
+        const target = e.target as HTMLElement;
+        if (!target.hasAttribute("data-row") || (e.key !== "ArrowDown" && e.key !== "ArrowUp")) return;
+        e.preventDefault();
+        const i = Number(target.dataset.row) + (e.key === "ArrowDown" ? 1 : -1);
+        if (i < 0 || i >= rows.length) return;
+        v.scrollToIndex(i, { align: "auto" });
+        scroller.current?.querySelector<HTMLElement>(`[data-row="${i}"]`)?.focus({ preventScroll: true });
+      }}>
+      <div style={{ height: v.getTotalSize(), position: "relative" }}>
+        {v.getVirtualItems().map(vi => {
+          const r = rows[vi.index]!;
+          return (
+            <div key={r.id} style={{ position: "absolute", top: 0, left: 0, width: "100%", height, transform: `translateY(${vi.start}px)` }}>
+              <Row r={r} index={vi.index} current={r.id===open} saved={saved.some(s=>s.id===r.id)} checked={selected.has(r.id)} {...actions} />
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+});
 
 function SheetCompany({ company }: { company: string }) {
   return <div className="mt-0.5 text-[13px] text-ink-2">{useCompanyName(company)}</div>;
@@ -355,6 +418,7 @@ export function NextStep({ status, error, retryAt }: { status: string; error?: s
 function JobSheet({ id, onClose, onApply, applying, onCompany }: {
   id: string | null; onClose: () => void; onApply: (id: string) => void; applying: boolean; onCompany: (c: string) => void;
 }) {
+  const {saved,toggleSaved}=useShortlist();
   const q = useJob(id);
   const j = q.data?.job;
   return (
@@ -369,6 +433,9 @@ function JobSheet({ id, onClose, onApply, applying, onCompany }: {
               <div className="min-w-0">
                 <h2 className="font-display text-[26px] leading-[1.1]">{j.title}</h2>
                 <SheetCompany company={j.company} />
+                <button className="mt-2 flex min-h-9 items-center gap-2 font-medium text-accent-ink" onClick={()=>toggleSaved(j)}>
+                  <Bookmark filled={saved.some(s=>s.id===j.id)}/>{saved.some(s=>s.id===j.id)?"Remove from saved":"Save role"}
+                </button>
               </div>
             </div>
             <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 rounded-[14px] bg-white/[0.035] p-3.5 shadow-[inset_0_0_0_1px_rgb(214_226_250/0.05)] sm:grid-cols-3">
@@ -482,15 +549,17 @@ const SEARCH_STATUSES = ["new", "queued_review", "queued_auto", "applying", "ret
   "needs_human", "needs_login", "submit_uncertain", "failed", "skipped", "rejected"];
 
 export default function Explore() {
-  const [f, setF] = useState<Filt>({ text: "", group: "eligible", minScore: "", ats: "", role: "", location: "", season: "",
-                                      postedDays: null, sortKey: "score", kind: "", industry: "" });
+  const [f, setF] = useState<Filt>(DEFAULT_FILTERS);
+  const [tools, setTools]=useState(false);
+  const [showSaved, show] = useState(false);
+  const {saved, toggleSaved} = useShortlist();
   const set = (patch: Partial<Filt>) => setF((x) => ({ ...x, ...patch }));
   const q = useDebounced(f.text);
   const [sort, setSort] = useState({ key: "score", desc: true });
   // /?company=X opens Explore on one employer (the Companies page links here).
   const [company, setCompany] = useState(() => new URLSearchParams(window.location.search).get("company") ?? "");
   const [onlyNew, setOnlyNew] = useState(false);
-  const [offset, setOffset] = useState(0);
+
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState<string | null>(null);
   const [notice, setNoticeState] = useState<{ text: string; ok: boolean } | null>(null);
@@ -504,7 +573,7 @@ export default function Explore() {
     return prev;
   });
   const disc = useDiscovery(lastVisit);
-  useEffect(() => { setSort({ key: f.sortKey, desc: true }); }, [f.sortKey]);
+
 
   // Looking for a company or a word: low-match postings are found too (only closed and duplicate ones are left out),
   // so "is X hiring?" never comes back empty because of your own match score.
@@ -514,12 +583,17 @@ export default function Explore() {
   const industries = useMemo(() => Object.entries(companiesFacets.data?.facets?.industry ?? {}).sort((a, b) => b[1] - a[1]).map(([i]) => i),
     [companiesFacets.data]);
   const foundAfter = onlyNew ? lastVisit : null;
+  // A new filter and offset zero must reach React Query in the same render.
+  const scope = JSON.stringify([{...f,text:q},company,onlyNew,sort]);
+  const [page, setPage] = useState({scope,offset:0});
+  const offset = page.scope === scope ? page.offset : 0;
+  const setOffset = (offset:number)=>setPage({scope,offset});
+  if (scope !== page.scope) setOffset(0);
   const params: ExplorerParams = {
     q, status: statuses, ats: f.ats ? [f.ats] : [], minScore: f.minScore ? Number(f.minScore) : null, company: company || undefined,
     role: f.role || undefined, location: f.location || undefined, season: f.season || undefined, postedDays: f.postedDays,
     foundAfter, kind: f.kind || undefined, industry: f.industry || undefined, sort: sort.key, desc: sort.desc, offset, limit: LIMIT,
   };
-  useEffect(() => { setOffset(0); }, [q, f.group, f.ats, f.minScore, f.role, f.location, f.season, f.postedDays, f.kind, f.industry, company, onlyNew, sort.key, sort.desc]);
   const res = useExplorer(params);
   const rows = useMemo(() => res.data?.items ?? [], [res.data]);
   const total = res.data?.total ?? 0;
@@ -543,30 +617,31 @@ export default function Explore() {
     return () => clearTimeout(t);
   }, [notice]);
 
-  const run = (t: ApplyTarget, after?: () => void) =>
-    apply.mutate(t, {
+  const mutate = apply.mutate;
+  const run = useCallback((t: ApplyTarget, after?: () => void) =>
+    mutate(t, {
       onSuccess: (r) => {
         setNotice(queuedNote(r), r.count > 0);
         after?.();
       },
       onError: (e) => setNotice(e instanceof Error ? e.message : String(e), false),
-    });
+    }),[mutate]);
+  const applyOne = useCallback((id:string)=>run({ids:[id]}),[run]);
 
   const pageIds = rows.map((r) => r.id);
   const allChecked = pageIds.length > 0 && pageIds.every((id) => selected.has(id));
-  const toggle = (id: string) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-
-  const scroller = useRef<HTMLDivElement>(null);
-  const v = useVirtualizer({ count: rows.length, getScrollElement: () => scroller.current, estimateSize: () => ROW, overscan: 10 });
+  const toggle = useCallback((id: string) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; }),[]);
   const end = Math.min(offset + LIMIT, total);
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="opportunity-index flex h-full flex-col">
       <PageHeader title="Explore" sub={
         <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span>{res.data ? `${total.toLocaleString()} internship${total === 1 ? "" : "s"}${filtered ? " match these filters" : " matched to your profile"}` : "Internships matched to your profile"}</span>
           <span className="text-[13px] text-ink-3"><DiscoveryLine d={disc.data} /></span>
         </span>}>
+          <button className="min-h-9 border border-line-strong px-3 font-medium sm:hidden" aria-expanded={tools} onClick={()=>setTools(!tools)}>Actions{selected.size ? " ("+selected.size+")":""}</button>
+          <div className={cx("flex-wrap items-center gap-2 sm:contents",tools?"flex":"hidden")}>
           <AutoSubmitSwitch />
           <AddByLink onDone={setNotice} />
           <RefreshButton onDone={setNotice} d={disc.data} />
@@ -608,9 +683,10 @@ export default function Explore() {
               </div>
             )}
           </Popover>
+          </div>
       </PageHeader>
       <div className="flex shrink-0 flex-col gap-2 px-4 pb-4 md:px-8">
-        <Toolbar f={f} set={set} platforms={platforms} seasons={seasons} industries={industries} />
+        <Toolbar f={f} set={set} platforms={platforms} seasons={seasons} industries={industries} sort={sort} order={setSort} saved={saved.length} showSaved={()=>show(true)} />
         {(company || (lastVisit && (disc.data?.new_since ?? 0) > 0) || onlyNew) && (
           <div className="flex flex-wrap items-center gap-2">
             {lastVisit && ((disc.data?.new_since ?? 0) > 0 || onlyNew) && (
@@ -641,7 +717,7 @@ export default function Explore() {
       )}
       {res.error && <div className="px-4 pb-4 md:px-8"><ErrorState error={res.error} /></div>}
 
-      <div role="table" aria-label="Internships" aria-rowcount={rows.length} className="flex min-h-0 flex-1 flex-col">
+      <div role="table" aria-label="Internships" aria-rowcount={rows.length+1} className="flex min-h-64 flex-1 flex-col">
         <Header sort={sort} allChecked={allChecked} someChecked={pageIds.some((id) => selected.has(id))}
           onAll={() => setSelected((s) => { const n = new Set(s); if (allChecked) pageIds.forEach((id) => n.delete(id)); else pageIds.forEach((id) => n.add(id)); return n; })}
           onSort={(k) => setSort((s) => ({ key: k, desc: s.key === k ? !s.desc : k === "score" || k === "posted_at" }))} />
@@ -653,23 +729,11 @@ export default function Explore() {
             </EmptyState>
           ) : <EmptyList facets={res.data?.facets?.status} profileMissing={preview.data?.profile_missing} onShowLow={() => set({ group: "low" })} />}</div>
         ) : (
-          <div ref={scroller} className={cx("min-h-0 flex-1 overflow-y-auto transition-opacity", res.isFetching && !res.isLoading && "opacity-70")}>
-            <div style={{ height: v.getTotalSize(), position: "relative" }}>
-              {v.getVirtualItems().map((vi) => {
-                const r = rows[vi.index]!;
-                return (
-                  <div key={r.id} style={{ position: "absolute", top: 0, left: 0, width: "100%", height: ROW, transform: `translateY(${vi.start}px)` }}>
-                    <Row r={r} checked={selected.has(r.id)} onCheck={() => toggle(r.id)} onOpen={() => setOpen(r.id)}
-                      onApply={() => run({ ids: [r.id] })} pending={apply.isPending} />
-                  </div>
-                );
-              })}
-            </div>
-          </div>
+          <Results key={scope+":"+offset} rows={rows} selected={selected} open={open} saved={saved} fetching={res.isFetching} onCheck={toggle} onOpen={setOpen} onApply={applyOne} pending={apply.isPending}/>
         )}
       </div>
 
-      <div className="flex h-10 shrink-0 items-center justify-between border-t border-line bg-canvas/40 px-4 text-[12px] text-ink-3 backdrop-blur-md md:px-8">
+      <div className="flex h-10 shrink-0 items-center justify-between border-t border-line bg-canvas/40 px-4 text-[12px] text-ink-3  md:px-8">
         <span className="num">{total ? `${(offset + 1).toLocaleString()}–${end.toLocaleString()} of ${total.toLocaleString()} internships` : "0 internships"}{selected.size ? ` · ${selected.size} selected` : ""}</span>
         {total > LIMIT && (
           <span className="flex gap-1">
@@ -678,6 +742,14 @@ export default function Explore() {
           </span>
         )}
       </div>
+      <Drawer open={showSaved} title="Saved opportunities" onClose={()=>show(false)}>
+        <p className="mb-4 text-ink-2">Saved for this tab until you reload or sign out.</p>
+        {!saved.length && <p>Open a role and choose Save role to keep it here.</p>}
+        {saved.map(item=><div key={item.id} className="flex items-center gap-3 border-t border-line py-4">
+          <button className="flex-1 text-left" onClick={()=>{show(false);setOpen(item.id)}}><span className="block font-medium">{item.title}</span>{item.company}</button>
+          <button className="p-2" onClick={()=>toggleSaved(item)} aria-label={"Remove "+item.title}>Remove</button>
+        </div>)}
+      </Drawer>
       <JobSheet id={open} onClose={() => setOpen(null)} onApply={(id) => run({ ids: [id] })} applying={apply.isPending}
         onCompany={(c) => { setCompany(c); setOpen(null); }} />
     </div>

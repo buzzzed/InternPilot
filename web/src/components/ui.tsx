@@ -1,4 +1,4 @@
-import { useEffect, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { useRef, useLayoutEffect, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { humanize } from "../lib/format";
 import { statusView } from "../lib/status";
 
@@ -135,25 +135,26 @@ export function KV({ items }: { items: Array<[string, ReactNode]> }) {
 export function Drawer({ open, onClose, title, children, width = 640 }: {
   open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; width?: number;
 }) {
-  useEffect(() => {
+  const panel = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
     if (!open) return;
-    const h = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", h);
-    return () => window.removeEventListener("keydown", h);
-  }, [open, onClose]);
+    const el = panel.current!;
+    if (el.showModal) el.showModal();
+    else el.setAttribute("open", "");
+    return () => el.close?.();
+  }, [open]);
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-40 flex justify-end" role="dialog" aria-modal="true" aria-label={typeof title === "string" ? title : "Details"}>
-      <button aria-label="Close" className="absolute inset-0 animate-fade-in bg-black/55 backdrop-blur-[3px]" onClick={onClose} />
-      <aside style={{ width }} className="glass-strong relative m-0 flex h-full max-w-full animate-slide-in flex-col overflow-hidden md:m-2 md:h-[calc(100%-16px)] md:rounded-[22px]">
-        <div aria-hidden className="pointer-events-none absolute -right-24 -top-24 size-72 rounded-full bg-[radial-gradient(circle,rgb(255_106_43/0.18),transparent_70%)] blur-2xl" />
+    <dialog ref={panel} onCancel={e=>{e.preventDefault();onClose()}} className="fixed inset-0 z-40 m-0 flex h-dvh max-h-none w-screen max-w-none justify-end bg-transparent p-0 text-ink backdrop:bg-transparent" role="dialog" aria-modal="true" aria-label={typeof title === "string" ? title : "Details"}>
+      <button tabIndex={-1} aria-label="Close" className="absolute inset-0 animate-fade-in bg-black/45" onClick={onClose} />
+      <aside style={{ width }} className="glass-strong relative m-0 flex h-full max-w-full animate-slide-in flex-col overflow-hidden md:m-2 md:h-[calc(100%-16px)] md:rounded-[5px]">
         <header className="relative flex h-14 shrink-0 items-center justify-between gap-3 border-b border-white/[0.06] px-6">
           <div className="min-w-0 truncate text-[14px] font-medium">{title}</div>
           <Button variant="ghost" size="sm" onClick={onClose} aria-label="Close panel"><kbd className="font-sans text-[11px] text-ink-3">esc</kbd></Button>
         </header>
         <div className="relative min-h-0 flex-1 overflow-y-auto p-6">{children}</div>
       </aside>
-    </div>
+    </dialog>
   );
 }
 

@@ -25,8 +25,8 @@ const REASON: Record<string, { tag: string; help: string }> = {
 function Section({ title, count, children }: { title: string; count: number; children: ReactNode }) {
   if (!count) return null;
   return (
-    <section className="mb-8 animate-rise">
-      <h2 className="mb-3 flex items-baseline gap-2 px-1 font-display text-[22px] leading-none text-ink">{title}<span className="num font-sans text-[12px] text-ink-3">{count}</span></h2>
+    <section className="mb-8 border-l-[3px] border-accent pl-4">
+      <h2 className="mb-3 flex items-baseline gap-2 px-1 font-sans font-semibold text-[19px] leading-none text-ink">{title}<span className="num font-sans text-[12px] text-ink-3">{count}</span></h2>
       <div className="divide-y divide-white/[0.06] overflow-hidden surface">{children}</div>
     </section>
   );
@@ -67,10 +67,10 @@ function Item({ id, icon, company, title, help, children, error }: {
     <div data-job={id} className="px-4 py-4 transition-colors duration-500">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5">
         <div className="min-w-0 basis-full sm:basis-auto sm:flex-1"><Who company={company} title={title} icon={icon} /></div>
-        <div className="flex shrink-0 items-center gap-1.5 pl-[52px] sm:pl-0">{children}</div>
+        <div className="flex flex-wrap items-center gap-1.5">{children}</div>
       </div>
-      <div className="min-w-0 pl-[52px]">
-        <div className="mt-2 text-[13px] leading-relaxed text-ink-2">{help}</div>
+      <div className="min-w-0 sm:pl-[52px]">
+        <div className="mt-2 text-[15px] leading-relaxed text-ink-2">{help}</div>
         {error ? <div className="mt-2"><ErrorState error={error instanceof ApiError ? error.message : error} /></div> : null}
       </div>
     </div>
@@ -164,7 +164,7 @@ function QuestionItem({ g }: { g: QuestionGroup }) {
   return (
     <div data-job={g.job_id} className="px-4 py-4 transition-colors duration-500">
       <Who company={g.company} title={g.title} icon={<Icon.Message />} />
-      <div className="min-w-0 pl-[52px]">
+      <div className="min-w-0 sm:pl-[52px]">
         <div className="mt-2 text-[13px] text-ink-2">
           {g.stop?.why ? <Why stop={g.stop} /> : <>{g.questions.length === 1 ? "One question" : `${g.questions.length} questions`} only you can answer. The application resumes by itself once the last one is saved.</>}
         </div>
@@ -223,10 +223,10 @@ function RecoveryCard() {
   const parts = [rechecks ? `${rechecks} older application${rechecks === 1 ? "" : "s"} can be re-checked as a dry run` : "",
     tidy ? `${tidy} out-of-date question${tidy === 1 ? "" : "s"} can be closed or answered from your profile` : ""].filter(Boolean);
   return (
-    <section className="mb-8 animate-rise">
-      <h2 className="mb-3 flex items-baseline gap-2 px-1 font-display text-[22px] leading-none text-ink">Pick up where it stopped<span className="num font-sans text-[12px] text-ink-3">{steps.length}</span></h2>
+    <section className="mb-8 border-l-[3px] border-accent pl-4">
+      <h2 className="mb-3 flex items-baseline gap-2 px-1 font-sans font-semibold text-[19px] leading-none text-ink">Pick up where it stopped<span className="num font-sans text-[12px] text-ink-3">{steps.length}</span></h2>
       <div className="surface px-4 py-4">
-        <div className="text-[13px] leading-relaxed text-ink-2">
+        <div className="text-[15px] leading-relaxed text-ink-2">
           <span className="block text-ink">{parts.join("; ")}.</span>
           <span className="block">Nothing is submitted. A re-check fills the form as a dry run and stops before Submit; you press Apply again to send it. Anything that might already have been submitted stays with you.</span>
         </div>
@@ -257,14 +257,15 @@ export default function Attention() {
   }
   return (
     <div className="mx-auto max-w-3xl pb-10">
-      <PageHeader title="Needs Attention" sub={`${total} item${total === 1 ? "" : "s"} waiting on you. Everything else keeps running.`} />
+      <PageHeader title="Needs Attention" sub={`${total} item${total === 1 ? "" : "s"} waiting on you. Review each request before continuing.`} />
       <div className="px-4 md:px-8">
       <RecoveryCard />
+      <Section title="Unconfirmed submissions" count={d.uncertain.length}>{d.uncertain.map((j) => <JobItem key={j.id} j={j} kind="uncertain" />)}</Section>
       <Section title="From your email" count={d.emails?.length ?? 0}>{(d.emails ?? []).map((e) => <EmailItem key={e.id} e={e} />)}</Section>
       <Section title="Sign in" count={d.authentication.length}>{d.authentication.map((j) => <JobItem key={j.id} j={j} kind="authentication" />)}</Section>
       <Section title="Verification" count={d.verification.length}>{d.verification.map((j) => <JobItem key={j.id} j={j} kind="verification" />)}</Section>
       <Section title="Questions" count={d.questions.length}>{d.questions.map((g) => <QuestionItem key={g.job_id} g={g} />)}</Section>
-      <Section title="Unconfirmed submissions" count={d.uncertain.length}>{d.uncertain.map((j) => <JobItem key={j.id} j={j} kind="uncertain" />)}</Section>
+
       <Section title="Failed" count={d.failed.length}>{d.failed.map((j) => <JobItem key={j.id} j={j} kind="failed" />)}</Section>
       <Section title="Retrying automatically" count={retrying.length}>{retrying.map((j) => (
         <div key={j.id} data-job={j.id} className="px-4 py-3">

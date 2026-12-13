@@ -1,4 +1,5 @@
-// Keep the split wing legible at toolbar sizes. The editable vectors live in docs/brand.
+// Three parallel cuts share the same rise. The one-colour source lives in docs/brand.
+export const direction = "M13 1H31V19L25 25V11L5 31H1V27L21 7H7Z M1 16L8 9H16L1 24Z M8 31L23 16V24L16 31Z";
 export function Mark({
   size = 18,
   className,
@@ -10,22 +11,17 @@ export function Mark({
 }) {
   return (
     <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden className={className}>
-      <path
-        d="M30 2Q27 1 23 5L17 11 5 9 1 13 13 16 8 22 3 22 1 24 7 26 9 31 11 29 11 24 27 9Q31 5 30 2Z"
-        fill={mono ? "currentColor" : "#ff6936"}
-      />
-      <path d="M21 17 24 14 26 26 22 30 19 19Z" fill={mono ? "currentColor" : "#fff4df"} />
+      <path d={direction} fill={mono ? "currentColor" : "#b94724"} />
     </svg>
   );
 }
-
 export function Wordmark({ size = 22 }: { size?: number }) {
   return (
-    <span className="flex items-center gap-2 text-[#fff4df]" aria-label="InternPilot">
+    <span className="inline-flex items-center gap-2 text-ink" aria-label="InternPilot">
       <Mark size={size + 2} />
       <span
-        className="ip-wordmark font-display leading-none"
-        style={{ fontSize: size, fontWeight: 680, fontStretch: "108%", letterSpacing: "-0.035em" }}
+        className="ip-wordmark leading-none"
+        style={{ fontSize: size, fontWeight: 700, letterSpacing: "-.05em" }}
       >
         InternPilot
       </span>

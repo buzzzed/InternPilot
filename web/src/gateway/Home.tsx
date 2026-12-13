@@ -1,11 +1,8 @@
-import { useState, useRef, useEffect } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Mark } from "../components/Logo";
+import { Mark, direction } from "../components/Logo";
 import { Arrow, LinkButton, PublicFooter, PublicHeader } from "./PublicChrome";
-import { Aircraft } from "./Aircraft";
-import "./flight.css";
-import dawn from "./art/dawn.webp";
-
+import "./departures.css";
 // Each example follows one fictional student and one opening. No API, forms or real employers.
 const examples = [
   [
@@ -60,210 +57,6 @@ const examples = [
     "90",
   ],
 ] as const;
-const stages = ["Discover", "Match", "Prepare", "Review"];
-
-type Tour = { field: number; choose: (id: number) => void; step: number; go: (stage: number) => void };
-
-// Use actual pinned travel even when the viewport is taller than the scene.
-function travel(root: HTMLElement) {
-  return getComputedStyle(root).getPropertyValue("--pinned").trim() === "1"
-    ? Math.max(0, root.offsetHeight - root.querySelector<HTMLElement>(".tour-frame")!.offsetHeight)
-    : 0;
-}
-
-function seek(root: HTMLElement, stage: number) {
-  const run = travel(root);
-  if (!run) return false;
-  window.scrollTo({
-    top: window.scrollY + root.getBoundingClientRect().top + (run * (stage + 0.25)) / stages.length,
-    behavior: "instant",
-  });
-  return true;
-}
-
-function Walkthrough({ field, choose, step, go }: Tour) {
-  const track = useRef<HTMLElement>(null);
-  const [, title, employer, location, subject, tool, project, score] = examples[field]!;
-  // On roomy screens the four steps share one sticky scene. Every step also has a direct button.
-  useEffect(() => {
-    const root = track.current!;
-    let last = -1;
-    const advance = () => {
-      const run = travel(root);
-      if (!run) return;
-      const y = -root.getBoundingClientRect().top;
-      if (y < -4 || y > run + 4) {
-        last = -1;
-        return;
-      }
-      const next = Math.max(0, Math.min(3, Math.floor((4 * y) / run)));
-      if (last !== next) {
-        last = next;
-        go(next);
-      }
-    };
-    window.addEventListener("scroll", advance, { passive: true });
-    return () => window.removeEventListener("scroll", advance);
-  }, [go]);
-  function jump(next: number) {
-    go(next);
-    seek(track.current!, next);
-  }
-  const content = [
-    [
-      "New on the careers page",
-      "InternPilot checks supported employer sites for openings in your term. It groups duplicate listings into a single role.",
-      ["Source", employer + " careers"],
-      ["Term", "Summer 2027"],
-      ["Location", location],
-    ],
-    [
-      "Why this role fits",
-      "Your " +
-        project +
-        " shows experience with " +
-        subject +
-        ". The listing also asks for " +
-        tool +
-        ", which appears on your résumé.",
-      ["Fit score", score + " / 100"],
-      ["Skills", tool],
-      ["Still to check", "Relocation support"],
-    ],
-    [
-      "Ready to fill",
-      "InternPilot can reuse facts you’ve confirmed on supported forms. You can correct a saved answer before it gets used again.",
-      ["Degree", "B.S. in " + (field === 3 ? "Computer Science" : examples[field]![0] + " Engineering")],
-      ["Graduation", "May 2028"],
-      ["Résumé", "Summer 2027.pdf"],
-    ],
-    [
-      "One question for you",
-      "“Can you start on May 17?” A graduation date doesn’t tell us when finals end. InternPilot pauses for you instead of guessing.",
-      ["Start date", "Needs your answer"],
-      ["Application", "Draft"],
-      ["Submission", "Nothing sent"],
-    ],
-  ] as const;
-  const [headline, body, ...rows] = content[step]!;
-  return (
-    <section id="how" ref={track} tabIndex={-1} className="scroll-tour" aria-labelledby="demo-heading">
-      <div className="tour-frame">
-        <div className="demo-scene ip-width">
-          <div className="contours" aria-hidden>
-            <svg viewBox="0 0 580 124" fill="none">
-              {Array.from({ length: 16 }, (_, i) => (
-                <path
-                  key={i}
-                  d={`M0 ${90 + i * 2} C100 ${-24 + i * 12} 122 ${143 - i * 5} 260 ${75 + i * 3} S408 ${-16 + i * 5} 580 ${80 + i * 2}`}
-                  stroke="currentColor"
-                  opacity={1 - i * 0.055}
-                />
-              ))}
-              <g
-                style={{
-                  transform: "translate(" + [82, 225, 348, 498][step] + "px," + [47, 88, 29, 36][step] + "px)",
-                }}
-              >
-                <circle r="12" fill="#ffc38a" opacity=".16" />
-                <circle r="4" fill="#ffb67e" />
-              </g>
-            </svg>
-            <div key={step}>
-              {["Find an opening.", "Check the fit.", "Reuse your answers.", "Your call."][step]}
-            </div>
-          </div>
-          <div className="walk">
-            <div className="walk-top">
-              <h2 id="demo-heading">
-                <Mark size={20} /> Inside InternPilot
-              </h2>
-              <span>Interactive demo · Fictional data</span>
-            </div>
-            <div className="walk-grid">
-              <div className="steps">
-                <label htmlFor="field">Sample profile</label>
-                <select id="field" value={field} onChange={(e) => choose(Number(e.target.value))}>
-                  {examples.map(([name], i) => (
-                    <option key={name} value={i}>
-                      {name}
-                    </option>
-                  ))}
-                </select>
-                <div className="step-list" role="group" aria-label="Application stages">
-                  {stages.map((name, i) => (
-                    <button key={name} aria-pressed={step === i} onClick={() => jump(i)}>
-                      <span>0{i + 1}</span>
-                      {name}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="walk-main" aria-live="polite" aria-atomic="true">
-                <div className="job">
-                  <svg
-                    aria-hidden
-                    width="42"
-                    height="42"
-                    viewBox="0 0 42 42"
-                    className="shrink-0 rounded-md bg-[#ffcea1]"
-                  >
-                    {Array.from({ length: 12 }, (_, i) => (
-                      <ellipse
-                        key={i}
-                        cx="21"
-                        cy="21"
-                        rx="14"
-                        ry="6"
-                        transform={`rotate(${15 * i} 21 21)`}
-                        fill="none"
-                        stroke="#43271e"
-                      />
-                    ))}
-                  </svg>
-                  <div>
-                    <h3>{title} Intern</h3>
-                    <span>
-                      {employer} · {location}
-                    </span>
-                  </div>
-                </div>
-                <div key={step} className="walk-detail">
-                  <div>
-                    <h4>{headline}</h4>
-                    <p>{body}</p>
-                  </div>
-                  <dl>
-                    {rows.map(([key, value]) => (
-                      <div key={key}>
-                        <dt>{key}</dt>
-                        <dd>
-                          {value}
-                          {key === "Fit score" && (
-                            <span className="fit-bar" aria-hidden>
-                              <span style={{ width: score + "%" }} />
-                            </span>
-                          )}
-                        </dd>
-                      </div>
-                    ))}
-                  </dl>
-                </div>
-                <button className="walk-next" onClick={() => jump((step + 1) % 4)}>
-                  {["See why it fits", "Preview form", "Review draft", "Back to discovery"][step]} <Arrow />
-                </button>
-              </div>
-            </div>
-            <div className="stage-distance" aria-hidden>
-              <i style={{ transform: "scaleX(" + (step + 1) / 4 + ")" }} />
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-  );
-}
-
 const questions = [
   [
     "Does it cover my field?",
@@ -283,127 +76,314 @@ const questions = [
   ],
 ] as const;
 
+const stages = ["Discovery", "Matching", "Preparation", "Human review", "Submission", "Confirmation"] as const;
+const statuses = ["Discovered", "Matched", "Preparing", "Needs review", "Sent", "Confirmed"];
+const next = [
+  "See why it fits",
+  "Preview form",
+  "Review draft",
+  "Simulate submission",
+  "See confirmation",
+  "Back to discovery",
+];
+
+// Ordered dither adapted from React Bits PixelTransition. Batch the dots into 20
+// print passes so the animation never has hundreds of individual tweens.
+const bayer = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+const passes = Array<string>(20).fill("");
+for (let y = 0; y < 32; y++)
+  for (let x = 0; x < 32; x++) {
+    const band = Math.floor((31 + x - y + bayer[(y % 4) * 4 + (x % 4)]!) / 4);
+    passes[band] += "M" + (x + 0.5) + " " + (y + 0.1) + "a.4 .4 0 1 0 0 .8a.4 .4 0 1 0 0-.8";
+  }
+const Matrix = memo(function Matrix() {
+  return (
+    <svg className="matrix" viewBox="0 0 32 32" aria-hidden>
+      <defs>
+        <clipPath id="cut">
+          <path d={direction} />
+        </clipPath>
+      </defs>
+      <g clipPath="url(#cut)" fill="currentColor">
+        {passes.map((d, i) => (
+          <path key={i} d={d} />
+        ))}
+      </g>
+    </svg>
+  );
+});
+const marks = [
+  "M12 0v24M0 12h24M3 3l18 18M3 21L21 3",
+  "M1 5q6-5 11 0t11 0M1 12q6-5 11 0t11 0M1 19q6-5 11 0t11 0",
+  "M4 2v20M12 2 8 12h9l-5 10M21 2v20",
+  "M1 6l11-5 11 5-11 5zM1 12l11 5 11-5M1 18l11 5 11-5",
+  "M1 12h6l3-9 4 18 3-9h6",
+  "M4 5h16v14H4zM8 1v22M16 1v22",
+];
+function Seal({ index }: { index: number }) {
+  return (
+    <svg
+      aria-hidden
+      className="seal"
+      viewBox="0 0 24 24"
+      width="25"
+      height="25"
+      stroke="currentColor"
+      strokeWidth="2.4"
+      fill="none"
+    >
+      <path d={marks[index]} />
+    </svg>
+  );
+}
+
 export default function Home({ signedIn = false }: { signedIn?: boolean }) {
+  const root = useRef<HTMLDivElement>(null);
   const [field, choose] = useState(0);
-  const [step, go] = useState(0);
-  const [, title, employer, , , , project, score] = examples[field]!;
-  const action = (
+  const [steps, setSteps] = useState([0, 0, 2, 3, 1, 1]);
+  const [stage, advance] = useState(0);
+  const [discipline, title, employer, location, subject, tool, project, score] = examples[field]!;
+  const current = steps[field]!;
+  const flip = useRef<((n: Element) => void) | null>(null);
+  const active = useRef<number | null>(null);
+  const nodes = useRef<(HTMLSpanElement | null)[]>([]);
+  useEffect(() => {
+    const node = root.current!;
+    if (!window.matchMedia) return;
+    let generation = 0,
+      closed = false,
+      dispose: (() => void) | undefined;
+    const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
+    function setup() {
+      const request = ++generation;
+      dispose?.();
+      dispose = undefined;
+      flip.current = null;
+      if (preference.matches) return;
+      void import("./departureMotion")
+        .then(({ mount }) => {
+          if (request !== generation || closed || preference.matches || !node.isConnected) return;
+          dispose = mount(node, advance, flip);
+        })
+        .catch(() => {
+          /* All steps and anchor links also work without the motion chunk. */
+        });
+    }
+    setup();
+    preference.addEventListener("change", setup);
+    return () => {
+      closed = true;
+      dispose?.();
+      preference.removeEventListener("change", setup);
+    };
+  }, []);
+  useEffect(() => {
+    if (active.current === null) return;
+    const node = nodes.current[active.current];
+    active.current = null;
+    if (node) flip.current?.(node);
+  }, [steps]);
+  function select(i: number) {
+    choose(i);
+    advance(steps[i]!);
+  }
+  function inspect(i: number) {
+    select(i);
+    const info = root.current?.querySelector<HTMLElement>(".console");
+    if (info && info.getBoundingClientRect().bottom > innerHeight) info.scrollIntoView({ block: "nearest" });
+  }
+  function change(i: number, step: number) {
+    if (step !== steps[i]) active.current = i;
+    choose(i);
+    advance(step);
+    setSteps((prev) => prev.map((value, k) => (k === i ? step : value)));
+  }
+  const copy = [
+    [
+      "New on the careers page",
+      "InternPilot checks supported career sites, groups duplicate listings and filters by your preferred term.",
+      location,
+    ],
+    [
+      "Why this role fits",
+      "Your " +
+        project +
+        " shows experience with " +
+        subject +
+        ". The role also calls for " +
+        tool +
+        ", listed on your résumé.",
+      score + " / 100 · Sample match",
+    ],
+    [
+      "Ready to fill",
+      "InternPilot reuses verified details on supported forms. Review your résumé and correct saved answers before they’re used.",
+      field === 3 ? "B.S. in Computer Science" : "B.S. in " + discipline + " Engineering",
+    ],
+    [
+      "One question for you",
+      "“Can you start on May 17?” Your graduation date doesn’t tell us when finals end. InternPilot waits for your answer.",
+      "Nothing sent",
+    ],
+    [
+      "Sent, awaiting confirmation",
+      "In this example the student answers, approves the draft and authorizes submission. A click alone doesn’t prove the employer received it.",
+      "No receipt yet",
+    ],
+    [
+      "Receipt from the portal",
+      "The fictional employer confirms receipt. Keep the reference and track any replies in your application history.",
+      "Example only · No application sent",
+    ],
+  ];
+  const cta = (
     <LinkButton to={signedIn ? "/" : "/waitlist"} size="lg">
       {signedIn ? "Go to app" : "Request access"} <Arrow />
     </LinkButton>
   );
   return (
-    <div className="ip-flight">
-      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:z-50">
+    <div ref={root} className="dep">
+      <a className="sr-only focus:not-sr-only" href="#main">
         Skip to content
       </a>
-      <PublicHeader signedIn={signedIn} anchors />
+      <PublicHeader anchors signedIn={signedIn} />
       <main id="main">
-        <Aircraft />
-        <section className="sky">
-          <img className="dawn" alt="" src={dawn} fetchPriority="high" />
-          <svg className="route" viewBox="0 0 1000 240" preserveAspectRatio="none" aria-hidden>
-            <path
-              d="M-40 150 C235 66 420 286 695 120 Q785 64 848 16"
-              strokeDasharray="4 7"
-              stroke="currentColor"
-              fill="none"
-              vectorEffect="non-scaling-stroke"
-            />
-          </svg>
-          <div className="sky-copy ip-width">
-            <div className="designation">
-              <i aria-hidden />
-              Invitation-only beta
-            </div>
-            <h1>
-              <span>Internships that fit</span> <span>what you’ve built.</span>
-            </h1>
+        <section className="poster measure">
+          <div className="edition">
+            Internship season <b>/ 27</b>
+          </div>
+          <h1>
+            Your next
+            <br />
+            move<span>.</span>
+          </h1>
+          <Matrix />
+          <div className="intro">
             <p>
-              InternPilot finds engineering internships that match your projects and prepares applications for you
-              to review.
+              Find engineering internships that fit your skills. InternPilot prepares each application for your
+              review.
             </p>
-            <div className="hero-actions">
-              {action}
-              <a href="#how" onClick={() => go(0)}>
-                Try the demo <Arrow className="rotate-90" />
+            <div>
+              {cta}
+              <a href="#opportunities">
+                Try the board <span aria-hidden>↓</span>
               </a>
             </div>
           </div>
-          <a
-            className="sample-lockup"
-            href="#how"
-            onClick={(event) => {
-              const node = document.getElementById("how")!;
-              if (seek(node, 1)) {
-                event.preventDefault();
-                node.focus({ preventScroll: true });
-              }
-              go(1);
-            }}
-          >
-            <span>
-              Sample match <span aria-hidden>/</span> {score} of 100
-            </span>
-            <strong>
-              {title} Intern <Arrow className="-rotate-45" />
-            </strong>
-            <span>{employer} · Summer 2027</span>
-          </a>
         </section>
-        <Walkthrough field={field} choose={choose} step={step} go={go} />
-        <section id="features" className="after ip-width">
-          <h2>
-            When they write back,
-            <br />
-            pick up where you left off.
-          </h2>
-          <p>
-            Track applications and see what needs a reply. Connect Gmail in read-only mode to bring updates into the
-            same view.
-          </p>
-          <div className="thread">
-            <div className="thread-head">
-              <span>
-                {employer} / {title} Intern
-              </span>
-              <span>Fictional example</span>
+        <section id="opportunities" aria-label="Inside InternPilot" className="measure">
+          <div className="board">
+            <header>
+              <h2>Opportunity board</h2>
+              <span>Fictional demo</span>
+            </header>
+            <div className="board-line legend" aria-hidden>
+              <span>Company</span>
+              <span>Internship</span>
+              <span>Location</span>
+              <span>Status</span>
             </div>
-            <ol>
-              <li>
-                <time dateTime="03-03">Mar 03</time>
-                <div>
-                  <strong>Application confirmed</strong>
-                  <p>Summer 2027 · Résumé attached</p>
-                </div>
-              </li>
-              <li>
-                <time dateTime="03-07">Mar 07</time>
-                <div>
-                  <strong>Interview request</strong>
-                  <p>“We’d love to hear more about your {project}. Are you free next Thursday?”</p>
-                </div>
-              </li>
-              <li>
-                <span className="draft">Draft</span>
-                <div>
-                  <strong>Your follow-up</strong>
-                  <p>Turn your project notes into a message for the recruiter. You edit it and send it yourself.</p>
-                </div>
-              </li>
-            </ol>
+            {examples.map(([, position, name, city], i) => (
+              <button key={name} className="board-line" aria-pressed={field === i} onClick={() => inspect(i)}>
+                <span>
+                  <Seal index={i} />
+                  {name}
+                </span>
+                <span>{position} Intern</span>
+                <span>{city}</span>
+                <span
+                  className="flap"
+                  ref={(node) => {
+                    nodes.current[i] = node;
+                  }}
+                >
+                  {statuses[steps[i]!]}
+                </span>
+              </button>
+            ))}
+          </div>
+          <div className="console">
+            <div>
+              <label htmlFor="field">Sample profile</label>
+              <select id="field" value={field} onChange={(e) => select(Number(e.target.value))}>
+                {examples.map(([name], i) => (
+                  <option key={name} value={i}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="readout" aria-live="polite">
+              <span className="readout-status">
+                {employer} · {statuses[current]}
+              </span>
+              <h3>{copy[current]![0]}</h3>
+              <p>{copy[current]![1]}</p>
+              <strong>{copy[current]![2]}</strong>
+            </div>
+            <div className="actions">
+              <button onClick={() => change(field, (current + 1) % 6)}>
+                {next[current]} <Arrow />
+              </button>
+              {current === 3 && <button onClick={() => change(field, 0)}>Back to discovery</button>}
+            </div>
           </div>
         </section>
-        <section id="trust" className="story ip-width">
+        <section id="how" className="measure process">
+          <div className="specimen">
+            <span className="edition">
+              How it works <b>/ 0{stage + 1}</b>
+            </span>
+            <h2>
+              One role.
+              <br />
+              Start to finish.
+            </h2>
+            <article>
+              <Mark size={26} />
+              <span>Example · Summer 2027</span>
+              <a
+                href="#opportunities"
+                aria-label={"Sample match · " + title + " Intern"}
+                onClick={() => change(field, 1)}
+              >
+                {title} Intern
+              </a>
+              <p>
+                {employer} · {location}
+              </p>
+              <div>
+                {statuses[stage]} <span>0{stage + 1} / 06</span>
+              </div>
+            </article>
+          </div>
+          <ol>
+            {stages.map((name, i) => (
+              <li key={name} data-stage={i} aria-current={stage === i ? "step" : undefined}>
+                <button onClick={() => advance(i)}>
+                  <span>0{i + 1}</span>
+                  {name}
+                </button>
+                <p>{copy[i]![1]}</p>
+              </li>
+            ))}
+          </ol>
+        </section>
+        <section className="measure follow" id="features">
+          <h2>After you apply</h2>
+          <div>
+            <p>
+              Track applications and see what needs a reply. Connect Gmail in read-only mode to bring updates into
+              the same view.
+            </p>
+            <blockquote>“We’d love to hear about your {project}. Are you free next Thursday?”</blockquote>
+            <span>Example reply from {employer}</span>
+          </div>
+        </section>
+        <section className="measure answers" id="trust">
           <div>
             <h2>Before you join</h2>
-            <p>
-              Read the{" "}
-              <Link to="/privacy" className="underline underline-offset-4">
-                privacy guide
-              </Link>{" "}
-              for details on what stays in your account and what goes to AI.
-            </p>
+            <Link to="/privacy">Read the privacy guide ↗</Link>
           </div>
           <div>
             {questions.map(([q, a]) => (
@@ -414,11 +394,12 @@ export default function Home({ signedIn = false }: { signedIn?: boolean }) {
             ))}
           </div>
         </section>
-        <section className="land">
-          <h2>{signedIn ? "Your workspace is ready." : "Join the private beta."}</h2>
-          {!signedIn && <p>InternPilot is invitation-only. Request a place with your email.</p>}
-          {action}
-          {!signedIn && <Link to="/join">Already have an invitation?</Link>}
+        <section className="closing">
+          <div className="measure">
+            <h2>{signedIn ? "Open your workspace" : "Invitation-only beta"}</h2>
+            {cta}
+            {!signedIn && <Link to="/join">Use an invitation</Link>}
+          </div>
         </section>
       </main>
       <PublicFooter signedIn={signedIn} />

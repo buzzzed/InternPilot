@@ -4,8 +4,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { SuccessCheck } from "../components/kit";
 import { cx } from "../components/ui";
 import { type GwConfig, GwError, gw, useMe, useRefreshMe } from "./api";
-import dawn from "./art/dawn.webp";
-import { Backdrop, PublicHeader } from "./PublicChrome";
+import { PublicHeader } from "./PublicChrome";
 
 export function BetaBadge({ className }: { className?: string }) {
   return (
@@ -15,16 +14,13 @@ export function BetaBadge({ className }: { className?: string }) {
   );
 }
 
-/** The frame of every account page: the homepage's header, light and footer around one glass card. On wide
+/** The frame of every account page: the homepage's header, and a focused form. On wide
  *  screens a short reminder of what InternPilot promises sits beside the form. */
 export function AuthShell({ title, sub, children, wide }: { title: string; sub?: ReactNode; children: ReactNode; wide?: boolean }) {
   const me = useMe();
   const signedIn = !!me.data;
   return (
     <div className="relative flex min-h-full flex-col overflow-x-clip">
-      <Backdrop />
-      {/* The homepage's dawn horizon, faded in at the foot of every account page. */}
-      <img src={dawn} alt="" aria-hidden className="pointer-events-none fixed inset-x-0 bottom-0 z-0 h-[46vh] w-full object-cover object-[62%_68%] opacity-45 [mask-image:linear-gradient(to_top,black_15%,transparent)]" />
       <PublicHeader minimal={signedIn} />
       <div className={cx("relative z-10 mx-auto grid w-full flex-1 items-center gap-12 px-4 py-10 sm:px-8 md:py-14",
         wide ? "max-w-[620px]" : "max-w-[1120px] lg:grid-cols-[minmax(0,1fr)_440px] lg:gap-16")}>
@@ -32,7 +28,7 @@ export function AuthShell({ title, sub, children, wide }: { title: string; sub?:
           <aside aria-label="About InternPilot" className="hidden animate-page lg:block">
             <p className="text-[13px] font-medium text-copper-ink">Invitation-only beta</p>
             <p className="mt-3 font-display text-[46px] font-bold leading-[1] tracking-[-0.035em] text-ink">
-              Find the internships that fit. <span className="font-light text-champagne">Apply without the busywork.</span>
+              Find the internships that fit. <span className="text-champagne">Apply without the busywork.</span>
             </p>
             <ul className="mt-8 space-y-4 text-[14.5px] leading-relaxed text-ink-2">
               {SHELL_POINTS.map(([t, d]) => (

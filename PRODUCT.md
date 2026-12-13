@@ -1,0 +1,2 @@
+# InternPilot
+Engineering students compare internships with their projects, prepare verified answers and handle questions a portal needs them to resolve. Access is invitation-only. The public page should make that process tangible with fictional data. Inside the product, browsing a long list, finding a blocking question and distinguishing a draft from a confirmed submission come first. Preserve explicit approval, account boundaries and honest uncertainty. See docs/dev/REQUIREMENTS.md for functional scope.

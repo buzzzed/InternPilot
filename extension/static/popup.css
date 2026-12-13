@@ -1,35 +1,26 @@
-/* Same identity as the dashboard (web/src/index.css, decision 048 "flight deck"): night navy, cool ivory type,
-   Archivo set wide for the wordmark and numbers, Inter for the rest (both bundled, OFL). Flat signal orange only on
-   the one primary action; dawn amber for progress and focus; squared corners and hairlines instead of glow. */
+/* Departures / 27. Match the restrained workspace palette. */
 @font-face {
-  font-family: "Inter Variable"; font-style: normal; font-display: swap; font-weight: 100 900;
-  src: url("fonts/inter.woff2") format("woff2-variations");
-}
-@font-face {
-  font-family: "Archivo Variable"; font-style: normal; font-display: swap; font-weight: 100 900; font-stretch: 62% 125%;
-  src: url("fonts/archivo.woff2") format("woff2-variations");
+  font-family: "IBM Plex Sans"; font-style: normal; font-display: swap; font-weight: 100 700;
+  src: url("fonts/plex.woff2") format("woff2");
 }
 :root {
-  --canvas: #0b0e16; --line: rgb(214 226 250 / .08); --hair: rgb(214 226 250 / .13);
-  --ink: #eef2f8; --ink-2: #aab3c4; --ink-3: #808a9c;
-  --signal: #ff6a2b; --on-signal: #1a0c04; --amber: #ffc38a; --sky: #7fb0e0; --sage: #8fc7a8;
-  --good: #4db98d; --warn: #e1b25e; --bad-ink: #f29b93;
-  --wash: rgb(214 226 250 / .04); --wash-2: rgb(214 226 250 / .07); --wash-3: rgb(214 226 250 / .11);
-  --display: "Archivo Variable", "Archivo", ui-sans-serif, -apple-system, "Segoe UI", sans-serif;
+  --canvas: #f3efe6; --line: rgb(50 36 24 / .08); --hair: rgb(50 36 24 / .13);
+  --ink: #241e19; --ink-2: #50483f; --ink-3: #62594f;
+  --signal: #b3401e; --on-signal: #fffaf2; --amber: #a33b19; --sky: #23566b; --sage: #236045;
+  --good: #236543; --warn: #8d5300; --bad-ink: #851b2a;
+  --wash: rgb(50 36 24 / .04); --wash-2: rgb(50 36 24 / .07); --wash-3: rgb(50 36 24 / .11);
+  --display: "IBM Plex Sans", ui-sans-serif, -apple-system, "Segoe UI", sans-serif;
   --ease: cubic-bezier(.22, 1, .36, 1);
 }
 * { box-sizing: border-box; }
 body {
   margin: 0; width: 320px; color: var(--ink);
-  background:
-    radial-gradient(90% 40% at 80% -8%, rgb(110 150 220 / .12), transparent 70%),
-    radial-gradient(90% 34% at 20% 108%, rgb(255 140 70 / .08), transparent 70%),
-    var(--canvas);
-  font: 14px/1.4 "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  background: var(--canvas);
+  font: 14px/1.4 "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   letter-spacing: -0.01em; -webkit-font-smoothing: antialiased;
 }
 header { display: flex; align-items: center; justify-content: space-between; height: 52px; padding: 0 14px; border-bottom: 1px solid var(--line); }
-.wordmark { display: flex; align-items: center; gap: 8px; font: 680 16px/1 var(--display); font-stretch: 108%; letter-spacing: -0.035em; color: #fff4df; }
+.wordmark { display: flex; align-items: center; gap: 8px; font: 680 16px/1 var(--display); font-stretch: 108%; letter-spacing: -0.035em; color: #241e19; }
 .dim { color: var(--ink-2); }
 .status { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink-2); }
 .status i { width: 7px; height: 7px; border-radius: 2px; background: var(--ink-3); }
@@ -41,7 +32,7 @@ header { display: flex; align-items: center; justify-content: space-between; hei
   border-radius: 12px; background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair);
   color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background-color .16s, box-shadow .16s;
 }
-.stat:hover { background: var(--wash-2); box-shadow: inset 0 0 0 1px rgb(214 226 250 / .2); }
+.stat:hover { background: var(--wash-2); box-shadow: inset 0 0 0 1px rgb(50 36 24 / .2); }
 .stat .num { font: 660 30px/1 var(--display); font-stretch: 112%; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 .stat .lbl { font-size: 12.5px; color: var(--ink-2); }
 #attention.alert .num { color: var(--bad-ink); }
@@ -49,20 +40,20 @@ header { display: flex; align-items: center; justify-content: space-between; hei
 .progress .row { display: flex; justify-content: space-between; font-size: 12px; color: var(--ink-2); }
 .bar { height: 4px; margin-top: 6px; border-radius: 2px; background: var(--wash-2); overflow: hidden; }
 .bar > div { height: 100%; width: 0; border-radius: 2px; background: var(--amber); transition: width .7s var(--ease); }
-.message { margin: 10px 14px 0; padding: 8px 12px; border-radius: 8px; background: var(--wash); box-shadow: inset 0 0 0 1px var(--line); font-size: 12.5px; color: var(--ink-2); }
+.message { margin: 10px 14px 0; padding: 8px 12px; border-radius: 4px; background: var(--wash); box-shadow: inset 0 0 0 1px var(--line); font-size: 12.5px; color: var(--ink-2); }
 footer { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px 14px; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 button { font: inherit; }
 footer button {
-  height: 34px; border: 0; border-radius: 8px; background: var(--wash-2); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink);
+  height: 34px; border: 0; border-radius: 4px; background: var(--wash-2); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink);
   font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer; transition: background-color .16s, transform .16s var(--ease);
 }
 footer button:hover:not(:disabled) { background: var(--wash-3); }
 footer button:active:not(:disabled) { transform: scale(.98); }
 /* The one primary action: flat signal orange, dark lettering, no sheen. */
 footer button.primary { color: var(--on-signal); background: var(--signal); box-shadow: inset 0 -1px 0 rgb(0 0 0 / .18); }
-footer button.primary:hover:not(:disabled) { background: #ff7d45; }
-footer button.primary:active:not(:disabled) { background: #f05f22; }
+footer button.primary:hover:not(:disabled) { background: #963215; }
+footer button.primary:active:not(:disabled) { background: #802510; }
 button:disabled { opacity: .45; cursor: default; }
 button:focus-visible { outline: 2px solid rgb(255 195 138 / .7); outline-offset: 2px; }
 ::selection { background: rgb(255 106 43 / .38); color: #f3f6fc; }

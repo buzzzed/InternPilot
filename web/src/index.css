@@ -1,64 +1,46 @@
 @import "tailwindcss";
-@import "@fontsource-variable/inter/opsz.css";
-@import "@fontsource-variable/archivo/wdth.css";
-
-/*
- * InternPilot's identity: "flight deck". A night sky before dawn (cool navy), lit by one signal colour: aviation
- * international orange, kept for the primary action and live state only. Dawn amber marks focus and selection;
- * sky blue and sage carry information. Archivo, set wide and firm, for titles and the numbers that matter (the
- * lettering of aircraft livery and chart titles), Inter for everything that has to be read fast. Squared corners,
- * hairlines instead of glow, glass only for what floats. Status colours stay reserved for state, always with words.
- *
- * Tailwind's white and black are redefined as cool ivory and night black, so every translucent overlay in the app
- * (bg-white/[0.06], bg-black/60) follows the palette without touching each component.
- */
+@import "@fontsource/barlow-condensed/latin-700.css";
+@import "@fontsource/ibm-plex-mono/latin-500.css";
+@font-face{
+  font-family: "IBM Plex Sans";
+  src:url("@fontsource-variable/ibm-plex-sans/files/ibm-plex-sans-latin-wght-normal.woff2") format("woff2");
+  font-weight:100 700;
+  font-display:swap;
+}
 @theme {
-  --font-sans: "Inter Variable", "Inter", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-display: "Archivo Variable", "Archivo", ui-sans-serif, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
-
-  --color-white: #f3f6fc;
-  --color-black: #05070d;
-
-  /* Surfaces and ink in OKLCH: one hue (267, night navy), even lightness steps (+3.1 L per elevation), so every
-     raised layer is the same perceptual step lighter. Ink steps are checked at 4.5:1 or more on every surface,
-     hover included (scratch check in docs/dev/DESIGN.md). Hex in comments for tools that need it. */
-  --color-canvas: oklch(16.5% 0.018 268); /* #0b0e16 */
-  --color-panel: oklch(19.6% 0.021 268); /* #11151f */
-  --color-raised: oklch(22.7% 0.024 267); /* #171c28 */
-  --color-hover: oklch(25.8% 0.028 267); /* #1d2331 */
-  --color-line: rgb(214 226 250 / 0.08);
-  --color-line-strong: rgb(214 226 250 / 0.15);
-  --color-ink: oklch(96% 0.009 258); /* #eef2f8 */
-  --color-ink-2: oklch(77% 0.026 263); /* #acb5c5 */
-  --color-ink-3: oklch(65% 0.028 262); /* #8690a1: 4.87:1 on hover, the lowest pairing */
-
-  /* Brand. The names are historical (copper = the signal colour, champagne = dawn amber, teal = sky): they are
-     used across components, so the values change and the names stay. */
-  --color-copper: #ff6a2b;
-  --color-copper-ink: #ff9a6a;
-  --color-champagne: #ffc38a;
-  --color-sage: #8fc7a8;
-  --color-teal: #7fb0e0;
-  --color-rose: #e59a9a;
-  --color-ivory: #eef2f8;
-
-  /* "Accent" is dawn amber: selection, focus, progress and the checked state. */
-  --color-accent: #ffc38a;
-  --color-accent-ink: #ffd6ad;
-
-  /* Status: reserved for state, always paired with a label and a glyph. Solids sit at L 66-78 and the text
-     ("-ink") steps at L 80-86, so no state shouts louder than another by lightness alone. */
-  --color-good: oklch(72% 0.12 164); /* #4fbc90 */
-  --color-good-ink: oklch(84% 0.085 164); /* #96ddbc */
-  --color-info: oklch(74% 0.087 249); /* #7fb0e0 */
-  --color-info-ink: oklch(84% 0.057 250); /* #afceef */
-  --color-warn: oklch(78% 0.115 80); /* #deaf5c */
-  --color-warn-ink: oklch(85.5% 0.088 82); /* #ecca8c */
-  --color-serious: oklch(72% 0.124 46); /* #e48b5f */
-  --color-bad: oklch(66% 0.155 26); /* #e1665e */
-  --color-bad-ink: oklch(80% 0.1 25); /* #f8a49d */
-
+  --font-sans:"IBM Plex Sans",Arial,sans-serif;
+  --font-display:"Barlow Condensed",Impact,sans-serif;
+  --font-mono:"IBM Plex Mono",monospace;
+  /* Existing white-alpha utilities supply ink tints on the new paper surfaces. */
+  --color-white:#362b22;
+  --color-black:#211f1b;
+  --color-canvas:#f3efe6;
+  --color-panel:#faf7f0;
+  --color-raised:#fffcf5;
+  --color-hover:#eae3d7;
+  --color-line:#d5cbbe;
+  --color-line-strong:#a39788;
+  --color-ink:#241e19;
+  --color-ink-2:#50483f;
+  --color-ink-3:#62594f;
+  --color-copper:#b94724;
+  --color-copper-ink:#9d3717;
+  --color-champagne:#a33b19;
+  --color-sage:#236045;
+  --color-teal:#245768;
+  --color-rose:#902835;
+  --color-ivory:#faf7f0;
+  --color-accent:#b94724;
+  --color-accent-ink:#922f13;
+  --color-good:#236543;
+  --color-good-ink:#164e32;
+  --color-info:#23566b;
+  --color-info-ink:#1b4b5e;
+  --color-warn:#8d5300;
+  --color-warn-ink:#6d4100;
+  --color-serious:#923c11;
+  --color-bad:#a42536;
+  --color-bad-ink:#851b2a;
   /* Chart slots for the diagnostics pages: the validated categorical order, unchanged (colour follows the entity). */
   --color-s1: #4c8dff;
   --color-s2: #e76624;
@@ -166,92 +148,28 @@ body {
   font-optical-sizing: auto;
 }
 
-/* ------------------------------------------------------------------ ambient light */
 
-/* Two slow layers of diffused light behind the whole app plus a fine grain, so the gradients read as light on a
- * surface rather than as a flat CSS gradient. Only transforms animate (composited, no repaints). */
-.ambient {
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  overflow: hidden;
-  pointer-events: none;
+.glass,.glass-strong {
+  background:var(--color-panel);
+  border:1px solid var(--color-line);
 }
-.ambient::before,
-.ambient::after {
-  content: "";
-  position: absolute;
-  inset: -25%;
-  will-change: transform;
-}
-.ambient::before {
-  background:
-    radial-gradient(70% 38% at 30% 108%, rgb(255 140 70 / 0.16), transparent 70%),
-    radial-gradient(40% 30% at 82% 100%, rgb(255 190 130 / 0.07), transparent 70%);
-  animation: drift-a 64s ease-in-out infinite alternate;
-}
-.ambient::after {
-  background:
-    radial-gradient(60% 40% at 70% -6%, rgb(110 150 220 / 0.14), transparent 70%),
-    radial-gradient(30% 26% at 8% 6%, rgb(150 140 210 / 0.07), transparent 70%);
-  animation: drift-b 80s ease-in-out infinite alternate;
-}
-.grain {
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  opacity: 0.06;
-  mix-blend-mode: overlay;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .9 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-}
-
-/* ------------------------------------------------------------------ glass */
-
-/* Navigation and floating controls: frosted night glass with a hairline edge. */
-.glass {
-  background: rgb(20 25 37 / 0.62);
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
-  backdrop-filter: blur(18px) saturate(140%);
-  border: 1px solid rgb(214 226 250 / 0.1);
-  box-shadow: 0 16px 40px -24px rgb(0 0 0 / 0.7);
-}
-/* Menus, drawers and dialogs: nearly opaque so text over it stays crisp. */
-.glass-strong {
-  background: rgb(17 21 31 / 0.94);
-  -webkit-backdrop-filter: blur(20px) saturate(140%);
-  backdrop-filter: blur(20px) saturate(140%);
-  border: 1px solid rgb(214 226 250 / 0.11);
-  box-shadow: 0 28px 72px -24px rgb(0 0 0 / 0.8);
-}
-
-/* ------------------------------------------------------------------ buttons */
-
-/* The one primary action per view: flat signal orange, dark lettering, no sheen. */
+.glass-strong { box-shadow:0 8px 24px #241e1912; }
 .btn-primary {
-  color: #1a0c04;
-  background: #ff6a2b;
-  box-shadow: inset 0 -1px 0 rgb(0 0 0 / 0.18);
-  transition: background-color 160ms, transform 160ms var(--ease-out-soft);
+  color:#fffaf2; background:#b3401e; font-weight:600;
+  transition:background-color 120ms, transform 100ms var(--ease-out-soft);
 }
-.btn-primary:hover {
-  background: #ff7d45;
-}
-.btn-primary:active {
-  transform: scale(0.98);
-  background: #f05f22;
-}
-
+.btn-primary:hover { background:#963215 }
+.btn-primary:active {transform:translateY(1px)}
 /* Secondary emphasis (Apply selected): an outlined signal edge. */
 .btn-copper {
   color: var(--color-ink);
-  background: rgb(255 106 43 / 0.1);
-  box-shadow: inset 0 0 0 1px rgb(255 106 43 / 0.55);
+  background: rgb(185 71 36 / 0.1);
+  box-shadow: inset 0 0 0 1px rgb(185 71 36 / 0.55);
   transition: background 160ms, box-shadow 160ms, transform 160ms;
 }
 .btn-copper:hover {
-  background: rgb(255 106 43 / 0.18);
-  box-shadow: inset 0 0 0 1px rgb(255 106 43 / 0.8);
+  background: rgb(185 71 36 / 0.18);
+  box-shadow: inset 0 0 0 1px rgb(185 71 36 / 0.8);
 }
 .btn-copper:active {
   transform: scale(0.98);
@@ -261,9 +179,8 @@ body {
 
 .font-display {
   font-family: var(--font-display);
-  font-weight: 620;
-  font-stretch: 112%;
-  letter-spacing: -0.022em;
+  font-weight:700;
+  letter-spacing:-.006em;
 }
 
 .num {
@@ -277,8 +194,8 @@ body {
 }
 
 ::selection {
-  background: rgb(255 106 43 / 0.38);
-  color: #f3f6fc;
+  background: rgb(185 71 36 / 0.38);
+  color: #241e19;
 }
 
 /* Quiet sentence-case labels for column headers and section titles. */
@@ -291,7 +208,7 @@ body {
 
 /* Skeleton rows: a warm shimmer instead of a blink. */
 .skeleton {
-  background: linear-gradient(90deg, rgb(214 226 250 / 0.045) 0%, rgb(214 226 250 / 0.1) 45%, rgb(214 226 250 / 0.045) 90%);
+  background: linear-gradient(90deg, rgb(59 45 33 / 0.045) 0%, rgb(59 45 33 / 0.1) 45%, rgb(59 45 33 / 0.045) 90%);
   background-size: 250% 100%;
   animation: var(--animate-shimmer);
 }
@@ -328,11 +245,11 @@ body {
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: rgb(214 226 250 / 0.14) transparent;
+  scrollbar-color: rgb(59 45 33 / 0.14) transparent;
 }
 
 :focus-visible {
-  outline: 2px solid rgb(255 195 138 / 0.7);
+  outline: 2px solid #963215;
   outline-offset: 2px;
 }
 
@@ -345,20 +262,20 @@ input[type="checkbox"] {
   margin: 0;
   vertical-align: middle;
   flex-shrink: 0;
-  border: 1px solid rgb(214 226 250 / 0.24);
+  border: 1px solid #817364;
   border-radius: 5px;
-  background: rgb(214 226 250 / 0.03);
+  background: rgb(59 45 33 / 0.03);
   cursor: pointer;
   transition: background-color 140ms, border-color 140ms, box-shadow 200ms;
 }
 input[type="checkbox"]:hover {
-  border-color: rgb(255 195 138 / 0.6);
+  border-color: rgb(185 71 36 / 0.6);
 }
 input[type="checkbox"]:checked,
 input[type="checkbox"]:indeterminate {
   background: #ffc38a;
   border-color: transparent;
-  box-shadow: 0 0 0 3px rgb(255 195 138 / 0.14);
+  box-shadow: 0 0 0 3px rgb(185 71 36 / 0.14);
   animation: check-pop 220ms var(--ease-out-soft);
 }
 input[type="checkbox"]:checked::after {
@@ -391,8 +308,8 @@ select {
   cursor: pointer;
 }
 select option {
-  background: #171c28;
-  color: #eef2f8;
+  background:#faf7f0;
+  color:#241e19;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -406,16 +323,41 @@ select option {
 }
 
 .recharts-cartesian-grid line {
-  stroke: rgb(214 226 250 / 0.075);
+  stroke: rgb(59 45 33 / 0.075);
 }
 .recharts-text {
-  fill: #808a9c;
+  fill: #50483f;
   font-size: 11px;
 }
 
-/* Content panels: solid enough to read on, with a hairline and a faint lit top edge. Not glass. */
-.surface {
-  border-radius: 12px;
-  background: rgb(226 234 250 / 0.03);
-  box-shadow: inset 0 0 0 1px rgb(214 226 250 / 0.065), inset 0 1px 0 rgb(236 242 255 / 0.05);
+
+.surface {background:var(--color-panel);border:1px solid var(--color-line);border-radius:4px}
+button:not(:disabled),summary{cursor:pointer}
+::placeholder{color:var(--color-ink-3)}
+:where(input,select,textarea):focus-visible{outline:2px solid var(--color-accent);outline-offset:2px}
+:where(button,a,input,textarea,select)[class*="rounded-["],.glass,.glass-strong{border-radius:4px}
+@media(max-width:767px){input:not([type=checkbox]),select,textarea{font-size:16px!important}}
+.workspace-head{border-bottom:1px solid var(--color-line);background:var(--color-panel)}
+.pop-menu{max-width:calc(100vw - 24px);max-height:70dvh;overflow:auto}
+.pop-menu>div{max-width:100%}
+@media(max-width:1279px){
+.workspace-head{gap:8px;padding-inline:12px}
+.workspace-head [aria-label="Main"] a{padding-inline:7px}
+.workspace-head button>span{padding-inline:6px}
+}
+@media(max-width:767px){
+.pop-menu{position:fixed;inset:68px 12px auto;transform-origin:top}
+.workspace-head .ip-wordmark{font-size:18px!important}
+.workspace-head [data-testid="batch-progress"] .num{display:none}
+.workspace-head button>span{min-height:36px}
+.workspace-head [aria-label="Agent"]>span{min-width:36px}
+}
+@media(max-width:360px){.workspace-head{padding-inline:6px}.workspace-head .ip-wordmark{font-size:15px!important}}
+@media(max-width:639px){
+ .opportunity-index>div:first-child{align-items:flex-start;flex-shrink:0;gap:8px;padding-block:14px}
+ .opportunity-index>div:first-child>div:first-child{flex:1;min-width:150px}
+ .opportunity-index h1{font-size:32px}
+ .opportunity-index h1+p{font-size:13px;margin-top:4px}
+ .opportunity-index [data-testid=profile-notice]{line-height:1.3;gap:8px;padding:8px 10px;border-radius:3px}
+ .opportunity-index [data-testid=profile-notice] a{text-decoration:underline}
 }

@@ -1,6 +1,6 @@
 # State, tasks and handoff
 
-Checkpoint: `8637f67` (2026-12-13). `scripts/check_records.py` lists every commit after it.
+Checkpoint: `ea14e8e` (2026-12-13). `scripts/check_records.py` lists every commit after it.
 
 ## Where things stand
 | Area | State | Evidence |
@@ -21,14 +21,14 @@ Checkpoint: `8637f67` (2026-12-13). `scripts/check_records.py` lists every commi
 | Public homepage + access pages | deployed dd26a4e with six-profile demo, paused-access and retry handling. `/` homepage for signed-out visitors, `/login`, `/join` (and `/invite`), `/waitlist` (and `/request-access`), `/forgot`; `/welcome` for signed-in readers | `web/src/gateway/Home.tsx`, `web/src/test/home.test.tsx` |
 | Logos (verified official domain; board, employer site, Wikidata/Commons) | done; sample of 60 eligible companies 9 → 39 with a logo; first full pass is slow (Wikimedia rate limits) | `1b2860d`, `a2349b0`, `tests/test_logos.py` |
 | Operations and isolation (051–053) | deployed 2026-12-13 in the combined release `999185c` (gate 628 passed): Landlock per agent + confined private Xvfb, subreaper launcher, no-follow gateway file ops, fail-closed compose; Admin › Health (12 areas, email alerts); memory-admitted capacity, crash backoff; restore drill and off-server backup scripts | `docs/LAUNCH_READINESS.md`, `internpilot:8637f6704ec2` on the server |
-| Visual identity (flight deck; decision 048) | done for dashboard, public pages, brand marks and the Chrome extension (popup, side panel, icons) | `a70a554`, `52f0008` |
+| Visual identity (Departures / 27, 055) | done for dashboard, public pages, brand marks and the Chrome extension (popup, side panel, icons) | `a70a554`, `52f0008` |
 | Design refinement + link previews + auto-continuation (049) | deployed 2026-12-13 (bd4312e, then the HEAD fix): server-rendered route metadata, preview image, robots/sitemap; status glyphs; OKLCH scales; motion tokens; tablet nav/table fixes; usage-limit resume. Chart Your Course (054) live 8637f6704ec2 | `docs/dev/DESIGN.md`, `scripts/autocontinue.py` |
 
 ## Who is working on what (update when you start or finish)
-- Chart Your Course merged and verified live. Preserve separate Claude logos checkout and earlier public-flight prototype.
+- Codex Departures / 27 on codex/departures from ea14e8e. See docs/dev/DEPARTURES.md. Next: gate and verify deployment.
 - Main build (agent, cloud, beta): `internpilot/gateway/`, `internpilot/tenant.py`, `deploy/`, `dashboard/security.py`.
 - Discovery and matching (universal engineering upgrade): this checkpoint; no open claim after it.
-- Chrome extension: `extension/` (flight-deck restyle done on branch claude/extension-flight-deck). Outreach: `internpilot/outreach/`. Email: `internpilot/mail/`.
+- Chrome extension: `extension/` (055, logic unchanged). Outreach: `internpilot/outreach/`. Email: `internpilot/mail/`.
 - Application reliability: merged at ecf75ad, live in 999185c.
 - Memory and reliability (2026-12-10): `db.py` KB methods, `agents/resolver.py` memory, records in `docs/dev/`.
 
@@ -123,6 +123,9 @@ Not measured: LLM answer accuracy, latency and cost of model calls, because the 
 ## Handoff log (newest first, keep 5)
 Format: **date, session: objective.** Changes · Files · Tests · Limits · Next.
 
+- **2026-12-13, Codex: Departures / 27.** UI and identity, opportunity index and performance, ticket, responsive
+  and keyboard checks. Web 74, extension 19, metadata + beta journey 10 passed. Safari driver disabled, tested
+  Playwright WebKit. See DEPARTURES.md and release step above. No production submissions.
 - **2026-12-13, Codex: Chart Your Course.** Public flight, interactive student journey, new mark across surfaces.
   See DESIGN.md. Web 67, extension 19, gateway/metadata/journey 49 passed. Six Playwright widths, axe clean on
   home/login/join/waitlist. No authenticated production smoke. Next: owner checks above.
@@ -150,10 +153,3 @@ Format: **date, session: objective.** Changes · Files · Tests · Limits · Nex
   `deploy/`, `scripts/{isolation_check,gateway_soak,restore_check,release_gate,pull_backups}`, `web/src/gateway/Admin.tsx`.
   · Tests above. · Limits: not deployed (permission refused); restore drill not yet run in production; agents touch
   `agents/matching.py`/`supervisor.py` (shutdown flag only). · Next: step 0.
-
-- **2026-12-12, Claude Code: extension in the flight-deck identity.** Popup, side panel and Outreach match the
-  dashboard (048): navy, Archivo + Inter bundled (Instrument Serif removed), flat orange only on the primary action,
-  amber focus/progress, squared radii, hairlines; icons re-rendered from `docs/brand/app-icon.svg`; palette badge
-  colours with explicit text colour. Fixed the "Queued" status label styled as a button (`.accent` clash). ·
-  `extension/static/`, `extension/src/logic.ts` · Tests above. · Limits: not loaded in real Chrome (harness only);
-  branch not merged or pushed. · Next: owner review, merge.
