@@ -621,8 +621,9 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
         st = store.settings()
         now = time.time()
         rows = store.all(select(users).where(users.c.role != "admin"))
-        month = sum(cells.usage(u["id"], now - 30 * 86400)["ai_usd"] for u in rows)
-        today = sum(cells.usage(u["id"], now - 86400)["ai_usd"] for u in rows)
+        month = cells.platform_ai_month()
+        spends = [cells.usage(u["id"], now - now % 86400)["ai_usd"] for u in rows]
+        today = None if None in spends else sum(v for v in spends if v is not None)
         with store.engine.connect() as c:
             def n(stmt: Any) -> int:
                 return int(c.execute(stmt).scalar() or 0)
@@ -637,8 +638,8 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
         return {"users": len(rows), "active_users": active, "max_users": st["max_users"],
                 "pending_invitations": pending_inv, "waitlist": accounts.counts()["waitlist"],
                 "feedback_new": fb_new, "security_events_24h": sec_day,
-                "ai_usd_today": round(today, 4), "ai_usd_30d": round(month, 4),
-                "ai_budget_month": st["monthly_ai_usd_platform"], "over_budget": month >= st["monthly_ai_usd_platform"],
+                "ai_usd_today": None if today is None else round(today, 4), "ai_usd_30d": None if month is None else round(month, 4),
+                "ai_budget_month": st["monthly_ai_usd_platform"], "over_budget": month is None or month >= st["monthly_ai_usd_platform"],
                 "server_usd_month": st["server_usd_month"], "server_share_per_user": round(per_user_server, 2),
                 "running_agents": cells.running(), "max_running_agents": st["max_running_agents"],
                 "disk_free_gb": round(disk.free / 1e9, 1), "disk_total_gb": round(disk.total / 1e9, 1),
@@ -693,10 +694,10 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
         counts = {r["user_id"]: r["n"] for r in store.all(
             select(sessions.c.user_id, func.count().label("n")).group_by(sessions.c.user_id))}
         for u in store.all(select(users).order_by(users.c.created_at)):
-            day, month = cells.usage(u["id"], now - 86400), cells.usage(u["id"], now - 30 * 86400)
+            day, month = cells.usage(u["id"], now - now % 86400), cells.usage(u["id"], now - 30 * 86400)
             out.append({**public_user(u), "last_login_at": u["last_login_at"], "sessions": counts.get(u["id"], 0),
                         "limits": json.loads(u["limits"] or "{}"), "running": u["id"] in running,
-                        "ai_usd_today": round(day["ai_usd"], 4), "ai_usd_30d": round(month["ai_usd"], 4),
+                        "ai_usd_today": day["ai_usd"], "ai_usd_30d": month["ai_usd"],
                         "applications_today": day["applications"], "applications_30d": month["applications"],
                         "storage_mb": cells.storage_mb(u["id"]) if cells.folder(u["id"]).exists() else 0})
         return out

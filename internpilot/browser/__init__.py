@@ -8,10 +8,19 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
 from pathlib import Path
 from typing import Any
 
 KEYRING_SERVICE = "InternPilot"
+
+
+def chromium_env() -> dict[str, str] | None:
+    """Keep cell credentials out of Chromium. Personal installations retain their normal host settings."""
+    if not os.environ.get("INTERNPILOT_GATEWAY_SECRET"):
+        return None
+    allowed = ("PATH", "HOME", "DISPLAY", "XAUTHORITY", "TMPDIR", "LANG", "LC_ALL", "TZ", "SYSTEMROOT")
+    return {k: os.environ[k] for k in allowed if k in os.environ}
 
 
 class BrowserManager:
@@ -28,7 +37,7 @@ class BrowserManager:
         from playwright.sync_api import sync_playwright
 
         self._pw = sync_playwright().start()
-        self._browser = self._pw.chromium.launch(headless=self.headless)
+        self._browser = self._pw.chromium.launch(headless=self.headless, env=chromium_env())
 
     def stop(self) -> None:
         with contextlib.suppress(Exception):

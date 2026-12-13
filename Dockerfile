@@ -37,4 +37,4 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=60s \
 # process per person (data/users/<id>/), plus one shared catalog crawler (data/catalog/). See docs/BETA.md.
 ENV DISPLAY=:99 \
     INTERNPILOT_ROOT=/app/data
-CMD ["sh", "-c", "Xvfb :99 -screen 0 1440x1000x24 -nolisten tcp >/dev/null 2>&1 & exec python -m internpilot gateway --root /app/data"]
+CMD ["sh", "-c", "env -i PATH=\"$PATH\" HOME=\"$HOME\" Xvfb :99 -screen 0 1440x1000x24 -nolisten tcp >/dev/null 2>&1 & exec python -m internpilot gateway --root /app/data"]

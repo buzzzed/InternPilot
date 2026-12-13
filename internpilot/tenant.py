@@ -13,22 +13,53 @@ Without the variable (a personal install, or the owner's own agent) nothing is l
 from __future__ import annotations
 
 import json
+import math
 import os
 from functools import lru_cache
 from typing import Any
 
+LOCKED = ["llm", "discovery", "targets", "mail.client_id", "mail.tenant", "mail.google_client_id",
+          "application.dry_run", "application.workers"]
+_REQUIRED = {"application.max_per_day", "application.workers", "llm.daily_budget_usd",
+             "outreach.daily_cap", "outreach.research_budget"}
 
-@lru_cache(maxsize=1)
-def _load(raw: str) -> dict[str, Any]:
+
+@lru_cache(maxsize=2)
+def _load(raw: str, managed: bool) -> dict[str, Any]:
     try:
-        p = json.loads(raw) if raw else {}
-    except ValueError:
-        p = {}
-    return p if isinstance(p, dict) else {}
+        p = json.loads(raw)
+        if not isinstance(p, dict) or not p:
+            raise ValueError
+        locks, limits = p.get("locked", []), p.get("caps", {})
+        if not isinstance(locks, list) or not all(isinstance(k, str) for k in locks):
+            raise ValueError
+        if not isinstance(limits, dict) or any(
+            k not in _REQUIRED or type(v) not in (float, int) or not math.isfinite(v) or v < 0
+            or (k != "llm.daily_budget_usd" and type(v) is not int) for k, v in limits.items()
+        ):
+            raise ValueError
+        if managed or "role" in p:
+            if (p.get("role") != "user" or type(p.get("hold")) is not bool or not set(LOCKED) <= set(locks)
+                    or not _REQUIRED <= limits.keys() or limits["application.workers"] < 1
+                    or (p["hold"] and (limits["llm.daily_budget_usd"] or limits["outreach.research_budget"]))):
+                raise ValueError
+        elif not (locks or limits or p.get("hold") is True):
+            raise ValueError
+    except (ValueError, TypeError, OverflowError):
+        raise ValueError("Invalid tenant policy. Refusing unrestricted startup.") from None
+    return p
 
 
 def policy() -> dict[str, Any]:
-    return _load(os.environ.get("INTERNPILOT_TENANT_POLICY", ""))
+    raw = os.environ.get("INTERNPILOT_TENANT_POLICY")
+    role = os.environ.get("INTERNPILOT_CELL_ROLE")
+    if role is None and not os.environ.get("INTERNPILOT_GATEWAY_SECRET"):
+        return {} if raw is None else _load(raw, False)
+    if role == "admin" and raw is None:
+        return {}
+    if role != "user" or raw is None:
+        raise ValueError("Missing managed account policy or role")
+    return _load(raw, True)
 
 
 def is_tenant() -> bool:

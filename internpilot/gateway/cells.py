@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import secrets
 import signal
@@ -30,22 +31,36 @@ from typing import Any
 
 import yaml
 
+from ..tenant import LOCKED
 from .crypto import Keys
 from .store import Store
 
 log = logging.getLogger(__name__)
 
-# Never passed to an agent: the master key, mail credentials, and the gateway's own settings.
-_STRIP = ("INTERNPILOT_SECRET_KEY", "INTERNPILOT_SMTP_", "INTERNPILOT_MAIL_FROM", "INTERNPILOT_ROOT",
-          "INTERNPILOT_SETUP_", "INTERNPILOT_GATEWAY_", "INTERNPILOT_TENANT_POLICY", "INTERNPILOT_CONFIG",
-          "INTERNPILOT_DASHBOARD_PORT", "INTERNPILOT_SECRETS_FILE", "INTERNPILOT_PROFILE_KEY",
-          "INTERNPILOT_DATABASE_URL", "INTERNPILOT_DRY_RUN", "INTERNPILOT_MIGRATE_", "INTERNPILOT_LEGACY_",
-          "FORWARDED_ALLOW_IPS")
-# (INTERNPILOT_DRY_RUN is set again below for beta users; DATABASE_URL would point every agent at one database.)
-# Sections a beta user's dashboard can't change: the AI provider (the platform pays), discovery (shared catalog),
-# the email integration's app registration and the dry-run switch (the administrator decides).
-LOCKED = ["llm", "discovery", "targets", "mail.client_id", "mail.tenant", "mail.google_client_id",
-          "application.dry_run", "application.workers"]
+# Do not pass the gateway environment (mail, setup credentials, deployment keys) to children.
+_RUNTIME = ("PATH", "LANG", "LC_ALL", "TZ", "DISPLAY", "XAUTHORITY", "PLAYWRIGHT_BROWSERS_PATH",
+            "SSL_CERT_FILE", "SSL_CERT_DIR", "PYTHONUNBUFFERED", "INTERNPILOT_LOG_LEVEL", "INTERNPILOT_LOG_FORMAT")
+_AGENT = ("ANTHROPIC_API_KEY", "INTERNPILOT_LLM", "INTERNPILOT_GMAIL_CLIENT_ID",
+          "INTERNPILOT_OUTLOOK_CLIENT_ID", "INTERNPILOT_OUTLOOK_TENANT")
+
+
+def _child_env(home: Path, *, agent: bool) -> dict[str, str]:
+    allowed = _RUNTIME + _AGENT if agent else _RUNTIME
+    env = {k: os.environ[k] for k in allowed if k in os.environ}
+    # -P and a fixed import path exclude the writable working directory and user site.
+    env.update(HOME=str(home), PYTHONNOUSERSITE="1", PYTHONPATH=str(Path(__file__).resolve().parents[2]))
+    return env
+
+
+def _check_folder(d: Path, log_name: str) -> None:
+    """Reject pre-existing links at the gateway boundary. This cannot contain an active same-UID process."""
+    if d.is_symlink():
+        raise ValueError("linked data folder")
+    for name in ("config.yaml", "internpilot.db", "internpilot.db-wal", "internpilot.db-shm", log_name,
+                 "profile.yaml", "candidate.yaml", "secrets.enc", "private.enc", "storage_state.json"):
+        p = d / name
+        if p.is_symlink() or (p.exists() and (not p.is_file() or p.stat().st_nlink != 1)):
+            raise ValueError("unsafe data file")
 
 
 @dataclass
@@ -69,6 +84,7 @@ class CellManager:
         self.catalog_db = self.root / "catalog" / "internpilot.db"
         self.cells: dict[str, Cell] = {}
         self.lock = threading.RLock()
+        self.spend_lock = threading.Lock()
         self.starting: dict[str, threading.Event] = {}
         self._stop = threading.Event()
         self.last_run: dict[str, float] = {}
@@ -79,7 +95,11 @@ class CellManager:
     def folder(self, user_id: str) -> Path:
         if not user_id.isalnum() or len(user_id) > 64:  # ids are uuid hex: never a path
             raise ValueError("bad user id")
-        return self.users_dir / user_id
+        if self.users_dir.is_symlink():
+            raise ValueError("linked users folder")
+        d = self.users_dir / user_id
+        _check_folder(d, "agent.log")
+        return d
 
     def provision(self, user_id: str) -> Path:
         """An empty folder and config for a new person (nothing copied from anyone else)."""
@@ -123,8 +143,7 @@ class CellManager:
         hold = (not st["agents_enabled"] or not user["agent_authorized"] or user["status"] != "active"
                 or self.platform_over_budget())
         ai = 0.0 if hold else float(lim["daily_ai_usd"])  # held: no AI spend at all, whatever starts it
-        # Recruiter research has its own daily allowance in USD outside the main budget: the same figure, whole
-        # dollars, so a person's AI spend stays within twice daily_ai_usd.
+        # Research is a sublimit of the shared daily budget.
         return {"role": "user", "locked": LOCKED, "hold": hold,
                 "caps": {"application.max_per_day": lim["max_per_day"], "application.workers": lim["workers"],
                          "llm.daily_budget_usd": ai, "outreach.daily_cap": lim["outreach_per_day"],
@@ -132,18 +151,15 @@ class CellManager:
 
     def env(self, user: dict[str, Any], port: int, secret: str) -> dict[str, str]:
         d = self.folder(user["id"])
-        env = {k: v for k, v in os.environ.items() if not k.startswith(_STRIP)}
+        env = _child_env(d, agent=True)
         env.update({
             "INTERNPILOT_CONFIG": str(self._fix_paths(d)),
             "INTERNPILOT_DASHBOARD_HOST": "127.0.0.1", "INTERNPILOT_DASHBOARD_PORT": str(port),
             "INTERNPILOT_GATEWAY_SECRET": secret,
+            "INTERNPILOT_CELL_ROLE": user["role"],
             "INTERNPILOT_SECRET_KEY": self.keys.agent_key(user["id"]),
             "INTERNPILOT_SECRETS_FILE": str(d / "secrets.enc"),
             "INTERNPILOT_MODEL_CACHE": str(self.root / "models"),
-            "HOME": str(d),
-            # the agent runs from its own folder, so name where the code is
-            "PYTHONPATH": os.pathsep.join(filter(None, [str(Path(__file__).resolve().parents[2]),
-                                                        os.environ.get("PYTHONPATH")])),
         })
         if self.public_url:
             env["INTERNPILOT_PUBLIC_URL"] = self.public_url
@@ -211,12 +227,25 @@ class CellManager:
         logf = d / "agent.log"
         if logf.exists() and logf.stat().st_size > 5_000_000:
             logf.replace(d / "agent.log.1")
-        out = open(logf, "ab")  # noqa: SIM115 - handed to the child process
-        proc = subprocess.Popen(
-            [sys.executable, "-m", "internpilot", "start", "--skip-build"],
-            cwd=str(d), env=self.env(user, port, secret), stdout=out, stderr=subprocess.STDOUT,
-            stdin=subprocess.DEVNULL, start_new_session=True)
-        out.close()
+        env = self.env(user, port, secret)
+        parent, child = socket.socketpair()
+        managed = user["role"] == "user"
+        if managed:
+            env["INTERNPILOT_BUDGET_FD"] = str(child.fileno())
+        try:
+            with child, open(logf, "ab") as out:
+                proc = subprocess.Popen(
+                    [sys.executable, "-P", "-m", "internpilot", "start", "--skip-build"],
+                    cwd=str(d), env=env, stdout=out, stderr=subprocess.STDOUT,
+                    pass_fds=(child.fileno(),) if managed else (),
+                    stdin=subprocess.DEVNULL, start_new_session=True, umask=0o077)
+        except Exception:
+            parent.close()
+            raise
+        if managed:
+            threading.Thread(target=self._permit_calls, args=(user["id"], parent), daemon=True).start()
+        else:
+            parent.close()
         cell = Cell(user["id"], port, secret, proc, reason=reason)
         self.cells[user["id"]] = cell
         self.last_run[user["id"]] = time.time()
@@ -285,10 +314,10 @@ class CellManager:
                 for c in self.cells.values() if c.proc.poll() is None]
 
     # ------------------------------------------------------------ cost and storage
-    def usage(self, user_id: str, since_ts: float) -> dict[str, float]:
+    def usage(self, user_id: str, since_ts: float) -> dict[str, float | None]:
         """AI spend and applications from the person's own database (read-only; aggregate numbers only)."""
         db = self.folder(user_id) / "internpilot.db"
-        out = {"ai_usd": 0.0, "ai_calls": 0, "applications": 0}
+        out: dict[str, float | None] = {"ai_usd": 0.0, "ai_calls": 0, "applications": 0}
         if not db.exists():
             return out
         since = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(since_ts))
@@ -302,8 +331,9 @@ class CellManager:
                 out["applications"] = int(r[0] or 0)
             finally:
                 con.close()
-        except sqlite3.Error:
-            pass
+        except (sqlite3.Error, ValueError, TypeError):
+            log.warning("Account usage unavailable")
+            return dict.fromkeys(out)
         return out
 
     def pending_work(self, user_id: str) -> int:
@@ -334,22 +364,43 @@ class CellManager:
                 pass
         return round(total / 1_048_576, 1)
 
-    def platform_ai_month(self) -> float:
+    def platform_ai_month(self) -> float | None:
+        from sqlalchemy import select
+
+        from .store import users
+
         start = time.time() - 30 * 86400
         total = 0.0
-        for d in self.users_dir.iterdir() if self.users_dir.exists() else []:
-            u = self.store.user(d.name)
-            if u and u["role"] != "admin":
-                total += self.usage(d.name, start)["ai_usd"]
+        for u in self.store.all(select(users.c.id).where(users.c.role != "admin")):
+            spend = self.usage(u["id"], start)["ai_usd"]
+            if spend is None or not math.isfinite(spend) or spend < 0:
+                return None
+            total += spend
         return total
 
-    def platform_over_budget(self) -> bool:
-        cached = getattr(self, "_budget_cache", None)
-        if cached and time.time() - cached[0] < 300:
-            return cached[1]
-        over = self.platform_ai_month() >= float(self.store.setting("monthly_ai_usd_platform"))
-        self._budget_cache = (time.time(), over)
-        return over
+    def platform_over_budget(self, estimate: float = 0) -> bool:
+        spent = self.platform_ai_month()
+        limit = float(self.store.setting("monthly_ai_usd_platform"))
+        return spent is None or not (spent + estimate < limit)
+
+    def _permit_calls(self, uid: str, channel: socket.socket) -> None:
+        """One private socket per cell. Serialize paid calls through durable usage recording."""
+        with channel, channel.makefile("rb") as reader:
+            try:
+                while line := reader.readline(64):
+                    estimate = float(line)
+                    with self.spend_lock:
+                        user = self.store.user(uid)
+                        pol = self.policy(user) if user and user["role"] == "user" else None
+                        if (not pol or pol["hold"] or not 0 < estimate < math.inf
+                                or self.platform_over_budget(estimate)):
+                            channel.sendall(b"N")
+                            continue
+                        channel.sendall(b"Y")
+                        if reader.read(1) != b"D":
+                            return
+            except (OSError, ValueError):
+                return
 
     # ------------------------------------------------------------ background
     def start_background(self, catalog: bool = True) -> None:
@@ -366,6 +417,7 @@ class CellManager:
     def catalog_config(self) -> Path:
         """The catalog's own folder and config: no profile, no AI, no applications. Discovery settings only."""
         d = self.catalog_db.parent
+        _check_folder(d, "catalog.log")
         d.mkdir(mode=0o700, parents=True, exist_ok=True)
         cfg = d / "config.yaml"
         data = (yaml.safe_load(cfg.read_text()) if cfg.exists() else None) or {}
@@ -386,18 +438,16 @@ class CellManager:
             return
         d = self.catalog_db.parent
         cfg = self.catalog_config()
-        env = {k: v for k, v in os.environ.items() if not k.startswith(_STRIP) and k != "ANTHROPIC_API_KEY"}
+        env = _child_env(d, agent=False)
         env.update({"INTERNPILOT_CONFIG": str(cfg), "INTERNPILOT_MODEL_CACHE": str(self.root / "models"),
-                    "HOME": str(d), "INTERNPILOT_DRY_RUN": "1",
-                    "PYTHONPATH": os.pathsep.join(filter(None, [str(Path(__file__).resolve().parents[2]),
-                                                                os.environ.get("PYTHONPATH")]))})
+                    "INTERNPILOT_DRY_RUN": "1"})
         logf = d / "catalog.log"
         if logf.exists() and logf.stat().st_size > 5_000_000:
             logf.replace(d / "catalog.log.1")
         out = open(logf, "ab")  # noqa: SIM115 - handed to the child process
-        self.catalog_proc = subprocess.Popen([sys.executable, "-m", "internpilot", "catalog"], cwd=str(d), env=env,
+        self.catalog_proc = subprocess.Popen([sys.executable, "-P", "-m", "internpilot", "catalog"], cwd=str(d), env=env,
                                              stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                                             start_new_session=True)
+                                             start_new_session=True, umask=0o077)
         out.close()
         self.catalog_started = time.time()
         log.info("listing catalog started")

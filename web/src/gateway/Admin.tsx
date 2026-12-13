@@ -10,7 +10,7 @@ import { Notice } from "./AuthPages";
 
 type Overview = {
   users: number; active_users: number; max_users: number; pending_invitations: number; waitlist: number;
-  feedback_new: number; security_events_24h: number; ai_usd_today: number; ai_usd_30d: number; ai_budget_month: number;
+  feedback_new: number; security_events_24h: number; ai_usd_today: number | null; ai_usd_30d: number | null; ai_budget_month: number;
   over_budget: boolean; server_usd_month: number; server_share_per_user: number; max_running_agents: number;
   running_agents: Array<{ user_id: string; since: number; idle_s: number; reason: string; ready: boolean; rss_mb: number }>;
   disk_free_gb: number; disk_total_gb: number; email_configured: boolean; controls: Record<string, boolean>;
@@ -22,7 +22,7 @@ type Invitation = {
 type AdminUser = {
   id: string; email: string; name: string; role: string; status: string; email_verified: boolean; mfa: boolean;
   agent_authorized: boolean; created_at: number; last_login_at: number | null; sessions: number; running: boolean;
-  limits: Record<string, number>; ai_usd_today: number; ai_usd_30d: number; applications_today: number;
+  limits: Record<string, number>; ai_usd_today: number | null; ai_usd_30d: number | null; applications_today: number;
   applications_30d: number; storage_mb: number;
 };
 type Wait = { id: number; email: string; name: string; school: string; note: string; status: string; created_at: number };
@@ -31,7 +31,7 @@ type Audit = { id: number; ts: number; actor_email: string | null; action: strin
 type Sec = { events: Array<{ id: number; ts: number; kind: string; ip: string; subject: string; detail: Record<string, unknown> }>; week: Array<{ kind: string; n: number }> };
 type Mail = { id: number; ts: number; to_addr: string; subject: string; status: string; error: string };
 
-const usd = (n: number) => `$${n < 1 ? n.toFixed(3) : n.toFixed(2)}`;
+const usd = (n: number | null) => n == null ? "Unknown" : `$${n < 1 ? n.toFixed(3) : n.toFixed(2)}`;
 
 function useAdmin<T>(key: string) {
   return useQuery({ queryKey: ["gw", "admin", key], queryFn: () => gw<T>(`/gw/admin/${key}`) });
@@ -194,7 +194,7 @@ function UsersTab() {
               </div>
             </td>
             <td><Pill tone={u.status === "active" ? "good" : u.status === "pending" ? "warn" : "bad"}>{u.status}</Pill></td>
-            <td className="text-ink-2"><span className="num">{usd(u.ai_usd_today)} / {usd(u.ai_usd_30d)}</span> AI<br /><span className="num">{u.applications_today} / {u.applications_30d}</span> applications</td>
+            <td className="text-ink-2"><span className="num">{usd(u.ai_usd_today)} / {usd(u.ai_usd_30d)}</span> AI<br /><span className="num">{u.applications_today ?? "?"} / {u.applications_30d ?? "?"}</span> applications</td>
             <td className="num text-ink-2">{u.storage_mb} MB</td>
             <td className="text-ink-2">{when(u.last_login_at)}<div className="text-[12px] text-ink-3">{u.sessions} device{u.sessions === 1 ? "" : "s"}</div></td>
             <td>

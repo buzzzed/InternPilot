@@ -14,11 +14,17 @@ from __future__ import annotations
 import contextvars
 import hashlib
 import logging
+import os
+import socket
+import threading
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any, TypeVar
 
 from pydantic import BaseModel
 
+from . import tenant
 from .config import LLMConfig
 from .db import Database
 
@@ -42,6 +48,7 @@ SESSION_ID = uuid.uuid4().hex[:12]  # one per process: lets usage be grouped by 
 CURRENT_JOB: contextvars.ContextVar[str | None] = contextvars.ContextVar("internpilot_job", default=None)
 _NO_SERVER_FALLBACK = ("claude-haiku",)  # models the server-side fallback beta does not cover
 # Purposes with their own daily allowance, so they never use up the budget applications depend on.
+_PAID_CALL = threading.Lock()
 OWN_ALLOWANCE = ("recruiter_research",)
 # Input-token budget per task (prompt plus system prompt), from measured use: the p95 of real calls in llm_usage plus
 # headroom (docs/dev/STATE.md, "Measurements"). Discovery sends nothing to a model. A prompt over its budget is still
@@ -74,13 +81,41 @@ class LLM:
                 key = anthropic_key()
                 if key is None:
                     raise RuntimeError("no API key: set ANTHROPIC_API_KEY or run `internpilot set-api-key`")
-                self._client = anthropic.Anthropic(api_key=key, max_retries=3)
+                self._client = anthropic.Anthropic(api_key=key, max_retries=0 if tenant.is_tenant() else 3)
             except Exception as e:  # pragma: no cover - import/credential errors
                 log.warning("Anthropic client unavailable: %s", e)
                 self._client = None
 
     def available(self) -> bool:
-        return self._client is not None and self.db.cost_today(exclude=OWN_ALLOWANCE) < self.cfg.daily_budget_usd
+        exclude = () if tenant.is_tenant() else OWN_ALLOWANCE
+        return self._client is not None and self.db.cost_today(exclude=exclude) < self.cfg.daily_budget_usd
+
+    @contextmanager
+    def _permit(self, model: str, prompt: str, max_tokens: int, searches: int = 0) -> Iterator[None]:
+        """One in-flight beta request across the host, including the usage commit."""
+        if not tenant.is_tenant():
+            yield
+            return
+        pin, pout = self.price(model)
+        # Conservative input estimate with room for schema and retrieved context. Actual billing may differ.
+        cost = ((len(prompt.encode()) + 4096 + searches * 4096) * pin + max_tokens * pout) / 1e6
+        cost += searches * self.cfg.web_search_per_k / 1000
+        with _PAID_CALL:
+            limit = min(self.cfg.daily_budget_usd, tenant.caps().get("llm.daily_budget_usd", 0))
+            if tenant.policy().get("hold") or not self.db.cost_today() + cost <= limit:
+                raise LLMUnavailable("Shared daily budget reached")
+            try:
+                fd = int(os.environ["INTERNPILOT_BUDGET_FD"])
+                with socket.socket(fileno=os.dup(fd)) as channel:
+                    channel.sendall(f"{cost}\n".encode())
+                    if channel.recv(1) != b"Y":
+                        raise LLMUnavailable("Platform budget unavailable")
+                    try:
+                        yield
+                    finally:
+                        channel.sendall(b"D")
+            except (KeyError, OSError, ValueError) as exc:
+                raise LLMUnavailable("Budget service unavailable") from exc
 
     # ------------------------------------------------------------ routing and accounting
     def model_for(self, purpose: str) -> str:
@@ -149,22 +184,23 @@ class LLM:
         if not self.available():
             raise LLMUnavailable("LLM disabled or daily budget reached")
         self.check_budget(purpose, prompt)
-        a = self._anthropic
-        try:
-            resp = self._client.beta.messages.parse(
-                model=model,
-                max_tokens=max_tokens,
-                system=SYSTEM_PROMPT,
-                messages=[{"role": "user", "content": prompt}],
-                output_format=schema,
-                output_config={"effort": eff},
-                **self._extra(model),
-            )
-        except (a.APIConnectionError, a.RateLimitError, a.InternalServerError) as e:
-            raise LLMUnavailable(f"transient LLM error: {e}") from e
-        except a.APIStatusError as e:
-            raise LLMUnavailable(f"LLM error {e.status_code}: {e.message}") from e
-        self._record(purpose, resp, model)
+        with self._permit(model, prompt, max_tokens):
+            a = self._anthropic
+            try:
+                resp = self._client.beta.messages.parse(
+                    model=model,
+                    max_tokens=max_tokens,
+                    system=SYSTEM_PROMPT,
+                    messages=[{"role": "user", "content": prompt}],
+                    output_format=schema,
+                    output_config={"effort": eff},
+                    **self._extra(model),
+                )
+            except (a.APIConnectionError, a.RateLimitError, a.InternalServerError) as e:
+                raise LLMUnavailable(f"transient LLM error: {e}") from e
+            except a.APIStatusError as e:
+                raise LLMUnavailable(f"LLM error {e.status_code}: {e.message}") from e
+            self._record(purpose, resp, model)
         if resp.stop_reason == "refusal" or resp.parsed_output is None:
             raise LLMUnavailable(f"no structured output (stop_reason={resp.stop_reason})")
         if self.cfg.cache:
@@ -181,21 +217,22 @@ class LLM:
         if not self.available():
             raise LLMUnavailable("LLM disabled or daily budget reached")
         self.check_budget(purpose, prompt)
-        a = self._anthropic
-        try:
-            resp = self._client.beta.messages.create(
-                model=model,
-                max_tokens=max_tokens,
-                system=SYSTEM_PROMPT,
-                messages=[{"role": "user", "content": prompt}],
-                output_config={"effort": eff},
-                **self._extra(model),
-            )
-        except (a.APIConnectionError, a.RateLimitError, a.InternalServerError) as e:
-            raise LLMUnavailable(f"transient LLM error: {e}") from e
-        except a.APIStatusError as e:
-            raise LLMUnavailable(f"LLM error {e.status_code}: {e.message}") from e
-        self._record(purpose, resp, model)
+        with self._permit(model, prompt, max_tokens):
+            a = self._anthropic
+            try:
+                resp = self._client.beta.messages.create(
+                    model=model,
+                    max_tokens=max_tokens,
+                    system=SYSTEM_PROMPT,
+                    messages=[{"role": "user", "content": prompt}],
+                    output_config={"effort": eff},
+                    **self._extra(model),
+                )
+            except (a.APIConnectionError, a.RateLimitError, a.InternalServerError) as e:
+                raise LLMUnavailable(f"transient LLM error: {e}") from e
+            except a.APIStatusError as e:
+                raise LLMUnavailable(f"LLM error {e.status_code}: {e.message}") from e
+            self._record(purpose, resp, model)
         if resp.stop_reason == "refusal":
             raise LLMUnavailable("refused")
         out = "".join(b.text for b in resp.content if b.type == "text").strip()
@@ -218,20 +255,21 @@ class LLM:
         elif not self.available():
             raise LLMUnavailable("LLM disabled or daily budget reached")
         model = self.model_for(purpose)
-        a = self._anthropic
-        try:
-            resp = self._client.beta.messages.create(
-                model=model, max_tokens=max_tokens, system=system, messages=messages, tools=tools,
-                output_config={"effort": effort}, **self._extra(model))
-        except (a.APIConnectionError, a.RateLimitError, a.InternalServerError) as e:
-            raise LLMUnavailable(f"transient LLM error: {e}") from e
-        except a.APIStatusError as e:
-            raise LLMUnavailable(f"LLM error {e.status_code}: {e.message}") from e
-        i, o, c = self._cost(resp.usage, model)
-        searches = self.searches(resp.usage)
-        c += searches * self.cfg.web_search_per_k / 1000
-        self.db.record_usage(purpose, getattr(resp, "model", None) or model, i, o, c,
-                             job_id=CURRENT_JOB.get(), session_id=SESSION_ID)
+        with self._permit(model, system + str(messages) + str(tools), max_tokens, sum(t.get("max_uses", 0) for t in tools)):
+            a = self._anthropic
+            try:
+                resp = self._client.beta.messages.create(
+                    model=model, max_tokens=max_tokens, system=system, messages=messages, tools=tools,
+                    output_config={"effort": effort}, **self._extra(model))
+            except (a.APIConnectionError, a.RateLimitError, a.InternalServerError) as e:
+                raise LLMUnavailable(f"transient LLM error: {e}") from e
+            except a.APIStatusError as e:
+                raise LLMUnavailable(f"LLM error {e.status_code}: {e.message}") from e
+            i, o, c = self._cost(resp.usage, model)
+            searches = self.searches(resp.usage)
+            c += searches * self.cfg.web_search_per_k / 1000
+            self.db.record_usage(purpose, getattr(resp, "model", None) or model, i, o, c,
+                                 job_id=CURRENT_JOB.get(), session_id=SESSION_ID)
         return resp
 
     @staticmethod

@@ -4,6 +4,12 @@ InternPilot finds internships, scores them against the candidate's verified prof
 authorized) submits applications on employers' own portals. Python 3.12+/FastAPI, SQLAlchemy Core + Alembic,
 async Playwright, React dashboard (`web/`), MV3 Chrome extension (`extension/`). Invitation-only beta.
 
+## Engineering ownership
+Treat product feedback as desired outcomes. Exercise independent engineering and design judgment,
+challenge assumptions and fix root causes. Own usability, accessibility and reliability through validation.
+Inspect actual results, distinguish evidence from assumptions, and report changes, limits and next priorities.
+Preserve working systems and keep context focused. Use the authorization boundaries below.
+
 ## Start of every session (and after a context reset or compaction)
 1. `.venv/bin/python scripts/check_records.py`: verifies these records against the repo and lists commits and uncommitted
    paths since the last checkpoint. Read any commits it lists before trusting `docs/dev/STATE.md`.

@@ -37,9 +37,11 @@ class AsyncBrowserManager:
                 return
             from playwright.async_api import async_playwright
 
+            from . import chromium_env
+
             if self._pw is None:
                 self._pw = await async_playwright().start()
-            self._browser = await self._pw.chromium.launch(headless=self.headless)
+            self._browser = await self._pw.chromium.launch(headless=self.headless, env=chromium_env())
 
     async def stop(self) -> None:
         with contextlib.suppress(Exception):
