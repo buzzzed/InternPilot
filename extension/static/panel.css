@@ -47,7 +47,7 @@ button:disabled { opacity: .4; cursor: default; }
 .wordmark, .needs-title, .intro h1, .empty strong, .confirm-text strong, .o-company { font-family: var(--display); font-weight: 620; font-stretch: 112%; letter-spacing: -0.022em; }
 
 .top { display: flex; align-items: center; justify-content: space-between; height: 54px; padding: 0 16px; flex-shrink: 0; }
-.wordmark { display: flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 650; line-height: 1; }
+.wordmark { display: flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 680; line-height: 1; font-stretch: 108%; letter-spacing: -0.035em; color: #fff4df; }
 .top-right { display: flex; align-items: center; gap: 8px; }
 .status { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-2); }
 .status i { width: 6px; height: 6px; border-radius: 2px; background: var(--ink-3); }

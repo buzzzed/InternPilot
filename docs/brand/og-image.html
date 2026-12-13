@@ -1,33 +1,33 @@
-<!doctype html><!-- Source of web/public/og.jpg (1200x630). Render: open in Chromium at 1200x630 and screenshot as JPEG q86 (Playwright). --><html><head><meta charset="utf-8"><style>
-@font-face{font-family:Archivo;src:url(../../web/node_modules/@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2) format("woff2");font-weight:100 900;font-stretch:62% 125%}
-@font-face{font-family:Inter;src:url(../../web/node_modules/@fontsource-variable/inter/files/inter-latin-opsz-normal.woff2) format("woff2");font-weight:100 900}
-*{margin:0;box-sizing:border-box}
-body{width:1200px;height:630px;overflow:hidden;background:#0b0e16;color:#eef2f8;font-family:Inter;position:relative}
-.bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:70% 58%}
-/* eased scrims: stops follow an ease-out curve so the fade has no visible edge */
-.scrim{position:absolute;inset:0;background:
- linear-gradient(90deg,rgb(8 11 19/.94) 0%,rgb(8 11 19/.9) 18%,rgb(8 11 19/.8) 31%,rgb(8 11 19/.64) 42%,rgb(8 11 19/.45) 52%,rgb(8 11 19/.27) 61%,rgb(8 11 19/.13) 70%,rgb(8 11 19/.04) 79%,transparent 88%),
- linear-gradient(0deg,rgb(8 11 19/.7) 0%,rgb(8 11 19/.42) 12%,rgb(8 11 19/.16) 24%,transparent 36%)}
-.wrap{position:absolute;inset:0;padding:64px 72px;display:flex;flex-direction:column}
-.brand{display:flex;align-items:center;gap:14px;font:620 34px/1 Archivo;font-stretch:112%;letter-spacing:-.01em}
-h1{margin-top:auto;font:640 76px/1.02 Archivo;font-stretch:108%;letter-spacing:-.025em;max-width:820px}
-h1 span{color:#ffc38a;display:block}
-p{margin-top:26px;font:450 25px/1.4 Inter;color:#c4ccda;max-width:600px}
-.cap{margin-top:34px;display:inline-flex;align-items:center;gap:12px;font:600 19px/1 Archivo;font-stretch:108%;color:#ffc38a;letter-spacing:.01em}
-.d{width:11px;height:11px;transform:rotate(45deg);border:2px solid #ffc38a}
-svg.path{position:absolute;right:0;top:0}
-</style></head><body>
-<img class="bg" src="../../web/src/gateway/art/dawn.webp">
-<div class="scrim"></div>
-<svg class="path" width="1200" height="630" viewBox="0 0 1200 630" fill="none">
- <path d="M760 520 C 860 470, 930 360, 1010 300 S 1110 190, 1150 150" stroke="#ffc38a" stroke-opacity=".75" stroke-width="2" stroke-dasharray="2 9" stroke-linecap="round"/>
- <rect x="753" y="513" width="14" height="14" transform="rotate(45 760 520)" stroke="#ffc38a" stroke-width="2"/>
- <rect x="1003" y="293" width="14" height="14" transform="rotate(45 1010 300)" stroke="#ffc38a" stroke-width="2"/>
- <rect x="1142" y="142" width="16" height="16" transform="rotate(45 1150 150)" fill="#ff6a2b"/>
+<!doctype html>
+<!-- Source for web/public/og.jpg. Capture at 1200 × 630, 1×, JPEG quality 90 after fonts load. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>InternPilot social preview</title>
+<style>
+  @font-face {
+    font-family: Archivo;
+    src: url(../../extension/static/fonts/archivo.woff2) format("woff2");
+    font-weight: 100 900;
+    font-stretch: 62% 125%;
+  }
+  body { margin: 0; background: #101622; }
+  svg { display: block; font-family: Archivo, sans-serif; fill: #fff4df; }
+  .brand { font-size: 42px; font-weight: 680; font-stretch: 108%; letter-spacing: -.035em; }
+  .headline { font-size: 86px; font-weight: 600; letter-spacing: -.04em; }
+</style>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <defs>
+    <linearGradient id="sky">
+      <stop stop-color="#0d1420" stop-opacity=".78" />
+      <stop offset=".48" stop-color="#0d1420" stop-opacity=".51" />
+      <stop offset=".86" stop-color="#0d1420" stop-opacity="0" />
+    </linearGradient>
+  </defs>
+  <image href="../../web/src/gateway/art/dawn.webp" width="1200" height="630" preserveAspectRatio="xMaxYMid slice" />
+  <rect width="1200" height="630" fill="url(#sky)" />
+  <image href="mark-color.svg" x="72" y="65" width="52" height="52" />
+  <text class="brand" x="137" y="106">InternPilot</text>
+  <text class="headline" x="70" y="269">Internships that fit</text>
+  <text class="headline" x="70" y="357">what you’ve built.</text>
 </svg>
-<div class="wrap">
- <div class="brand"><svg width="44" height="44" viewBox="0 0 32 32"><defs><linearGradient id="a" x1="28" y1="4" x2="6" y2="17" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ffd7ae"/><stop offset=".55" stop-color="#ff9a6a"/><stop offset="1" stop-color="#ff6a2b"/></linearGradient><linearGradient id="b" x1="28" y1="4" x2="15" y2="28" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#cfe6d8"/><stop offset="1" stop-color="#6fa98a"/></linearGradient></defs><path d="M28 4 4 15.6l11.2 3Z" fill="url(#a)"/><path d="M28 4 17.2 20.4 14.6 28Z" fill="url(#b)"/></svg>InternPilot</div>
- <h1>Internships that fit.<span>Keep your weekends.</span></h1>
- <p>Engineering internships matched to what you've built, with applications prepared for your review.</p>
- <div class="cap"><i class="d"></i>Invitation-only beta</div>
-</div></body></html>
+</html>
