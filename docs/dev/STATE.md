@@ -32,9 +32,9 @@ Checkpoint: `ecf75ad` (2026-12-13). `scripts/check_records.py` lists every commi
 - Memory and reliability (2026-12-10): `db.py` KB methods, `agents/resolver.py` memory, records in `docs/dev/`.
 
 ## Next step
-0. Branches app-reliability and launch-readiness merged into main 2026-12-13 (`docs/LAUNCH_READINESS.md`). After the
-   combined release: `deploy/restore-drill.sh` and the in-container isolation check on the server,
-   `scripts/pull_backups.sh` on the Mac, confirm Admin › Health. Owner: AI key, SMTP, admin MFA, backup key.
+0. Branches app-reliability and launch-readiness merged into main 2026-12-13 (`docs/LAUNCH_READINESS.md`); combined
+   release `999185c` verified live (restore drill and isolation 20/20, below). Left: `scripts/pull_backups.sh` on the
+   Mac, confirm Admin › Health. Owner: AI key, SMTP, admin MFA, backup key.
 1. Before invitations, owner completes authenticator enrollment, saves recovery codes privately, checks
    a fresh sign-in and runs their manual production smoke test. Remove obsolete MFA environment flag after confirmation.
    Then address mixed-degree exclusions and coverage in civil, environmental, petroleum and mining roles.
@@ -48,6 +48,8 @@ Checkpoint: `ecf75ad` (2026-12-13). `scripts/check_records.py` lists every commi
    SmartRecruiters dry run on a real posting and obstacle handling on a real portal.
 
 ## Tests (measured)
+- 2026-12-13, live `999185c`: restore drill passed (10 s, schema at head, 1/1 secrets decrypt, network off); isolation
+  check in the app container 20/20; live agent, catalog and Xvfb run under `landlock-11`.
 - 2026-12-13, `ea53988` design refinement. Web 51 passed (2 new status tests), typecheck and build; gateway 39 +
   9 new metadata tests; autocontinue 5. Local Chromium on synthetic data (example profile, fake companies): 11 pages
   × 375/768/1440/2560: no sideways scroll or clipped columns (before: nav overflow and clipped tables at 768),
@@ -62,11 +64,9 @@ Checkpoint: `ecf75ad` (2026-12-13). `scripts/check_records.py` lists every commi
   15/15 both; duplicate submissions 0. Results in `docs/benchmarks/applications-{before,after}.json`. Targeted
   backend 166 passed (portals, dashboard, memory, profile, new file), web 50, ruff and mypy clean. Full suite on a
   clean export of `104de21`: 594 passed, 4 skipped, 1 deselected (display test). CI not run (GitHub billing).
-- 2026-12-13, launch readiness. Release gate on a clean export of `4fe7461`: records, ruff, mypy, backend 600 passed
-  / 6 skipped / 1 deselected, web 63, extension 19. Resilience+workers+lifecycle 48 passed. Production image
-  (Linux, Landlock 11): isolation 20/20, `test_ops_health` 19 passed. Gateway soak (`docs/benchmarks/gateway-soak-*`):
-  Linux 2 users cap 1 and Mac 4 users cap 2, 0 cross-account leaks, crash recovery 6.3 s, restart 6.2 s, stop 2.1 s
-  with 0 leftovers, peak agent 212 MB, gateway 116 MB.
+- 2026-12-13, launch readiness. Gate on `4fe7461`: backend 600 passed, web 63, extension 19; resilience+workers+lifecycle
+  48. Production image: isolation 20/20. Soaks (`docs/benchmarks/gateway-soak-*`): 0 leaks, crash recovery 6.3 s,
+  restart 6.2 s, stop 2.1 s, peak agent 212 MB.
 - 2026-12-12, `52f0008` extension identity. Extension 19 passed (new badge-contrast test). Popup at 320px and
   side panel at 360x860 rendered in local Chromium from `extension/dist` with a stubbed chrome API and synthetic
   data (Explore, Auto Submit on, Outreach): no page errors, Archivo and Inter loaded, every visible text AA (lowest 5.17:1).
