@@ -25,7 +25,7 @@ for the person only when a fact or a human check is genuinely theirs. Invitation
 | Accurate recruiter discovery and personalized outreach | done; code verifies every person the model proposes; the user sends | `internpilot/outreach/` |
 | Invitation-only registration, admin controls, strict multi-user security | built and deployed 2026-12-11; no invitations sent yet | `internpilot/gateway/`, `internpilot/tenant.py` |
 | Cloud-hosted execution | done; multi-user beta deployed 2026-12-11 | `deploy/` |
-| Flight-deck identity: Archivo, night navy, orange signal for actions only, dawn amber, squared geometry | done (dashboard, public pages, brand marks); extension still warm | `web/src/index.css`, `web/src/gateway/flight.css`, `docs/brand/` |
+| Flight-deck identity: Archivo, night navy, orange signal for actions only, dawn amber, squared geometry | done (dashboard, public pages, brand marks, Chrome extension) | `web/src/index.css`, `web/src/gateway/flight.css`, `docs/brand/`, `extension/static/panel.css` |
 
 ## Public experience brief (2026-12-12)
 - Audience and search intent. [Handshake](https://joinhandshake.com/network-trends/handshake-internships-index-2025/)

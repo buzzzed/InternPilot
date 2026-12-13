@@ -1846,3 +1846,10 @@ Old Phase 2 plan:
   fix. · Next: deploy (see "Next step").
 
 - **2026-12-11, discovery + matching: universal engineering upgrade.** Root causes: SpaceX Summer 2027 postings were marked duplicates of the Spring ones (`norm_title` drops terms) and the Spring ones rejected on term; every account got the owner's computer-engineering interests and a global off-target cap; GPA took the max over all schools; unknown clearance counted as no. · Classifier, term-aware dedupe, official readers, directory, scheduler/ETags, field-neutral matcher, Companies page, admin › Discovery, Workday guard, migration 0012. · Tests and benchmark: see "Tests". · Limits: most large industrial/pharma/energy employers are unsupported (KNOWN_ISSUES); during directory building one page fetch was redirected to a Workday host (429, nothing read), now refused in code. · Next: watch admin › Discovery after deploy.
+
+- **2026-12-12, homepage: public front door for the beta.** `/` for signed-out visitors (hero with a product preview
+  drawn from the app's components and fictional employers, how it works, capabilities, every discipline, what stays
+  in the person's hands, closing CTA); sign-in, invitation, request-access and reset pages share its frame;
+  `/welcome` for signed-in readers; request access gains a field choice and a bot trap. · `web/src/gateway/Home.tsx`,
+  `web/src/gateway/PublicChrome.tsx`. · Checked in a browser at 375, 1024 and 1440 wide. · Limits: no testimonials
+  or customer logos (none exist). · Next: owner creates the admin and approves invitations.
