@@ -38,16 +38,18 @@ class Mailer:
     def configured(self) -> bool:
         return bool(self.host and self.sender)
 
-    def send(self, to: str, subject: str, body: str, sensitive: bool = True) -> bool:
-        """Sends in the background. Returns whether it will be sent (False: held in the outbox). A message that
+    def send(self, to: str, subject: str, body: str, sensitive: bool = True, *, wait: bool = False) -> bool:
+        """With wait=True, return SMTP acceptance. Otherwise send in the background. Returns whether it will be sent (False: held in the outbox). A message that
         carries a sign-in or reset link is recorded without its body, so the outbox never holds live links."""
         if not self.configured:
             self._record(to, subject, "" if sensitive else body, "held", "email is not set up on the server")
             return False
+        if wait:
+            return self._deliver(to, subject, body, sensitive)
         threading.Thread(target=self._deliver, args=(to, subject, body, sensitive), daemon=True).start()
         return True
 
-    def _deliver(self, to: str, subject: str, body: str, sensitive: bool) -> None:
+    def _deliver(self, to: str, subject: str, body: str, sensitive: bool) -> bool:
         msg = EmailMessage()
         msg["From"], msg["To"], msg["Subject"] = self.sender, to, subject
         msg.set_content(body)
@@ -65,9 +67,11 @@ class Mailer:
                         s.login(self.user, self.password)
                     s.send_message(msg)
             self._record(to, subject, "" if sensitive else body, "sent", "")
+            return True
         except Exception as e:  # noqa: BLE001 - recorded for the administrator
             log.warning("email to a user failed: %s", type(e).__name__)
             self._record(to, subject, "" if sensitive else body, "failed", f"{type(e).__name__}: {str(e)[:200]}")
+            return False
 
     def _record(self, to: str, subject: str, body: str, status: str, error: str) -> None:
         self.store.run(insert(outbox).values(ts=int(time.time()), to_addr=to, subject=subject, body=body,
