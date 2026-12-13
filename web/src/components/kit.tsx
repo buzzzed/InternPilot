@@ -117,8 +117,8 @@ export function Popover({ trigger, children, align = "right", label }: {
       </button>
       {open && (
         <div role="dialog" aria-label={label}
-          className={cx("glass-strong absolute top-[calc(100%+8px)] z-50 min-w-56 animate-pop rounded-[16px] p-1",
-            align === "right" ? "right-0" : "left-0")}>
+          className={cx("glass-strong absolute top-[calc(100%+8px)] z-50 min-w-56 animate-pop rounded-[12px] p-1",
+            align === "right" ? "right-0 origin-top-right" : "left-0 origin-top-left")}>
           {children(() => setOpen(false))}
         </div>
       )}
