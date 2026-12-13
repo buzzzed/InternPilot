@@ -3,44 +3,50 @@
   "platform": "Linux-7.3.0-11-generic-x86_64-with-glibc2.41",
   "users": 2,
   "max_running": 1,
-  "started": 1797180745.9107785,
+  "started": 1797181087.8500626,
   "landlock_abi": 11,
   "concurrent_cold": {
     "ok": 2,
     "of": 2,
-    "seconds_p50": 67.845,
-    "seconds_max": 128.48,
+    "seconds_p50": 67.685,
+    "seconds_max": 129.12,
     "visits_that_waited": 1,
     "cross_account_leaks": 0
   },
   "sandbox": [
-    "?"
+    "landlock-11"
   ],
-  "warm_seconds_max": 0.02,
+  "warm_seconds_max": 0.03,
   "cross_account_request_leaks": false,
   "discovery_by_discipline": {
     "electrical": {
-      "listings": 0,
-      "scored": 0,
-      "top": []
+      "listings": 7923,
+      "scored": 1279,
+      "top": [
+        "Early Career Leadership Development Program: Engineering Technology - Power Electronics",
+        "Firmware Engineer Intern (Graduate Level) (Summer 2027)",
+        "Engineering Graduate Intern (Summer 2027)",
+        "2027 Summer Electrical Engineer Intern- Master's (Santa Clara, CA)",
+        "Summer 2027 - Electrical Engineering Intern - BS/MS"
+      ]
     }
   },
   "crash_recovery": {
     "ok": true,
-    "total_s": 5.7,
-    "last_s": 5.7,
+    "total_s": 6.34,
+    "last_s": 6.34,
     "waited": 0,
     "leak": false,
     "recorded": [
       "stopped by the system (likely out of memory)"
     ]
   },
-  "gateway_stop_seconds": 1.6,
+  "gateway_stop_seconds": 2.1,
   "processes_left_after_stop": 0,
   "after_gateway_restart": {
     "ok": true,
-    "total_s": 5.68,
-    "last_s": 5.68,
+    "total_s": 6.23,
+    "last_s": 6.23,
     "waited": 0,
     "leak": false
   },
@@ -59,11 +65,11 @@
     "isolation": "healthy"
   },
   "memory": {
-    "agent_mb_p50": 137.0,
-    "agent_mb_max": 160.3,
-    "all_agents_mb_max": 160.3,
-    "gateway_mb_max": 115.4,
-    "headroom_mb_min": 744.7
+    "agent_mb_p50": 160.8,
+    "agent_mb_max": 212.5,
+    "all_agents_mb_max": 212.5,
+    "gateway_mb_max": 116.1,
+    "headroom_mb_min": 727.8
   },
   "events": [
     {
@@ -75,5 +81,5 @@
       "detail": "gateway stopping"
     }
   ],
-  "seconds": 266.4
+  "seconds": 329.1
 }
