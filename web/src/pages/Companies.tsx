@@ -37,7 +37,7 @@ export default function Companies() {
   const items = res.data?.items ?? [];
   const facets = res.data?.facets;
   const industries = useMemo(() => Object.entries(facets?.industry ?? {}).sort((a, b) => b[1] - a[1]), [facets]);
-  const sel = "h-8 shrink-0 rounded-full border border-transparent bg-white/[0.05] pl-3.5 text-[13px] text-ink-2 shadow-[inset_0_0_0_1px_rgb(255_236_214/0.06)] outline-none hover:bg-white/[0.08] focus:border-champagne/50";
+  const sel = "h-8 shrink-0 rounded-[7px] border border-transparent bg-white/[0.05] pl-3.5 text-[13px] text-ink-2 shadow-[inset_0_0_0_1px_rgb(214_226_250/0.06)] outline-none hover:bg-white/[0.08] focus:border-champagne/50";
   return (
     <div className="flex h-full min-h-0 flex-col">
       <PageHeader title="Companies" sub={res.data ? `${res.data.total} employers · ${facets?.status.monitored ?? 0} monitored directly` : "Employers InternPilot watches"} />
@@ -45,7 +45,7 @@ export default function Companies() {
         <label className="relative flex h-8 w-64 shrink-0 items-center">
           <Icon.Search size={14} className="pointer-events-none absolute left-3.5 text-ink-3" />
           <input aria-label="Search companies" placeholder="Search companies" value={text} onChange={(e) => setText(e.target.value)}
-            className="h-full w-full rounded-full border border-transparent bg-white/[0.05] pl-9 pr-3 text-[13px] text-ink shadow-[inset_0_0_0_1px_rgb(255_236_214/0.07)] outline-none placeholder:text-ink-3 focus:border-champagne/50" />
+            className="h-full w-full rounded-[7px] border border-transparent bg-white/[0.05] pl-9 pr-3 text-[13px] text-ink shadow-[inset_0_0_0_1px_rgb(214_226_250/0.07)] outline-none placeholder:text-ink-3 focus:border-champagne/50" />
         </label>
         <select aria-label="Industry" value={industry} onChange={(e) => setIndustry(e.target.value)} className={sel}>
           <option value="">All industries</option>

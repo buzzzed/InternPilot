@@ -124,7 +124,7 @@ function Sessions() {
       {(q.data ?? []).map((s) => (
         <div key={s.id} className="flex items-center justify-between gap-3 rounded-[14px] bg-white/[0.04] px-3.5 py-2.5">
           <div className="min-w-0">
-            <div className="text-[13.5px] text-ink">{device(s.agent)} {s.current && <span className="ml-1.5 rounded-full bg-sage/15 px-2 py-0.5 text-[11px] text-sage">This device</span>}</div>
+            <div className="text-[13.5px] text-ink">{device(s.agent)} {s.current && <span className="ml-1.5 rounded-[7px] bg-sage/15 px-2 py-0.5 text-[11px] text-sage">This device</span>}</div>
             <div className="text-[12px] text-ink-3">Signed in {when(s.created_at)} · last active {when(s.seen_at)}</div>
           </div>
           {!s.current && <Button size="sm" variant="ghost" onClick={() => revoke.mutate(s.id)} disabled={revoke.isPending}>Sign out</Button>}
@@ -143,7 +143,7 @@ function AgentPermission({ user }: { user: GwUser }) {
   const m = useMutation({ mutationFn: (authorized: boolean) => gw("/gw/account/agent", { authorized }), onSuccess: () => refresh() });
   return (
     <div className="flex flex-wrap items-center gap-3">
-      <span className={cx("rounded-full px-2.5 py-1 text-[12.5px]", user.agent_authorized ? "bg-good/15 text-good-ink" : "bg-warn/15 text-warn-ink")}>
+      <span className={cx("rounded-[7px] px-2.5 py-1 text-[12.5px]", user.agent_authorized ? "bg-good/15 text-good-ink" : "bg-warn/15 text-warn-ink")}>
         {user.agent_authorized ? "Allowed to work for you" : "Paused: permission revoked"}
       </span>
       <Button variant={user.agent_authorized ? "danger" : "primary"} onClick={() => m.mutate(!user.agent_authorized)} disabled={m.isPending}>
@@ -183,7 +183,7 @@ export default function Account() {
       <PageHeader title="Account" sub={<>{u.email} · member since {day(u.created_at)}</>} />
       <div className="space-y-4 px-4 md:px-8">
         <Section title="Your data" sub={<>Your profile, resume and answers are edited in <Link to="/profile" className="text-champagne hover:text-ink">My Profile</Link>; connected email and outreach keys in <Link to="/settings" className="text-champagne hover:text-ink">Settings</Link>. Everything stays private to this account.</>}>
-          <a href="/gw/account/export" className="inline-flex h-[34px] items-center rounded-full bg-white/[0.08] px-4 text-[13.5px] font-medium text-ink hover:bg-white/[0.13]">Download everything (.zip)</a>
+          <a href="/gw/account/export" className="inline-flex h-[34px] items-center rounded-[7px] bg-white/[0.08] px-4 text-[13.5px] font-medium text-ink hover:bg-white/[0.13]">Download everything (.zip)</a>
         </Section>
         <Section title="Password"><PasswordForm /></Section>
         <Section title="Authenticator app" sub="A code from your phone at sign-in, so a stolen password isn't enough.">

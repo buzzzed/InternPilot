@@ -1,10 +1,11 @@
 .ip-flight {
-  --night: #101115;
-  --muted: #bbbcc4;
-  --edge: #ffffff21;
-  --gold: #ffcea1;
+  --night: #0b0e16;
+  --muted: #aab3c4;
+  --edge: rgb(214 226 250 / 0.13);
+  --gold: #ffc38a; /* dawn amber: captions and emphasis */
+  --signal: #ff6a2b; /* international orange: the primary action and active state only */
   background: var(--night);
-  color: #fff8ee;
+  color: #eef2f8;
   overflow-x: clip;
 }
 .ip-flight header {
@@ -18,17 +19,7 @@
   border-color: transparent;
 }
 .ip-flight header a:not(.btn-primary) {
-  color: #f3eee8;
-}
-.ip-flight .btn-primary {
-  background: linear-gradient(#ffdeb8, #ffbd88);
-  color: #2b1a14;
-  box-shadow:
-    inset 0 1px #fff7,
-    0 3px 20px #fec69424;
-}
-.ip-flight .btn-primary:hover {
-  filter: brightness(1.08);
+  color: #eef2f8;
 }
 .ip-width {
   width: min(1060px, 92vw);
@@ -53,49 +44,52 @@
 .sky:after {
   content: "";
   background:
-    linear-gradient(180deg, #080c17a8, transparent 70%, var(--night)),
-    radial-gradient(ellipse 52% 48% at 50% 32%, #0f10238a, transparent);
+    linear-gradient(180deg, #060a14b8, transparent 68%, var(--night)),
+    radial-gradient(ellipse 54% 46% at 50% 30%, #0a0f1e99, transparent);
   z-index: -1;
 }
 .sky-copy {
   padding: clamp(135px, 16vh, 180px) 16px 0;
 }
+/* Captions read like chart annotations: a waypoint diamond, then a short sentence-case label. */
 .kicker,
 .steps label {
-  font: 500 11px/1.4 var(--font-mono);
-  letter-spacing: 0.15em;
-  text-transform: uppercase;
-  color: var(--gold);
-}
-.sky .kicker {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
-  border: 1px solid #ffe5bc40;
-  border-radius: 50px;
-  padding: 6px 13px;
-  background: #221e2473;
+  gap: 10px;
+  font: 600 13px/1.4 var(--font-display);
+  font-stretch: 108%;
+  letter-spacing: 0.01em;
+  color: var(--gold);
 }
-.sky .kicker:before {
+.kicker:before {
   content: "";
-  border-radius: 100%;
-  width: 6px;
-  height: 6px;
-  background: #ffc499;
-  box-shadow: 0 0 12px #ffb070;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border: 1.5px solid var(--signal);
+  transform: rotate(45deg);
+}
+.steps label:before {
+  display: none;
 }
 .sky h1,
 .story h2,
 .land h2 {
-  font: 400 clamp(70px, 7.4vw, 114px) / 0.94 var(--font-display);
-  letter-spacing: -0.025em;
+  font: 700 clamp(46px, 5.6vw, 86px) / 0.98 var(--font-display);
+  font-stretch: 114%;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
 }
 .sky h1 {
   margin: 24px auto;
   text-shadow: 0 4px 25px #261a1933;
 }
+/* The second line of a title: same face, light and upright, in dawn amber. No italics. */
 .ip-flight em {
-  color: #ffdbb7;
+  font-style: normal;
+  font-weight: 330;
+  color: #ffd0a3;
 }
 .sky-copy > p:not(.kicker) {
   max-width: 540px;
@@ -105,8 +99,8 @@
   font-size: clamp(16px, 1.35vw, 19px);
   line-height: 1.52;
   text-shadow:
-    0 1px 9px #351b18,
-    0 1px 3px #29151580;
+    0 1px 9px #0a0f1e,
+    0 1px 3px #0a0f1e99;
 }
 .hero-actions {
   display: flex;
@@ -120,15 +114,16 @@
   align-items: center;
   gap: 12px;
   height: 48px;
-  border: 1px solid #fff5eb57;
-  border-radius: 50px;
+  border: 1px solid rgb(238 242 248 / 0.34);
+  border-radius: 8px;
   padding: 0 22px;
   white-space: nowrap;
-  background: #221c29c9;
+  background: rgb(11 14 22 / 0.55);
   font-weight: 500;
 }
 .hero-actions > a + a:hover {
-  background: #322631;
+  background: rgb(23 28 40 / 0.85);
+  border-color: rgb(238 242 248 / 0.55);
 }
 .flight-path {
   position: absolute;
@@ -142,17 +137,15 @@
   right: 14.7%;
   top: 13.4%;
   transform: translate(50%, -50%);
-  filter: drop-shadow(0 2px 5px #56261588);
+  filter: drop-shadow(0 2px 6px #0a0f1ecc);
 }
 .walk {
   position: relative;
   margin-top: -75px;
-  background: linear-gradient(135deg, #252326 0%, #19191e 60%);
-  box-shadow:
-    0 20px 65px #0004,
-    inset 0 1px #ffffff1f;
-  border: 1px solid #ffffff2b;
-  border-radius: 24px;
+  background: #121722;
+  box-shadow: 0 24px 70px #0007;
+  border: 1px solid rgb(214 226 250 / 0.14);
+  border-radius: 14px;
   scroll-margin-top: 40px;
 }
 .walk-top,
@@ -190,32 +183,38 @@
 }
 .steps select {
   width: 100%;
-  border: 1px solid #fff3;
-  background: #27262b;
-  color: #fff;
+  border: 1px solid rgb(214 226 250 / 0.2);
+  background: #171c28;
+  color: #eef2f8;
   padding: 10px 9px;
-  border-radius: 9px;
+  border-radius: 7px;
   margin: 9px 0 20px;
 }
 .step-list button {
   display: flex;
   align-items: center;
   gap: 14px;
-  border-radius: 10px;
+  border-radius: 7px;
   padding: 13px;
   width: 100%;
   color: var(--muted);
+  box-shadow: inset 2px 0 0 transparent;
 }
 .step-list button span {
-  font: 12px var(--font-mono);
-  color: #adabb3;
+  font: 600 12px var(--font-display);
+  font-variant-numeric: tabular-nums;
+  color: #808a9c;
 }
 .step-list button[aria-pressed="true"] {
-  background: #ffca9e18;
-  color: var(--gold);
+  background: rgb(255 106 43 / 0.1);
+  box-shadow: inset 2px 0 0 var(--signal);
+  color: #ffb48f;
+}
+.step-list button[aria-pressed="true"] span {
+  color: var(--signal);
 }
 .step-list button:hover {
-  background: #fff1;
+  background: rgb(214 226 250 / 0.06);
 }
 .ip-flight :is(button, summary, select) {
   cursor: pointer;
@@ -228,9 +227,11 @@
 }
 .job h3,
 .story h3 {
+  font-family: var(--font-display);
   font-size: 20px;
-  letter-spacing: -0.03em;
-  font-weight: 500;
+  font-stretch: 106%;
+  letter-spacing: -0.02em;
+  font-weight: 600;
 }
 .walk-detail {
   display: grid;
@@ -243,7 +244,7 @@
 }
 .walk-detail h4 {
   font-size: 17px;
-  color: #c2d9bd;
+  color: #aecdee;
 }
 .walk-detail p,
 .story p:not(.kicker) {
@@ -294,12 +295,14 @@
 }
 .chapters article:before {
   counter-increment: part;
-  content: "0" counter(part);
+  content: counter(part, decimal-leading-zero);
   position: absolute;
   left: 0;
-  top: 6px;
-  font: 14px var(--font-mono);
-  color: var(--gold);
+  top: 3px;
+  font: 700 15px var(--font-display);
+  font-stretch: 112%;
+  font-variant-numeric: tabular-nums;
+  color: var(--signal);
 }
 .chapters article + article {
   margin-top: 36px;
@@ -329,7 +332,7 @@
   text-align: center;
   padding: 85px 18px 115px;
   background:
-    linear-gradient(var(--night), #10111596 55%, var(--night)),
+    linear-gradient(var(--night), #0b0e1699 55%, var(--night)),
     url("./art/dawn.webp") center 72% / cover;
 }
 .land a:last-child:not(.btn-primary) {
@@ -367,7 +370,7 @@
 }
 @media (max-width: 680px) {
   .sky {
-    height: 715px;
+    height: 785px; /* the flight path ends clear of the hero buttons */
   }
   .sky-copy {
     padding-top: 125px;
@@ -470,29 +473,28 @@
   }
 }
 
+/* Waypoints: the chart symbol (a diamond), not a glowing dot. */
 .flight-path i {
   position: absolute;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #fff4dc;
-  transform: translate(-50%, -50%);
-  box-shadow:
-    0 0 0 6px #fff8dd29,
-    0 0 14px #ffd39a;
+  width: 9px;
+  height: 9px;
+  background: var(--night);
+  border: 2px solid #ffd7ae;
+  transform: translate(-50%, -50%) rotate(45deg);
+  box-shadow: 0 0 0 4px rgb(255 195 138 / 0.14);
 }
 .fit-bar {
   display: block;
   width: 88px;
-  background: #fff2;
-  border-radius: 4px;
+  background: rgb(214 226 250 / 0.14);
+  border-radius: 2px;
   height: 4px;
   margin-top: 6px;
 }
 .fit-bar span {
   display: block;
   height: 100%;
-  background: #b1d3ba;
+  background: #8fc7a8;
   border-radius: inherit;
 }
 .ip-flight #trust > div:first-child p:not(.kicker) {

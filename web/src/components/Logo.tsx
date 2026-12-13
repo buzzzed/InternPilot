@@ -18,13 +18,13 @@ export function Mark({ size = 18, className, mono = false }: { size?: number; cl
     <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden className={className}>
       <defs>
         <linearGradient id={`${id}-a`} x1="28" y1="4" x2="6" y2="17" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#f7e4c4" />
-          <stop offset="0.55" stopColor="#e9b789" />
-          <stop offset="1" stopColor="#cf7f52" />
+          <stop offset="0" stopColor="#ffd7ae" />
+          <stop offset="0.55" stopColor="#ff9a6a" />
+          <stop offset="1" stopColor="#ff6a2b" />
         </linearGradient>
         <linearGradient id={`${id}-b`} x1="28" y1="4" x2="15" y2="28" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#c9d6bd" />
-          <stop offset="1" stopColor="#5f9a92" />
+          <stop offset="0" stopColor="#cfe6d8" />
+          <stop offset="1" stopColor="#6fa98a" />
         </linearGradient>
       </defs>
       <path d="M28 4 4 15.6l11.2 3Z" fill={`url(#${id}-a)`} />

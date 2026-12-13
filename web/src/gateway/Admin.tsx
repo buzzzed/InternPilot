@@ -69,7 +69,7 @@ function Table({ head, children, empty }: { head: string[]; children: ReactNode;
 
 function Pill({ tone, children }: { tone: "good" | "warn" | "bad" | "muted" | "info"; children: ReactNode }) {
   const t = { good: "bg-good/15 text-good-ink", warn: "bg-warn/15 text-warn-ink", bad: "bg-bad/15 text-bad-ink", muted: "bg-white/[0.07] text-ink-3", info: "bg-info/15 text-info-ink" }[tone];
-  return <span className={cx("inline-flex rounded-full px-2 py-0.5 text-[11.5px] font-medium", t)}>{children}</span>;
+  return <span className={cx("inline-flex rounded-[7px] px-2 py-0.5 text-[11.5px] font-medium", t)}>{children}</span>;
 }
 
 function Copy({ text, label }: { text: string; label: string }) {

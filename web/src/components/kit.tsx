@@ -12,8 +12,8 @@ const TEXT: Record<Tone, string> = {
   bad: "text-bad-ink", muted: "text-ink-3",
 };
 const GLOW: Partial<Record<Tone, string>> = {
-  good: "shadow-[0_0_8px_rgb(77_185_141/0.7)]", accent: "shadow-[0_0_8px_rgb(233_200_150/0.7)]",
-  warn: "shadow-[0_0_8px_rgb(225_178_94/0.6)]", bad: "shadow-[0_0_8px_rgb(226_100_92/0.6)]", info: "shadow-[0_0_8px_rgb(111_169_162/0.6)]",
+  good: "shadow-[0_0_8px_rgb(77_185_141/0.7)]", accent: "shadow-[0_0_8px_rgb(255_195_138/0.7)]",
+  warn: "shadow-[0_0_8px_rgb(225_178_94/0.6)]", bad: "shadow-[0_0_8px_rgb(226_100_92/0.6)]", info: "shadow-[0_0_8px_rgb(127_176_224/0.6)]",
 };
 
 /** Status as a dot plus words, never colour alone. Active states pulse gently. */
@@ -40,8 +40,8 @@ export function matchBand(v: number): "strong" | "good" | "fair" {
   return v >= 85 ? "strong" : v >= 70 ? "good" : "fair";
 }
 const BAND = {
-  strong: { text: "text-good-ink", bar: "bg-[linear-gradient(90deg,#a6ba9e,#4db98d)] shadow-[0_0_10px_rgb(77_185_141/0.45)]" },
-  good: { text: "text-accent-ink", bar: "bg-[linear-gradient(90deg,#d8915f,#e9c896)]" },
+  strong: { text: "text-good-ink", bar: "bg-[linear-gradient(90deg,#8fc7a8,#4db98d)] shadow-[0_0_10px_rgb(77_185_141/0.45)]" },
+  good: { text: "text-accent-ink", bar: "bg-[linear-gradient(90deg,#ff7a3d,#ffc38a)]" },
   fair: { text: "text-ink-2", bar: "bg-ink-3" },
 };
 
@@ -108,11 +108,11 @@ export function Segmented<T extends string>({ value, onChange, items, label }: {
   value: T; onChange: (v: T) => void; items: Array<{ value: T; label: string; count?: number }>; label: string;
 }) {
   return (
-    <div role="tablist" aria-label={label} className="inline-flex h-[34px] max-w-full items-center gap-0.5 overflow-x-auto rounded-full bg-white/[0.05] p-[3px] shadow-[inset_0_0_0_1px_rgb(255_236_214/0.06)] [scrollbar-width:none]">
+    <div role="tablist" aria-label={label} className="inline-flex h-[34px] max-w-full items-center gap-0.5 overflow-x-auto rounded-[9px] bg-white/[0.05] p-[3px] shadow-[inset_0_0_0_1px_rgb(214_226_250/0.06)] [scrollbar-width:none]">
       {items.map((it) => (
         <button key={it.value} role="tab" aria-selected={value === it.value} onClick={() => onChange(it.value)}
-          className={cx("flex h-full shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-[13px] transition-[background-color,color,box-shadow] duration-200",
-            value === it.value ? "bg-white/[0.11] text-ink shadow-[inset_0_1px_0_rgb(255_247_236/0.1)]" : "text-ink-2 hover:text-ink")}>
+          className={cx("flex h-full shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[7px] px-3.5 text-[13px] transition-[background-color,color,box-shadow] duration-200",
+            value === it.value ? "bg-white/[0.11] text-ink shadow-[inset_0_1px_0_rgb(236_242_255/0.1)]" : "text-ink-2 hover:text-ink")}>
           {it.label}
           {it.count !== undefined && it.count > 0 && <span className="num text-[11px] text-ink-3">{it.count}</span>}
         </button>
@@ -125,7 +125,7 @@ export function Segmented<T extends string>({ value, onChange, items, label }: {
 export function EmptyState({ title, children, icon }: { title: string; children?: ReactNode; icon?: ReactNode }) {
   return (
     <div className="relative flex animate-rise flex-col items-center justify-center px-6 py-20 text-center">
-      <div aria-hidden className="pointer-events-none absolute left-1/2 top-10 size-56 -translate-x-1/2 rounded-full bg-[radial-gradient(circle,rgb(208_133_90/0.16),rgb(111_169_162/0.06)_45%,transparent_70%)] blur-2xl" />
+      <div aria-hidden className="pointer-events-none absolute left-1/2 top-10 size-56 -translate-x-1/2 rounded-full bg-[radial-gradient(circle,rgb(255_106_43/0.16),rgb(127_176_224/0.06)_45%,transparent_70%)] blur-2xl" />
       {icon && <div className="glass relative mb-5 flex size-12 items-center justify-center rounded-[16px] text-accent-ink">{icon}</div>}
       <div className="relative font-display text-[28px] leading-tight text-ink">{title}</div>
       {children && <div className="relative mt-2 max-w-sm text-[14px] leading-relaxed text-ink-2">{children}</div>}

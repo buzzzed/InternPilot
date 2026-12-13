@@ -20,7 +20,7 @@ export function LinkButton({ to, children, variant = "primary", size = "md", cla
 }) {
   return (
     <Link to={to} className={cx(
-      "inline-flex select-none items-center justify-center gap-2 whitespace-nowrap rounded-full font-medium transition-[background-color,box-shadow,color,transform] duration-200 active:scale-[0.975]",
+      "inline-flex select-none items-center justify-center gap-2 whitespace-nowrap rounded-[8px] font-medium transition-[background-color,box-shadow,color,transform] duration-200 active:scale-[0.975]",
       size === "sm" ? "h-9 px-4 text-[13.5px]" : size === "lg" ? "h-12 px-6 text-[15px]" : "h-11 px-5 text-[14.5px]",
       variant === "primary" && "btn-primary",
       variant === "glass" && "glass text-ink hover:bg-white/[0.1]",
@@ -53,13 +53,13 @@ export function PublicHeader({ signedIn = false, anchors = false, minimal = fals
   }, []);
   return (
     <header className="sticky top-0 z-30 px-3 pt-3 sm:px-5">
-      <div className={cx("mx-auto flex h-14 max-w-[1240px] items-center justify-between gap-3 rounded-full pl-4 pr-2 transition-[background-color,box-shadow,backdrop-filter] duration-300 sm:pl-5",
+      <div className={cx("mx-auto flex h-14 max-w-[1240px] items-center justify-between gap-3 rounded-[12px] pl-4 pr-2 transition-[background-color,box-shadow,backdrop-filter] duration-300 sm:pl-5",
         scrolled ? "glass" : "border border-transparent")}>
         <Brand />
         {anchors && (
           <nav aria-label="On this page" className="hidden items-center gap-1 lg:flex">
             {ANCHORS.map(([href, label]) => (
-              <a key={href} href={href} className="rounded-full px-3 py-1.5 text-[13.5px] text-ink-2 transition-colors hover:text-ink">{label}</a>
+              <a key={href} href={href} className="rounded-[7px] px-3 py-1.5 text-[13.5px] text-ink-2 transition-colors hover:text-ink">{label}</a>
             ))}
           </nav>
         )}
@@ -68,7 +68,7 @@ export function PublicHeader({ signedIn = false, anchors = false, minimal = fals
             <LinkButton to="/" size="sm">Go to app <Arrow /></LinkButton>
           ) : (
             <>
-              {anchors && <Link to="/join" className="hidden rounded-full px-3 text-[13.5px] hover:bg-white/10 lg:inline-flex">Use invitation</Link>}
+              {anchors && <Link to="/join" className="hidden rounded-[7px] px-3 text-[13.5px] hover:bg-white/10 lg:inline-flex">Use invitation</Link>}
               <LinkButton to="/login" variant="ghost" size="sm" className="px-3 sm:px-4">Sign in</LinkButton>
               <LinkButton to="/waitlist" size="sm" className="px-3.5 sm:px-4"><span className="sm:hidden" aria-label="Request access">Request</span><span className="hidden sm:inline">Request access</span></LinkButton>
             </>

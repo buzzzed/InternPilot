@@ -9,7 +9,7 @@ export function Card({ title, actions, children, className, pad = true }: {
   title?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string; pad?: boolean;
 }) {
   return (
-    <section className={cx("rounded-[18px] border border-white/[0.07] bg-[linear-gradient(180deg,rgb(255_244_230/0.04),rgb(255_244_230/0.02))] shadow-[inset_0_1px_0_rgb(255_247_236/0.05)]", className)}>
+    <section className={cx("rounded-[18px] border border-white/[0.07] bg-[linear-gradient(180deg,rgb(226_234_250/0.04),rgb(226_234_250/0.02))] shadow-[inset_0_1px_0_rgb(236_242_255/0.05)]", className)}>
       {(title || actions) && (
         <header className="flex h-11 items-center justify-between gap-3 border-b border-white/[0.06] px-4">
           <h2 className="text-[13px] font-medium text-ink">{title}</h2>
@@ -26,7 +26,7 @@ export function Stat({ label, value, sub, tone, title }: {
 }) {
   const color = tone === "good" ? "text-good-ink" : tone === "warn" ? "text-warn" : tone === "bad" ? "text-bad-ink" : tone === "muted" ? "text-ink-3" : "text-ink";
   return (
-    <div role="group" aria-label={label} className="min-w-0 rounded-[16px] bg-white/[0.04] px-4 py-3 shadow-[inset_0_0_0_1px_rgb(255_236_214/0.05)]" title={title}>
+    <div role="group" aria-label={label} className="min-w-0 rounded-[16px] bg-white/[0.04] px-4 py-3 shadow-[inset_0_0_0_1px_rgb(214_226_250/0.05)]" title={title}>
       <div className="truncate text-[12px] text-ink-3">{label}</div>
       <div className={cx("num mt-1 truncate font-display text-[30px] leading-[1.1]", color)}>{value}</div>
       {sub !== undefined && <div className="num mt-0.5 truncate text-[11px] text-ink-3">{sub}</div>}
@@ -47,7 +47,7 @@ const TONES: Record<Tone, string> = {
 
 export function Badge({ tone = "neutral", children, title }: { tone?: Tone; children: ReactNode; title?: string }) {
   return (
-    <span title={title} className={cx("inline-flex h-5 items-center gap-1 whitespace-nowrap rounded-full border px-2 text-[11px] leading-none", TONES[tone])}>
+    <span title={title} className={cx("inline-flex h-5 items-center gap-1 whitespace-nowrap rounded-[5px] border px-1.5 text-[11px] leading-none", TONES[tone])}>
       {children}
     </span>
   );
@@ -80,7 +80,7 @@ export function Button({ variant = "default", size = "md", className, ...rest }:
   variant?: "default" | "primary" | "accent" | "danger" | "ghost"; size?: "sm" | "md";
 }) {
   const v = {
-    default: "border-transparent bg-white/[0.08] text-ink shadow-[inset_0_1px_0_rgb(255_247_236/0.06)] hover:bg-white/[0.13]",
+    default: "border-transparent bg-white/[0.08] text-ink shadow-[inset_0_1px_0_rgb(236_242_255/0.06)] hover:bg-white/[0.13]",
     primary: "btn-primary border-transparent",
     // For actions repeated down a list, where a row of gradient buttons would shout.
     accent: "btn-copper border-transparent",
@@ -92,7 +92,7 @@ export function Button({ variant = "default", size = "md", className, ...rest }:
       type="button"
       {...rest}
       className={cx(
-        "inline-flex select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-full border font-medium transition-[background-color,border-color,color,transform,box-shadow] duration-200 active:scale-[0.975] disabled:pointer-events-none disabled:opacity-40",
+        "inline-flex select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-[8px] border font-medium transition-[background-color,border-color,color,transform,box-shadow] duration-200 active:scale-[0.975] disabled:pointer-events-none disabled:opacity-40",
         size === "sm" ? "h-7 px-3 text-[12.5px]" : "h-[34px] px-4 text-[13.5px]", v, className,
       )}
     />
@@ -143,7 +143,7 @@ export function Drawer({ open, onClose, title, children, width = 640 }: {
     <div className="fixed inset-0 z-40 flex justify-end" role="dialog" aria-modal="true" aria-label={typeof title === "string" ? title : "Details"}>
       <button aria-label="Close" className="absolute inset-0 animate-fade-in bg-black/55 backdrop-blur-[3px]" onClick={onClose} />
       <aside style={{ width }} className="glass-strong relative m-0 flex h-full max-w-full animate-slide-in flex-col overflow-hidden md:m-2 md:h-[calc(100%-16px)] md:rounded-[22px]">
-        <div aria-hidden className="pointer-events-none absolute -right-24 -top-24 size-72 rounded-full bg-[radial-gradient(circle,rgb(208_133_90/0.18),transparent_70%)] blur-2xl" />
+        <div aria-hidden className="pointer-events-none absolute -right-24 -top-24 size-72 rounded-full bg-[radial-gradient(circle,rgb(255_106_43/0.18),transparent_70%)] blur-2xl" />
         <header className="relative flex h-14 shrink-0 items-center justify-between gap-3 border-b border-white/[0.06] px-6">
           <div className="min-w-0 truncate text-[14px] font-medium">{title}</div>
           <Button variant="ghost" size="sm" onClick={onClose} aria-label="Close panel"><kbd className="font-sans text-[11px] text-ink-3">esc</kbd></Button>

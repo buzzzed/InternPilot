@@ -126,7 +126,7 @@ function QuestionField({ q }: { q: Q }) {
     <div className="py-3 first:pt-2 last:pb-0">
       <div className="flex items-start justify-between gap-3">
         <label htmlFor={`q${q.id}`} className="text-[13px] text-ink">{q.question}</label>
-        <span className={cx("shrink-0 rounded-full border px-2 text-[10.5px] leading-[18px]",
+        <span className={cx("shrink-0 rounded-[7px] border px-2 text-[10.5px] leading-[18px]",
           q.sensitive ? "border-warn/40 text-warn" : "border-line-strong text-ink-3")}>{r.tag}</span>
       </div>
       <p className="mb-2 mt-0.5 text-[12px] text-ink-3">{r.help}</p>

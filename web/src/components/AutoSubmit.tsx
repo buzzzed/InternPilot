@@ -16,7 +16,7 @@ export function AutoSubmitSwitch({ detailed = false }: { detailed?: boolean }) {
     : forced ? "Off · dry run was forced when the agent started"
       : blocked.length ? `Off · first: ${blocked[0]}` : "Off · Apply fills forms without submitting";
   return (
-    <div className={cx("flex items-center gap-3 rounded-[16px] px-3.5 py-1.5 transition-[background-color,box-shadow] duration-300", on ? "bg-good/[0.12] shadow-[inset_0_0_0_1px_rgb(77_185_141/0.3)]" : "bg-white/[0.04] shadow-[inset_0_0_0_1px_rgb(255_236_214/0.07)]", detailed && "py-3")}>
+    <div className={cx("flex items-center gap-3 rounded-[16px] px-3.5 py-1.5 transition-[background-color,box-shadow] duration-300", on ? "bg-good/[0.12] shadow-[inset_0_0_0_1px_rgb(77_185_141/0.3)]" : "bg-white/[0.04] shadow-[inset_0_0_0_1px_rgb(214_226_250/0.07)]", detailed && "py-3")}>
       <div className="min-w-0 text-[12.5px] leading-tight">
         <div className="font-medium text-ink">Auto Submit</div>
         <div className={cx("text-ink-3", !detailed && "max-w-[300px] truncate", !detailed && !err && "hidden sm:block")} title={sub}>{err ?? sub}</div>
@@ -33,7 +33,7 @@ export function AutoSubmitSwitch({ detailed = false }: { detailed?: boolean }) {
       <button role="switch" aria-checked={on} aria-label="Auto Submit" disabled={q.isLoading || set.isPending || (forced && !on)}
         onClick={() => set.mutate(!on)}
         className={cx("relative ml-auto h-[22px] w-[38px] shrink-0 rounded-full transition-[background-color,box-shadow] duration-300 disabled:opacity-40",
-          on ? "bg-[linear-gradient(90deg,#a6ba9e,#4db98d)] shadow-[0_0_14px_rgb(77_185_141/0.5)]" : "bg-white/[0.16]")}>
+          on ? "bg-[linear-gradient(90deg,#8fc7a8,#4db98d)] shadow-[0_0_14px_rgb(77_185_141/0.5)]" : "bg-white/[0.16]")}>
         <span className={cx("absolute left-[3px] top-[3px] size-4 rounded-full bg-white shadow-[0_1px_3px_rgb(0_0_0/0.4)] transition-transform duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)]", on && "translate-x-4")} />
       </button>
     </div>

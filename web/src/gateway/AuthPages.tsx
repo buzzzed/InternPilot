@@ -4,12 +4,13 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { SuccessCheck } from "../components/kit";
 import { cx } from "../components/ui";
 import { type GwConfig, GwError, gw, useMe, useRefreshMe } from "./api";
+import dawn from "./art/dawn.webp";
 import { Backdrop, PublicHeader } from "./PublicChrome";
 
 export function BetaBadge({ className }: { className?: string }) {
   return (
-    <span className={cx("inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-[11.5px] font-medium tracking-[0.02em] text-champagne shadow-[inset_0_0_0_1px_rgb(233_200_150/0.35)] bg-champagne/[0.08]", className)}>
-      <span aria-hidden className="size-1.5 rounded-full bg-champagne" />Private beta
+    <span className={cx("inline-flex h-6 items-center gap-2 rounded-[5px] px-2 font-display text-[12px] font-semibold text-champagne shadow-[inset_0_0_0_1px_rgb(255_195_138/0.3)]", className)}>
+      <span aria-hidden className="size-[6px] rotate-45 border-[1.5px] border-copper" />Private beta
     </span>
   );
 }
@@ -22,19 +23,21 @@ export function AuthShell({ title, sub, children, wide }: { title: string; sub?:
   return (
     <div className="relative flex min-h-full flex-col overflow-x-clip">
       <Backdrop />
+      {/* The homepage's dawn horizon, faded in at the foot of every account page. */}
+      <img src={dawn} alt="" aria-hidden className="pointer-events-none fixed inset-x-0 bottom-0 z-0 h-[46vh] w-full object-cover object-[62%_68%] opacity-45 [mask-image:linear-gradient(to_top,black_15%,transparent)]" />
       <PublicHeader minimal={signedIn} />
       <div className={cx("relative z-10 mx-auto grid w-full flex-1 items-center gap-12 px-4 py-10 sm:px-8 md:py-14",
         wide ? "max-w-[620px]" : "max-w-[1120px] lg:grid-cols-[minmax(0,1fr)_440px] lg:gap-16")}>
         {!wide && (
           <aside aria-label="About InternPilot" className="hidden animate-page lg:block">
             <p className="text-[13px] font-medium text-copper-ink">Invitation-only beta</p>
-            <p className="mt-3 font-display text-[50px] leading-[1] tracking-[-0.02em] text-ink">
-              Find the internships that fit. <span className="text-gradient italic">Apply without the busywork.</span>
+            <p className="mt-3 font-display text-[46px] font-bold leading-[1] tracking-[-0.035em] text-ink">
+              Find the internships that fit. <span className="font-light text-champagne">Apply without the busywork.</span>
             </p>
             <ul className="mt-8 space-y-4 text-[14.5px] leading-relaxed text-ink-2">
               {SHELL_POINTS.map(([t, d]) => (
                 <li key={t} className="relative pl-6">
-                  <span aria-hidden className="absolute left-0 top-[8px] size-2 rounded-full bg-[linear-gradient(135deg,#f4dfbb,#d8915f)] shadow-[0_0_10px_rgb(216_145_95/0.6)]" />
+                  <span aria-hidden className="absolute left-0.5 top-[8px] size-[7px] rotate-45 border-[1.5px] border-copper" />
                   <span className="text-ink">{t}.</span> {d}
                 </li>
               ))}
@@ -42,8 +45,7 @@ export function AuthShell({ title, sub, children, wide }: { title: string; sub?:
             <Link to="/" className="mt-8 inline-flex text-[13.5px] text-champagne hover:text-ink">How InternPilot works →</Link>
           </aside>
         )}
-        <main className={cx("glass-strong relative w-full animate-rise justify-self-center rounded-[26px] px-6 py-7 sm:px-8 sm:py-8", wide ? "max-w-[560px]" : "max-w-[440px]")}>
-          <div aria-hidden className="pointer-events-none absolute -right-20 -top-20 size-60 rounded-full bg-[radial-gradient(circle,rgb(208_133_90/0.18),transparent_70%)] blur-2xl" />
+        <main className={cx("glass-strong relative w-full animate-rise justify-self-center rounded-[14px] px-6 py-7 sm:px-8 sm:py-8", wide ? "max-w-[560px]" : "max-w-[440px]")}>
           <div className="relative">
             <BetaBadge />
             <h1 className="mt-4 font-display text-[34px] leading-[1.05] tracking-[-0.015em] text-ink">{title}</h1>
@@ -88,7 +90,7 @@ export function TextInput(props: React.InputHTMLAttributes<HTMLInputElement>) {
 export function Submit({ busy, children, variant = "primary" }: { busy: boolean; children: ReactNode; variant?: "primary" | "danger" }) {
   return (
     <button type="submit" disabled={busy}
-      className={cx("flex h-11 w-full items-center justify-center rounded-full text-[14.5px] font-medium transition-[transform,opacity] active:scale-[0.985] disabled:opacity-60",
+      className={cx("flex h-11 w-full items-center justify-center rounded-[8px] text-[14.5px] font-medium transition-[transform,opacity] active:scale-[0.985] disabled:opacity-60",
         variant === "primary" ? "btn-primary" : "border border-bad/50 bg-bad/10 text-bad-ink hover:bg-bad/20")}>
       {busy ? "One moment…" : children}
     </button>

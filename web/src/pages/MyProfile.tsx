@@ -376,7 +376,7 @@ function PreferencesForm({ init }: { init: Preferences }) {
                 const idx = p.roles.indexOf(k);
                 return (
                   <button key={k} type="button" onClick={() => toggleRole(k)} aria-pressed={idx >= 0}
-                    className={cx("h-7 rounded-full px-3 text-[12.5px] transition-colors", idx >= 0 ? "bg-ink text-canvas" : "bg-white/[0.06] text-ink-2 hover:text-ink")}>
+                    className={cx("h-7 rounded-[7px] px-3 text-[12.5px] transition-colors", idx >= 0 ? "bg-ink text-canvas" : "bg-white/[0.06] text-ink-2 hover:text-ink")}>
                     {idx >= 0 && <span className="num mr-1 opacity-60">{idx + 1}</span>}{l}
                   </button>
                 );
@@ -489,7 +489,7 @@ function Completeness({ data, onGo }: { data: Profile; onGo: (s: Sec) => void })
   const recommended = c.recommended.filter((i) => !i.done);
   const chip = (i: CheckItem, tone: "warn" | "muted") => (
     <button key={i.id} onClick={() => onGo(SECTION_OF[i.section] ?? "personal")}
-      className={cx("h-7 rounded-full px-3 text-[12.5px] transition-colors", tone === "warn" ? "bg-warn/15 text-warn-ink hover:bg-warn/25" : "bg-white/[0.06] text-ink-2 hover:text-ink")}>
+      className={cx("h-7 rounded-[7px] px-3 text-[12.5px] transition-colors", tone === "warn" ? "bg-warn/15 text-warn-ink hover:bg-warn/25" : "bg-white/[0.06] text-ink-2 hover:text-ink")}>
       {i.label}
     </button>
   );
@@ -499,7 +499,7 @@ function Completeness({ data, onGo }: { data: Profile; onGo: (s: Sec) => void })
         <div className="num font-display text-[44px] leading-none text-ink"><span className={c.ready ? "text-gradient" : undefined}>{c.score}</span><span className="text-[26px] text-ink-3">%</span></div>
         <div className="min-w-0 flex-1">
           <div className="h-1.5 overflow-hidden rounded-full bg-white/[0.07]">
-            <div className="h-full rounded-full bg-[linear-gradient(90deg,#d0855a,#e9c896_55%,#a6ba9e)] shadow-[0_0_12px_rgb(233_200_150/0.45)] transition-[width] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]" style={{ width: `${c.score}%` }} />
+            <div className="h-full rounded-full bg-[linear-gradient(90deg,#ffc38a,#8fc7a8)] shadow-[0_0_12px_rgb(255_195_138/0.45)] transition-[width] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]" style={{ width: `${c.score}%` }} />
           </div>
           <div className="mt-1.5 text-[12.5px] text-ink-3">
             {c.ready ? "Everything applications need is here." : `${missing.length} thing${missing.length === 1 ? "" : "s"} applications need`}
@@ -511,7 +511,7 @@ function Completeness({ data, onGo }: { data: Profile; onGo: (s: Sec) => void })
       {(missing.length > 0 || c.recurring_questions.length > 0) && (
         <div className="mt-3 flex flex-wrap gap-1.5">
           {missing.map((i) => chip(i, "warn"))}
-          {c.recurring_questions.length > 0 && <button onClick={() => onGo("answers")} className="h-7 rounded-full bg-warn/15 px-3 text-[12.5px] text-warn-ink hover:bg-warn/25">Answer {c.recurring_questions.length} waiting question{c.recurring_questions.length === 1 ? "" : "s"}</button>}
+          {c.recurring_questions.length > 0 && <button onClick={() => onGo("answers")} className="h-7 rounded-[7px] bg-warn/15 px-3 text-[12.5px] text-warn-ink hover:bg-warn/25">Answer {c.recurring_questions.length} waiting question{c.recurring_questions.length === 1 ? "" : "s"}</button>}
         </div>
       )}
       {recommended.length > 0 && (
@@ -595,7 +595,7 @@ export default function MyProfile() {
       <div className="mt-6 surface">
         {ORDER.map((s) => (
           <Section key={s} id={s} title={TITLES[s]} summary={summary(s, data)} open={open.has(s)} onToggle={() => toggle(s)}
-            badge={missingIn(s) ? <span className="num rounded-full bg-warn/15 px-2 text-[11px] leading-[18px] text-warn-ink">{missingIn(s)} needed</span> : undefined}>
+            badge={missingIn(s) ? <span className="num rounded-[7px] bg-warn/15 px-2 text-[11px] leading-[18px] text-warn-ink">{missingIn(s)} needed</span> : undefined}>
             <div key={s === "resume" ? s : `${s}-${rev}`}>{body(s)}</div>
           </Section>
         ))}

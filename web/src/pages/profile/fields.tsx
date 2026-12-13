@@ -88,7 +88,7 @@ export function Field({ label, hint, children, wide }: { label: string; hint?: R
   );
 }
 
-export const inputCls = "h-9 w-full min-w-0 rounded-[11px] border border-transparent bg-white/[0.05] px-3 text-[13px] text-ink shadow-[inset_0_0_0_1px_rgb(255_236_214/0.05)] outline-none transition-[background-color,border-color,box-shadow] duration-200 placeholder:text-ink-3 hover:bg-white/[0.07] focus:border-champagne/50 focus:bg-white/[0.07] focus:shadow-[0_0_0_4px_rgb(233_200_150/0.07)]";
+export const inputCls = "h-9 w-full min-w-0 rounded-[11px] border border-transparent bg-white/[0.05] px-3 text-[13px] text-ink shadow-[inset_0_0_0_1px_rgb(214_226_250/0.05)] outline-none transition-[background-color,border-color,box-shadow] duration-200 placeholder:text-ink-3 hover:bg-white/[0.07] focus:border-champagne/50 focus:bg-white/[0.07] focus:shadow-[0_0_0_4px_rgb(255_195_138/0.07)]";
 
 export function Text({ value, onChange, placeholder, type = "text", label }: {
   value: string | null | undefined; onChange: (v: string) => void; placeholder?: string; type?: string; label?: string;

@@ -22,7 +22,7 @@ export function FeedbackButton() {
   return (
     <>
       <button type="button" onClick={() => setOpen(true)} aria-label="Send feedback"
-        className="glass fixed bottom-[calc(80px+env(safe-area-inset-bottom))] right-4 z-30 flex h-10 items-center gap-2 rounded-full px-4 text-[13px] text-ink-2 transition-colors hover:text-ink md:bottom-5 md:right-5">
+        className="glass fixed bottom-[calc(80px+env(safe-area-inset-bottom))] right-4 z-30 flex h-10 items-center gap-2 rounded-[7px] px-4 text-[13px] text-ink-2 transition-colors hover:text-ink md:bottom-5 md:right-5">
         <Icon.Message size={14} /> Feedback
       </button>
       <FeedbackDrawer open={open} onClose={() => setOpen(false)} />

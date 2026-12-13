@@ -457,7 +457,7 @@ function SelectionBar({ ids, view, onClear }: { ids: number[]; view: OutreachVie
   if (!ids.length) return null;
   return (
     <div role="region" aria-label="Write messages" className="fixed inset-x-0 bottom-5 z-30 flex justify-center px-4">
-      <div className="flex max-w-3xl flex-wrap items-center gap-2.5 glass-strong rounded-full px-4 py-2.5">
+      <div className="flex max-w-3xl flex-wrap items-center gap-2.5 glass-strong rounded-[12px] px-4 py-2.5">
         <span className="text-[13px] text-ink">{ids.length} selected</span>
         <select aria-label="Preset" value={preset ?? ""} onChange={(e) => setPreset(Number(e.target.value))}
           className="h-8 max-w-[260px] rounded-[8px] bg-white/[0.08] px-2.5 text-[13px] text-ink outline-none">

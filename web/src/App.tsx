@@ -28,11 +28,11 @@ function NavItem({ to, label, count }: { to: string; label: string; count?: numb
   return (
     <NavLink to={to} end={to === "/"} data-nav={to}
       className={({ isActive }) => cx(
-        "relative z-10 flex h-8 items-center gap-1.5 rounded-full px-3.5 text-[13.5px] transition-colors duration-200",
+        "relative z-10 flex h-8 items-center gap-1.5 rounded-[7px] px-3.5 text-[13.5px] transition-colors duration-200",
         isActive ? "text-ink" : "text-ink-2 hover:text-ink",
       )}>
       {label}
-      {count ? <span className="num rounded-full bg-warn/15 px-1.5 text-[11px] font-medium leading-[18px] text-warn-ink">{count}</span> : null}
+      {count ? <span className="num rounded-[7px] bg-warn/15 px-1.5 text-[11px] font-medium leading-[18px] text-warn-ink">{count}</span> : null}
     </NavLink>
   );
 }
@@ -57,8 +57,8 @@ function MainNav({ attention }: { attention: number }) {
     return () => window.removeEventListener("resize", measure);
   }, [active, attention]);
   return (
-    <nav ref={ref} aria-label="Main" className="glass relative hidden items-center gap-0.5 rounded-full p-1 md:flex">
-      <span aria-hidden className={cx("absolute top-1 h-8 rounded-full bg-white/[0.1] shadow-[inset_0_1px_0_rgb(255_247_236/0.12),0_6px_18px_-8px_rgb(208_133_90/0.55)] transition-[transform,width,opacity] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]",
+    <nav ref={ref} aria-label="Main" className="glass relative hidden items-center gap-0.5 rounded-[10px] p-1 md:flex">
+      <span aria-hidden className={cx("absolute top-1 h-8 rounded-[7px] bg-white/[0.1] shadow-[inset_0_1px_0_rgb(236_242_255/0.12),0_6px_18px_-8px_rgb(255_106_43/0.55)] transition-[transform,width,opacity] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]",
         pill ? "opacity-100" : "opacity-0")}
         style={{ width: pill?.w ?? 0, transform: `translateX(${(pill?.x ?? 4) - 4}px)`, left: 4 }} />
       <NavItem to="/" label="Explore" />
@@ -98,7 +98,7 @@ function AgentMenu() {
   const tone = !alive ? "muted" : mode === "running" ? "good" : mode === "paused" ? "warn" : "bad";
   return (
     <Popover label="Agent" trigger={(open) => (
-      <span className={cx("flex h-8 items-center gap-1.5 rounded-full px-3 text-[13px] transition-colors", open ? "bg-white/[0.1] text-ink" : "text-ink-2 hover:bg-white/[0.07] hover:text-ink")}>
+      <span className={cx("flex h-8 items-center gap-1.5 rounded-[7px] px-3 text-[13px] transition-colors", open ? "bg-white/[0.1] text-ink" : "text-ink-2 hover:bg-white/[0.07] hover:text-ink")}>
         <Dot tone={tone} />
         <span data-testid="agent-state">{label}</span>
         <Icon.ChevronDown size={12} className="text-ink-3" />
@@ -135,7 +135,7 @@ function Ring({ value, total }: { value: number; total: number }) {
     <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden className="-rotate-90">
       <defs>
         <linearGradient id="ring-grad" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#f4dfbb" /><stop offset="1" stopColor="#d0855a" />
+          <stop offset="0" stopColor="#ffd9b8" /><stop offset="1" stopColor="#ff6a2b" />
         </linearGradient>
       </defs>
       <circle cx="8" cy="8" r={r} fill="none" stroke="var(--color-line-strong)" strokeWidth="2" />
@@ -167,7 +167,7 @@ function BatchProgress() {
   const waiting = !done && (!b.agent_alive || b.mode !== "running");
   return (
     <Popover label="Application progress" trigger={(open) => (
-      <span data-testid="batch-progress" className={cx("flex h-8 items-center gap-1.5 rounded-full px-3 text-[13px] transition-colors", open ? "bg-white/[0.1]" : "hover:bg-white/[0.07]")}>
+      <span data-testid="batch-progress" className={cx("flex h-8 items-center gap-1.5 rounded-[7px] px-3 text-[13px] transition-colors", open ? "bg-white/[0.1]" : "hover:bg-white/[0.07]")}>
         {done ? <Icon.Check size={13} className="text-good-ink" /> : waiting ? <Icon.Pause size={13} className="text-warn" /> : <Ring value={b.done} total={b.total} />}
         <span className="num text-ink-2"><span className="text-ink">{b.done}</span> / {b.total}</span>
       </span>
@@ -205,11 +205,11 @@ function ModeChip() {
   const ov = useOverview();
   if (!ov.data) return null;
   return ov.data.live_submissions ? (
-    <span className="flex h-8 items-center gap-1.5 rounded-full bg-bad/15 px-3 text-[13px] font-medium text-bad-ink" title="Real applications are submitted">
+    <span className="flex h-8 items-center gap-1.5 rounded-[7px] bg-bad/15 px-3 text-[13px] font-medium text-bad-ink" title="Real applications are submitted">
       <Dot tone="bad" /> Live
     </span>
   ) : (
-    <Link to="/settings" className="flex h-8 items-center gap-1.5 rounded-full px-3 text-[13px] text-ink-2 shadow-[inset_0_0_0_1px_rgb(255_236_214/0.12)] transition-colors hover:bg-white/[0.07] hover:text-ink" title="Forms are filled but never submitted. Change in Settings.">
+    <Link to="/settings" className="flex h-8 items-center gap-1.5 rounded-[7px] px-3 text-[13px] text-ink-2 shadow-[inset_0_0_0_1px_rgb(214_226_250/0.12)] transition-colors hover:bg-white/[0.07] hover:text-ink" title="Forms are filled but never submitted. Change in Settings.">
       <span aria-hidden className="size-1.5 rounded-full bg-sage" />Dry run
     </Link>
   );
@@ -232,14 +232,14 @@ function AccountMenu() {
   return (
     <>
       <Popover label="Account" trigger={(open) => (
-        <span className={cx("ml-0.5 flex size-8 items-center justify-center rounded-full bg-gradient-to-br from-champagne/30 to-copper/30 text-[11.5px] font-semibold text-ink shadow-[inset_0_0_0_1px_rgb(233_200_150/0.3)] transition-transform", open && "scale-105")}>{initials}</span>
+        <span className={cx("ml-0.5 flex size-8 items-center justify-center rounded-full bg-copper/20 text-[11.5px] font-semibold text-ink shadow-[inset_0_0_0_1px_rgb(255_195_138/0.3)] transition-transform", open && "scale-105")}>{initials}</span>
       )}>
         {(close) => (
           <div className="w-64">
             <div className="px-2.5 pb-2 pt-1.5">
               <div className="truncate text-[13px] font-medium text-ink">{u.name || u.email}</div>
               <div className="truncate text-[12px] text-ink-3">{u.email}</div>
-              <span className="mt-1.5 inline-flex h-5 items-center gap-1 rounded-full bg-champagne/[0.08] px-2 text-[10.5px] font-medium text-champagne shadow-[inset_0_0_0_1px_rgb(233_200_150/0.3)]">Private beta</span>
+              <span className="mt-1.5 inline-flex h-5 items-center gap-1 rounded-[7px] bg-champagne/[0.08] px-2 text-[10.5px] font-medium text-champagne shadow-[inset_0_0_0_1px_rgb(255_195_138/0.3)]">Private beta</span>
             </div>
             <div className="my-1 h-px bg-line" />
             <Link to="/account" onClick={close} className="flex h-8 items-center gap-2 rounded-[10px] px-2.5 text-[13px] text-ink hover:bg-white/[0.08]"><Icon.Key /> Account and privacy</Link>
@@ -311,7 +311,7 @@ function MobileNav({ attention }: { attention: number }) {
       className={({ isActive }) => cx("relative flex flex-1 flex-col items-center justify-center rounded-[16px] text-[11.5px] transition-colors duration-200",
         isActive ? "bg-white/[0.1] text-ink" : "text-ink-3")}>
       {label}
-      {count ? <span className="num absolute right-[12%] top-1 rounded-full bg-warn/20 px-1 text-[10px] leading-[14px] text-warn-ink">{count}</span> : null}
+      {count ? <span className="num absolute right-[12%] top-1 rounded-[7px] bg-warn/20 px-1 text-[10px] leading-[14px] text-warn-ink">{count}</span> : null}
     </NavLink>
   );
   return (
