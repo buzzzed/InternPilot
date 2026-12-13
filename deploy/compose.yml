@@ -21,6 +21,7 @@ services:
       FORWARDED_ALLOW_IPS: "*"     # only Caddy can reach the app (no published port): trust its client address
       INTERNPILOT_MIGRATE_OWNER: "1"                 # first beta start: the owner's data -> their admin account
       INTERNPILOT_LEGACY_CONFIG: /app/config.yaml
+      INTERNPILOT_SANDBOX_CELLS: require             # agents refuse to start without Landlock (fail closed)
     volumes:
       - ./data:/app/data
       - ./config.yaml:/app/config.yaml

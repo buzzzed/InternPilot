@@ -1,0 +1,96 @@
+{
+  "label": "macos-4users",
+  "platform": "macOS-26.7.3-arm64-arm-64bit-Mach-O",
+  "users": 4,
+  "max_running": 2,
+  "started": 1797179593.879145,
+  "landlock_abi": 0,
+  "concurrent_cold": {
+    "ok": 4,
+    "of": 4,
+    "seconds_p50": 65.36,
+    "seconds_max": 126.13,
+    "visits_that_waited": 2,
+    "cross_account_leaks": 0
+  },
+  "sandbox": [
+    "none"
+  ],
+  "warm_seconds_max": 0.01,
+  "cross_account_request_leaks": false,
+  "discovery_by_discipline": {
+    "civil": {
+      "listings": 7923,
+      "scored": 1557,
+      "top": [
+        "Graduate Research Assistant Internship \u2013 Science and Technology",
+        "2027 Summer Process Engineer Intern - BS or MS (Gloucester, MA)",
+        "Applied Scientist Intern, PhD (Summer 2027)",
+        "2027 Summer Intern - Mechanical Engineer - PhD, (Santa Clara)",
+        "2027 Summer Intern - Mechanical Engineer - BS/MS Degree, (Santa Clara)"
+      ]
+    },
+    "biomedical": {
+      "listings": 7923,
+      "scored": 1586,
+      "top": [
+        "Synthetic Data for Edge AI System Engineer Intern",
+        "Compute In-Memory System Engineer Intern",
+        "Systems Engineering Intern - Edge AI",
+        "Summer 2027 - Electrical Engineering Intern - BS/MS",
+        "Undergraduate R&D Wet Lab Summer Internship \u2013 Gaithersburg, MD"
+      ]
+    }
+  },
+  "crash_recovery": {
+    "ok": true,
+    "total_s": 5.4,
+    "last_s": 5.4,
+    "waited": 0,
+    "leak": false,
+    "recorded": [
+      "stopped by the system (likely out of memory)"
+    ]
+  },
+  "gateway_stop_seconds": 60.3,
+  "processes_left_after_stop": 0,
+  "after_gateway_restart": {
+    "ok": true,
+    "total_s": 5.74,
+    "last_s": 5.74,
+    "waited": 0,
+    "leak": false
+  },
+  "health": {
+    "website": "healthy",
+    "agents": "healthy",
+    "queue": "healthy",
+    "applications": "unknown",
+    "discovery": "healthy",
+    "ai": "degraded",
+    "spending": "healthy",
+    "memory": "unknown",
+    "storage": "healthy",
+    "backups": "unknown",
+    "email": "degraded",
+    "isolation": "degraded"
+  },
+  "memory": {
+    "agent_mb_p50": 120.60000000000001,
+    "agent_mb_max": 145.3,
+    "all_agents_mb_max": 145.3,
+    "gateway_mb_max": 67.5,
+    "headroom_mb_min": null
+  },
+  "events": [
+    {
+      "kind": "started",
+      "detail": "visit"
+    },
+    {
+      "kind": "stopped",
+      "detail": "gateway stopping"
+    }
+  ],
+  "seconds": 323.7
+}

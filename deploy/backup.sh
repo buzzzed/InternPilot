@@ -12,10 +12,14 @@ LABEL="${1:-manual}"
 STATUS="$ROOT/data/.backup_status.json"
 status() {  # merge key=value pairs (numbers or strings) into the status file the gateway reads
   python3 - "$STATUS" "$@" <<'PY'
-import json, os, sys
+import json, os, sys, tempfile
+# Runs as root in a folder the app's user owns: never follow a link planted there (read or write).
 path, pairs = sys.argv[1], sys.argv[2:]
 try:
-    cur = json.load(open(path))
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    with os.fdopen(fd) as f:
+        cur = json.load(f)
+    cur = cur if isinstance(cur, dict) else {}
 except (OSError, ValueError):
     cur = {}
 for p in pairs:
@@ -24,12 +28,12 @@ for p in pairs:
         cur[k] = float(v) if v.replace(".", "", 1).isdigit() else (None if v == "" else v)
     except ValueError:
         cur[k] = v
-tmp = path + ".tmp"
-with open(tmp, "w") as f:
+fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".backup_status.")  # O_EXCL: a fresh file
+with os.fdopen(fd, "w") as f:
     json.dump(cur, f)
-os.chmod(tmp, 0o644)
-os.chown(tmp, 10001, 10001)
-os.replace(tmp, path)
+    os.fchmod(f.fileno(), 0o644)
+    os.fchown(f.fileno(), 10001, 10001)
+os.replace(tmp, path)   # rename replaces a link itself, never its target
 PY
 }
 if [ "$LABEL" = mark ]; then

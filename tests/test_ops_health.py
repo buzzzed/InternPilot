@@ -222,3 +222,104 @@ def test_agents_winding_down_still_count_and_block_a_second_agent(beta, monkeypa
                         if again.poll() is None else (_ for _ in ()).throw(RuntimeError("spawned after exit")))
     with pytest.raises(RuntimeError, match="spawned after exit"):
         cells.get(cells.store.user(uid), "visit", wait_s=10)
+
+
+def test_an_agent_cannot_break_the_health_page_with_its_own_values(beta):
+    """Everything in an account's database is written by its agent: bad types and unknown words are dropped."""
+    app, admin, uid, root = beta
+    db = Database(str(app.state.cells.folder(uid) / "internpilot.db"))
+    try:
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(time.time() - 600))
+        with db.engine.begin() as conn:
+            from internpilot.schema import applications
+            conn.execute(applications.insert(), [{"job_id": "a", "status": "<b>Acme rejected you</b>",
+                                                  "started_at": stamp}])
+        db.set_state("llm_health", json.dumps({"ok_at": "x", "error_at": [1], "error": "Jane Doe's key sk-123",
+                                               "errors": "many"}))
+    finally:
+        db.close()
+    r = admin.get("/gw/admin/health")
+    assert r.status_code == 200
+    assert "Acme" not in r.text and "Jane" not in r.text and "sk-123" not in r.text
+    db = Database(str(app.state.cells.folder(uid) / "internpilot.db"))
+    try:
+        db.set_state("llm_health", json.dumps({"ok_at": 1, "error_at": time.time() - 5, "error": "Jane Doe"}))
+    finally:
+        db.close()
+    r = admin.get("/gw/admin/health")
+    assert r.status_code == 200 and "Jane" not in r.text
+
+
+def test_gateway_never_writes_through_a_link_an_agent_planted(beta, tmp_path):
+    app, admin, uid, root = beta
+    victim = tmp_path / "someone-else.yaml"
+    victim.write_text("name: someone else\n")
+    d = app.state.cells.folder(uid)
+    cfg = d / "config.yaml"
+    cfg.unlink()
+    cfg.symlink_to(victim)
+    app.state.cells._fix_paths(d)  # rewrites this account's own config
+    assert victim.read_text() == "name: someone else\n"
+    assert not cfg.is_symlink()
+    log = d / "agent.log"
+    log.unlink(missing_ok=True)
+    log.symlink_to(victim)
+    with pytest.raises(OSError):
+        cells_mod._open_log(log)
+    assert victim.read_text() == "name: someone else\n"
+
+
+def test_scoring_stops_between_batches_on_shutdown(settings, db, profile_agent):
+    """A new account's first pass embeds thousands of postings: a shutdown must not wait for all of them."""
+    from datetime import datetime, timedelta, timezone
+
+    from internpilot.agents.matching import MatchingAgent
+    from internpilot.models import Job, JobStatus
+
+    desc = ("We are looking for a software engineering intern to build backend services in Python and SQL. "
+            "Open to students pursuing a BS in Computer Science or Computer Engineering. " * 2)
+    for i in range(10):
+        db.save_job(Job(source="t", company=f"Co{i}", title=f"Software Engineering Intern {i}",
+                          location="San Francisco, CA", description=desc, apply_url=f"https://x/{i}",
+                          posted_at=datetime.now(timezone.utc) - timedelta(days=1)))
+    m = MatchingAgent(settings, db, profile_agent, llm=None)
+    m.SCORE_BATCH = 3
+    batches: list[int] = []
+    real = m.prepare
+
+    def prepare(jobs):
+        batches.append(len(jobs))
+        real(jobs)
+
+    m.prepare = prepare  # type: ignore[method-assign]
+    m.stopping = lambda: len(batches) >= 1
+    m.score_pending()
+    assert batches == [3]
+    assert len(db.list_jobs(status=JobStatus.NEW.value)) == 10  # nothing half-scored: all wait for the next start
+    m.stopping = lambda: False
+    m.score_pending()
+    assert not db.list_jobs(status=JobStatus.NEW.value)
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="the launcher supervises on Linux only")
+def test_launcher_kills_processes_that_left_the_group(tmp_path):
+    """An agent that calls setsid() leaves the group the gateway signals; the launcher still kills it on exit."""
+    pidfile = tmp_path / "pid"
+    code = ("import os,subprocess,sys;"
+            "p=subprocess.Popen([sys.executable,'-c','import time;time.sleep(300)'],start_new_session=True);"
+            f"open({str(pidfile)!r},'w').write(str(p.pid))")
+    out = subprocess.run([sys.executable, "-m", "internpilot.sandbox", "--rw", str(tmp_path), "--", sys.executable,
+                          "-c", code], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    pid = int(pidfile.read_text())
+    deadline = time.time() + 5
+    while time.time() < deadline:
+        try:
+            with open(f"/proc/{pid}/stat") as f:
+                if f.read().rsplit(")", 1)[1].split()[0] == "Z":
+                    break
+        except FileNotFoundError:
+            break
+        time.sleep(0.1)
+    else:
+        raise AssertionError("a process that left the group outlived the launcher")

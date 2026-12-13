@@ -41,7 +41,8 @@ log = logging.getLogger(__name__)
 HEALTHY, DEGRADED, UNAVAILABLE, UNKNOWN = "healthy", "degraded", "unavailable", "unknown"
 _RANK = {HEALTHY: 0, UNKNOWN: 1, DEGRADED: 2, UNAVAILABLE: 3}
 # Areas whose bad states are worth an email. The rest are shown on the page only.
-NOTIFY = {"agents", "queue", "applications", "discovery", "ai", "memory", "storage", "backups", "spending"}
+NOTIFY = {"agents", "queue", "applications", "discovery", "ai", "memory", "storage", "backups", "spending",
+          "isolation"}
 
 QUEUED = ("queued_auto",)
 OUTCOMES = {  # application row status -> what the owner reads
@@ -75,8 +76,8 @@ def _iso(ts: float) -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(ts))
 
 
-def _parse(iso: str | None) -> float | None:
-    if not iso:
+def _parse(iso: object) -> float | None:
+    if not iso or not isinstance(iso, str):
         return None
     try:
         import calendar
@@ -86,12 +87,50 @@ def _parse(iso: str | None) -> float | None:
         return None
 
 
+# What an agent may report about itself. Everything in an account's database is written by that account's agent, so
+# the health page takes only known keys and types from it: a bad value is dropped, never shown or trusted.
+APP_STATUSES = frozenset({"running", "submitted", "dry_run_ok", "needs_input", "needs_human", "needs_login",
+                          "failed", "expired", "uncertain"})
+LLM_ERRORS = frozenset({"no_credit", "rate_limited", "unreachable", "invalid_key", "forbidden", "provider_outage",
+                        "error"})
+
+
+def _num(v: object) -> float | None:
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v else None
+
+
+def _clean_llm(raw: object) -> dict[str, Any] | None:
+    if not isinstance(raw, dict):
+        return None
+    err = raw.get("error")
+    if isinstance(err, str) and not (err in LLM_ERRORS or (err.startswith("error_") and err[6:].isdigit()
+                                                           and len(err) <= 9)):
+        err = "error"
+    errs = raw.get("errors")
+    return {"ok_at": _num(raw.get("ok_at")), "error_at": _num(raw.get("error_at")),
+            "error": err if isinstance(err, str) else None,
+            "errors": int(errs) if isinstance(errs, int) and not isinstance(errs, bool) and 0 <= errs < 10**9 else 0,
+            "configured": raw.get("configured") if isinstance(raw.get("configured"), bool) else None}
+
+
+def _outcomes(rows: Any) -> dict[str, int]:
+    out: dict[str, int] = {}
+    for s, n in rows:
+        if isinstance(n, int):
+            key = s if s in APP_STATUSES else "other"
+            out[key] = out.get(key, 0) + n
+    return out
+
+
 def account_signals(db: Path, now: float) -> dict[str, Any] | None:
     """Aggregates from one account's database (read-only). None when it can't be read."""
     if not db.exists():
         return {"exists": False}
     try:
+        if db.is_symlink():
+            return None
         con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=2)
+        con.execute("PRAGMA trusted_schema = OFF")
     except sqlite3.Error:
         return None
     try:
@@ -104,23 +143,23 @@ def account_signals(db: Path, now: float) -> dict[str, Any] | None:
         r = con.execute("SELECT COUNT(*), MIN(updated_at) FROM jobs WHERE status = 'applying'").fetchone()
         out["applying"], out["oldest_applying"] = int(r[0] or 0), _parse(r[1])
         week = _iso(now - 7 * 86400)
-        out["outcomes_7d"] = {s: int(n) for s, n in con.execute(
-            "SELECT status, COUNT(*) FROM applications WHERE started_at >= ? GROUP BY status", (week,))}
+        out["outcomes_7d"] = _outcomes(con.execute(
+            "SELECT status, COUNT(*) FROM applications WHERE started_at >= ? GROUP BY status", (week,)))
         day = _iso(now - 86400)
-        out["outcomes_24h"] = {s: int(n) for s, n in con.execute(
-            "SELECT status, COUNT(*) FROM applications WHERE started_at >= ? GROUP BY status", (day,))}
+        out["outcomes_24h"] = _outcomes(con.execute(
+            "SELECT status, COUNT(*) FROM applications WHERE started_at >= ? GROUP BY status", (day,)))
         try:
             raw = con.execute("SELECT value FROM state WHERE key = 'llm_health'").fetchone()
-            out["llm"] = json.loads(raw[0]) if raw and raw[0] else None
+            out["llm"] = _clean_llm(json.loads(raw[0])) if raw and raw[0] else None
         except (sqlite3.Error, ValueError):
             out["llm"] = None
         try:
             raw = con.execute("SELECT value FROM state WHERE key = 'catalog_last_success'").fetchone()
-            out["catalog_copy"] = float(raw[0]) if raw and raw[0] else None
+            out["catalog_copy"] = _num(float(raw[0])) if raw and raw[0] else None
         except (sqlite3.Error, ValueError):
             out["catalog_copy"] = None
         return out
-    except sqlite3.Error:
+    except (sqlite3.Error, TypeError, ValueError, OverflowError):
         return None
     finally:
         con.close()
@@ -308,9 +347,9 @@ class Health:
         platform_key = bool(os.environ.get("ANTHROPIC_API_KEY"))
         beta_users = [a for a in accounts if a["role"] != "admin"]
         states = [s["llm"] for s in signals.values() if s and s.get("exists") and s.get("llm")]
-        ok_at = max((st.get("ok_at", 0) for st in states), default=0)
-        last_err = max(((st.get("error_at", 0), st.get("error"), st.get("errors", 0)) for st in states),
-                       default=(0, None, 0))
+        ok_at = max((st.get("ok_at") or 0 for st in states), default=0)
+        last_err = max(((st.get("error_at") or 0, st.get("error") or "", st.get("errors") or 0) for st in states),
+                       default=(0, "", 0))
         facts = {"platform_key": platform_key, "last_success": ok_at or None, "last_error": last_err[1],
                  "last_error_at": last_err[0] or None}
         unsettled = self.store.get_kv("unsettled_call")

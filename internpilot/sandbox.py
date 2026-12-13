@@ -25,8 +25,11 @@ from __future__ import annotations
 import argparse
 import ctypes
 import os
+import signal
+import stat
 import struct
 import sys
+import time
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -105,14 +108,21 @@ class Ruleset:
         self.fd = int(fd)
         self.scoped = scoped
 
-    def allow(self, path: str | os.PathLike[str], access: int) -> bool:
-        """Allow `access` beneath `path` (a directory) or on it (a file). False when the path doesn't exist."""
+    def allow(self, path: str | os.PathLike[str], access: int, follow: bool = True) -> bool:
+        """Allow `access` beneath `path` (a directory) or on it (a regular file). False when it doesn't exist.
+
+        With follow=False (paths in folders a less trusted process can write) a link is refused rather than
+        followed, so nobody can turn a rule for one file into access to another."""
+        flags = getattr(os, "O_PATH", os.O_RDONLY) | os.O_CLOEXEC | (0 if follow else getattr(os, "O_NOFOLLOW", 0))
         try:
-            pfd = os.open(path, getattr(os, "O_PATH", os.O_RDONLY) | os.O_CLOEXEC)
+            pfd = os.open(path, flags)
         except OSError:
             return False
         try:
-            if not os.path.isdir(path):
+            mode = os.fstat(pfd).st_mode
+            if not follow and not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)):
+                return False
+            if not stat.S_ISDIR(mode):
                 access &= _FILE_ONLY
             access &= self.handled
             # struct landlock_path_beneath_attr is packed: __u64 allowed_access; __s32 parent_fd.
@@ -166,7 +176,7 @@ def confine(rw: Sequence[str], ro: Sequence[str], rw_files: Sequence[str] = (), 
     for p in ro:
         rs.allow(p, RO)
     for p in rw_files:
-        rs.allow(p, READ_FILE | WRITE_FILE)
+        rs.allow(p, READ_FILE | WRITE_FILE, follow=False)
     for p in rw:
         if not rs.allow(p, RW) and require:
             raise RuntimeError("a confined agent's own folder is missing")
@@ -182,6 +192,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--oom", type=int, default=None, help="oom_score_adj for the agent and its browsers")
     ap.add_argument("--max-file-mb", type=int, default=None, help="largest single file it may write")
     ap.add_argument("--require", action="store_true", help="refuse to run without Landlock")
+    ap.add_argument("--grace", type=float, default=50.0, help="seconds to wind down after SIGTERM (Linux)")
     ap.add_argument("cmd", nargs=argparse.REMAINDER)
     a = ap.parse_args(argv)
     cmd = a.cmd[1:] if a.cmd[:1] == ["--"] else a.cmd
@@ -194,8 +205,95 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"sandbox: {e}", file=sys.stderr, flush=True)
         return 70
     os.environ["INTERNPILOT_SANDBOX"] = f"landlock-{abi}" if abi else "none"
-    os.execvpe(cmd[0], cmd, os.environ)
-    return 0  # pragma: no cover - exec does not return
+    if not sys.platform.startswith("linux"):
+        os.execvpe(cmd[0], cmd, os.environ)
+    return supervise(cmd, a.grace)
+
+
+_PR_SET_CHILD_SUBREAPER = 36
+
+
+def _children(me: int) -> list[int]:
+    out = []
+    for d in os.listdir("/proc"):
+        if not d.isdigit():
+            continue
+        try:
+            with open(f"/proc/{d}/stat") as f:
+                ppid = int(f.read().rsplit(")", 1)[1].split()[1])
+        except (OSError, ValueError, IndexError):
+            continue
+        if ppid == me:
+            out.append(int(d))
+    return out
+
+
+def sweep() -> int:
+    """Kill every remaining descendant. As a subreaper, orphans (including processes that called setsid() to leave
+    the process group the gateway signals) are re-parented to this launcher, so nothing the agent started outlives
+    it. Returns how many were killed."""
+    me, killed = os.getpid(), 0
+    for _ in range(50):
+        kids = _children(me)
+        if not kids:
+            break
+        for pid in kids:
+            try:
+                os.kill(pid, signal.SIGKILL)
+                killed += 1
+            except ProcessLookupError:
+                pass
+        deadline = time.time() + 2
+        while time.time() < deadline:
+            try:
+                if os.waitpid(-1, os.WNOHANG) == (0, 0):
+                    time.sleep(0.02)
+            except ChildProcessError:
+                break
+    return killed
+
+
+def supervise(cmd: Sequence[str], grace: float) -> int:
+    """Run the command as a child and stay as its subreaper (Linux). On SIGTERM the child gets `grace` seconds to
+    wind down (the gateway's own SIGKILL comes later), then it and every leftover descendant are killed."""
+    _libc().prctl(_PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0)
+    pid = os.fork()
+    if pid == 0:
+        try:
+            os.execvpe(cmd[0], list(cmd), os.environ)
+        finally:
+            os._exit(127)
+    deadline: list[float] = []
+
+    def on_term(signum: int, _frame: object) -> None:
+        if not deadline:
+            deadline.append(time.time() + grace)
+        try:
+            os.kill(pid, signum)  # also delivered by the gateway's group signal; harmless twice
+        except ProcessLookupError:
+            pass
+
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(sig, on_term)
+    status = None
+    while status is None:
+        try:
+            got, st = os.waitpid(-1, os.WNOHANG)
+        except ChildProcessError:
+            break
+        if got == pid:
+            status = st
+        elif got == 0:
+            if deadline and time.time() > deadline[0]:
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            time.sleep(0.1)
+    sweep()
+    if status is None:
+        return 1
+    return os.waitstatus_to_exitcode(status) if os.WIFEXITED(status) else 128 + os.WTERMSIG(status)
 
 
 if __name__ == "__main__":

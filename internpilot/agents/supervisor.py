@@ -50,6 +50,7 @@ class Supervisor:
             self.db.set_state("mode", "running")
         # Emergency stop reaches applications already in flight (checked before each form step and Submit).
         application.halted = lambda: self.shutdown.is_set() or self.db.get_state("halt_inflight") == "1"
+        matching.stopping = self.shutdown.is_set  # scoring stops between batches on shutdown
 
     # ------------------------------------------------------------ controls
     @property

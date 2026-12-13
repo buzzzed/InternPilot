@@ -20,8 +20,10 @@ import secrets
 import signal
 import socket
 import sqlite3
+import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.request
@@ -75,6 +77,57 @@ def _check_folder(d: Path, log_name: str) -> None:
         p = d / name
         if p.is_symlink() or (p.exists() and (not p.is_file() or p.stat().st_nlink != 1)):
             raise ValueError("unsafe data file")
+
+
+def _read_private(path: Path) -> str | None:
+    """Read a file in a folder an agent can write, without following a link it planted."""
+    if path.is_symlink():  # planted: treated as missing, so the caller replaces the link itself
+        return None
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    except FileNotFoundError:
+        return None
+    with os.fdopen(fd) as f:
+        if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+            raise ValueError("unsafe data file")
+        return f.read()
+
+
+def _write_private(path: Path, text: str) -> None:
+    """Replace a file in a folder an agent can write: a fresh temporary file, then a rename, which replaces a
+    planted link itself and never writes through it."""
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    try:
+        with os.fdopen(fd, "w") as f:
+            os.fchmod(f.fileno(), 0o600)
+            f.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
+def _open_log(path: Path) -> int:
+    """Append-only descriptor for an agent's log, refusing links and hard links (it is handed to the child)."""
+    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    st = os.fstat(fd)
+    if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+        os.close(fd)
+        raise ValueError("unsafe log file")
+    return fd
+
+
+def _ro_db(db: Path) -> sqlite3.Connection:
+    """A read-only connection to a database an agent writes: no links, no trusted schema code."""
+    if db.is_symlink():
+        raise sqlite3.DatabaseError("linked database")
+    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=2)
+    con.execute("PRAGMA trusted_schema = OFF")
+    return con
+
+
+# What an agent may read of the app's own folder: its code and data files, never config.yaml, .env or data/.
+CODE_ALLOW = ("internpilot", "profiles", "sim_portal", "alembic.ini", "pyproject.toml")
 
 
 @dataclass
@@ -137,9 +190,8 @@ class CellManager:
         d = self.folder(user_id)
         d.mkdir(mode=0o700, parents=True, exist_ok=True)
         cfg = d / "config.yaml"
-        if not cfg.exists():
-            cfg.write_text(yaml.safe_dump(self._base_config(d), sort_keys=False))
-            cfg.chmod(0o600)
+        if not cfg.exists() and not cfg.is_symlink():
+            _write_private(cfg, yaml.safe_dump(self._base_config(d), sort_keys=False))
         return d
 
     @staticmethod
@@ -151,16 +203,17 @@ class CellManager:
     def _fix_paths(self, d: Path) -> Path:
         """Pin a config's file locations to its own folder (a migrated config may name the old ones)."""
         cfg = d / "config.yaml"
-        data = yaml.safe_load(cfg.read_text()) if cfg.exists() else {}
-        data = data or {}
+        raw = _read_private(cfg)
+        data = (yaml.safe_load(raw) if raw else None) or {}
+        if not isinstance(data, dict):
+            data = {}
         want = self._base_config(d)
         changed = False
         for k in ("data_dir", "profile_path", "db_path", "candidate_facts_path"):
             if data.get(k) != want[k]:
                 data[k], changed = want[k], True
-        if changed or not cfg.exists():
-            cfg.write_text(yaml.safe_dump(data, sort_keys=False))
-            cfg.chmod(0o600)
+        if changed or raw is None:
+            _write_private(cfg, yaml.safe_dump(data, sort_keys=False))
         return cfg
 
     # ------------------------------------------------------------ policy
@@ -297,7 +350,7 @@ class CellManager:
             logf.replace(d / "agent.log.1")
         env = self.env(user, port, secret)
         (d / "tmp").mkdir(mode=0o700, exist_ok=True)
-        screen = display.start(d, {c.display.number for c in self.cells.values() if c.display})
+        screen = display.start(d, {c.display.number for c in self.cells.values() if c.display}, self._display_wrap)
         if screen:
             env["DISPLAY"], env["XAUTHORITY"] = screen.name, str(screen.authority)
         elif display.available():  # never fall back to a display another account could see
@@ -309,7 +362,7 @@ class CellManager:
         if managed:
             env["INTERNPILOT_BUDGET_FD"] = str(child.fileno())
         try:
-            with child, open(logf, "ab") as out:
+            with child, os.fdopen(_open_log(logf), "ab") as out:
                 proc = subprocess.Popen(
                     self._confined(d, [sys.executable, "-P", "-m", "internpilot", "start", "--skip-build"],
                                    AGENT_OOM_SCORE, ro=self._shared_ro(), rw_files=self._catalog_files()),
@@ -338,11 +391,10 @@ class CellManager:
         code = Path(__file__).resolve().parents[2]
         data = self.root.resolve()
         out = {sys.prefix, sys.base_prefix, sys.exec_prefix}
-        for child in code.iterdir():
-            c = child.resolve()
-            if c == data or c in data.parents or child.name.startswith("."):
-                continue
-            out.add(str(child))
+        for name in CODE_ALLOW:
+            c = (code / name).resolve()
+            if (code / name).exists() and c != data and c not in data.parents and data not in c.parents:
+                out.add(str(code / name))
         venv = code / ".venv"  # a development checkout's interpreter lives under the code root
         if venv.exists() and str(Path(sys.prefix).resolve()).startswith(str(venv.resolve())):
             out.add(str(venv))
@@ -358,9 +410,10 @@ class CellManager:
         view.mkdir(mode=0o700, exist_ok=True)
         code = Path(__file__).resolve().parents[2]
         data = self.root.resolve()
-        for child in code.iterdir():
+        for name in CODE_ALLOW:
+            child = code / name
             c = child.resolve()
-            if c == data or c in data.parents or child.name.startswith("."):
+            if not child.exists() or c == data or c in data.parents or data in c.parents:
                 continue
             link = view / child.name
             if link.is_symlink() and link.resolve() == c:
@@ -400,6 +453,16 @@ class CellManager:
                 args.append("--require")
         return args + ["--"] + cmd
 
+    def _display_wrap(self, auth: Path, cmd: list[str]) -> list[str]:
+        """Xvfb under its own Landlock domain: /tmp (socket and lock) and its cookie, nothing of any account."""
+        if os.name != "posix" or self.sandbox_abi <= 0:
+            return cmd
+        args = [sys.executable, "-P", "-m", "internpilot.sandbox", "--oom", str(AGENT_OOM_SCORE), "--grace", "3",
+                "--rw=/tmp", f"--ro={auth}"]
+        if self.sandbox_required:
+            args.append("--require")
+        return args + ["--"] + cmd
+
     def memory_headroom_mb(self) -> float | None:
         """Memory still available to this container (cgroup v2), or to the machine; None when unknown."""
         return memory_headroom_mb()
@@ -427,6 +490,8 @@ class CellManager:
                else f"signal {-code}" if code is not None and code < 0 else f"exit code {code}")
         if code == 70:
             why = "refused to start without its sandbox"
+        elif code == 128 + signal.SIGKILL:  # the sandbox launcher reports a killed agent this way
+            why = "stopped by the system (likely out of memory)"
         self.crashes.setdefault(cell.user_id, []).append(time.time())
         self.event("crashed", cell.user_id, why)
         log.warning("an agent stopped unexpectedly (%s)", why)
@@ -515,7 +580,7 @@ class CellManager:
             return dict.fromkeys(out) if self.store.get_kv(f"usage_seen:{user_id}") else out
         since = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(since_ts))
         try:
-            con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=2)
+            con = _ro_db(db)
             try:
                 r = con.execute("SELECT COALESCE(SUM(cost_usd),0), COUNT(*) FROM llm_usage WHERE ts >= ?",
                                 (since,)).fetchone()
@@ -536,7 +601,7 @@ class CellManager:
         if not db.exists():
             return 0
         try:
-            con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=2)
+            con = _ro_db(db)
             try:
                 now = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime())
                 r = con.execute("SELECT COUNT(*) FROM jobs WHERE status = 'queued_auto' OR (status = "
@@ -629,13 +694,13 @@ class CellManager:
         _check_folder(d, "catalog.log")
         d.mkdir(mode=0o700, parents=True, exist_ok=True)
         cfg = d / "config.yaml"
-        data = (yaml.safe_load(cfg.read_text()) if cfg.exists() else None) or {}
+        raw = _read_private(cfg)
+        data = (yaml.safe_load(raw) if raw else None) or {}
         data.update({"data_dir": str(d), "profile_path": str(d / "profile.yaml"), "db_path": str(self.catalog_db),
                      "candidate_facts_path": str(d / "candidate.yaml")})
         data["llm"] = {**(data.get("llm") or {}), "provider": "none"}
         data["application"] = {**(data.get("application") or {}), "dry_run": True}
-        cfg.write_text(yaml.safe_dump(data, sort_keys=False))
-        cfg.chmod(0o600)
+        _write_private(cfg, yaml.safe_dump(data, sort_keys=False))
         return cfg
 
     def ensure_catalog(self) -> None:
@@ -654,7 +719,7 @@ class CellManager:
         logf = d / "catalog.log"
         if logf.exists() and logf.stat().st_size > 5_000_000:
             logf.replace(d / "catalog.log.1")
-        out = open(logf, "ab")  # noqa: SIM115 - handed to the child process
+        out = os.fdopen(_open_log(logf), "ab")
         cmd = self._confined(d, [sys.executable, "-P", "-m", "internpilot", "catalog"], CATALOG_OOM_SCORE,
                              ro=[p for p in self._shared_ro() if p != str(d)], rw=[str(self.root / "models")])
         self.catalog_proc = subprocess.Popen(cmd, cwd=str(d), env=env,
