@@ -689,6 +689,30 @@ def cmd_recheck(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_recover(args: argparse.Namespace) -> int:
+    """Stale failed or paused applications: show the recovery plan (default, read-only) or run it (--apply).
+    Re-runs are dry runs only; unconfirmed submissions and anything with a submit intent are left to you."""
+    from .agents.recovery_review import execute, plan
+
+    s = _settings(args)
+    c = _build(s, llm=None)
+    steps = plan(c)
+    if args.json:
+        print(json.dumps([st.view() for st in steps], indent=1))
+    else:
+        for st in steps:
+            print(f"{st.action:<24} {st.status:<16} {st.company[:28]:<28} {st.title[:40]:<40} {st.why}")
+        counts: dict[str, int] = {}
+        for st in steps:
+            counts[st.action] = counts.get(st.action, 0) + 1
+        print("plan: " + (", ".join(f"{k} {v}" for k, v in counts.items()) or "nothing to recover"))
+    if args.apply and steps:
+        print("done: " + ", ".join(f"{k} {v}" for k, v in execute(c, steps).items() if v))
+    elif steps:
+        print("read-only: run with --apply to carry it out (re-runs are dry runs; nothing is submitted)")
+    return 0
+
+
 # ------------------------------------------------------------------ parsing
 def _common(p: argparse.ArgumentParser) -> None:
     p.add_argument("--config", default=None, help="config file (default: $INTERNPILOT_CONFIG or ./config.yaml)")
@@ -745,6 +769,9 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("action", nargs="?", default="status", choices=["status", "connect", "sync", "recent", "rematch", "gmail-secret"])
     p.add_argument("--limit", type=int, default=20)
     add("recheck", cmd_recheck, "re-apply eligibility rules to queued jobs")
+    p = add("recover", cmd_recover, "plan (or --apply) a safe recovery of stale failed or paused applications")
+    p.add_argument("--apply", action="store_true", help="carry out the plan (re-runs are dry runs only)")
+    p.add_argument("--json", action="store_true")
     p = add("metrics", cmd_metrics, "how application questions were resolved (autonomy metrics)")
     p.add_argument("--since", default=None, help="ISO timestamp, e.g. 2026-12-05T00:00")
     p.add_argument("--json", action="store_true")

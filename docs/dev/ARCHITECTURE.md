@@ -108,3 +108,9 @@ re-fetched (content hash) or re-scored; identical prompts are served from `llm_c
   page head per route (`internpilot/gateway/meta.py`); private routes are noindex. Status shows a glyph per state
   and animates a check only on an observed confirmation. Interrupted Claude sessions resume through
   `scripts/autocontinue.py` plus an in-session watchdog (AGENTS.md). Standards: `docs/dev/DESIGN.md`.
+- **050 Recovery re-runs are dry runs; stop reasons come from the server.** `internpilot/agents/recovery_review.py`
+  plans from the database only (no browser, no model): a job with any submit intent other than `not_submitted`, an
+  unconfirmed submission or a duplicate goes to the person, never re-run. A re-check withdraws the job's
+  authorization first, so it stops at Submit until the student presses Apply again. `internpilot/dashboard/stops.py`
+  turns a status + error into why / what you need to do / what happens next for Needs Attention and Applications.
+  Form scans walk open shadow roots (SmartRecruiters' `spl-*` components) and read section headings.

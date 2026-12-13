@@ -1,7 +1,7 @@
 import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useApplication, useApplications, useExplorer } from "../api/queries";
-import type { AppRow, ApplicationView, JobDetail } from "../api/types";
+import type { AppRow, ApplicationView, JobDetail, StopReason } from "../api/types";
 import * as Icon from "../components/icons";
 import { CompanyLogo, useCompanyName } from "../components/CompanyLogo";
 import { EmptyState, PageHeader, Score, Segmented, Status } from "../components/kit";
@@ -57,7 +57,18 @@ const SOURCE: Record<string, { label: string; ai?: boolean }> = {
   llm: { label: "Written by AI", ai: true }, kb: { label: "Saved answer" }, profile: { label: "Profile" }, rule: { label: "Rule" },
 };
 
-function Banner({ a }: { a: ApplicationView }) {
+/** The server's plain account of where this application stands: what happened, what you need to do, what's next. */
+function StopText({ stop, link }: { stop: StopReason; link?: boolean }) {
+  return (
+    <>
+      {stop.why}
+      {stop.need && <span className="mt-1 block text-ink">{stop.need}{link && <> <Link to="/attention" className="underline underline-offset-2">Open Needs Attention</Link>.</>}</span>}
+      {stop.next && <span className="mt-1 block text-ink-3">{stop.next}</span>}
+    </>
+  );
+}
+
+function Banner({ a, stop }: { a: ApplicationView; stop?: StopReason }) {
   const s = a.status;
   const box = (tone: string, icon: ReactNode, title: string, body: ReactNode) => (
     <div className={cx("flex gap-3 rounded-[12px] px-4 py-3.5", tone)}>
@@ -67,14 +78,17 @@ function Banner({ a }: { a: ApplicationView }) {
   );
   if (s === "submitted") return box("bg-good/[0.1] text-good-ink", <Icon.Check />, "Submitted",
     <>{a.confirmation ? <>Confirmation: <span className="text-ink">{a.confirmation}</span> · </> : null}{datetime(a.finished_at ?? a.started_at)}</>);
+  const has = stop && stop.why;
   if (s === "dry_run_ok") return box("bg-info/[0.12] text-info-ink", <Icon.Doc />, "Filled, not submitted",
-    a.error ?? "Every field below was entered on the real form. Submit was not clicked: Auto Submit was off for this application.");
-  if (["needs_input", "needs_human", "needs_login"].includes(s)) return box("bg-warn/[0.1] text-warn", <Icon.Alert />, "Waiting on you",
-    <>This application paused for something only you can do. <Link to="/attention" className="text-ink underline underline-offset-2">Resolve it in Needs Attention</Link>.</>);
+    has ? <StopText stop={stop} /> : a.error ?? "Every field below was entered on the real form. Submit was not clicked: Auto Submit was off for this application.");
+  if (["needs_input", "needs_human", "needs_login"].includes(s)) return box("bg-warn/[0.1] text-warn", <Icon.Alert />, has ? stop.title : "Waiting on you",
+    has ? <StopText stop={stop} link /> : <>This application paused for something only you can do. <Link to="/attention" className="text-ink underline underline-offset-2">Resolve it in Needs Attention</Link>.</>);
   if (s === "uncertain") return box("bg-warn/[0.1] text-warn", <Icon.Help />, "Submission unconfirmed",
-    "Submit was clicked but no confirmation appeared. It won't be resubmitted until you confirm what happened.");
+    has ? <StopText stop={stop} link /> : "Submit was clicked but no confirmation appeared. It won't be resubmitted until you confirm what happened.");
   if (s === "running") return box("bg-white/[0.05] text-ink-2", <Icon.Play />, "In progress", "The agent is filling this application now.");
-  return box("bg-bad/[0.1] text-bad-ink", <Icon.Alert />, s === "expired" ? "Posting closed" : "Failed", a.error ?? "No details recorded.");
+  if (has && stop.kind === "retrying") return box("bg-white/[0.05] text-ink-2", <Icon.Retry />, stop.title, <StopText stop={stop} />);
+  return box("bg-bad/[0.1] text-bad-ink", <Icon.Alert />, has ? stop.title : s === "expired" ? "Posting closed" : "Failed",
+    has ? <StopText stop={stop} link={Boolean(stop.need)} /> : a.error ?? "No details recorded.");
 }
 
 const KIND: Record<string, string> = {
@@ -132,7 +146,7 @@ function Detail({ d }: { d: JobDetail }) {
           <div className="mt-0.5 text-[13px] text-ink-2"><CompanyName company={j.company} /> · {j.location || "Location not listed"}</div>
         </div>
       </div>
-      <Banner a={a} />
+      <Banner a={a} stop={d.stop} />
 
       <dl className="mt-5 grid grid-cols-[120px_1fr] gap-x-3 gap-y-2 text-[13px]">
         <dt className="text-ink-3">Applied</dt><dd>{datetime(a.started_at)}{a.attempt > 1 ? <span className="text-ink-3"> · attempt {a.attempt}</span> : null}</dd>
@@ -182,7 +196,7 @@ function Detail({ d }: { d: JobDetail }) {
         </div>
       ) : <p className="text-[12.5px] text-ink-3">No fields were entered on this attempt.</p>}
       {entries.length > 0 && !hasSources && <p className="mt-2 text-[11.5px] text-ink-3">Where each answer came from is recorded for applications made from this version on.</p>}
-      {a.error && !["failed", "dry_run_ok"].includes(a.status) && <><H>Why it stopped</H><p className="text-[12.5px] text-bad-ink">{a.error}</p></>}
+      {a.error && !["dry_run_ok"].includes(a.status) && <><H>Technical detail</H><p className="text-[12.5px] text-ink-3">{a.error}</p></>}
     </div>
   );
 }

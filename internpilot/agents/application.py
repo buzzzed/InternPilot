@@ -353,13 +353,19 @@ class ApplicationAgent:
             await self._decline_cookies(page)
             fields = await self._fields(page)
             waited = 0
+            review = False  # a wizard's last page: nothing left to fill, only Submit
             while not fields and waited < 60:  # many portals render the form client-side
                 await page.wait_for_timeout(500)
                 waited += 1
                 fields = await self._fields(page)
+                if not fields and total.filled and waited >= 4 and await self._review_step(page):
+                    review = True
+                    break
                 if waited == 20 and not LOADING_RX.search(await self._body(page)):
                     break  # 10 s and the page isn't saying "Fetching application form…": stop waiting
-            if not fields:
+            if not fields and not review and total.filled and await self._review_step(page):
+                review = True
+            if not fields and not review:
                 # A full-page bot check (Cloudflare "Verify you are human" on Workday, hCaptcha walls) hides the
                 # form entirely: that is a job for the person, not "no application form".
                 if await self.verifier.challenge_page(page):
@@ -394,7 +400,8 @@ class ApplicationAgent:
                     await page.wait_for_timeout(1500)
                     continue
                 raise Outcome(AppStatus.FAILED, "no application form found")
-            self.db.checkpoint(job.id, app.id, Lifecycle.FORM_ANALYSIS, f"step {steps}: {len(fields)} fields")
+            self.db.checkpoint(job.id, app.id, Lifecycle.FORM_ANALYSIS,
+                               f"step {steps}: review page" if review else f"step {steps}: {len(fields)} fields")
             if posting is None or not posting["ok"]:
                 posting = await self._posting(page, job, posting)
             if not human and (kind := await self.verifier.challenge(page)):
@@ -812,6 +819,17 @@ class ApplicationAgent:
             if typed:
                 return typed[-1]
         return hits[-1] if hits else None
+
+    async def _review_step(self, page) -> bool:
+        """A page after filled steps that shows no fields but a Submit or Next button (a "Review your
+        application" step): carry on to the buttons instead of reporting a missing form."""
+        try:
+            if await page.evaluate(SCAN_JS):
+                return False  # any visible input at all (a signature, a date, a certification box) gets filled first
+            buttons = await page.evaluate(BUTTONS_JS)
+        except Exception:  # noqa: BLE001 - navigating
+            return False
+        return bool(self._pick(buttons, SUBMIT_RX, prefer_submit_type=True) or self._pick(buttons, NEXT_RX))
 
     async def _click_button(self, page, rx: re.Pattern) -> bool:
         for b in await page.evaluate(BUTTONS_JS):

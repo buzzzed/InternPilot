@@ -39,7 +39,7 @@ from ..llm import LLMUnavailable
 from ..models import Job, norm_company
 from ..rag.compress import relevant_excerpt
 from ..security import sanitize_untrusted, validate_generated_answer, wrap_untrusted
-from .profile import ALL_US_LOCATIONS, NO, YES, Answer, ProfileAgent, choose_option
+from .profile import ALL_US_LOCATIONS, DECLINE, NO, YES, Answer, ProfileAgent, choose_option
 
 # ------------------------------------------------------------------ categories and their reuse policy
 
@@ -330,8 +330,8 @@ class QuestionResolver:
             if qkey(r["question"]) == key and self._fits(q, r["answer"]):
                 return Answer(r["answer"], "kb"), r
         cat = q.category
-        if cat in {"other", "contact", "eeo"}:
-            return None  # too varied to match loosely; exact matches only
+        if cat in {"other", "contact", "eeo"} or re.match(r"(education|employment): ", q.clean, re.I):
+            return None  # too varied to match loosely (or one history block's entry): exact matches only
         best, best_s = None, -1.0
         for r in usable:
             if r["category"] != cat or r["legacy"]:
@@ -361,7 +361,9 @@ class QuestionResolver:
             return choose_option(opts, ans) is not None
         v = ans.value if isinstance(ans.value, str) else " ".join(ans.value)
         if q.asks_yes_no() and not opts and not _yes_no_like(ans):
-            return False
+            # A dropdown whose options load only when opened ("Are you Hispanic/Latino?" on Greenhouse) may still
+            # take a decline; the fill step picks it only if such an option exists, else leaves the field alone.
+            return q.kind == "combobox" and v in DECLINE
         if q.kind == "number" and not re.fullmatch(r"\s*-?\d+(\.\d+)?\s*", v):
             return False
         if re.search(r"\byear\b\W*$", q.clean, re.I) and not re.fullmatch(r"\s*(19|20)\d\d\s*", v):

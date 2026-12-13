@@ -20,6 +20,17 @@ from ..models import Job
 
 SCAN_JS = r"""
 () => {
+  // Controls inside open shadow roots count too (SmartRecruiters renders every field in spl-* web components),
+  // walked in page order so nearby labels stay nearby.
+  const deepAll = (sel) => { const out = [];
+    const walk = node => { for (const ch of node.children) { if (ch.matches(sel)) out.push(ch);
+                                                             if (ch.shadowRoot) walk(ch.shadowRoot); walk(ch); } };
+    walk(document); return out; };
+  const rootOf = el => (el.getRootNode && el.getRootNode()) || document;
+  const byId = (el, id) => { const r = rootOf(el); return (r.getElementById ? r.getElementById(id) : null) ||
+                                                         document.getElementById(id); };
+  // Climbing out of a shadow root continues at its host element.
+  const up = el => el.parentElement || (rootOf(el).host || null);
   const vis = el => {
     if (!el) return false;
     const st = getComputedStyle(el);
@@ -32,18 +43,22 @@ SCAN_JS = r"""
   const textOf = el => el ? clean(el.innerText || el.textContent) : '';
   const labelFor = el => {
     if (el.getAttribute('aria-labelledby')) {
-      const t = el.getAttribute('aria-labelledby').split(/\s+/).map(i => textOf(document.getElementById(i))).join(' ');
+      const t = el.getAttribute('aria-labelledby').split(/\s+/).map(i => textOf(byId(el, i))).join(' ');
       if (t.trim()) return t;
     }
     if (el.id) {
-      const l = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
+      const r = rootOf(el);
+      const l = (r.querySelector ? r.querySelector(`label[for="${CSS.escape(el.id)}"]`) : null) ||
+                document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
       if (l && textOf(l)) return textOf(l);
     }
     const wrap = el.closest('label');
     if (wrap && textOf(wrap)) return textOf(wrap);
     if (el.getAttribute('aria-label')) return clean(el.getAttribute('aria-label'));
-    let c = el.parentElement;
-    for (let i = 0; i < 5 && c; i++, c = c.parentElement) {
+    const host = rootOf(el).host;
+    if (host && host.getAttribute('label')) return clean(host.getAttribute('label'));
+    let c = up(el);
+    for (let i = 0; i < 5 && c; i++, c = up(c)) {
       const l = c.querySelector('label, legend, .label, [class*="label"], [class*="question"]');
       if (l && !l.contains(el) && textOf(l)) return textOf(l);
     }
@@ -55,14 +70,14 @@ SCAN_JS = r"""
     const rg = el.closest('[role=radiogroup], [role=group]');
     if (rg) {
       const lb = rg.getAttribute('aria-labelledby');
-      if (lb && document.getElementById(lb)) return textOf(document.getElementById(lb));
+      if (lb && byId(el, lb)) return textOf(byId(el, lb));
       if (rg.getAttribute('aria-label')) return clean(rg.getAttribute('aria-label'));
     }
     // An option's own text (e.g. the "Yes" span inside <label><input> Yes</label>) is never the question.
     const isOptionText = l => { const lb = l.closest('label'); return !!(lb && lb.querySelector('input')) ||
                                                                   !!l.querySelector('input'); };
-    let c = el.parentElement;
-    for (let i = 0; i < 7 && c; i++, c = c.parentElement) {
+    let c = up(el);
+    for (let i = 0; i < 7 && c; i++, c = up(c)) {
       const inputs = c.querySelectorAll(`input[name="${CSS.escape(el.name)}"]`);
       if (inputs.length > 1 || i > 2) {
         for (const q of ['legend, [class*="label"]:not(label), [class*="question"], [class*="prompt"]',
@@ -94,7 +109,18 @@ SCAN_JS = r"""
   let n = parseInt(document.body.dataset.ipNext || '0');
   const tag = el => { if (!el.dataset.ipId) { el.dataset.ipId = String(++n); } return el.dataset.ipId; };
   const fields = [], groups = {};
-  const els = document.querySelectorAll('input, select, textarea');
+  // A block marked only by its heading ("Employment", "Education") still decides which entry a "Company name" or
+  // "Start date year" belongs to: the nearest heading above the field names the section.
+  const heads = [...document.querySelectorAll('h1, h2, h3, h4, h5, legend, [role=heading]')]
+    .filter(h => textOf(h).length < 60);
+  const headSec = el => { let last = null;
+    for (const h of heads) { if (h.contains(el)) continue;
+      if (h.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) last = h; else break; }
+    if (!last) return '';
+    const t = textOf(last).toLowerCase();
+    return /\b(employment|work (experience|history)|experience|employer)\b/.test(t) ? 'employment'
+         : /\beducation\b/.test(t) ? 'education' : ''; };
+  const els = deepAll('input, select, textarea');
   for (const el of els) {
     const type = (el.getAttribute('type') || el.tagName).toLowerCase();
     if (['hidden', 'submit', 'button', 'reset', 'image', 'search'].includes(type)) continue;
@@ -103,7 +129,7 @@ SCAN_JS = r"""
     if (type !== 'file' && (el.getAttribute('aria-hidden') === 'true' || /requiredInput/.test(el.className))) continue;
     const entry = entryOf(el);
     const boxesInEntry = type === 'checkbox' && entry ? entry.querySelectorAll('input[type=checkbox]').length : 0;
-    if (type === 'radio' || (type === 'checkbox' && el.name && document.querySelectorAll(`input[type=checkbox][name="${CSS.escape(el.name)}"]`).length > 1)
+    if (type === 'radio' || (type === 'checkbox' && el.name && rootOf(el).querySelectorAll(`input[type=checkbox][name="${CSS.escape(el.name)}"]`).length > 1)
         || boxesInEntry > 1) {
       if (entry && !entry.dataset.ipEntry) entry.dataset.ipEntry = String(++n);
       const key = boxesInEntry > 1 ? 'cbentry:' + entry.dataset.ipEntry : type + ':' + (el.name || tag(el));
@@ -130,7 +156,7 @@ SCAN_JS = r"""
       label = [g, el.id || el.name].filter(Boolean).join(' ') || label;
     }
     const secOf = el => el.closest('[class*="employment"], [id*="employment"], [class*="work-history"], [class*="experience--"]')
-                          ? 'employment' : (el.closest('[class*="education"], [id*="education"]') ? 'education' : '');
+                          ? 'employment' : (el.closest('[class*="education"], [id*="education"]') ? 'education' : headSec(el));
     const f = {id: tag(el), kind: type, label, section: secOf(el), required: isReq(el, label), options: [], option_ids: [],
                value: type === 'checkbox' ? el.checked : (el.value || ''),
                maxlength: (el.maxLength > 0 && el.maxLength < 100000) ? el.maxLength : null};
@@ -146,7 +172,7 @@ SCAN_JS = r"""
   }
   // Questions answered by clicking one of a few buttons (e.g. Ashby's Yes / No toggles).
   const seenParents = new Set();
-  for (const b of document.querySelectorAll('button')) {
+  for (const b of deepAll('button')) {
     const par = b.parentElement;
     if (!par || seenParents.has(par)) continue;
     seenParents.add(par);
@@ -175,9 +201,19 @@ BUTTONS_JS = r"""
                       return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none'; };
   let n = parseInt(document.body.dataset.ipNext || '0');
   const out = [];
-  for (const el of document.querySelectorAll('button, input[type=submit], input[type=button], a[role=button], a')) {
+  const out0 = [];
+  const walk = node => { for (const ch of node.children) {
+    if (ch.matches('button, input[type=submit], input[type=button], a[role=button], a')) out0.push(ch);
+    if (ch.shadowRoot) walk(ch.shadowRoot); walk(ch); } };
+  walk(document);
+  for (const el of out0) {
     if (!vis(el) || el.disabled) continue;
-    const text = (el.innerText || el.value || el.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim();
+    // A button inside a web component shows its host's slotted text ("Next" in <spl-button>Next</spl-button>).
+    // Only when the host wraps this one button: an icon button in a larger component must not borrow its text.
+    const root = el.getRootNode && el.getRootNode();
+    const host = root && root.host && root.querySelectorAll('button, input[type=submit], a').length === 1 ? root.host : null;
+    const text = (el.innerText || el.value || el.getAttribute('aria-label') || (host && host.innerText) || '')
+      .replace(/\s+/g, ' ').trim();
     if (!text || text.length > 60) continue;
     if (!el.dataset.ipId) el.dataset.ipId = 'b' + (++n);
     out.push({id: el.dataset.ipId, text, type: (el.getAttribute('type') || '').toLowerCase(), tag: el.tagName.toLowerCase(),
@@ -188,10 +224,18 @@ BUTTONS_JS = r"""
 }
 """
 
+# Labels that only mean something inside their history block (Greenhouse education / employment sections).
+BLOCK_PART_RX = re.compile(r"^\W*(start|end|from|to)( date)?\W*(month|year)?\b|^\W*(company( name)?|employer|title|"
+                           r"job title|position|school|degree|discipline|major|gpa)\W*$", re.I)
+
 SUBMIT_RX = re.compile(r"^(submit|submit application|submit my application|send application|apply|apply now|"
-                       r"complete application|finish|submit & apply)$", re.I)
-NEXT_RX = re.compile(r"^(next|continue|save and continue|save & continue|next step|proceed|review|"
-                     r"review application|next page)\b", re.I)
+                       r"complete application|finish|submit & apply|"
+                       # "Continue to submit" may send the application: it is a Submit, behind every Submit gate.
+                       r"(continue|proceed|review)( and| &| to)? (submit|send|apply)( (my|your))?( application)?)$",
+                       re.I)
+# Never a button whose label also says submit/send/apply/finish/confirm: a dry run clicks Next freely.
+NEXT_RX = re.compile(r"^(?!.*\b(submit|send|apply|finish|complete|confirm)\b)(next|continue|save and continue|"
+                     r"save & continue|next step|proceed|review|review application|next page)\b", re.I)
 APPLY_ENTRY_RX = re.compile(r"^(apply|apply now|apply for this job|apply for this position|apply to job|"
                             r"i'?m interested|start application|apply manually|easy apply)$", re.I)
 
@@ -332,6 +376,12 @@ class FormFiller:
             self._mark("human" if req else "blank")
             return None, (Pending(label, kind, [], "upload") if req else None)
 
+        # "Start date month" or "Title" inside an Education or Employment block means that block's entry: name the
+        # block in the question the person sees and in the saved answer, so one block's answer never fills the other.
+        raw_label = label
+        sec = f.get("section", "")
+        if sec in {"education", "employment"} and BLOCK_PART_RX.match(label):
+            label = f"{sec.title()}: {label}"
         q = Question(label, kind, list(f.get("options") or []), req, f.get("section", ""), list(context or []),
                      f.get("maxlength"))
         res = self.resolver
@@ -351,7 +401,7 @@ class FormFiller:
             if mem:
                 self._mark("memory", q)
                 return Answer("true" if str(mem[0].value).lower().startswith("y") else "false", "kb"), None
-            ans = self.pa.answer(label, kind, job.company, section=f.get("section", ""), source=job.source,
+            ans = self.pa.answer(raw_label, kind, job.company, section=sec, source=job.source,
                                  use_kb=False)
             if ans:
                 self._mark("profile", q)
@@ -369,7 +419,7 @@ class FormFiller:
         # (long open-ended prompts must not be hijacked by a keyword rule either)
         hint: Answer | None = None
         if not (kind == "textarea" and cls == "open"):
-            ans = self.pa.answer(label, kind, job.company, section=f.get("section", ""), source=job.source,
+            ans = self.pa.answer(raw_label, kind, job.company, section=sec, source=job.source,
                                  use_kb=False)
             if ans is not None and ans.value not in ("", None):
                 if res.plausible(q, ans):

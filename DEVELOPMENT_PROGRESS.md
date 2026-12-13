@@ -1853,6 +1853,23 @@ Old Phase 2 plan:
   `/welcome` for signed-in readers; request access gains a field choice and a bot trap. · `web/src/gateway/Home.tsx`,
   `web/src/gateway/PublicChrome.tsx`. · Checked in a browser at 375, 1024 and 1440 wide. · Limits: no testimonials
   or customer logos (none exist). · Next: owner creates the admin and approves invitations.
+
 - **2026-12-12, Codex migration.** Shared instructions in `AGENTS.md`, two project roles under
   .codex/agents, validated by `scripts/check_records.py`. Parallel edits use separate worktrees.
   No runtime or deployment changes. See Tests and Next step above.
+
+- **2026-12-12, beta security.** Session-bound enrollment, atomic waitlist decisions, validated tenant
+  limits, shared spending admission and constrained child environments. See Tests and Next step.
+  Security review found residual shared-UID and browser risks. Production unchanged.
+
+Older test results moved from STATE.md (2026-12-13):
+- 2026-12-10, before this checkpoint: 153 passed in the memory, profile, mail, LLM and worker files (targeted run).
+- 2026-12-10, after (memory checkpoint, local): 458 passed, 2 skipped, excluding `tests/test_logos.py` (fails only
+  on the Logos session's uncommitted `logos.py`) and the uncommitted gateway tests; with them included and `-x`,
+  300 passed before the logos stop. ruff clean; mypy errors only in the uncommitted `internpilot/gateway/`.
+- 2026-12-11, clean export of `main` at `35145fb` (gateway + memory work, no uncommitted files): 499 passed,
+  4 skipped, 1 deselected (`test_assist_mode_clicks_submit_itself`, display); ruff and mypy clean. CI could not
+  run (GitHub billing).
+- 2026-12-11, clean export of `main` at `1172f16` (discovery, logos, location fix): 516 passed, 4 skipped,
+  1 deselected; ruff, mypy, vitest 39, extension 18 clean. `a2349b0` after it: logos, dashboard, discovery and
+  extension tests 65 passed. CI could not run (GitHub billing).

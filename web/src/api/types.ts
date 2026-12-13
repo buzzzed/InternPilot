@@ -249,6 +249,7 @@ export interface JobDetail {
   application?: ApplicationView;
   application_transitions?: Transition[];
   emails?: MailEmail[];
+  stop?: StopReason;
 }
 
 export interface PipelineData {
@@ -278,6 +279,16 @@ export interface AppRow {
   email?: { id: number; kind: MailKind; subject: string | null; received_at: string; match: string } | null;
 }
 
+/** Why an application stopped, in the student's words (server: internpilot/dashboard/stops.py). `need` is empty
+ * when nothing waits on the person. */
+export interface StopReason {
+  kind: string;
+  title: string;
+  why: string;
+  need: string;
+  next: string;
+}
+
 export interface AttentionJob {
   id: string;
   company: string;
@@ -291,6 +302,7 @@ export interface AttentionJob {
   ats: string | null;
   last_application?: ApplicationView | null;
   code_email?: MailEmail | null;
+  stop?: StopReason;
 }
 
 export interface QuestionGroup {
@@ -299,6 +311,7 @@ export interface QuestionGroup {
   title: string;
   status: JobStatus;
   questions: Array<{ id: number; question: string; field_type: string; options: string[]; reason: string; sensitive: boolean }>;
+  stop?: StopReason;
 }
 
 export interface Attention {

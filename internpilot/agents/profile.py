@@ -229,7 +229,9 @@ class Answer:
 
 YES = ["Yes", "Y", "True"]
 NO = ["No", "N", "False"]
-DECLINE = ["Decline to self-identify", "I don't wish to answer", "Prefer not to say", "Decline", "Prefer not to answer"]
+DECLINE = ["Decline to self-identify", "I don't wish to answer", "Prefer not to say", "Decline", "Prefer not to answer",
+           "I do not want to answer", "I don't want to answer", "I do not wish to answer", "Decline to answer",
+           "I prefer not to answer", "I choose not to disclose", "Choose not to disclose", "Prefer not to disclose"]
 
 
 ALL_US_LOCATIONS = "__ALL_US_LOCATIONS__"
@@ -246,6 +248,21 @@ def _yn(b: bool | None) -> Answer | None:
         return None
     return Answer("Yes" if b else "No", "profile", YES if b else NO)
 
+
+
+def _degree_aliases(degree: str) -> list[str]:
+    """Option wordings for the level of a stated degree ("Master of Science" -> "Master's Degree"). Only the same
+    level: a Master's student is never filled in as a Bachelor's."""
+    d = (degree or "").lower()
+    if re.search(r"master|^m\.?\s?(s|sc|eng|e|a)\b|^meng\b|^mba\b", d):
+        return ["Master's Degree", "Master's", "Masters", "Master of Science", "MS", "M.S.", "Graduate"]
+    if re.search(r"doctor|^ph\.?\s?d", d):
+        return ["Doctorate", "Doctoral Degree", "Ph.D.", "PhD", "Doctor of Philosophy", "Graduate"]
+    if re.search(r"associate|^a\.?\s?(a|s)\.?$", d):
+        return ["Associate's Degree", "Associate's", "Associate"]
+    if re.search(r"bachelor|undergrad|^b\.?\s?(s|sc|a|eng|e|ach|se)\b", d):
+        return ["Bachelor's Degree", "Bachelor's", "Bachelors", "BS", "B.S.", "Undergraduate"]
+    return []
 
 class ProfileAgent:
     def __init__(self, profile: CandidateProfile, db: Database | None = None, facts_path: str | Path | None = None,
@@ -488,6 +505,9 @@ class ProfileAgent:
                 return Answer(x.title, "profile")
             if has(r"current(ly)? (work|role|position|employ)"):
                 return _yn(False)
+        if section == "employment" and has(r"\b(start|end|from|to)\b.*\b(date|month|year)\b", r"company", r"employer",
+                                           r"\btitle\b", r"position"):
+            return None  # an employment entry the profile doesn't have (or a part of one it can't read): ask
         if section == "education":
             got = self._dated_part(lab, e.start, e.end)
             if got is not None:
@@ -690,10 +710,17 @@ class ProfileAgent:
                 return Answer(e.grad_month, "profile")
             return Answer(f"{e.grad_month} {e.grad_year}", "profile",
                           [f"{e.grad_month} {e.grad_year}", str(e.grad_year)])
-        # Before the school-name rule: "Will you be enrolled in a university…?" is a yes/no question.
-        if has(r"currently (enrolled|a student|pursuing)", r"are you a (current )?student", r"enrolled in",
-               r"will you (still )?be (a student|enrolled)"):
-            return Answer("Yes", "profile", YES)
+        # Before the school-name rule: "Will you be enrolled in a university…?" is a yes/no question. Enrolled at
+        # the time of the internship only if graduation comes after it; a student graduating first is asked.
+        if has(r"will you (still )?be (a student|enrolled)", r"enrolled .{0,40}(at the time of|during) (the|this|your)"):
+            years = [int(y) for t in p.preferences.target_terms for y in re.findall(r"\b(20\d\d)\b", t)]
+            gm = next((i for i, m in enumerate(self.MONTHS, 1) if (e.grad_month or "").lower()[:3] == m.lower()[:3]), 0)
+            if e.grad_year and years and (int(e.grad_year) > max(years) or
+                                          (int(e.grad_year) == max(years) and gm >= 10)):
+                return Answer("Yes", "profile", YES)  # graduates after the internship (a December graduate counts)
+            return None
+        if has(r"currently (enrolled|a student|pursuing)", r"are you a (current )?student", r"enrolled in"):
+            return Answer("Yes", "profile", YES) if e.current else None
         if has(r"embargoed countr") and not has(r"if you answered"):
             # A U.S. citizen is not a "foreign person" for deemed-export purposes.
             return _yn(False) if wa.us_citizen else None
@@ -718,8 +745,7 @@ class ProfileAgent:
         if has(r"\bdegree\b", r"level of education", r"highest education"):
             if has(r"discipline", r"field", r"major"):
                 return Answer(e.major, "profile")
-            return Answer(e.degree, "profile", [e.degree, self.p.preferences.degree_level, "Bachelor's Degree",
-                                                "Bachelor's", "Bachelors", "BS", "B.S."])
+            return Answer(e.degree, "profile", [e.degree, *_degree_aliases(e.degree)])
         if has(r"major", r"discipline", r"field of study", r"area of study", r"concentration"):
             # Fallbacks are only broader categories that remain true (Computer Engineering ⊂ Engineering).
             broader = {"computer engineering": ["Computer Engineering", "Electrical and Computer Engineering",
@@ -730,8 +756,8 @@ class ProfileAgent:
         if has(r"currently (enrolled|a student|pursuing)", r"are you a (current )?student", r"enrolled in"):
             return Answer("Yes", "profile", YES)
         if has(r"program type", r"current program", r"degree (type|level)", r"type of (degree|program)"):
-            return Answer(p.preferences.degree_level, "profile", [p.preferences.degree_level, "Bachelor's Degree",
-                                                                  "Bachelor's", "Undergraduate", "BS"])
+            lvl = p.preferences.degree_level or e.degree
+            return Answer(lvl, "profile", [lvl, *_degree_aliases(lvl), *_degree_aliases(e.degree)])
         if has(r"final internship", r"last internship before (you )?graduat"):
             years = [int(y) for t in p.preferences.target_terms for y in re.findall(r"\b(20\d\d)\b", t)]
             if years and e.grad_year and max(years) < int(e.grad_year):
