@@ -62,6 +62,11 @@ The code, tests and git history are the source of truth. If a record disagrees w
    fine), run `.venv/bin/python scripts/check_records.py`, then commit the records with your change.
 Records have line caps (see `scripts/check_records.py`). Summarize instead of appending.
 
+## Resuming in Codex
+Reopen the same thread or use `codex resume <session-id>`. Check the current worktree, records and any active
+Claude tasks before continuing. Record outstanding acceptance checks in STATE.md. For requested auto-resume,
+use a temporary thread heartbeat only for interrupted tasks. Respect limits, avoid parallel writers, remove on completion.
+
 ## Resuming after a usage limit (Claude Code desktop)
 A session cut off by "You've hit your 5-hour limit" (or the weekly one) resumes by itself after the reset:
 1. At the start of long work: `.venv/bin/python scripts/autocontinue.py register --task <slug> --session <local_ id>

@@ -25,10 +25,12 @@ Checkpoint: `ecf75ad` (2026-12-13). `scripts/check_records.py` lists every commi
 | Design refinement + link previews + auto-continuation (049) | deployed 2026-12-13 (bd4312e, then the HEAD fix): server-rendered route metadata, preview image, robots/sitemap; status glyphs; OKLCH scales; motion tokens; tablet nav/table fixes; usage-limit resume. Homepage dot-matrix reveal considered and left out (see DESIGN.md) | `docs/dev/DESIGN.md`, `scripts/autocontinue.py` |
 
 ## Who is working on what (update when you start or finish)
+- Codex Chart Your Course from 999185c. course owns public interaction, course-brand owns identity assets.
+  Live a14d260b103b, missing newer metadata. Pending animation, QA, integration and release. Preserve Claude logos checkout.
 - Main build (agent, cloud, beta): `internpilot/gateway/`, `internpilot/tenant.py`, `deploy/`, `dashboard/security.py`.
 - Discovery and matching (universal engineering upgrade): this checkpoint; no open claim after it.
 - Chrome extension: `extension/` (flight-deck restyle done on branch claude/extension-flight-deck). Outreach: `internpilot/outreach/`. Email: `internpilot/mail/`.
-- Application reliability: branch claude/app-reliability (`104de21` + records), not merged or pushed.
+- Application reliability: merged at ecf75ad, pending release.
 - Memory and reliability (2026-12-10): `db.py` KB methods, `agents/resolver.py` memory, records in `docs/dev/`.
 
 ## Next step
