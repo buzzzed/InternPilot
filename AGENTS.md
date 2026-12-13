@@ -62,6 +62,20 @@ The code, tests and git history are the source of truth. If a record disagrees w
    fine), run `.venv/bin/python scripts/check_records.py`, then commit the records with your change.
 Records have line caps (see `scripts/check_records.py`). Summarize instead of appending.
 
+## Resuming after a usage limit (Claude Code desktop)
+A session cut off by "You've hit your 5-hour limit" (or the weekly one) resumes by itself after the reset:
+1. At the start of long work: `.venv/bin/python scripts/autocontinue.py register --task <slug> --session <local_ id>
+   --objective "..."` (the id is `get_session self`), then arm an in-session watchdog with CronCreate, recurring at
+   `7,27,47 * * * *`, prompt: "[autocontinue watchdog for task <slug>] If your previous turn ended on a usage-limit
+   message, continue from your last step; if the task is done or canceled, run autocontinue.py finish, CronDelete
+   this job and stop; otherwise reply 'watchdog: ok' only." Firings while limited are rejected at no cost.
+2. Backstop for restarted or unloaded processes (their session-only cron is gone): a desktop scheduled task every 3
+   hours that runs `autocontinue.py due --json --mark` (local files only) and messages each due session. The owner
+   creates it from `scripts/autocontinue-backstop.md` (the agent's attempt was refused by the permission check).
+3. At checkpoints: `autocontinue.py checkpoint --task <slug> --remaining "..." --validation "..."`; keep the
+   durable story in the STATE.md handoff. When done or canceled: `autocontinue.py finish --task <slug>
+   [--canceled]` and CronDelete the watchdog. `autocontinue.py status` shows every task. Never buy usage credits.
+
 ## Commands
 ```bash
 .venv/bin/python -m pytest -q -p no:cacheprovider       # full backend suite (~20 min; run in the background)

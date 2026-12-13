@@ -37,3 +37,6 @@ htmlcov/
 /profile.yaml
 **/private.enc
 **/profile.key
+
+# Auto-continuation registry (machine-local session ids; scripts/autocontinue.py)
+.continuation/
