@@ -1,6 +1,6 @@
 # State, tasks and handoff
 
-Checkpoint: `52f0008` (2026-12-12). `scripts/check_records.py` lists every commit after it.
+Checkpoint: `ea53988` (2026-12-13). `scripts/check_records.py` lists every commit after it.
 
 ## Where things stand
 | Area | State | Evidence |
@@ -20,6 +20,7 @@ Checkpoint: `52f0008` (2026-12-12). `scripts/check_records.py` lists every commi
 | Public homepage + access pages | deployed dd26a4e with six-profile demo, paused-access and retry handling. `/` homepage for signed-out visitors, `/login`, `/join` (and `/invite`), `/waitlist` (and `/request-access`), `/forgot`; `/welcome` for signed-in readers | `web/src/gateway/Home.tsx`, `web/src/test/home.test.tsx` |
 | Logos (verified official domain; board, employer site, Wikidata/Commons) | done; sample of 60 eligible companies 9 → 39 with a logo; first full pass is slow (Wikimedia rate limits) | `1b2860d`, `a2349b0`, `tests/test_logos.py` |
 | Visual identity (flight deck; decision 048) | done for dashboard, public pages, brand marks and the Chrome extension (popup, side panel, icons) | `a70a554`, `52f0008` |
+| Design refinement + link previews + auto-continuation (049) | in progress on branch claude/design-refinement: server-rendered route metadata, preview image, robots/sitemap; status glyphs; OKLCH scales; motion tokens; tablet nav/table fixes; usage-limit resume. Left: homepage dot-matrix reveal, FPS profiling, dropdown/dialog motion pass, merge + deploy | `docs/dev/DESIGN.md`, `scripts/autocontinue.py` |
 
 ## Who is working on what (update when you start or finish)
 - Main build (agent, cloud, beta): `internpilot/gateway/`, `internpilot/tenant.py`, `deploy/`, `dashboard/security.py`.
@@ -40,6 +41,11 @@ Checkpoint: `52f0008` (2026-12-12). `scripts/check_records.py` lists every commi
 3. Requeue the 4 Ashby jobs failed by the old "no form" misreading; try obstacle handling on a real portal.
 
 ## Tests (measured)
+- 2026-12-13, `ea53988` design refinement. Web 51 passed (2 new status tests), typecheck and build; gateway 39 +
+  9 new metadata tests; autocontinue 5. Local Chromium on synthetic data (example profile, fake companies): 11 pages
+  × 375/768/1440/2560: no sideways scroll or clipped columns (before: nav overflow and clipped tables at 768),
+  CLS max 0.019, axe-core 4.10.3 zero WCAG A/AA violations at 375 and 1440 (before: 2). Crawler fetch without a
+  cookie: OG/Twitter tags, `/og.jpg` 81 KB image/jpeg, robots.txt. Not done: FPS trace, real-limit resume test.
 - 2026-12-12, `52f0008` extension identity. Extension 19 passed (new badge-contrast test). Popup at 320px and
   side panel at 360x860 rendered in local Chromium from `extension/dist` with a stubbed chrome API and synthetic
   data (Explore, Auto Submit on, Outreach): no page errors, Archivo and Inter loaded, every visible text AA (lowest 5.17:1).
@@ -113,6 +119,13 @@ Not measured: LLM answer accuracy, latency and cost of model calls, because the 
 ## Handoff log (newest first, keep 5)
 Format: **date, session: objective.** Changes · Files · Tests · Limits · Next.
 
+- **2026-12-13, Claude Code: design refinement + auto-continuation.** Owner asked for refinement (not redesign),
+  link previews and automatic resume after usage limits. · See 049 and `docs/dev/DESIGN.md`; branch
+  claude/design-refinement (its own worktree beside the main checkout), continuation commit already on
+  local `main` (not pushed). · Tests above. · Limits: scheduled backstop needs the owner to create it
+  (`scripts/autocontinue-backstop.md`; the agent's attempt was refused); the watchdog dies with its session process.
+  · Next: homepage reveal, motion pass, merge, deploy.
+
 - **2026-12-12, Claude Code: extension in the flight-deck identity.** Popup, side panel and Outreach match the
   dashboard (048): navy, Archivo + Inter bundled (Instrument Serif removed), flat orange only on the primary action,
   amber focus/progress, squared radii, hairlines; icons re-rendered from `docs/brand/app-icon.svg`; palette badge
@@ -132,7 +145,3 @@ Format: **date, session: objective.** Changes · Files · Tests · Limits · Nex
 - **2026-12-12, beta security.** Session-bound enrollment, atomic waitlist decisions, validated tenant
   limits, shared spending admission and constrained child environments. See Tests and Next step.
   Security review found residual shared-UID and browser risks. Production unchanged.
-
-- **2026-12-12, Codex migration.** Shared instructions in `AGENTS.md`, two project roles under
-  .codex/agents, validated by `scripts/check_records.py`. Parallel edits use separate worktrees.
-  No runtime or deployment changes. See Tests and Next step above.

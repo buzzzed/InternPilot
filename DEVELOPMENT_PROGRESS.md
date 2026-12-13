@@ -1853,3 +1853,6 @@ Old Phase 2 plan:
   `/welcome` for signed-in readers; request access gains a field choice and a bot trap. · `web/src/gateway/Home.tsx`,
   `web/src/gateway/PublicChrome.tsx`. · Checked in a browser at 375, 1024 and 1440 wide. · Limits: no testimonials
   or customer logos (none exist). · Next: owner creates the admin and approves invitations.
+- **2026-12-12, Codex migration.** Shared instructions in `AGENTS.md`, two project roles under
+  .codex/agents, validated by `scripts/check_records.py`. Parallel edits use separate worktrees.
+  No runtime or deployment changes. See Tests and Next step above.
