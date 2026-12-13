@@ -80,7 +80,8 @@ def _free_number(taken: set[int]) -> int | None:
     return None
 
 
-def start(folder: Path, taken: set[int], wrap: Callable[[Path, list[str]], list[str]] | None = None) -> Display | None:
+def start(folder: Path, taken: set[int], wrap: Callable[[Path, list[str]], list[str]] | None = None,
+          extra_env: dict[str, str] | None = None) -> Display | None:
     """A new display whose cookie is written to <folder>/.Xauthority (mode 600). None when it can't start.
 
     `wrap` runs the server through the sandbox launcher: it is a client-facing program serving an untrusted agent,
@@ -92,7 +93,7 @@ def start(folder: Path, taken: set[int], wrap: Callable[[Path, list[str]], list[
         log.warning("no free display number for an agent")
         return None
     auth = folder / ".Xauthority"
-    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin")}
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), **(extra_env or {})}
     try:
         if auth.is_symlink() or auth.exists():
             auth.unlink()

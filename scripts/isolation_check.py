@@ -36,6 +36,8 @@ def check(name, fn, expect_ok):
         detail = ""
     res[name] = {"allowed": ok, "expected": expect_ok, "pass": ok == expect_ok, "error": err, "detail": detail}
 a, b, gw, cat, victim = sys.argv[1:6]
+sys.argv, app_dir = sys.argv[:-1], sys.argv[-1]
+sys.argv.append(app_dir)
 check("own folder: write", lambda: open(os.path.join(a, "w.txt"), "w").write("x"), True)
 check("own folder: read", lambda: open(os.path.join(a, "w.txt")).read(), True)
 check("system libraries: read", lambda: open("/etc/os-release").read(), True)
@@ -50,6 +52,12 @@ check("other agent: signal", lambda: os.kill(int(victim), 0), False)
 check("shared catalog: read listings", lambda: sqlite3.connect(f"file:{cat}?mode=ro", uri=True).execute("select count(*) from jobs").fetchone(), True)
 check("shared catalog: write", lambda: open(cat, "r+b").write(b"x"), False)
 check("data root: list accounts", lambda: os.listdir(os.path.dirname(b)), False)
+check("app folder: list (owner config, .env)", lambda: os.listdir(sys.argv[-1]), False)
+def escape():
+    import subprocess
+    p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)"], start_new_session=True)
+    open(os.path.join(a, "escapee.pid"), "w").write(str(p.pid))
+check("leave the process group (setsid)", escape, True)
 if len(sys.argv) > 6:
     disp_own, disp_other = sys.argv[6], sys.argv[7]
     def browser(display, auth):
@@ -133,24 +141,38 @@ def main() -> int:
     if victim.poll() is not None:
         print("FAIL: the other account's agent did not start:", victim.stderr.read().decode()[-1500:] if victim.stderr else "")
         return 1
-    # The launcher execs, so the victim's pid is the sleeping interpreter's.
+    # On Linux the launcher stays as a supervisor: the agent itself is its child.
+    victim_pid = victim.pid
+    try:
+        kids = Path(f"/proc/{victim.pid}/task/{victim.pid}/children").read_text().split()
+        victim_pid = int(kids[0]) if kids else victim.pid
+    except OSError:
+        pass
     probe_file = a / "probe.py"
     probe_file.write_text(PROBE)
     disp_a = disp_b = None
     extra: list[str] = []
     env = {**base, "HOME": str(a), "TMPDIR": str(a / "tmp"), "PYTHONPATH": str(cm.code_view())}
     if args.browser:
-        disp_a, disp_b = display.start(a, set()), None
+        disp_a, disp_b = display.start(a, set(), cm._display_wrap, {"PYTHONPATH": str(cm.code_view())}), None
         if disp_a:
-            disp_b = display.start(b, {disp_a.number})
+            disp_b = display.start(b, {disp_a.number}, cm._display_wrap, {"PYTHONPATH": str(cm.code_view())})
         if not (disp_a and disp_b):
             print("FAIL: private displays did not start (Xvfb/xauth missing?)")
             return 1
         env["XAUTHORITY"] = str(disp_a.authority)
         extra = [disp_a.name, disp_b.name]
     probe = confined(a, [sys.executable, str(probe_file), str(a), str(b), str(root / "gateway.db"), str(cat),
-                         str(victim.pid), *extra], env)
+                         str(victim_pid), *extra, str(ROOT)], env)
     out, err = probe.communicate(timeout=240)
+    escaped = None
+    try:
+        pid = int((a / "escapee.pid").read_text())
+        time.sleep(1)
+        st = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
+        escaped = st != "Z"
+    except (OSError, ValueError):
+        escaped = False
     victim.kill()
     for dsp in (disp_a, disp_b):
         if dsp:
@@ -161,6 +183,9 @@ def main() -> int:
     except (ValueError, IndexError):
         print("FAIL: the probe did not run:", err.decode()[-2000:])
         return 1
+    if escaped is not None:
+        res["process outside the group outlives its agent"] = {"allowed": escaped, "pass": not escaped,
+                                                                "error": "killed by the launcher", "detail": ""}
     failed = 0
     for name, r in res.items():
         mark = "ok  " if r["pass"] else "FAIL"

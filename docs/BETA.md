@@ -117,12 +117,18 @@ Personal installations keep their existing research allowance.
   app code, the public listing catalog and the model cache, and nothing else. Another account's folder, the
   gateway's accounts database, other agents' `/proc` (environment, memory) and signals to them are refused by the
   kernel, which also covers a browser exploit from a malicious job page. Each agent has its own virtual display with
-  its own access cookie; there is no shared display. Core dumps are off, single files are capped at 2 GB, and agents
-  carry a higher out-of-memory score than the gateway. `scripts/isolation_check.py` proves all of this inside the
-  production image (17 checks, 2026-12-13: all pass). If the kernel lacks Landlock, agents refuse to start rather
-  than run unconfined, and Admin -> Health says so.
-* **Residual risks:** agents still share one OS user, `/dev/shm` (Chromium's shared memory; names are random) and
-  the network (they can reach each other's loopback ports, which need a per-start secret). Chromium's own sandbox
-  stays off (it needs user namespaces Docker blocks); Landlock confines the whole browser instead.
+  its own access cookie, and that display server runs in its own sandbox too; there is no shared display. The
+  launcher stays behind as the agent's supervisor and kills everything it started when it ends, including processes
+  that left its process group. The gateway never follows a link planted in an account folder (config, log, cookie
+  files). Core dumps are off, single files are capped at 2 GB, and agents carry a higher out-of-memory score than
+  the gateway. `scripts/isolation_check.py` proves this inside the production image (20 checks, 2026-12-13: all
+  pass). The production compose file requires the sandbox: without Landlock, agents refuse to start rather than run
+  unconfined, and Admin -> Health emails the owner.
+* **Residual risks:** agents still share one OS user, `/dev/shm` (Chromium's shared memory; names are random), the
+  catalog's shared-memory index file (a hostile agent could disrupt catalog reads for others, not read anything
+  private) and the network (they can reach each other's loopback ports, which need a per-start secret, and the
+  cloud metadata address). An agent can squat display numbers, so another person's "Open browser" may fail to
+  start. Chromium's own sandbox stays off (it needs user namespaces Docker blocks); Landlock confines the whole
+  browser instead.
 * Capacity: see docs/LAUNCH_READINESS.md (measured). On the 1.6 GB server one agent plus the crawler fits
   comfortably; a background run waits when memory is short, and a visit makes background runs give way.

@@ -350,7 +350,8 @@ class CellManager:
             logf.replace(d / "agent.log.1")
         env = self.env(user, port, secret)
         (d / "tmp").mkdir(mode=0o700, exist_ok=True)
-        screen = display.start(d, {c.display.number for c in self.cells.values() if c.display}, self._display_wrap)
+        screen = display.start(d, {c.display.number for c in self.cells.values() if c.display}, self._display_wrap,
+                               {"PYTHONPATH": str(self.code_view())})
         if screen:
             env["DISPLAY"], env["XAUTHORITY"] = screen.name, str(screen.authority)
         elif display.available():  # never fall back to a display another account could see

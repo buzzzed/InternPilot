@@ -106,8 +106,9 @@ re-fetched (content hash) or re-scored; identical prompts are served from `llm_c
   champagne = amber, teal = sky) so a restyle edits `web/src/index.css` and `flight.css`, not every component.
 - **049 Tenant isolation by Landlock, not OS users.** Every agent and its browsers start through
   `internpilot/sandbox.py`: write own folder only; read system, code (via `data/.code` links), catalog, models;
-  no cross-domain ptrace//proc or signals; required whenever the kernel offers it. One private Xvfb + cookie per
-  agent; no shared display. Verified in the image by `scripts/isolation_check.py`. Separate UIDs would need root.
+  no cross-domain ptrace//proc or signals; compose sets `require` (fail closed). The launcher stays as subreaper
+  and kills all descendants. Gateway file ops in account folders never follow links. One private, confined Xvfb +
+  cookie per agent. Verified in the image by `scripts/isolation_check.py`. Separate UIDs would need root.
 - **050 Health is computed, not logged.** `gateway/health.py` reduces aggregates (no personal data) to
   healthy/degraded/unavailable/unknown cards; unknown is never healthy. Agents record provider state in
   `state.llm_health`, backups in `data/.backup_status.json`. Changes email the admin through the existing mailer.
