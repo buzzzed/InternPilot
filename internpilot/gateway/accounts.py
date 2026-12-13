@@ -16,7 +16,7 @@ from sqlalchemy import delete, func, insert, select, update
 
 from ..dashboard.auth import otpauth_uri, qr_svg_data_uri, totp_match, totp_secret
 from . import crypto
-from .store import Store, invitations, new_id, redemptions, sessions, tokens, users, waitlist
+from .store import Store, invitations, kv, new_id, redemptions, sessions, tokens, users, waitlist
 
 SESSION_DAYS, IDLE_DAYS = 30, 14
 # The disciplines the request-access form offers (the homepage lists the same ones).
@@ -88,13 +88,15 @@ class Accounts:
                  "invite-check": [(f"inv-ip:{ip}", 20, 900)],
                  "forgot": [(f"forgot-ip:{ip}", 5, 3600), (f"forgot-acct:{subject}", 3, 3600)],
                  "waitlist": [(f"wait-ip:{ip}", 5, 3600), ("wait-all", 100, 3600)],
+                 "enroll": [(f"enroll-acct:{subject}", 6, 900)],
+                 "confirm": [(f"confirm-acct:{subject}", 6, 900)],
                  "mfa": [(f"mfa-acct:{subject}", 6, 900)],
                  "feedback": [(f"fb-acct:{subject}", 20, 3600)],
                  "verify": [(f"verify-ip:{ip}", 20, 3600)]}
         for key, n, window in rules[kind]:
             if not self.limits.hit(key, n, window):
                 self.store.security("rate_limited", ip, subject[:80], {"kind": kind})
-                raise AuthError("Too many attempts. Wait a few minutes and try again.", 429, "rate_limited")
+                raise AuthError(f"Too many attempts. Try again in {window // 60} minutes.", 429, "rate_limited")
 
     # ------------------------------------------------------------ invitations
     def create_invitation(self, actor: str, email: str | None = None, max_uses: int = 1, days: int | None = None,
@@ -254,8 +256,9 @@ class Accounts:
         secret = self.keys.open(u["totp_secret"])
         if len(digits) == 6 and secret:
             step = totp_match(secret, digits)
-            if step is not None and step > (u["totp_last_step"] or 0):
-                self.store.update_user(u["id"], totp_last_step=step)  # a code works once
+            if step is not None and self.store.run(update(users).where(
+                users.c.id == u["id"], users.c.totp_secret == u["totp_secret"],
+                func.coalesce(users.c.totp_last_step, 0) < step).values(totp_last_step=step)):
                 return
         # A recovery code (single use)
         rc = crypto.normalize_code(code)
@@ -263,7 +266,10 @@ class Accounts:
         h = crypto.token_hash(rc)
         if h in hashes:
             hashes.remove(h)
-            self.store.update_user(u["id"], recovery_codes=json.dumps(hashes))
+            if not self.store.run(update(users).where(
+                    users.c.id == u["id"], users.c.recovery_codes == u["recovery_codes"]
+            ).values(recovery_codes=json.dumps(hashes))):
+                raise AuthError("Use a fresh recovery code.", 401, "mfa_invalid")
             self.store.audit(u["id"], "mfa.recovery_code_used", u["id"], {"left": len(hashes)}, ip)
             return
         self.store.security("mfa_failed", ip, u["id"], {})
@@ -289,7 +295,7 @@ class Accounts:
                 self.store.run(delete(sessions).where(sessions.c.id == sid))
             return None
         u = self.store.user(row["user_id"])
-        if not u or u["status"] == "suspended":
+        if not u or u["status"] == "suspended" or (u["totp_enabled"] and not row["mfa"]):
             return None
         if now - row["seen_at"] > 300:
             self.store.run(update(sessions).where(sessions.c.id == sid).values(seen_at=now))
@@ -395,31 +401,53 @@ class Accounts:
         return u
 
     # ------------------------------------------------------------ authenticator app
-    def mfa_begin(self, user_id: str, password: str, ip: str) -> dict[str, Any]:
-        self._limit("mfa", ip, user_id)
-        u = self.store.user(user_id)
-        if not u:
-            raise AuthError("Not signed in.", 401)
+    def mfa_begin(self, session: Session, password: str, ip: str) -> dict[str, Any]:
+        u = session.user
+        user_id = u["id"]
+        self._limit("enroll", ip, user_id)
+        if u["totp_enabled"]:
+            raise AuthError("An authenticator is already active. Sign in again.", 409)
         if not crypto.verify_password(password, u["password_hash"]):
             self.store.security("mfa_password_failed", ip, user_id, {})
-            raise AuthError("Your password isn't right.", 401)
+            raise AuthError("Enter the current InternPilot password for this signed-in account.", 401)
         secret = totp_secret()
-        self.store.set_kv(f"pending_totp:{user_id}", self.keys.seal(secret))
+        pending = json.dumps([session.id, int(time.time()) + 600, secret])
+        self.store.set_kv(f"pending_totp:{user_id}", self.keys.seal(pending))
         uri = otpauth_uri(secret, u["email"])
         return {"secret": secret, "uri": uri, "qr": qr_svg_data_uri(uri)}
 
-    def mfa_enable(self, user_id: str, code: str, ip: str) -> list[str]:
-        self._limit("mfa", ip, user_id)
-        secret = self.keys.open(self.store.get_kv(f"pending_totp:{user_id}"))
-        step = totp_match(secret, code) if secret else None
-        if step is None or secret is None:
+    def mfa_enable(self, session: Session, code: str, ip: str) -> tuple[list[str], str]:
+        user_id = session.user["id"]
+        self._limit("confirm", ip, user_id)
+        key = f"pending_totp:{user_id}"
+        sealed = self.store.get_kv(key)
+        pending = self.keys.open(sealed)
+        expired = AuthError("Setup expired or restarted. Start again in this tab.", 409, "setup_expired")
+        if not pending or not pending.startswith("["):  # discard legacy, unbound challenges
+            raise expired
+        sid, expires, secret = json.loads(pending)
+        if sid != session.id or expires <= time.time():
+            raise expired
+        step = totp_match(secret, code)
+        if step is None:
             raise AuthError("That code didn't match. Check the app shows InternPilot and try the newest code.")
         codes = [crypto.new_code() for _ in range(8)]
-        self.store.update_user(user_id, totp_secret=self.keys.seal(secret), totp_enabled=1, totp_last_step=step,
-                               recovery_codes=json.dumps([crypto.token_hash(c) for c in codes]))
-        self.store.set_kv(f"pending_totp:{user_id}", None)
+        token = crypto.new_token()
+        # Commit enrollment and rotate the cookie together. Losing the race must never replace the factor.
+        with self.store.tx() as conn:
+            if not conn.execute(delete(kv).where(kv.c.key == key, kv.c.value == sealed)).rowcount:
+                raise expired
+            if not conn.execute(update(sessions).where(sessions.c.id == sid, sessions.c.user_id == user_id)
+                                .values(id=crypto.token_hash(token), mfa=1)).rowcount:
+                raise expired
+            if not conn.execute(update(users).where(users.c.id == user_id, users.c.totp_enabled == 0,
+                                                    users.c.password_hash == session.user["password_hash"]).values(
+                    totp_secret=self.keys.seal(secret), totp_enabled=1, totp_last_step=step,
+                    recovery_codes=json.dumps([crypto.token_hash(c) for c in codes]))).rowcount:
+                raise expired
+            conn.execute(delete(sessions).where(sessions.c.user_id == user_id, sessions.c.id != crypto.token_hash(token)))
         self.store.audit(user_id, "mfa.enabled", user_id, {}, ip)
-        return codes
+        return codes, token
 
     def mfa_disable(self, user_id: str, password: str, ip: str) -> None:
         u = self.store.user(user_id)

@@ -614,15 +614,36 @@ def test_admin_authenticator_required_by_default(gw):
     assert c.get("/gw/admin/overview").status_code == 403
 
 
-def test_admin_authenticator_can_be_switched_off_by_the_server_owner(tmp_path, monkeypatch):
+def test_admin_enrollment_rotates_sessions_and_ignores_legacy_mfa_switch(tmp_path, monkeypatch):
     monkeypatch.setenv("INTERNPILOT_ADMIN_MFA", "off")
     app = create_app(tmp_path, KEY, "https://testserver", start_background=False)
     app.state.store.set_kv("setup_token_hash", crypto.token_hash("setup-tok"))
-    c = client(app)
-    assert c.post("/gw/setup", json={"token": "setup-tok", "email": "owner@example.org", "password": PW,
-                                     "name": "Owner"}).status_code == 200
-    assert c.get("/gw/config").json()["admin_mfa_required"] is False
+    c, other = client(app), client(app)
+    login = {"email": "owner@example.org", "password": "  " + PW + "  "}
+    assert c.post("/gw/setup", json={"token": "setup-tok", **login}).status_code == 200
+    assert c.get("/gw/config").json()["admin_mfa_required"] is True
+    assert c.get("/gw/admin/overview").status_code == 403
+    assert other.post("/gw/login", json=login).status_code == 200
+    begin, enable = "/gw/account/mfa/begin", "/gw/account/mfa/enable"
+    assert c.post(begin, json={"password": PW}).status_code == 401
+    challenge = c.post(begin, json={"password": login["password"]}).json()
+    assert challenge["qr"]
+    body = {"code": totp_code(challenge["secret"], int(time.time()) // 30)}
+    assert other.post(enable, json=body).status_code == 409
+    assert c.post(enable, json={"code": "bad"}).status_code == 400
+    assert c.get("/gw/admin/overview").status_code == 403
+    before = c.cookies.get("__Host-ip_session")
+    codes = c.post(enable, json=body).json()["recovery_codes"]
+    assert len(set(codes)) == 8
+    assert before and c.cookies.get("__Host-ip_session") != before
+    assert other.get("/gw/me").json()["user"] is None
+    assert c.get("/gw/me").json()["user"]["mfa_session"]
     assert c.get("/gw/admin/overview").status_code == 200
-    # Only the administrator's requirement changes: everyone else still has no admin dashboard.
-    c.post("/gw/logout")
-    assert c.get("/gw/admin/overview").status_code == 401
+    assert c.post(enable, json=body).status_code == 409
+    assert c.post(begin, json={"password": login["password"]}).status_code == 409
+    assert other.post("/gw/login", json=login).json()["code"] == "mfa_required"
+    assert other.post("/gw/login", json={**login, **body}).status_code == 401
+    with ThreadPoolExecutor(2) as pool:
+        def redeem(_):
+            return client(app).post("/gw/login", json={**login, "code": codes[0]}).status_code
+        assert sorted(pool.map(redeem, range(2))) == [200, 401]

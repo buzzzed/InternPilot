@@ -144,7 +144,7 @@ export function Login() {
         <Field label="Password"><TextInput type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
         {needCode && (
           <Field label="Authenticator code" hint="The 6-digit code from your authenticator app, or one of your recovery codes.">
-            <TextInput inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} autoFocus />
+            <TextInput autoCapitalize="characters" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} autoFocus />
           </Field>
         )}
         <Submit busy={s.busy}>Sign in</Submit>

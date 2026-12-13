@@ -1,6 +1,6 @@
 // The signed-in person's account: password, authenticator app, devices, agent permission, export and deletion.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { PageHeader, SuccessCheck } from "../components/kit";
 import { Button, cx, Input } from "../components/ui";
@@ -22,16 +22,22 @@ function errText(e: unknown) {
 }
 
 /** Turn on an authenticator app: scan, confirm a code, keep the recovery codes. */
-export function MfaSetup({ onDone }: { onDone?: () => void }) {
+export function MfaSetup({ email, onDone }: { email: string; onDone?: () => void }) {
   const [begin, setBegin] = useState<{ secret: string; qr: string } | null>(null);
   const [code, setCode] = useState("");
   const [codes, setCodes] = useState<string[] | null>(null);
-  const [password, setPassword] = useState("");
+  const passwordForm = useRef<HTMLFormElement>(null);
   const start = useMutation({
-    mutationFn: () => gw<{ secret: string; qr: string }>("/gw/account/mfa/begin", { password }),
-    onSuccess: (r) => { setPassword(""); setBegin(r); },
+    gcTime: 0,
+    mutationFn: () => {
+      // Password managers may fill the native control without firing a React change event.
+      const password = new FormData(passwordForm.current!).get("password");
+      return gw<{ secret: string; qr: string }>("/gw/account/mfa/begin", { password });
+    },
+    onSuccess: (r) => setBegin(r),
   });
   const enable = useMutation({
+    gcTime: 0,
     mutationFn: () => gw<{ recovery_codes: string[] }>("/gw/account/mfa/enable", { code }),
     onSuccess: (r) => setCodes(r.recovery_codes),
   });
@@ -49,11 +55,13 @@ export function MfaSetup({ onDone }: { onDone?: () => void }) {
   }
   if (!begin) {
     return (
-      <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); start.mutate(); }}>
+      <form ref={passwordForm} className="space-y-2" onSubmit={(e) => { e.preventDefault(); start.mutate(); }}>
+        <p className="break-words text-sm">Confirm your InternPilot password for <strong>{email}</strong>.</p>
+        <input type="hidden" name="username" autoComplete="username" value={email} />
         {start.error && <Notice>{errText(start.error)}</Notice>}
         <div className="flex flex-wrap gap-2">
-          <Input type="password" autoComplete="current-password" placeholder="Your password" aria-label="Your password" value={password} onChange={(e) => setPassword(e.target.value)} className="h-[34px] w-56" />
-          <Button variant="primary" type="submit" disabled={start.isPending || !password}>Set up authenticator app</Button>
+          <Input type="password" autoComplete="current-password" placeholder="Your password" aria-label="Your password" name="password" required className="h-[34px] w-56" />
+          <Button variant="primary" type="submit" disabled={start.isPending}>Set up authenticator app</Button>
         </div>
       </form>
     );
@@ -62,13 +70,14 @@ export function MfaSetup({ onDone }: { onDone?: () => void }) {
     <div className="flex flex-col gap-5 sm:flex-row">
       <img src={begin.qr} alt="QR code for your authenticator app" className="size-44 shrink-0 rounded-[14px] bg-white p-2" />
       <div className="min-w-0 space-y-3">
-        <p className="text-[13.5px] leading-relaxed text-ink-2">Scan the code with an authenticator app (1Password, Google Authenticator, Authy…). Can't scan? Enter this key:</p>
+        <p className="text-[13.5px] leading-relaxed text-ink-2">Within 10 minutes, scan the code with an authenticator app (1Password, Google Authenticator, Authy…). Can't scan? Enter this key:</p>
         <code className="block break-all rounded-[10px] bg-black/25 px-3 py-2 text-[12.5px] text-ink">{begin.secret}</code>
         <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); enable.mutate(); }}>
           <Input inputMode="numeric" autoComplete="one-time-code" placeholder="6-digit code" value={code} onChange={(e) => setCode(e.target.value)} className="h-[34px] w-36" />
           <Button variant="primary" type="submit" disabled={enable.isPending || code.length < 6}>Turn on</Button>
         </form>
         {enable.error && <Notice>{errText(enable.error)}</Notice>}
+        <Button disabled={enable.isPending} onClick={() => { setBegin(null); setCode(""); start.reset(); enable.reset(); }}>Start again</Button>
       </div>
     </div>
   );
@@ -187,7 +196,7 @@ export default function Account() {
                 {disable.error && <Notice>{errText(disable.error)}</Notice>}
               </form>
             )
-          ) : mfaOpen ? <MfaSetup onDone={() => { setMfaOpen(false); void refresh(); }} /> : <Button variant="primary" onClick={() => setMfaOpen(true)}>Set up authenticator app</Button>}
+          ) : mfaOpen ? <MfaSetup email={u.email} onDone={() => { setMfaOpen(false); void refresh(); }} /> : <Button variant="primary" onClick={() => setMfaOpen(true)}>Set up authenticator app</Button>}
         </Section>
         <Section title="Devices" sub="Where your account is signed in."><Sessions /></Section>
         <Section title="Agent permission" sub="InternPilot only acts for you while this is allowed. Revoking it pauses your agent at once: nothing is discovered, filled or researched until you allow it again.">
