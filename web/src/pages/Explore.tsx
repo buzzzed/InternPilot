@@ -147,9 +147,9 @@ function Toolbar({ f, set, platforms, seasons, industries }: {
 }
 
 const COLS = "28px minmax(260px,3fr) minmax(140px,1.2fr) 112px 84px 180px 84px";
-// Phones: select, company and role, match. Location, posted, status and the row's Apply appear from md up.
-const GRID = "[grid-template-columns:28px_minmax(0,1fr)_72px] md:[grid-template-columns:var(--cols)]";
-const WIDE = "hidden md:block";
+// Phones and tablets: select, company and role, match. Location, posted, status and the row's Apply appear from lg (1024) up: their columns need about 950 px.
+const GRID = "[grid-template-columns:28px_minmax(0,1fr)_72px] lg:[grid-template-columns:var(--cols)]";
+const WIDE = "hidden lg:block";
 
 function Header({ sort, onSort, allChecked, someChecked, onAll }: {
   sort: { key: string; desc: boolean }; onSort: (k: string) => void; allChecked: boolean; someChecked: boolean; onAll: () => void;
@@ -211,7 +211,7 @@ function Row({ r, checked, onCheck, onOpen, onApply, pending }: {
         {posted(r.posted_at)}
       </div>
       <div role="cell" className={cx("min-w-0 truncate", WIDE)}><Status s={r.status} /></div>
-      <div role="cell" className="hidden justify-end md:flex" onClick={(e) => e.stopPropagation()}>
+      <div role="cell" className="hidden justify-end lg:flex" onClick={(e) => e.stopPropagation()}>
         {canApply && (
           <button onClick={onApply} disabled={pending}
             className="btn-copper h-7 translate-x-1 rounded-[7px] px-3.5 text-[12px] font-medium opacity-0 transition-[opacity,transform] duration-200 focus:translate-x-0 focus:opacity-100 group-hover:translate-x-0 group-hover:opacity-100 disabled:opacity-40">

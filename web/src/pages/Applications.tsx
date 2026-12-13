@@ -25,8 +25,8 @@ const NOT_STARTED = new Set(["queued", "applying"]); // jobs here may have no at
 const APP_STATUS: Record<string, string> = { running: "applying", uncertain: "submit_uncertain" };
 const COLS = "minmax(260px,3fr) 140px 96px 190px minmax(150px,1.2fr)";
 // Phones: company and role, status. Applied, match and the latest email appear from md up.
-const GRID = "[grid-template-columns:minmax(0,1fr)_auto] md:[grid-template-columns:var(--cols)]";
-const WIDE = "hidden md:flex";
+const GRID = "[grid-template-columns:minmax(0,1fr)_auto] lg:[grid-template-columns:var(--cols)]";
+const WIDE = "hidden lg:flex";
 
 interface Line {
   key: string;
@@ -195,7 +195,7 @@ function AppRowView({ l, onOpen }: { l: Line; onOpen?: () => void }) {
   const name = useCompanyName(l.company);
   return (
     <div role="row" onClick={onOpen}
-      className={cx("grid h-16 items-center gap-x-2 border-b border-line/50 px-4 text-[14px] transition-colors duration-150 md:gap-x-0 md:px-8", GRID, onOpen ? "cursor-default hover:bg-white/[0.04]" : "")}
+      className={cx("grid h-16 items-center gap-x-2 border-b border-line/50 px-4 text-[14px] transition-colors duration-150 lg:gap-x-0 md:px-8", GRID, onOpen ? "cursor-default hover:bg-white/[0.04]" : "")}
       style={{ "--cols": COLS } as CSSProperties}>
       <div role="cell" className="flex min-w-0 items-center gap-3 pr-4">
         <CompanyLogo company={l.company} size={40} />
@@ -256,7 +256,7 @@ export default function Applications() {
         <span className="hidden text-[12px] text-ink-3 md:inline">Filled means the form was completed but not submitted (dry run).</span>
       </div>
       <div role="table" aria-label="Applications" className="flex min-h-0 flex-1 flex-col">
-        <div role="row" className={cx("grid h-9 shrink-0 items-center gap-x-2 border-b border-line px-4 md:gap-x-0 md:px-8", GRID)} style={{ "--cols": COLS } as CSSProperties}>
+        <div role="row" className={cx("grid h-9 shrink-0 items-center gap-x-2 border-b border-line px-4 lg:gap-x-0 md:px-8", GRID)} style={{ "--cols": COLS } as CSSProperties}>
           <div role="columnheader" className="label md:pl-[52px]">Company / Role</div><div role="columnheader" className={cx("label", WIDE)}>Applied</div>
           <div role="columnheader" className={cx("label", WIDE)}>Match</div><div role="columnheader" className="label">Status</div>
           <div role="columnheader" className={cx("label", WIDE)}>Latest email</div>
@@ -264,7 +264,7 @@ export default function Applications() {
         {apps.isLoading ? <div className="px-4 py-4 md:px-8"><Loading rows={8} /></div> : apps.error ? <div className="px-4 py-4 md:px-8"><ErrorState error={apps.error} /></div> : lines.length === 0 ? (
           <EmptyState title="No applications yet">Pick internships in Explore and press Apply. They show up here as the agent works through them.</EmptyState>
         ) : (
-          <div className="min-h-0 flex-1 overflow-y-auto" tabIndex={0} aria-label="Applications list">
+          <div role="rowgroup" className="min-h-0 flex-1 overflow-y-auto" tabIndex={0} aria-label="Applications list">
             {lines.map((l) => <AppRowView key={l.key} l={l} onOpen={l.appId !== null ? () => setParams({ app: String(l.appId) }) : undefined} />)}
           </div>
         )}
