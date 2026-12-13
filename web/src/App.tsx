@@ -28,7 +28,7 @@ function NavItem({ to, label, count }: { to: string; label: string; count?: numb
   return (
     <NavLink to={to} end={to === "/"} data-nav={to}
       className={({ isActive }) => cx(
-        "relative z-10 flex h-8 items-center gap-1.5 rounded-[7px] px-3.5 text-[13.5px] transition-colors duration-200",
+        "relative z-10 flex h-8 items-center gap-1.5 rounded-[7px] px-2.5 text-[13.5px] transition-colors duration-200 xl:px-3.5",
         isActive ? "text-ink" : "text-ink-2 hover:text-ink",
       )}>
       {label}
@@ -57,7 +57,7 @@ function MainNav({ attention }: { attention: number }) {
     return () => window.removeEventListener("resize", measure);
   }, [active, attention]);
   return (
-    <nav ref={ref} aria-label="Main" className="glass relative hidden items-center gap-0.5 rounded-[10px] p-1 md:flex">
+    <nav ref={ref} aria-label="Main" className="glass relative hidden items-center gap-0.5 rounded-[10px] p-1 lg:flex">
       <span aria-hidden className={cx("absolute top-1 h-8 rounded-[7px] bg-white/[0.1] shadow-[inset_0_1px_0_rgb(236_242_255/0.12),0_6px_18px_-8px_rgb(255_106_43/0.55)] transition-[transform,width,opacity] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]",
         pill ? "opacity-100" : "opacity-0")}
         style={{ width: pill?.w ?? 0, transform: `translateX(${(pill?.x ?? 4) - 4}px)`, left: 4 }} />
@@ -100,7 +100,7 @@ function AgentMenu() {
     <Popover label="Agent" trigger={(open) => (
       <span className={cx("flex h-8 items-center gap-1.5 rounded-[7px] px-3 text-[13px] transition-colors", open ? "bg-white/[0.1] text-ink" : "text-ink-2 hover:bg-white/[0.07] hover:text-ink")}>
         <Dot tone={tone} />
-        <span data-testid="agent-state">{label}</span>
+        <span data-testid="agent-state" className="lg:max-xl:sr-only">{label}</span>
         <Icon.ChevronDown size={12} className="text-ink-3" />
       </span>
     )}>
@@ -264,10 +264,10 @@ export function App() {
       <div aria-hidden className="ambient" />
       <div aria-hidden className="grain" />
       <div className="relative z-10 flex h-full flex-col">
-        <header className="relative z-30 flex h-14 shrink-0 items-center gap-4 whitespace-nowrap px-4 md:grid md:h-[72px] md:grid-cols-[1fr_auto_1fr] md:gap-6 md:px-6">
+        <header className="relative z-30 flex h-14 shrink-0 items-center gap-4 whitespace-nowrap px-4 md:h-[72px] md:px-6 lg:grid lg:grid-cols-[auto_1fr_auto] lg:gap-6 xl:grid-cols-[1fr_auto_1fr]">
           <Link to="/" className="shrink-0 justify-self-start rounded-[6px]"><Wordmark /></Link>
-          <div className="hidden md:block"><MainNav attention={attention} /></div>
-          <div className="ml-auto flex items-center gap-1 justify-self-end md:ml-0">
+          <div className="hidden justify-self-center lg:block"><MainNav attention={attention} /></div>
+          <div className="ml-auto flex items-center gap-1 justify-self-end lg:ml-0">
             <BatchProgress />
             <span className="hidden sm:contents"><ModeChip /></span>
             <AgentMenu />
@@ -278,7 +278,7 @@ export function App() {
             {gateway && <AccountMenu />}
           </div>
         </header>
-        <main className="min-h-0 flex-1 overflow-y-auto pb-24 md:pb-0">
+        <main className="min-h-0 flex-1 overflow-y-auto pb-24 lg:pb-0">
           <Suspense fallback={<div className="p-6"><Loading rows={6} /></div>}>
             <PageTransition>
               <Routes>
@@ -315,7 +315,7 @@ function MobileNav({ attention }: { attention: number }) {
     </NavLink>
   );
   return (
-    <nav aria-label="Sections" className="glass fixed !bg-panel/75 inset-x-3 bottom-[calc(10px+env(safe-area-inset-bottom))] z-30 flex h-14 gap-0.5 rounded-[22px] p-1 md:hidden">
+    <nav aria-label="Sections" className="glass fixed !bg-panel/75 inset-x-3 bottom-[calc(10px+env(safe-area-inset-bottom))] z-30 flex h-14 gap-0.5 rounded-[22px] p-1 lg:hidden">
       {tab("/", "Explore")}
       {tab("/attention", "Attention", attention)}
       {tab("/applications", "Applied")}

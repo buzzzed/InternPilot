@@ -66,7 +66,7 @@ export function DataTable<T>({
                   data-index={vi.index}
                   onClick={onRowClick ? () => onRowClick(row) : undefined}
                   className={cx(
-                    "absolute left-0 grid w-full items-center border-b border-line/60 px-3",
+                    "absolute left-0 grid w-full items-center border-b border-line/40 px-3",
                     onRowClick && "cursor-pointer hover:bg-hover",
                     selected?.has(k) && "bg-accent/10",
                   )}

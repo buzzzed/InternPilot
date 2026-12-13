@@ -20,15 +20,18 @@
   --color-white: #f3f6fc;
   --color-black: #05070d;
 
-  --color-canvas: #0b0e16;
-  --color-panel: #11151f;
-  --color-raised: #171c28;
-  --color-hover: #1e2433;
+  /* Surfaces and ink in OKLCH: one hue (267, night navy), even lightness steps (+3.1 L per elevation), so every
+     raised layer is the same perceptual step lighter. Ink steps are checked at 4.5:1 or more on every surface,
+     hover included (scratch check in docs/dev/DESIGN.md). Hex in comments for tools that need it. */
+  --color-canvas: oklch(16.5% 0.018 268); /* #0b0e16 */
+  --color-panel: oklch(19.6% 0.021 268); /* #11151f */
+  --color-raised: oklch(22.7% 0.024 267); /* #171c28 */
+  --color-hover: oklch(25.8% 0.028 267); /* #1d2331 */
   --color-line: rgb(214 226 250 / 0.08);
   --color-line-strong: rgb(214 226 250 / 0.15);
-  --color-ink: #eef2f8;
-  --color-ink-2: #aab3c4;
-  --color-ink-3: #808a9c;
+  --color-ink: oklch(96% 0.009 258); /* #eef2f8 */
+  --color-ink-2: oklch(77% 0.026 263); /* #acb5c5 */
+  --color-ink-3: oklch(65% 0.028 262); /* #8690a1: 4.87:1 on hover, the lowest pairing */
 
   /* Brand. The names are historical (copper = the signal colour, champagne = dawn amber, teal = sky): they are
      used across components, so the values change and the names stay. */
@@ -44,16 +47,17 @@
   --color-accent: #ffc38a;
   --color-accent-ink: #ffd6ad;
 
-  /* Status: reserved for state, always paired with a label. */
-  --color-good: #4db98d;
-  --color-good-ink: #8bd7b4;
-  --color-info: #7fb0e0;
-  --color-info-ink: #aecdee;
-  --color-warn: #e1b25e;
-  --color-warn-ink: #ecca8a;
-  --color-serious: #e48b5f;
-  --color-bad: #e2645c;
-  --color-bad-ink: #f29b93;
+  /* Status: reserved for state, always paired with a label and a glyph. Solids sit at L 66-78 and the text
+     ("-ink") steps at L 80-86, so no state shouts louder than another by lightness alone. */
+  --color-good: oklch(72% 0.12 164); /* #4fbc90 */
+  --color-good-ink: oklch(84% 0.085 164); /* #96ddbc */
+  --color-info: oklch(74% 0.087 249); /* #7fb0e0 */
+  --color-info-ink: oklch(84% 0.057 250); /* #afceef */
+  --color-warn: oklch(78% 0.115 80); /* #deaf5c */
+  --color-warn-ink: oklch(85.5% 0.088 82); /* #ecca8c */
+  --color-serious: oklch(72% 0.124 46); /* #e48b5f */
+  --color-bad: oklch(66% 0.155 26); /* #e1665e */
+  --color-bad-ink: oklch(80% 0.1 25); /* #f8a49d */
 
   /* Chart slots for the diagnostics pages: the validated categorical order, unchanged (colour follows the entity). */
   --color-s1: #4c8dff;
@@ -70,13 +74,19 @@
   --radius-md: 8px;
   --radius-lg: 12px;
 
+  /* Motion. Strong ease-out for anything entering or answering a press (it moves first, settles late), ease-in-out
+     for things moving on screen, the drawer curve for sheets. Durations stay short: frequent actions should
+     feel instant, so a press is 120 ms, a menu 160 ms, a page 200 ms and only a sheet reaches 300 ms. */
   --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-out-strong: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out-strong: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 
-  --animate-fade-in: fade-in 180ms ease-out;
-  --animate-slide-in: slide-in 320ms cubic-bezier(0.22, 1, 0.36, 1);
-  --animate-pop: pop 200ms cubic-bezier(0.22, 1, 0.36, 1);
-  --animate-rise: rise 360ms cubic-bezier(0.22, 1, 0.36, 1);
-  --animate-page: page 420ms cubic-bezier(0.22, 1, 0.36, 1);
+  --animate-fade-in: fade-in 160ms ease-out;
+  --animate-slide-in: slide-in 300ms cubic-bezier(0.32, 0.72, 0, 1);
+  --animate-pop: pop 160ms cubic-bezier(0.23, 1, 0.32, 1);
+  --animate-rise: rise 280ms cubic-bezier(0.23, 1, 0.32, 1);
+  --animate-page: page 200ms cubic-bezier(0.23, 1, 0.32, 1);
   --animate-shimmer: shimmer 1.6s ease-in-out infinite;
 }
 
@@ -97,7 +107,7 @@
   to { opacity: 1; transform: none; }
 }
 @keyframes page {
-  from { opacity: 0; transform: translateY(8px); }
+  from { opacity: 0; transform: translateY(4px); }
   to { opacity: 1; transform: none; }
 }
 @keyframes shimmer {
@@ -131,8 +141,11 @@
   50% { transform: translateY(-6px); }
 }
 @keyframes status-in {
-  0% { opacity: 0; transform: translateY(3px); filter: blur(2px); }
-  100% { opacity: 1; transform: none; filter: none; }
+  0% { opacity: 0; transform: translateY(3px); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes spin {
+  to { transform: rotate(360deg); }
 }
 
 html,
@@ -285,7 +298,21 @@ body {
 
 /* A status label that just changed fades in from below. */
 .status-in {
-  animation: status-in 420ms var(--ease-out-soft);
+  display: inline-block;
+  animation: status-in 260ms var(--ease-out-strong);
+}
+/* Applying: the ring turns, linear like a gauge needle, slow enough not to nag. */
+.status-spin {
+  animation: spin 1.4s linear infinite;
+}
+/* A submission the portal confirmed while you watched: the disc settles in and the tick draws once. */
+.status-check {
+  animation: check-pop 360ms var(--ease-out-strong);
+}
+.status-check path {
+  stroke-dasharray: 9;
+  stroke-dashoffset: 9;
+  animation: draw 300ms 90ms var(--ease-out-strong) forwards;
 }
 
 /* The completion check: a ring of light, then the tick draws itself. */

@@ -195,7 +195,7 @@ function AppRowView({ l, onOpen }: { l: Line; onOpen?: () => void }) {
   const name = useCompanyName(l.company);
   return (
     <div role="row" onClick={onOpen}
-      className={cx("grid h-16 items-center gap-x-2 border-b border-line px-4 text-[14px] transition-colors duration-150 md:gap-x-0 md:px-8", GRID, onOpen ? "cursor-default hover:bg-white/[0.04]" : "")}
+      className={cx("grid h-16 items-center gap-x-2 border-b border-line/50 px-4 text-[14px] transition-colors duration-150 md:gap-x-0 md:px-8", GRID, onOpen ? "cursor-default hover:bg-white/[0.04]" : "")}
       style={{ "--cols": COLS } as CSSProperties}>
       <div role="cell" className="flex min-w-0 items-center gap-3 pr-4">
         <CompanyLogo company={l.company} size={40} />
@@ -264,7 +264,7 @@ export default function Applications() {
         {apps.isLoading ? <div className="px-4 py-4 md:px-8"><Loading rows={8} /></div> : apps.error ? <div className="px-4 py-4 md:px-8"><ErrorState error={apps.error} /></div> : lines.length === 0 ? (
           <EmptyState title="No applications yet">Pick internships in Explore and press Apply. They show up here as the agent works through them.</EmptyState>
         ) : (
-          <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className="min-h-0 flex-1 overflow-y-auto" tabIndex={0} aria-label="Applications list">
             {lines.map((l) => <AppRowView key={l.key} l={l} onOpen={l.appId !== null ? () => setParams({ app: String(l.appId) }) : undefined} />)}
           </div>
         )}

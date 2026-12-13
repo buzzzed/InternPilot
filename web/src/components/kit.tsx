@@ -12,21 +12,55 @@ const TEXT: Record<Tone, string> = {
   bad: "text-bad-ink", muted: "text-ink-3",
 };
 const GLOW: Partial<Record<Tone, string>> = {
-  good: "shadow-[0_0_8px_rgb(77_185_141/0.7)]", accent: "shadow-[0_0_8px_rgb(255_195_138/0.7)]",
-  warn: "shadow-[0_0_8px_rgb(225_178_94/0.6)]", bad: "shadow-[0_0_8px_rgb(226_100_92/0.6)]", info: "shadow-[0_0_8px_rgb(127_176_224/0.6)]",
+  good: "shadow-[0_0_6px_rgb(77_185_141/0.55)]", accent: "shadow-[0_0_6px_rgb(255_195_138/0.5)]",
+  warn: "shadow-[0_0_6px_rgb(225_178_94/0.5)]", bad: "shadow-[0_0_6px_rgb(226_100_92/0.5)]", info: "shadow-[0_0_6px_rgb(127_176_224/0.5)]",
 };
 
-/** Status as a dot plus words, never colour alone. Active states pulse gently. */
+/** The glyph for a status family, so states differ by shape as well as colour (WCAG 1.4.1): a ring while it is
+ *  waiting or moving, a hollow waypoint diamond when a form is filled but not sent, a check only for a confirmed
+ *  submission, a question mark when Submit was clicked without confirmation, a cross for a failure. */
+type Glyph = "ring" | "diamond" | "check" | "question" | "alert" | "cross" | "dot";
+const GLYPH: Record<string, Glyph> = {
+  queued_auto: "ring", applying: "ring", running: "ring", retry_scheduled: "ring",
+  dry_run_ok: "diamond", submitted: "check", submit_uncertain: "question",
+  needs_input: "alert", needs_human: "alert", needs_login: "alert", failed: "cross",
+};
+
+function StatusGlyph({ g, tone, live, celebrate }: { g: Glyph; tone: Tone; live: boolean; celebrate: boolean }) {
+  if (g === "dot") return <span className="flex size-3 items-center justify-center"><span className={cx("size-1.5 rounded-full", DOT[tone])} /></span>;
+  const common = { width: 12, height: 12, viewBox: "0 0 12 12", fill: "none", stroke: "currentColor", strokeWidth: 1.6,
+    strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true, className: "shrink-0" };
+  switch (g) {
+    case "ring":
+      return <svg {...common} className={cx("shrink-0", live && "status-spin")}><circle cx="6" cy="6" r="4.2" strokeDasharray={live ? "17 9" : undefined} /></svg>;
+    case "diamond":
+      return <svg {...common}><path d="M6 1.8 10.2 6 6 10.2 1.8 6Z" /></svg>;
+    case "check":
+      return <svg {...common} className={cx("shrink-0", celebrate && "status-check")}><circle cx="6" cy="6" r="5.2" fill="currentColor" stroke="none" opacity="0.18" /><path d="m3.6 6.2 1.6 1.6 3.2-3.4" /></svg>;
+    case "question":
+      return <svg {...common}><circle cx="6" cy="6" r="4.8" /><path d="M4.8 4.7a1.3 1.3 0 1 1 1.8 1.2c-.4.2-.6.5-.6.9M6 8.6v.01" /></svg>;
+    case "alert":
+      return <svg {...common}><path d="M6 1.8 10.2 6 6 10.2 1.8 6Z" fill="currentColor" fillOpacity="0.2" /><path d="M6 4.3v2.1M6 7.9v.01" /></svg>;
+    case "cross":
+      return <svg {...common}><path d="m3.8 3.8 4.4 4.4M8.2 3.8 3.8 8.2" /></svg>;
+  }
+}
+
+/** Status as a glyph plus words, never colour alone. The check draws itself only when this badge saw the status
+ *  change to a confirmed submission, never on page load and never for "filled" or "unconfirmed". */
 export function Status({ s, className }: { s: string | null | undefined; className?: string }) {
   const v = statusView(s);
-  const pulse = s === "applying" || s === "running";
+  const prev = useRef(s);
+  const [celebrate, setCelebrate] = useState(false);
+  useEffect(() => {
+    if (s === "submitted" && prev.current !== undefined && prev.current !== null && prev.current !== "submitted") setCelebrate(true);
+    prev.current = s;
+  }, [s]);
+  const live = s === "applying" || s === "running";
   return (
-    <span key={s ?? ""} className={cx("status-in inline-flex items-center gap-1.5 whitespace-nowrap text-[13px]", TEXT[v.tone], className)}>
-      <span className="relative flex size-1.5">
-        {pulse && <span className={cx("absolute inline-flex size-full animate-ping rounded-full opacity-60", DOT[v.tone])} />}
-        <span className={cx("relative inline-flex size-1.5 rounded-full", DOT[v.tone], v.tone !== "muted" && v.tone !== "neutral" && GLOW[v.tone])} />
-      </span>
-      {v.label}
+    <span className={cx("inline-flex items-center gap-1.5 whitespace-nowrap text-[13px]", TEXT[v.tone], className)}>
+      <StatusGlyph g={(s && GLYPH[s]) || "dot"} tone={v.tone} live={live} celebrate={celebrate} />
+      <span key={s ?? ""} className="status-in">{v.label}</span>
     </span>
   );
 }

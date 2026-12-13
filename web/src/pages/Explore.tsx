@@ -155,12 +155,15 @@ function Header({ sort, onSort, allChecked, someChecked, onAll }: {
   sort: { key: string; desc: boolean }; onSort: (k: string) => void; allChecked: boolean; someChecked: boolean; onAll: () => void;
 }) {
   const b = (key: string, label: string) => (
-    <button onClick={() => onSort(key)} aria-sort={sort.key === key ? (sort.desc ? "descending" : "ascending") : undefined}
+    <button onClick={() => onSort(key)}
       className={cx("label inline-flex items-center gap-1 transition-colors hover:text-ink", sort.key === key && "!text-ink-2")}>
       {label}{sort.key === key && <Icon.Sort desc={sort.desc} />}
     </button>
   );
-  const h = (key: string, label: string, className?: string) => <div role="columnheader" className={cx("min-w-0", className)}>{b(key, label)}</div>;
+  const h = (key: string, label: string, className?: string) => (
+    <div role="columnheader" aria-sort={sort.key === key ? (sort.desc ? "descending" : "ascending") : undefined}
+      className={cx("min-w-0", className)}>{b(key, label)}</div>
+  );
   return (
     <div role="row" className={cx("sticky top-0 z-10 grid h-9 items-center border-b border-line px-4 md:px-8", GRID)} style={{ "--cols": COLS } as CSSProperties}>
       <div role="columnheader" className="flex items-center">
