@@ -28,10 +28,16 @@ the homepage adds `web/src/gateway/flight.css`. Change values there, not in comp
   Never on load, never for "filled" or "unconfirmed".
 - `prefers-reduced-motion`: every animation collapses to its end state (global rule in `index.css`).
 
-## Considered and left out
-- A dot-matrix, radar-style reveal of the mark over the homepage dawn scene (2026-12-13): the hero already has a
-  signature (glider on a dashed flight path over the ridge), and a second one competed with it and the headline.
-  Revisit only if the glider goes.
+## Chart Your Course (054)
+- [Editable board](https://www.figma.com/design/J7ydvsmFjLiXGZZOHCwqvq). Source shapes live in docs/brand.
+  Archivo 590 for the headline, 680 at 108% width for the wordmark, Inter for the application. Preserve the dawn photograph.
+- The mark resolves from dots into the flight itself. Aircraft.tsx reserves a side lane, sleeps at rest and
+  disables tracking for reduced motion. Home.tsx shares one fictional profile across the opening, form and follow-up.
+  Tall desktop scenes pin during four steps. Keep direct controls and static layout for smaller or reduced-motion screens.
+- Direction: [Instrument](https://www.instrument.com/) for image-led hierarchy, [Catch Me If You Can](https://www.artofthetitle.com/title/catch-me-if-you-can/)
+  for a line carrying motion between scenes. Review at 320–2560px, both motion settings and keyboard-only.
+- Codex uses the same Impeccable and Emil skill directories via user symlinks, plus Playwright and Figma MCP.
+  Keep OAuth local. If Impeccable cannot attach its browser, use isolated Playwright for captures and frame timing.
 
 ## Layout
 - The desktop nav needs 1024 px; below that the bottom bar takes over. Between 1024 and 1280 the nav tightens and

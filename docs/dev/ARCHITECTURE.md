@@ -124,3 +124,4 @@ re-fetched (content hash) or re-scored; identical prompts are served from `llm_c
   `state.llm_health`, backups in `data/.backup_status.json`. Changes email the admin through the existing mailer.
 - **053 Capacity is memory-admitted.** Background starts need `INTERNPILOT_CELL_MB` free (cgroup), visits make
   background runs give way, stopping agents count until they exit, repeated crashes pause background runs.
+- **054 Chart Your Course.** Public motion only. One decorative aircraft, one synthetic profile and explicit stage controls. See DESIGN.md.

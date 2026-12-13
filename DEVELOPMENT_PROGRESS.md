@@ -1889,3 +1889,8 @@ Older test results moved from STATE.md (2026-12-13, second batch):
 - 2026-12-12, `c1d4c21` + homepage: backend suite all passing except two local flakes that pass on rerun
   (`test_cloud.py` assist tab under load; `test_resilience.py` SIGKILL, KNOWN_ISSUES; one run segfaulted in its
   teardown race and the rest was run separately: 42 passed). ruff, mypy clean; web 42 passed; gateway 37 passed.
+
+- **2026-12-12, Claude Code: original visual identity + shared memory.** Owner asked to drop the recognizable
+  Claude-generated look and keep one memory for both tools. · Flight-deck identity across tokens, homepage, account
+  pages, app controls, favicon and marks (048); `AGENTS.md` names both tools, `.claude/agents/` wrap the Codex roles
+  and `check_records.py` verifies them. · Tests above. · Limits: extension not restyled. · Next: unchanged.

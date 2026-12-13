@@ -1,6 +1,6 @@
 # State, tasks and handoff
 
-Checkpoint: `ecf75ad` (2026-12-13). `scripts/check_records.py` lists every commit after it.
+Checkpoint: `622cfdf` (2026-12-13). `scripts/check_records.py` lists every commit after it.
 
 ## Where things stand
 | Area | State | Evidence |
@@ -20,17 +20,17 @@ Checkpoint: `ecf75ad` (2026-12-13). `scripts/check_records.py` lists every commi
 | Multi-user beta (invitation gateway, process per user, admin, tenant caps) | deployed 2026-12-12 (`8e2ac06`: discovery/matching upgrade + homepage; catalog on 0012, accounts migrate on next start, tested on a copy); live audit: SpaceX 13/13, NVIDIA 94%, Microsoft 89%, Lockheed 74% recall vs their own boards; owner data migrated; admin enrollment pending confirmation. MFA enforcement, atomic waitlist decisions and shared spend controls deployed at ce322cb | `159a57c`, `0e9a270`, `docs/BETA.md` |
 | Public homepage + access pages | deployed dd26a4e with six-profile demo, paused-access and retry handling. `/` homepage for signed-out visitors, `/login`, `/join` (and `/invite`), `/waitlist` (and `/request-access`), `/forgot`; `/welcome` for signed-in readers | `web/src/gateway/Home.tsx`, `web/src/test/home.test.tsx` |
 | Logos (verified official domain; board, employer site, Wikidata/Commons) | done; sample of 60 eligible companies 9 → 39 with a logo; first full pass is slow (Wikimedia rate limits) | `1b2860d`, `a2349b0`, `tests/test_logos.py` |
-| Operations and isolation (051–053) | deployed 2026-12-13 in the combined release `999185c` (gate 628 passed): Landlock per agent + confined private Xvfb, subreaper launcher, no-follow gateway file ops, fail-closed compose; Admin › Health (12 areas, email alerts); memory-admitted capacity, crash backoff; restore drill and off-server backup scripts | `docs/LAUNCH_READINESS.md`, `internpilot:a14d260b103b` on the server |
+| Operations and isolation (051–053) | deployed 2026-12-13 in the combined release `999185c` (gate 628 passed): Landlock per agent + confined private Xvfb, subreaper launcher, no-follow gateway file ops, fail-closed compose; Admin › Health (12 areas, email alerts); memory-admitted capacity, crash backoff; restore drill and off-server backup scripts | `docs/LAUNCH_READINESS.md`, `internpilot:999185c5bca7` on the server |
 | Visual identity (flight deck; decision 048) | done for dashboard, public pages, brand marks and the Chrome extension (popup, side panel, icons) | `a70a554`, `52f0008` |
-| Design refinement + link previews + auto-continuation (049) | deployed 2026-12-13 (bd4312e, then the HEAD fix): server-rendered route metadata, preview image, robots/sitemap; status glyphs; OKLCH scales; motion tokens; tablet nav/table fixes; usage-limit resume. Homepage dot-matrix reveal considered and left out (see DESIGN.md) | `docs/dev/DESIGN.md`, `scripts/autocontinue.py` |
+| Design refinement + link previews + auto-continuation (049) | deployed 2026-12-13 (bd4312e, then the HEAD fix): server-rendered route metadata, preview image, robots/sitemap; status glyphs; OKLCH scales; motion tokens; tablet nav/table fixes; usage-limit resume. Chart Your Course combines the reveal and glider (054) | `docs/dev/DESIGN.md`, `scripts/autocontinue.py` |
 
 ## Who is working on what (update when you start or finish)
 - Codex Chart Your Course from 999185c. course owns public interaction, course-brand owns identity assets.
-  Live a14d260b103b, missing newer metadata. Pending animation, QA, integration and release. Preserve Claude logos checkout.
+  Live 999185c. Pending final release gate and public verification. Preserve Claude logos checkout.
 - Main build (agent, cloud, beta): `internpilot/gateway/`, `internpilot/tenant.py`, `deploy/`, `dashboard/security.py`.
 - Discovery and matching (universal engineering upgrade): this checkpoint; no open claim after it.
 - Chrome extension: `extension/` (flight-deck restyle done on branch claude/extension-flight-deck). Outreach: `internpilot/outreach/`. Email: `internpilot/mail/`.
-- Application reliability: merged at ecf75ad, pending release.
+- Application reliability: merged at ecf75ad, live in 999185c.
 - Memory and reliability (2026-12-10): `db.py` KB methods, `agents/resolver.py` memory, records in `docs/dev/`.
 
 ## Next step
@@ -122,12 +122,15 @@ Not measured: LLM answer accuracy, latency and cost of model calls, because the 
 ## Handoff log (newest first, keep 5)
 Format: **date, session: objective.** Changes · Files · Tests · Limits · Next.
 
+- **2026-12-13, Codex: Chart Your Course.** Public flight, interactive student journey, new mark across surfaces.
+  See DESIGN.md. Web 67, extension 19, gateway/metadata/journey 49 passed. Six Playwright widths, axe clean on
+  home/login/join/waitlist. No authenticated production smoke. Next: release checks above.
 - **2026-12-13, Claude Code: design refinement + auto-continuation.** Owner asked for refinement (not redesign),
   link previews and automatic resume after usage limits. · See 049 and `docs/dev/DESIGN.md`; branch
   claude/design-refinement (its own worktree beside the main checkout), continuation commit already on
-  local `main` (not pushed). · Tests above. · Limits: scheduled backstop needs the owner to create it
+  main (pushed). · Tests above. · Limits: scheduled backstop needs the owner to create it
   (`scripts/autocontinue-backstop.md`; the agent's attempt was refused); the watchdog dies with its session process.
-  Merged to local main (not pushed), deployed; production crawler check passed. 60 fps (p95 16.8 ms) on home and
+  Merged to main (pushed), deployed; production crawler check passed. 60 fps (p95 16.8 ms) on home and
   dashboard. · Next: owner creates the backstop task; first real usage-limit resume to be recorded here.
 - **2026-12-13, Claude Code: application reliability.** Measure and fix the application agent across engineering
   disciplines and portals with less needless intervention. · Shadow-DOM and heading-aware scan, review steps,
@@ -153,8 +156,3 @@ Format: **date, session: objective.** Changes · Files · Tests · Limits · Nex
   colours with explicit text colour. Fixed the "Queued" status label styled as a button (`.accent` clash). ·
   `extension/static/`, `extension/src/logic.ts` · Tests above. · Limits: not loaded in real Chrome (harness only);
   branch not merged or pushed. · Next: owner review, merge.
-
-- **2026-12-12, Claude Code: original visual identity + shared memory.** Owner asked to drop the recognizable
-  Claude-generated look and keep one memory for both tools. · Flight-deck identity across tokens, homepage, account
-  pages, app controls, favicon and marks (048); `AGENTS.md` names both tools, `.claude/agents/` wrap the Codex roles
-  and `check_records.py` verifies them. · Tests above. · Limits: extension not restyled. · Next: unchanged.

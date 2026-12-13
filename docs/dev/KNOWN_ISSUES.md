@@ -6,7 +6,7 @@ month. A "lesson" goes here only once it was verified (a test, a measured run), 
 ## Open
 - Admin MFA enforced from ce322cb. Confirm owner enrollment, recovery-code storage and fresh sign-in.
   Autofill mismatch reproduced in a component test, exact historical cause unconfirmed. See docs/BETA.md.
-- Same OS user, shared display and unsandboxed Chromium remain despite agent environment restrictions.
+- Landlock and private Xvfb verified on 999185c. Shared host UID and unsandboxed Chromium remain limitations.
 - `agents/matching.py` treats mixed titles like BS/MS/PhD as PhD-only and a missing degree as undergraduate.
   Test mixed and unknown credentials alongside explicit graduate-only requirements.
 - **No Anthropic credit** (first seen 2026-12-06, resolved, then reported again by another session). The API returns "credit balance is too low"; every
