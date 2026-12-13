@@ -20,7 +20,7 @@ afterEach(() => vi.restoreAllMocks());
 describe("StatusBadge", () => {
   it("always pairs color with a glyph and a text label", () => {
     render(<StatusBadge status="submit_uncertain" />);
-    expect(screen.getByText("Submit uncertain")).toBeInTheDocument();
+    expect(screen.getByText("Unconfirmed")).toBeInTheDocument();
     expect(screen.getByText("◆")).toBeInTheDocument();
   });
   it("renders a dash for no status", () => {

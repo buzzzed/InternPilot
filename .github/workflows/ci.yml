@@ -1,7 +1,14 @@
 name: CI
+# Minutes are billed on this private repository: records-only commits skip CI, and a newer push to the same branch
+# cancels the older run. The release gate without CI is scripts/release_gate.sh on a clean export of the commit.
 on:
   push:
+    paths-ignore: ["docs/**", "**/*.md", "DEVELOPMENT_PROGRESS.md"]
   pull_request:
+    paths-ignore: ["docs/**", "**/*.md", "DEVELOPMENT_PROGRESS.md"]
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   lint:

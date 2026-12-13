@@ -35,8 +35,12 @@ sync_files() {  # compose.yml, Caddyfile and these scripts come from the image b
   docker run --rm --entrypoint sh "internpilot:$tag" -c 'cd /app/deploy && tar -cf - .' | tar -C "$tmp" -xf -
   install -m 644 "$tmp/compose.yml" "$ROOT/compose.yml"
   install -m 644 "$tmp/Caddyfile" "$ROOT/Caddyfile"
-  for f in deploy.sh deploy-ssh backup.sh restore.sh; do install -m 755 "$tmp/$f" "$ROOT/bin/$f.new"; done
-  for f in deploy.sh deploy-ssh backup.sh restore.sh; do mv "$ROOT/bin/$f.new" "$ROOT/bin/$f"; done
+  for f in deploy.sh deploy-ssh backup.sh restore.sh restore-drill.sh; do
+    if [ -f "$tmp/$f" ]; then install -m 755 "$tmp/$f" "$ROOT/bin/$f.new"; fi
+  done
+  for f in deploy.sh deploy-ssh backup.sh restore.sh restore-drill.sh; do
+    if [ -f "$ROOT/bin/$f.new" ]; then mv "$ROOT/bin/$f.new" "$ROOT/bin/$f"; fi
+  done
   rm -rf "$tmp"
 }
 

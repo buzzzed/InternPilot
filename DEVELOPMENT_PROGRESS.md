@@ -1873,3 +1873,19 @@ Older test results moved from STATE.md (2026-12-13):
 - 2026-12-11, clean export of `main` at `1172f16` (discovery, logos, location fix): 516 passed, 4 skipped,
   1 deselected; ruff, mypy, vitest 39, extension 18 clean. `a2349b0` after it: logos, dashboard, discovery and
   extension tests 65 passed. CI could not run (GitHub billing).
+
+- **2026-12-12, public design and beta release.** Follow one fictional application to a student decision.
+  Design brief in REQUIREMENTS.md. Closed beta routes and gateway outage handling corrected. See Tests and Next step.
+  No manual production smoke test by agent, no real invitations or applications.
+
+Older test results moved from STATE.md (2026-12-13, second batch):
+- 2026-12-12, beta readiness at `ffd6264`. Backend selection 134 passed, one live lookup skipped,
+  one dashboard batch test excluded after macOS blocked Chromium startup. Two-account journey passed
+  with INTERNPILOT_TEST_TEXT_ONLY=1 (simulated page, real form filler, gateway and loopback dashboards).
+  Web 43 passed, build and typecheck passed. Ruff and mypy passed. No live sends or paid calls.
+- 2026-12-12, Codex migration. Gateway, tenant catalog, discovery engine, matching, logos and memory reliability
+  had 160 passes plus five blocked loopback binds. All five passed on rerun with network access.
+  Record check, Ruff and mypy on the checker passed. Full suite not repeated.
+- 2026-12-12, `c1d4c21` + homepage: backend suite all passing except two local flakes that pass on rerun
+  (`test_cloud.py` assist tab under load; `test_resilience.py` SIGKILL, KNOWN_ISSUES; one run segfaulted in its
+  teardown race and the rest was run separately: 42 passed). ruff, mypy clean; web 42 passed; gateway 37 passed.

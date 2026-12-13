@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Link } from "react-router-dom";
 import { post } from "../api/client";
 import { useApply, useApplyPreview, useCompanies, useDiscovery, useExplorer, useJob, type ApplyTarget, type ExplorerParams } from "../api/queries";
 import { AutoSubmitSwitch } from "../components/AutoSubmit";
@@ -10,7 +11,7 @@ import { CompanyLogo, useCompanyName } from "../components/CompanyLogo";
 import { Dot, EmptyState, PageHeader, Popover, Score, Status, SuccessCheck } from "../components/kit";
 import { ScoreBreakdown } from "../components/JobDrawer";
 import { Button, cx, Drawer, ErrorState, Loading } from "../components/ui";
-import { ago, date } from "../lib/format";
+import { ago, date, datetime } from "../lib/format";
 import { APPLYABLE, STATUS_GROUPS, statusView } from "../lib/status";
 
 const LIMIT = 200;
@@ -40,6 +41,84 @@ function excludedNote(r: ApplyResult): string {
   if (!n) return "";
   const parts = Object.entries(r.excluded).map(([k, v]) => `${v} ${statusView(k).label.toLowerCase()}`);
   return ` · left out ${parts.join(", ")}`;
+}
+
+/** What a queue click did, in words: dry run or Auto Submit, what was left out, and whether anything will happen
+ * yet (a paused or stopped agent holds the queue until it is resumed). */
+export function queuedNote(r: ApplyResult): string {
+  if (!r.count) return `Nothing to queue${excludedNote(r)}`;
+  const waiting = !r.agent_alive ? " · start the agent to begin"
+    : r.mode === "paused" || r.mode === "stopped" ? ` · the agent is ${r.mode}: resume it from the Agent menu to begin` : "";
+  return `Queued ${r.count} application${r.count === 1 ? "" : "s"}${r.live ? " · Auto Submit on" : " · dry run"}${excludedNote(r)}${waiting}`;
+}
+
+type Missing = NonNullable<ApplyResult["profile_missing"]>;
+const ESSENTIAL = new Set(["resume", "name", "email"]);
+
+/** The first few missing profile items, as written (school names and "GPA" keep their capitals). */
+export function missingList(m: Missing, n = 3): string {
+  const shown = m.slice(0, n).map((i) => i.label);
+  return m.length > n ? `${shown.join("; ")} and ${m.length - n} more` : shown.join("; ");
+}
+
+/** Explore is the first page a new account sees: until My Profile has what applications need, say so here, with
+ * the way to fix it. Without a resume, name or email nothing can be applied to at all. */
+export function ProfileNotice({ missing }: { missing: Missing | undefined }) {
+  if (!missing?.length) return null;
+  const blocking = missing.some((i) => ESSENTIAL.has(i.id));
+  return (
+    <div role="note" data-testid="profile-notice"
+      className="mx-4 mb-3 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 rounded-[14px] bg-warn/10 px-4 py-2.5 text-[12.5px] leading-relaxed shadow-[inset_0_0_0_1px_rgb(225_178_94/0.22)] md:mx-8">
+      <Icon.Alert size={13} className="shrink-0 text-warn-ink" />
+      <span className="min-w-0 flex-1 text-ink-2">
+        <span className="text-warn-ink">{blocking ? "Finish My Profile before applying." : `My Profile is missing ${missing.length} thing${missing.length === 1 ? "" : "s"} applications ask for.`}</span>{" "}
+        <span className={blocking ? "hidden sm:inline" : undefined}>{blocking
+          ? "Without your resume, name and email no application can be filled, and matches stay rough until InternPilot knows your skills."
+          : `Missing: ${missingList(missing)}. Fill ${missing.length === 1 ? "it" : "them"} in once so applications don't stop to ask.`}</span>
+      </span>
+      <Link to="/profile" className="shrink-0 font-medium text-ink underline-offset-2 hover:underline">{blocking ? "Set up My Profile" : "Open My Profile"}</Link>
+    </div>
+  );
+}
+
+const LOW = ["skipped", "rejected"];
+
+/** Why the default list is empty, and what to do next: nothing found yet, still scoring, or everything found scored
+ * below the match threshold (usually because the profile is still empty). */
+export function EmptyList({ facets, profileMissing, onShowLow }: {
+  facets: Record<string, number> | undefined; profileMissing: Missing | undefined; onShowLow: () => void;
+}) {
+  const low = LOW.reduce((n, k) => n + (facets?.[k] ?? 0), 0);
+  const scoring = facets?.new ?? 0;
+  const blocking = !!profileMissing?.some((i) => ESSENTIAL.has(i.id));
+  const setUp = (label: string) => (
+    <Link to="/profile" className="btn-primary inline-flex h-[34px] items-center rounded-[7px] px-4 text-[13.5px] font-medium">{label}</Link>
+  );
+  if (low > 0) {
+    return (
+      <EmptyState title="No strong matches yet">
+        InternPilot found {low.toLocaleString()} internship{low === 1 ? "" : "s"}, but {low === 1 ? "it" : "every one"} scored below your match
+        threshold or failed an eligibility rule.{blocking ? " Your profile is still mostly empty, so nothing can match well: upload your resume and the list is re-scored." : ""}
+        <span className="mt-4 flex flex-wrap justify-center gap-2">
+          {blocking && setUp("Set up My Profile")}
+          <Button onClick={onShowLow}>Show {low === 1 ? "the low match" : `all ${low.toLocaleString()} low matches`}</Button>
+        </span>
+      </EmptyState>
+    );
+  }
+  if (scoring > 0) {
+    return (
+      <EmptyState title="Scoring new internships">
+        {scoring.toLocaleString()} posting{scoring === 1 ? " was" : "s were"} just found and {scoring === 1 ? "is" : "are"} being scored against your profile. They appear here in a minute.
+      </EmptyState>
+    );
+  }
+  return (
+    <EmptyState title="No internships yet">
+      InternPilot checks employers' job boards on its own schedule. Press Refresh internships to check every employer now.
+      {blocking && <span className="mt-4 flex justify-center">{setUp("Set up My Profile meanwhile")}</span>}
+    </EmptyState>
+  );
 }
 
 export const ROLES: Array<[string, string]> = [
@@ -201,6 +280,7 @@ function Row({ r, checked, onCheck, onOpen, onApply, pending }: {
           <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[13px] text-ink-2">
             <span className="truncate">{name}</span>
             {r.priority && <span className="shrink-0 rounded-[7px] bg-champagne/10 px-2 text-[10.5px] font-medium leading-[17px] text-accent-ink shadow-[inset_0_0_0_1px_rgb(255_195_138/0.22)]">Top match</span>}
+            {r.status !== "queued_review" && <Status s={r.status} className="shrink-0 !text-[12px] md:hidden" />}
           </div>
         </div>
       </div>
@@ -242,6 +322,36 @@ function Fact({ k, v }: { k: string; v: string | null | undefined }) {
   );
 }
 
+const ATTENTION = new Set(["needs_input", "needs_human", "needs_login", "submit_uncertain"]);
+
+/** The first line of an error, short enough to read (tracebacks and installer banners stay in Diagnostics). */
+export function shortError(e: string | null | undefined): string {
+  if (!e) return "";
+  const line = e.split(/\n|╔/)[0]!.replace(/^(transient|permanent):\s*/i, "").trim();
+  return line.length > 160 ? `${line.slice(0, 157)}…` : line;
+}
+
+/** Under the status in the posting sheet: what happens next and where to act, so a status is never a dead end. */
+export function NextStep({ status, error, retryAt }: { status: string; error?: string | null; retryAt?: string | null }) {
+  const link = "font-medium text-ink underline-offset-2 hover:underline";
+  let body: React.ReactNode = null;
+  if (ATTENTION.has(status)) {
+    body = <>This application is waiting for you. <Link to="/attention" className={link}>Resolve it in Needs Attention</Link></>;
+  } else if (status === "dry_run_ok") {
+    body = <>Every field was filled on the employer's form; Submit was not pressed (dry run). <Link to="/applications" className={link}>See what was entered</Link></>;
+  } else if (status === "submitted") {
+    body = <>Submitted. <Link to="/applications" className={link}>See the confirmation</Link></>;
+  } else if (status === "retry_scheduled") {
+    body = <>The last attempt didn't finish{error ? ` (${shortError(error)})` : ""}. The agent tries again{retryAt ? ` ${datetime(retryAt)}` : " shortly"}; nothing was submitted.</>;
+  } else if (status === "failed") {
+    body = <>The application couldn't be completed{error ? `: ${shortError(error)}` : ""}. Nothing was submitted. <Link to="/attention" className={link}>Retry or skip it in Needs Attention</Link></>;
+  } else if (status === "queued_auto" || status === "applying") {
+    body = <>In the queue. The agent fills it while running; the Agent menu at the top shows whether it is.</>;
+  }
+  if (!body) return null;
+  return <p data-testid="next-step" className="mt-2 text-[12.5px] leading-relaxed text-ink-2">{body}</p>;
+}
+
 function JobSheet({ id, onClose, onApply, applying, onCompany }: {
   id: string | null; onClose: () => void; onApply: (id: string) => void; applying: boolean; onCompany: (c: string) => void;
 }) {
@@ -278,6 +388,7 @@ function JobSheet({ id, onClose, onApply, applying, onCompany }: {
                 More from this company
               </button>
             </div>
+            <NextStep status={j.status} error={q.data.applications[0]?.error} retryAt={j.next_attempt_at} />
             <div className="mt-3 flex gap-2">
               {APPLYABLE.has(j.status) && <Button variant="primary" disabled={applying} onClick={() => onApply(j.id)}>Apply</Button>}
               <a href={j.apply_url || j.url} target="_blank" rel="noreferrer"
@@ -324,13 +435,13 @@ function DiscoveryLine({ d }: { d: Discovery | undefined }) {
   }
   return (
     <span className="inline-flex items-center gap-1.5" title={`${d.directory.employers.toLocaleString()} employers checked directly, every ${d.interval_minutes} min or less`}>
-      <Dot tone="good" />Updated {ago(last)} · {d.directory.employers.toLocaleString()} employers
+      <Dot tone="good" />Updated {ago(last)}{d.directory.employers ? ` · ${d.directory.employers.toLocaleString()} employers` : ""}
     </span>
   );
 }
 
 /** Refresh internships: every employer board is read now and new postings are scored. Never applies. */
-export function RefreshButton({ onDone, d }: { onDone: (msg: string) => void; d: Discovery | undefined }) {
+export function RefreshButton({ onDone, d }: { onDone: (msg: string, ok?: boolean) => void; d: Discovery | undefined }) {
   const qc = useQueryClient();
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
@@ -354,7 +465,7 @@ export function RefreshButton({ onDone, d }: { onDone: (msg: string) => void; d:
       await post("/api/discovery/run", {});
       setStartedAt(Date.now() / 1000);
       void qc.invalidateQueries({ queryKey: ["discovery"] });
-    } catch (e) { onDone(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
+    } catch (e) { onDone(e instanceof Error ? e.message : String(e), false); } finally { setBusy(false); }
   };
 
   return (
@@ -382,7 +493,9 @@ export default function Explore() {
   const [offset, setOffset] = useState(0);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNoticeState] = useState<{ text: string; ok: boolean } | null>(null);
+  // Errors and "nothing happened" read as warnings, never with the success tick.
+  const setNotice = (text: string | null, ok = true) => setNoticeState(text === null ? null : { text, ok });
   const apply = useApply();
   // "New since your last visit": the previous visit's time, kept for this whole visit; the next visit starts from now.
   const [lastVisit] = useState<string | null>(() => {
@@ -433,12 +546,10 @@ export default function Explore() {
   const run = (t: ApplyTarget, after?: () => void) =>
     apply.mutate(t, {
       onSuccess: (r) => {
-        setNotice(r.count
-          ? `Queued ${r.count} application${r.count === 1 ? "" : "s"}${r.live ? " · Auto Submit on" : " · dry run"}${excludedNote(r)}${r.agent_alive ? "" : " · start the agent to begin"}`
-          : `Nothing to queue${excludedNote(r)}`);
+        setNotice(queuedNote(r), r.count > 0);
         after?.();
       },
-      onError: (e) => setNotice(e instanceof Error ? e.message : String(e)),
+      onError: (e) => setNotice(e instanceof Error ? e.message : String(e), false),
     });
 
   const pageIds = rows.map((r) => r.id);
@@ -485,9 +596,8 @@ export default function Explore() {
                 </p>
                 {(preview.data?.profile_missing?.length ?? 0) > 0 && (
                   <div className="mt-2 rounded-[12px] bg-warn/10 px-3 py-2 text-[12px] leading-relaxed">
-                    <span className="text-warn-ink">Your profile is missing {preview.data!.profile_missing!.map((m) => m.label.toLowerCase()).slice(0, 3).join(", ")}
-                      {preview.data!.profile_missing!.length > 3 ? ` and ${preview.data!.profile_missing!.length - 3} more` : ""}.</span>{" "}
-                    <a href="/profile" className="text-ink underline-offset-2 hover:underline">Fill it in once</a>
+                    <span className="text-warn-ink">Your profile is missing: {missingList(preview.data!.profile_missing!)}.</span>{" "}
+                    <Link to="/profile" onClick={close} className="text-ink underline-offset-2 hover:underline">Fill it in once</Link>
                     <span className="text-ink-3"> so applications don't stop to ask.</span>
                   </div>
                 )}
@@ -522,9 +632,10 @@ export default function Explore() {
 
       {q && res.data?.search && <SearchScopeLine s={res.data.search} shown={total}
         onShowAll={() => { set({ group: "all", minScore: "", ats: "", role: "", location: "", season: "", postedDays: null, kind: "", industry: "" }); setCompany(""); setOnlyNew(false); }} />}
+      {!filtered && <ProfileNotice missing={preview.data?.profile_missing} />}
       {notice && (
         <div role="status" className="glass mx-4 mb-3 flex min-h-10 shrink-0 animate-rise items-center gap-2.5 rounded-[7px] py-1.5 pl-2 pr-4 text-[13px] text-ink md:mx-8">
-          <SuccessCheck key={notice} /> {notice}
+          {notice.ok ? <SuccessCheck key={notice.text} /> : <Icon.Alert size={14} className="ml-1 shrink-0 text-warn-ink" />} {notice.text}
           <button aria-label="Dismiss" className="ml-auto text-ink-3 hover:text-ink" onClick={() => setNotice(null)}><Icon.X size={12} /></button>
         </div>
       )}
@@ -535,10 +646,12 @@ export default function Explore() {
           onAll={() => setSelected((s) => { const n = new Set(s); if (allChecked) pageIds.forEach((id) => n.delete(id)); else pageIds.forEach((id) => n.add(id)); return n; })}
           onSort={(k) => setSort((s) => ({ key: k, desc: s.key === k ? !s.desc : k === "score" || k === "posted_at" }))} />
         {res.isLoading ? <div className="px-8 py-4"><Loading rows={10} /></div> : rows.length === 0 ? (
-          <EmptyState title={filtered ? "No internships match these filters" : "No internships yet"}>
-            {filtered ? (f.postedDays ? "Try a longer posting window or clear a filter." : "Try a broader search or clear a filter.")
-              : "Press Refresh internships to check every employer now."}
-          </EmptyState>
+          <div className="min-h-0 flex-1 overflow-y-auto">{filtered || f.group !== "eligible" ? (
+            <EmptyState title={filtered ? "No internships match these filters" : "Nothing in this view"}>
+              {f.postedDays ? "Try a longer posting window or clear a filter."
+                : filtered ? "Try a broader search or clear a filter." : "Pick another status, or All eligible, in the first filter."}
+            </EmptyState>
+          ) : <EmptyList facets={res.data?.facets?.status} profileMissing={preview.data?.profile_missing} onShowLow={() => set({ group: "low" })} />}</div>
         ) : (
           <div ref={scroller} className={cx("min-h-0 flex-1 overflow-y-auto transition-opacity", res.isFetching && !res.isLoading && "opacity-70")}>
             <div style={{ height: v.getTotalSize(), position: "relative" }}>

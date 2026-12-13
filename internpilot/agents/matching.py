@@ -23,8 +23,10 @@ clearly ineligible; an optional AI review (bounded, ±max_llm_adjust) runs only 
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from typing import Any
 
 import numpy as np
 from pydantic import BaseModel, Field
@@ -216,6 +218,7 @@ class MatchingAgent:
         self.db = db
         self.pa = profile
         self.llm = llm
+        self.stopping: Callable[[], bool] = lambda: False  # the supervisor's shutdown flag
         k = kb()
         raw = {x.lower().strip() for x in profile.skills_flat() if x and x.strip()}
         # Uncommon skills from the person's own profile are matched as written, even outside the vocabulary.
@@ -335,7 +338,9 @@ class MatchingAgent:
         close: list[Job] = []
         self._vectors_on = False
         try:
-            for job in pending:
+            for i, job in enumerate(pending):
+                if i % 200 == 0 and self.stopping():  # shutting down: the rest stay new for the next start
+                    return counts
                 res = self.score(job, use_llm=False)
                 if res.rejected or res.conflicts:
                     res.reasons.append("quick check: rules only")
@@ -345,8 +350,16 @@ class MatchingAgent:
                     close.append(job)
         finally:
             self._vectors_on = True
-        self.prepare(close)
-        scored = [(job, self.score(job, use_llm=False)) for job in close]
+        # Embedding is the slow part (a new account's first pass is thousands of postings on one CPU): do it in small
+        # batches so a shutdown waits seconds, not minutes. Nothing below is saved until every score is known.
+        scored: list[tuple[Job, Any]] = []
+        for i in range(0, len(close), self.SCORE_BATCH):
+            if self.stopping():
+                self.release()
+                return counts
+            batch = close[i:i + self.SCORE_BATCH]
+            self.prepare(batch)
+            scored.extend((job, self.score(job, use_llm=False)) for job in batch)
         scored.sort(key=lambda x: x[1].score, reverse=True)
         reviews = m.llm_reviews_per_pass if (m.use_llm and self.llm is not None) else 0
         for job, res in scored:
@@ -367,6 +380,8 @@ class MatchingAgent:
         if merged:
             counts["same_role_other_city"] = merged
         return counts
+
+    SCORE_BATCH = 64
 
     RESCORABLE = (JobStatus.QUEUED_AUTO, JobStatus.QUEUED_REVIEW, JobStatus.SKIPPED, JobStatus.REJECTED)
 

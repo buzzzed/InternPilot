@@ -30,6 +30,14 @@ type Fb = { id: number; kind: string; message: string; context: Record<string, s
 type Audit = { id: number; ts: number; actor_email: string | null; action: string; target: string; detail: Record<string, unknown>; ip: string };
 type Sec = { events: Array<{ id: number; ts: number; kind: string; ip: string; subject: string; detail: Record<string, unknown> }>; week: Array<{ kind: string; n: number }> };
 type Mail = { id: number; ts: number; to_addr: string; subject: string; status: string; error: string };
+type HealthStatus = "healthy" | "degraded" | "unavailable" | "unknown";
+type HealthCard = { key: string; label: string; status: HealthStatus; summary: string; action: string; facts: Record<string, unknown> };
+type HealthAlert = { ts: number; key: string; label: string; status: HealthStatus; kind: string; summary: string; action: string };
+type HealthEvent = { ts: number; kind: string; account: string; detail: string };
+export type HealthReport = {
+  as_of: number; status: HealthStatus; headline: string; cards: HealthCard[]; alerts: HealthAlert[];
+  events: HealthEvent[]; problems_24h: number;
+};
 
 const usd = (n: number | null) => n == null ? "Unknown" : `$${n < 1 ? n.toFixed(3) : n.toFixed(2)}`;
 
@@ -78,6 +86,89 @@ function Copy({ text, label }: { text: string; label: string }) {
     <Button size="sm" onClick={() => { void navigator.clipboard.writeText(text); setDone(true); setTimeout(() => setDone(false), 1500); }}>
       {done ? <Icon.Check size={12} /> : <Icon.Copy size={12} />}{done ? "Copied" : label}
     </Button>
+  );
+}
+
+// ------------------------------------------------------------------ health
+// What the owner needs without terminal logs: is each part working, what's wrong, and what to do about it.
+const HEALTH: Record<HealthStatus, { word: string; tone: "good" | "warn" | "bad" | "muted"; glyph: string }> = {
+  healthy: { word: "Working", tone: "good", glyph: "●" },
+  degraded: { word: "Needs attention", tone: "warn", glyph: "▲" },
+  unavailable: { word: "Not working", tone: "bad", glyph: "■" },
+  unknown: { word: "Unknown", tone: "muted", glyph: "○" },
+};
+
+function HealthPill({ status }: { status: HealthStatus }) {
+  const h = HEALTH[status];
+  return <Pill tone={h.tone}><span aria-hidden className="mr-1 text-[9px]">{h.glyph}</span>{h.word}</Pill>;
+}
+
+const ago = (ts: number) => {
+  const s = Math.max(0, Date.now() / 1000 - ts);
+  return s < 120 ? "just now" : s < 7200 ? `${Math.round(s / 60)} min ago` : s < 172800 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} days ago`;
+};
+const TIME_FACT = /(_at|^last_success|^last_backup|^last_failure|^last_restore_test|^off_server_copy)$/;
+function factValue(k: string, v: unknown): string {
+  if (v == null) return k.startsWith("last") || TIME_FACT.test(k) ? "never" : "—";
+  if (typeof v === "boolean") return v ? "yes" : "no";
+  if (typeof v === "number" && TIME_FACT.test(k) && v > 1e9) return ago(v);
+  if (typeof v === "object") return Object.entries(v as Record<string, number>).map(([a, n]) => `${n} ${a}`).join(" · ") || "none";
+  return String(v);
+}
+
+export function HealthTab() {
+  const q = useAdmin<HealthReport>("health");
+  const qc = useQueryClient();
+  const check = useMutation({ mutationFn: () => gw<HealthReport>("/gw/admin/health/check", {}),
+    onSuccess: (r) => qc.setQueryData(["gw", "admin", "health"], r) });
+  if (q.error) return <Notice>{q.error instanceof Error ? q.error.message : "Health could not be loaded."} Try again in a minute; if the whole admin page fails, the server itself may be down.</Notice>;
+  if (!q.data) return <Loading rows={6} />;
+  const h = q.data;
+  return (
+    <div className="space-y-4">
+      <Panel>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2"><HealthPill status={h.status} /><span className="text-[12px] text-ink-3">checked {ago(h.as_of)}</span></div>
+            <h2 className="mt-2 font-display text-[22px] leading-tight text-ink">{h.headline}</h2>
+            <p className="mt-1 text-[12.5px] text-ink-3">“Unknown” means there is no recent evidence either way (for example no AI call yet); it is never counted as working. Problems are emailed to you as they start and when they clear.</p>
+          </div>
+          <Button size="sm" onClick={() => check.mutate()} disabled={check.isPending}>{check.isPending ? "Checking…" : "Check now"}</Button>
+        </div>
+      </Panel>
+      <div className="grid gap-3 md:grid-cols-2">
+        {h.cards.map((c) => (
+          <section key={c.key} aria-label={c.label} className={cx("surface rounded-[20px] p-4", c.status === "unavailable" && "ring-1 ring-inset ring-bad/40")}>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-[14px] font-medium text-ink">{c.label}</h3>
+              <HealthPill status={c.status} />
+            </div>
+            <p className="mt-2 text-[13px] leading-snug text-ink-2">{c.summary}</p>
+            {c.action && c.status !== "healthy" && <p className="mt-2 text-[12.5px] leading-snug text-ink"><span className="text-ink-3">What to do: </span>{c.action}</p>}
+            {Object.keys(c.facts).length > 0 && (
+              <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1 text-[11.5px]">
+                {Object.entries(c.facts).slice(0, 6).map(([k, v]) => (
+                  <div key={k} className="min-w-0"><dt className="truncate text-ink-3">{k.replace(/_/g, " ")}</dt><dd className="num truncate text-ink-2" title={factValue(k, v)}>{factValue(k, v)}</dd></div>
+                ))}
+              </dl>
+            )}
+          </section>
+        ))}
+      </div>
+      <Panel title="Recent alerts">
+        {h.alerts.length === 0 ? <div className="text-[13px] text-ink-3">No alerts yet. When an area stops working or recovers, it is listed here and emailed to you.</div> : (
+          <Table head={["When", "Area", "Change", "Details"]}>
+            {h.alerts.map((a) => <tr key={`${a.ts}-${a.key}`}><td className="whitespace-nowrap text-ink-3">{ago(a.ts)}</td><td className="text-ink">{a.label}</td><td>{a.kind === "recovered" ? <Pill tone="good">Recovered</Pill> : <HealthPill status={a.status} />}</td><td className="text-ink-2">{a.summary}</td></tr>)}
+          </Table>
+        )}
+      </Panel>
+      <Panel title="Agent activity">
+        <p className="mb-2 text-[12px] text-ink-3">Starts, stops and problems for each account's agent (accounts are shown by a short reference, not by name). {h.problems_24h} problem{h.problems_24h === 1 ? "" : "s"} in the last 24 hours.</p>
+        <Table head={["When", "Account", "Event", "Reason"]} empty={!h.events.length}>
+          {h.events.map((e, i) => <tr key={i}><td className="whitespace-nowrap text-ink-3">{ago(e.ts)}</td><td className="num text-ink-2">{e.account || "catalog"}</td><td>{e.kind === "crashed" ? <Pill tone="bad">stopped unexpectedly</Pill> : e.kind === "refused" ? <Pill tone="warn">had to wait</Pill> : e.kind === "not_ready" ? <Pill tone="warn">slow to start</Pill> : <Pill tone="muted">{e.kind.replace(/_/g, " ")}</Pill>}</td><td className="text-ink-2">{e.detail}</td></tr>)}
+        </Table>
+      </Panel>
+    </div>
   );
 }
 
@@ -460,13 +551,15 @@ function DiscoveryTab() {
   );
 }
 
-type Tab = "overview" | "discovery" | "invitations" | "users" | "waitlist" | "feedback" | "security" | "controls" | "email";
+type Tab = "health" | "overview" | "discovery" | "invitations" | "users" | "waitlist" | "feedback" | "security" | "controls" | "email";
 
 export default function Admin() {
-  const [tab, setTab] = useState<Tab>("overview");
+  const [tab, setTab] = useState<Tab>("health");
   const o = useAdmin<Overview>("overview");
+  const hq = useAdmin<HealthReport>("health");
+  const attention = hq.data?.cards.filter((c) => c.status === "degraded" || c.status === "unavailable").length;
   const items: Array<{ value: Tab; label: string; count?: number }> = [
-    { value: "overview", label: "Overview" }, { value: "discovery", label: "Discovery" }, { value: "invitations", label: "Invitations", count: o.data?.pending_invitations },
+    { value: "health", label: "Health", count: attention || undefined }, { value: "overview", label: "Overview" }, { value: "discovery", label: "Discovery" }, { value: "invitations", label: "Invitations", count: o.data?.pending_invitations },
     { value: "users", label: "Accounts", count: o.data?.users }, { value: "waitlist", label: "Waitlist", count: o.data?.waitlist },
     { value: "feedback", label: "Feedback", count: o.data?.feedback_new }, { value: "security", label: "Security" },
     { value: "controls", label: "Controls" }, { value: "email", label: "Email" },
@@ -476,9 +569,10 @@ export default function Admin() {
   }
   return (
     <div className="mx-auto max-w-6xl pb-16">
-      <PageHeader title="Beta admin" sub="Invitations, accounts, discovery health and the beta's limits. Nobody's profile or applications are shown here." />
+      <PageHeader title="Beta admin" sub="Service health, invitations, accounts and the beta's limits. Nobody's profile or applications are shown here." />
       <div className="px-4 md:px-8">
         <div className="mb-4"><Segmented label="Admin sections" value={tab} onChange={setTab} items={items} /></div>
+        {tab === "health" && <HealthTab />}
         {tab === "overview" && <OverviewTab />}
         {tab === "discovery" && <DiscoveryTab />}
         {tab === "invitations" && <InvitationsTab />}

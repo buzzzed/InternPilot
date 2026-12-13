@@ -1,6 +1,6 @@
 # State, tasks and handoff
 
-Checkpoint: `ea53988` (2026-12-13). `scripts/check_records.py` lists every commit after it.
+Checkpoint: `ecf75ad` (2026-12-13). `scripts/check_records.py` lists every commit after it.
 
 ## Where things stand
 | Area | State | Evidence |
@@ -20,6 +20,7 @@ Checkpoint: `ea53988` (2026-12-13). `scripts/check_records.py` lists every commi
 | Multi-user beta (invitation gateway, process per user, admin, tenant caps) | deployed 2026-12-12 (`8e2ac06`: discovery/matching upgrade + homepage; catalog on 0012, accounts migrate on next start, tested on a copy); live audit: SpaceX 13/13, NVIDIA 94%, Microsoft 89%, Lockheed 74% recall vs their own boards; owner data migrated; admin enrollment pending confirmation. MFA enforcement, atomic waitlist decisions and shared spend controls deployed at ce322cb | `159a57c`, `0e9a270`, `docs/BETA.md` |
 | Public homepage + access pages | deployed dd26a4e with six-profile demo, paused-access and retry handling. `/` homepage for signed-out visitors, `/login`, `/join` (and `/invite`), `/waitlist` (and `/request-access`), `/forgot`; `/welcome` for signed-in readers | `web/src/gateway/Home.tsx`, `web/src/test/home.test.tsx` |
 | Logos (verified official domain; board, employer site, Wikidata/Commons) | done; sample of 60 eligible companies 9 → 39 with a logo; first full pass is slow (Wikimedia rate limits) | `1b2860d`, `a2349b0`, `tests/test_logos.py` |
+| Operations and isolation (051–053) | built and validated, **image built, not released**: Landlock per agent + confined private Xvfb, subreaper launcher, no-follow gateway file ops, fail-closed compose; Admin › Health (12 areas, email alerts); memory-admitted capacity, crash backoff; restore drill and off-server backup scripts | `docs/LAUNCH_READINESS.md`, `internpilot:a14d260b103b` on the server |
 | Visual identity (flight deck; decision 048) | done for dashboard, public pages, brand marks and the Chrome extension (popup, side panel, icons) | `a70a554`, `52f0008` |
 | Design refinement + link previews + auto-continuation (049) | deployed 2026-12-13 (bd4312e, then the HEAD fix): server-rendered route metadata, preview image, robots/sitemap; status glyphs; OKLCH scales; motion tokens; tablet nav/table fixes; usage-limit resume. Homepage dot-matrix reveal considered and left out (see DESIGN.md) | `docs/dev/DESIGN.md`, `scripts/autocontinue.py` |
 
@@ -31,16 +32,18 @@ Checkpoint: `ea53988` (2026-12-13). `scripts/check_records.py` lists every commi
 - Memory and reliability (2026-12-10): `db.py` KB methods, `agents/resolver.py` memory, records in `docs/dev/`.
 
 ## Next step
+0. Branches app-reliability and launch-readiness merged into main 2026-12-13 (`docs/LAUNCH_READINESS.md`). After the
+   combined release: `deploy/restore-drill.sh` and the in-container isolation check on the server,
+   `scripts/pull_backups.sh` on the Mac, confirm Admin › Health. Owner: AI key, SMTP, admin MFA, backup key.
 1. Before invitations, owner completes authenticator enrollment, saves recovery codes privately, checks
    a fresh sign-in and runs their manual production smoke test. Remove obsolete MFA environment flag after confirmation.
    Then address mixed-degree exclusions and coverage in civil, environmental, petroleum and mining roles.
-   Merge branch claude/extension-flight-deck (extension in the flight-deck identity) after review.
    **GitHub Actions is not running:** every CI run since 2026-12-09 fails in seconds with "recent account
    payments have failed or your spending limit needs to be increased". The owner must fix billing; until then the
    gate is the full suite on a clean export of `main` (`git archive HEAD | tar -x -C <dir>`).
 2. With API credit restored: measure prompt caching of the stable prefix (system prompt + candidate facts block,
    ~2,700 tokens per call), using the cost and latency columns of `llm_usage` before and after.
-3. Merge claude/app-reliability. Then the owner opens Needs Attention › "Pick up where it stopped" (or runs
+3. The owner opens Needs Attention › "Pick up where it stopped" (or runs
    `internpilot recover` to read the plan first): 4 legacy Ashby + 3 answerable jobs re-check as dry runs. Try one
    SmartRecruiters dry run on a real posting and obstacle handling on a real portal.
 
@@ -59,6 +62,11 @@ Checkpoint: `ea53988` (2026-12-13). `scripts/check_records.py` lists every commi
   15/15 both; duplicate submissions 0. Results in `docs/benchmarks/applications-{before,after}.json`. Targeted
   backend 166 passed (portals, dashboard, memory, profile, new file), web 50, ruff and mypy clean. Full suite on a
   clean export of `104de21`: 594 passed, 4 skipped, 1 deselected (display test). CI not run (GitHub billing).
+- 2026-12-13, launch readiness. Release gate on a clean export of `4fe7461`: records, ruff, mypy, backend 600 passed
+  / 6 skipped / 1 deselected, web 63, extension 19. Resilience+workers+lifecycle 48 passed. Production image
+  (Linux, Landlock 11): isolation 20/20, `test_ops_health` 19 passed. Gateway soak (`docs/benchmarks/gateway-soak-*`):
+  Linux 2 users cap 1 and Mac 4 users cap 2, 0 cross-account leaks, crash recovery 6.3 s, restart 6.2 s, stop 2.1 s
+  with 0 leftovers, peak agent 212 MB, gateway 116 MB.
 - 2026-12-12, `52f0008` extension identity. Extension 19 passed (new badge-contrast test). Popup at 320px and
   side panel at 360x860 rendered in local Chromium from `extension/dist` with a stubbed chrome API and synthetic
   data (Explore, Auto Submit on, Outreach): no page errors, Archivo and Inter loaded, every visible text AA (lowest 5.17:1).
@@ -71,16 +79,6 @@ Checkpoint: `ea53988` (2026-12-13). `scripts/check_records.py` lists every commi
   built-in health checks after pre-deploy backups. Frontend passed 49 tests, typecheck and build. Local Chromium checked 1440/768/390/320 widths,
   six profiles × four stages each. axe-core 4.10.3 reported zero violations on home/login/join/waitlist
   at 1280px. Production preview subresources transferred 311,448 bytes with mocked gateway responses.
-- 2026-12-12, beta readiness at `ffd6264`. Backend selection 134 passed, one live lookup skipped,
-  one dashboard batch test excluded after macOS blocked Chromium startup. Two-account journey passed
-  with INTERNPILOT_TEST_TEXT_ONLY=1 (simulated page, real form filler, gateway and loopback dashboards).
-  Web 43 passed, build and typecheck passed. Ruff and mypy passed. No live sends or paid calls.
-- 2026-12-12, Codex migration. Gateway, tenant catalog, discovery engine, matching, logos and memory reliability
-  had 160 passes plus five blocked loopback binds. All five passed on rerun with network access.
-  Record check, Ruff and mypy on the checker passed. Full suite not repeated.
-- 2026-12-12, `c1d4c21` + homepage: backend suite all passing except two local flakes that pass on rerun
-  (`test_cloud.py` assist tab under load; `test_resilience.py` SIGKILL, KNOWN_ISSUES; one run segfaulted in its
-  teardown race and the rest was run separately: 42 passed). ruff, mypy clean; web 42 passed; gateway 37 passed.
 - 2026-12-11, universal engineering upgrade: `scripts/benchmark_matching.py` (15 synthetic profiles in
   `profiles/benchmark/`, 190 postings, labels by a separate reviewer who never saw the scorer; no AI calls),
   old → new means. Held-out 71: NDCG@10 0.30 → 0.76, P@10 0.34 → 0.62, R@20 0.55 → 0.87, core postings shown
@@ -138,6 +136,14 @@ Format: **date, session: objective.** Changes · Files · Tests · Limits · Nex
   `sim_portal/scenarios.py`, `scripts/benchmark_applications.py`, Attention/Applications pages · Tests above. ·
   Limits: no real-portal run; recovery not run on the real database; AI-dependent paths untested (KNOWN_ISSUES). ·
   Next: merge, then the owner runs recovery.
+- **2026-12-13, Claude Code: production excellence and launch readiness.** Tenant isolation (Landlock, private
+  confined displays, subreaper launcher, no-follow file ops), Admin › Health with alerts, memory-admitted capacity
+  and crash backoff, interruptible scoring, catalog index kept for sandboxed agents, backup status/restore drill/
+  off-server copy, release gate script, CI path filters; new-student UX fixes (merged from a walkthrough worktree);
+  independent security review: 7 findings fixed. · `internpilot/sandbox.py`, `gateway/{cells,display,health}.py`,
+  `deploy/`, `scripts/{isolation_check,gateway_soak,restore_check,release_gate,pull_backups}`, `web/src/gateway/Admin.tsx`.
+  · Tests above. · Limits: not deployed (permission refused); restore drill not yet run in production; agents touch
+  `agents/matching.py`/`supervisor.py` (shutdown flag only). · Next: step 0.
 
 - **2026-12-12, Claude Code: extension in the flight-deck identity.** Popup, side panel and Outreach match the
   dashboard (048): navy, Archivo + Inter bundled (Instrument Serif removed), flat orange only on the primary action,
@@ -150,7 +156,3 @@ Format: **date, session: objective.** Changes · Files · Tests · Limits · Nex
   Claude-generated look and keep one memory for both tools. · Flight-deck identity across tokens, homepage, account
   pages, app controls, favicon and marks (048); `AGENTS.md` names both tools, `.claude/agents/` wrap the Codex roles
   and `check_records.py` verifies them. · Tests above. · Limits: extension not restyled. · Next: unchanged.
-
-- **2026-12-12, public design and beta release.** Follow one fictional application to a student decision.
-  Design brief in REQUIREMENTS.md. Closed beta routes and gateway outage handling corrected. See Tests and Next step.
-  No manual production smoke test by agent, no real invitations or applications.

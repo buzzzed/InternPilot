@@ -187,7 +187,7 @@ function Body({ d }: { d: JobDetail }) {
         <ul className="space-y-2">
           {d.questions.map((q) => (
             <li key={q.id} className="rounded-md border border-line p-2 text-[12px]">
-              <div className="flex items-center justify-between gap-2"><span>{q.question}</span><StatusBadge status={q.status === "open" ? "needs_input" : "submitted"} /></div>
+              <div className="flex items-center justify-between gap-2"><span>{q.question}</span>{q.status === "open" ? <Badge tone="warn"><span aria-hidden className="text-[9px]">!</span>Open</Badge> : <Badge tone="good"><span aria-hidden className="text-[9px]">✓</span>Answered</Badge>}</div>
               <div className="mt-1 text-[11px] text-ink-3">{humanize(q.reason)}{q.answer ? ` · answered: ${q.answer}` : ""}</div>
             </li>
           ))}

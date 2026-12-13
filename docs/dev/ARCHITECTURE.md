@@ -114,3 +114,13 @@ re-fetched (content hash) or re-scored; identical prompts are served from `llm_c
   authorization first, so it stops at Submit until the student presses Apply again. `internpilot/dashboard/stops.py`
   turns a status + error into why / what you need to do / what happens next for Needs Attention and Applications.
   Form scans walk open shadow roots (SmartRecruiters' `spl-*` components) and read section headings.
+- **051 Tenant isolation by Landlock, not OS users.** Every agent and its browsers start through
+  `internpilot/sandbox.py`: write own folder only; read system, code (via `data/.code` links), catalog, models;
+  no cross-domain ptrace//proc or signals; compose sets `require` (fail closed). The launcher stays as subreaper
+  and kills all descendants. Gateway file ops in account folders never follow links. One private, confined Xvfb +
+  cookie per agent. Verified in the image by `scripts/isolation_check.py`. Separate UIDs would need root.
+- **052 Health is computed, not logged.** `gateway/health.py` reduces aggregates (no personal data) to
+  healthy/degraded/unavailable/unknown cards; unknown is never healthy. Agents record provider state in
+  `state.llm_health`, backups in `data/.backup_status.json`. Changes email the admin through the existing mailer.
+- **053 Capacity is memory-admitted.** Background starts need `INTERNPILOT_CELL_MB` free (cgroup), visits make
+  background runs give way, stopping agents count until they exit, repeated crashes pause background runs.

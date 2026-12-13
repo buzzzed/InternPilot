@@ -181,6 +181,9 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
     accounts = Accounts(store, keys, host or "InternPilot")
     mailer = Mailer(store)
     cells = CellManager(root, store, keys, public_url or None)
+    from .health import Health, Monitor
+    health = Health(root, store, cells, mailer)
+    monitor = Monitor(health)
     clients: dict[int, httpx.AsyncClient] = {}
 
     def http() -> httpx.AsyncClient:
@@ -194,7 +197,9 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
     async def lifespan(app: FastAPI):  # noqa: ANN202
         if start_background:
             cells.start_background()
+            monitor.start()
         yield
+        monitor.stop()
         for cl in list(clients.values()):
             try:
                 await cl.aclose()
@@ -204,6 +209,7 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
 
     app = FastAPI(title="InternPilot beta", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.state.store, app.state.accounts, app.state.cells, app.state.mailer = store, accounts, cells, mailer
+    app.state.health, app.state.monitor = health, monitor
 
     def ip_of(request: Request) -> str:
         return (request.client.host if request.client else "") or ""
@@ -282,7 +288,12 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
 
     # ------------------------------------------------------------ public
     @app.get("/gw/health")
-    def health():
+    def liveness():
+        # The container's health check: the accounts database must answer, not just the process.
+        try:
+            store.get_kv("health_probe")
+        except Exception:  # noqa: BLE001
+            return JSONResponse({"ok": False}, status_code=503)
         return {"ok": True}
 
     @app.get("/gw/config")
@@ -846,6 +857,18 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
                             .where(security_events.c.ts > time.time() - 7 * 86400).group_by(security_events.c.kind))
         return {"events": [{**r, "detail": json.loads(r["detail"] or "{}")} for r in rows], "week": summary}
 
+    @app.get("/gw/admin/health")
+    @admin_route
+    def admin_health(request: Request, admin: Session):
+        """Plain-language service health (internpilot/gateway/health.py). Aggregates only."""
+        return health.report()
+
+    @app.post("/gw/admin/health/check")
+    @admin_route
+    def admin_health_check(request: Request, admin: Session):
+        """Recompute now and send any notifications due (the monitor otherwise runs every five minutes)."""
+        return monitor.run_once()
+
     @app.get("/gw/admin/discovery")
     @admin_route
     def admin_discovery(request: Request, admin: Session):
@@ -950,7 +973,7 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
     @app.api_route("/api/{rest:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)
     async def api(rest: str, request: Request):
         if rest == "health":
-            return {"ok": True}
+            return liveness()
         return await forward(request, "/api/" + rest)
 
     @app.get("/receipts/{name}", include_in_schema=False)

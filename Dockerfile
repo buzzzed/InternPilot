@@ -32,9 +32,9 @@ VOLUME ["/app/data"]
 USER internpilot
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s \
   CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/api/health', timeout=4)"
-# The virtual display starts first; `exec` makes the gateway the process that receives SIGTERM: it stops every
-# person's agent and the listing catalog cleanly. Multi-user beta: accounts and invitations in front of one agent
-# process per person (data/users/<id>/), plus one shared catalog crawler (data/catalog/). See docs/BETA.md.
-ENV DISPLAY=:99 \
-    INTERNPILOT_ROOT=/app/data
-CMD ["sh", "-c", "env -i PATH=\"$PATH\" HOME=\"$HOME\" Xvfb :99 -screen 0 1440x1000x24 -nolisten tcp >/dev/null 2>&1 & exec python -m internpilot gateway --root /app/data"]
+# The gateway receives SIGTERM directly and stops every person's agent and the listing catalog cleanly. Multi-user
+# beta: accounts and invitations in front of one agent process per person (data/users/<id>/), each confined by
+# internpilot/sandbox.py with its own private virtual display (internpilot/gateway/display.py), plus one shared
+# catalog crawler (data/catalog/). There is no shared display. See docs/BETA.md.
+ENV INTERNPILOT_ROOT=/app/data
+CMD ["python", "-m", "internpilot", "gateway", "--root", "/app/data"]

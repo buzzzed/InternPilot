@@ -13,10 +13,12 @@ from __future__ import annotations
 
 import contextvars
 import hashlib
+import json
 import logging
 import os
 import socket
 import threading
+import time
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -42,6 +44,26 @@ SYSTEM_PROMPT = (
 
 class LLMUnavailable(RuntimeError):
     pass
+
+
+def provider_error_kind(exc: BaseException) -> str:
+    """A failure's kind for the admin health page, never its message (which can quote the prompt)."""
+    status = getattr(exc, "status_code", None)
+    name = type(exc).__name__
+    text = str(getattr(exc, "message", "") or exc).lower()
+    if "credit balance" in text or "billing" in text:
+        return "no_credit"
+    if name == "RateLimitError" or status == 429:
+        return "rate_limited"
+    if name in ("APIConnectionError", "APITimeoutError"):
+        return "unreachable"
+    if status in (401,):
+        return "invalid_key"
+    if status in (403,):
+        return "forbidden"
+    if name == "InternalServerError" or (isinstance(status, int) and status >= 500):
+        return "provider_outage"
+    return f"error_{status}" if status else "error"
 
 
 SESSION_ID = uuid.uuid4().hex[:12]  # one per process: lets usage be grouped by execution session
@@ -71,6 +93,7 @@ class LLM:
         self.db = db
         self._client = None
         self._over_budget: set[str] = set()
+        self._provider_ok_at = 0.0
         if cfg.provider == "anthropic":
             try:
                 import anthropic
@@ -85,6 +108,30 @@ class LLM:
             except Exception as e:  # pragma: no cover - import/credential errors
                 log.warning("Anthropic client unavailable: %s", e)
                 self._client = None
+        self._provider_state(configured=self._client is not None)
+
+    def _provider_state(self, exc: BaseException | None = None, configured: bool | None = None) -> None:
+        """Record the provider's availability in this account's database (`state.llm_health`) for the gateway's
+        health page: when it last answered, and the kind of the last failure. Successes are written at most once a
+        minute. Never raises: health bookkeeping must not change what a call does."""
+        now = time.time()
+        if exc is None and configured is None:
+            if now - self._provider_ok_at < 60:
+                return
+            self._provider_ok_at = now
+        try:
+            cur = json.loads(self.db.get_state("llm_health") or "{}")
+            if configured is not None:
+                cur["configured"] = configured
+            elif exc is None:
+                cur["ok_at"] = now
+            else:
+                streak = cur.get("error_at", 0) > cur.get("ok_at", 0)
+                cur.update(error_at=now, error=provider_error_kind(exc),
+                           errors=int(cur.get("errors", 0)) + 1 if streak else 1)
+            self.db.set_state("llm_health", json.dumps(cur))
+        except Exception:  # noqa: BLE001
+            log.debug("could not record provider health", exc_info=True)
 
     def available(self) -> bool:
         exclude = () if tenant.is_tenant() else OWN_ALLOWANCE
@@ -139,6 +186,7 @@ class LLM:
         return i, o, i / 1e6 * pin + o / 1e6 * pout
 
     def _record(self, purpose: str, resp, model: str) -> None:
+        self._provider_state()
         i, o, c = self._cost(resp.usage, model)
         self.db.record_usage(purpose, getattr(resp, "model", None) or model, i, o, c,
                              job_id=CURRENT_JOB.get(), session_id=SESSION_ID)
@@ -202,8 +250,10 @@ class LLM:
                     **self._extra(model),
                 )
             except (a.APIConnectionError, a.RateLimitError, a.InternalServerError) as e:
+                self._provider_state(e)
                 raise LLMUnavailable(f"transient LLM error: {e}") from e
             except a.APIStatusError as e:
+                self._provider_state(e)
                 raise LLMUnavailable(f"LLM error {e.status_code}: {e.message}") from e
             self._record(purpose, resp, model)
         if resp.stop_reason == "refusal" or resp.parsed_output is None:
@@ -234,8 +284,10 @@ class LLM:
                     **self._extra(model),
                 )
             except (a.APIConnectionError, a.RateLimitError, a.InternalServerError) as e:
+                self._provider_state(e)
                 raise LLMUnavailable(f"transient LLM error: {e}") from e
             except a.APIStatusError as e:
+                self._provider_state(e)
                 raise LLMUnavailable(f"LLM error {e.status_code}: {e.message}") from e
             self._record(purpose, resp, model)
         if resp.stop_reason == "refusal":
@@ -267,9 +319,12 @@ class LLM:
                     model=model, max_tokens=max_tokens, system=system, messages=messages, tools=tools,
                     output_config={"effort": effort}, **self._extra(model))
             except (a.APIConnectionError, a.RateLimitError, a.InternalServerError) as e:
+                self._provider_state(e)
                 raise LLMUnavailable(f"transient LLM error: {e}") from e
             except a.APIStatusError as e:
+                self._provider_state(e)
                 raise LLMUnavailable(f"LLM error {e.status_code}: {e.message}") from e
+            self._provider_state()
             i, o, c = self._cost(resp.usage, model)
             searches = self.searches(resp.usage)
             c += searches * self.cfg.web_search_per_k / 1000

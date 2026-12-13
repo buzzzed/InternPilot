@@ -108,7 +108,7 @@ export default function Monitor() {
   return (
     <>
       <PageHeader title="Live monitor" sub={`Agent ${cur.agent_alive ? cur.mode : "not running"} · ${cur.activity}${cur.heartbeat_age_s !== null ? ` · heartbeat ${num(cur.heartbeat_age_s)} s ago` : ""}`} />
-      <div className="grid grid-cols-2 gap-2 md:grid-cols-4 xl:grid-cols-8">
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
         <Stat label="Active workers" value={w?.running ? `${w.busy} / ${w.workers}` : "—"} sub={w?.running ? `${pct(w.utilization)} utilization` : "Pool idle"} />
         <Stat label="Queue depth" value={num(cur.queue_depth)} sub="Queued for auto-apply" />
         <Stat label="Completed (this run)" value={num(w?.completed ?? null)} sub={w?.crashed ? `${w.crashed} crashed` : "No crashes"} tone={w?.crashed ? "bad" : undefined} />

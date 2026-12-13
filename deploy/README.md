@@ -14,17 +14,21 @@ Since the invitation-only beta, the server runs the gateway described in `docs/B
 the admin dashboard in front of a separate agent for each person. The first start moves the single-user data into
 the administrator's account and writes a one-time setup link to `/srv/internpilot/data/.setup_link`.
 
-* **Server:** Ubuntu 24.04 with 2 vCPU, 4 GB RAM and 80 GB disk. Measured needs: about 70 MB idle, and about
-  0.9 GB with three browsers applying at once on test portals (`docs/benchmarks/`). The rest is headroom for real
-  sites and the verification browser.
+* **Server:** Ubuntu 24.04. The beta runs on 1 vCPU, 1.6 GB RAM (+5 GB swap) and 52 GB disk, with the app
+  container capped at 1.4 GB (`INTERNPILOT_MEM_LIMIT=1400m`). An agent is ~0.5-0.6 GB once its local embedding model
+  has run, plus ~0.2-0.4 GB per browser, so this size serves one active agent at a time comfortably (measured in
+  `docs/LAUNCH_READINESS.md`). 2 vCPU / 4 GB is the recommended size for 10 active people.
 * **Sign-in:** accounts by invitation only; the administrator needs a password plus an authenticator code. The
   first visit uses a single-use setup link. Only the website is public. The app's port is reachable only from Caddy.
 * **Secrets:** API keys and mail sign-in tokens are stored in each account's `secrets.enc`, encrypted with a key
   derived from `INTERNPILOT_SECRET_KEY` for that account. That key lives only in `/srv/internpilot/.env` (root, mode 600) and in your Mac's
   Keychain.
 * **Backups:** `deploy/backup.sh` makes an encrypted copy (gpg AES-256) every night at 03:30 UTC and before every
-  deploy. It keeps 14 nightly and 6 pre-deploy copies. The backup key is never stored inside a backup. Turn on the
-  provider's automatic backups for an off-server copy too.
+  deploy. It keeps 14 nightly and 6 pre-deploy copies. The backup key is never stored inside a backup: keep a copy
+  of `/srv/internpilot/.backup_key` in your password manager, or losing the server loses every backup with it.
+  `scripts/pull_backups.sh` (run on your Mac, weekly) copies the newest encrypted backups off the server, and
+  `restore-drill.sh` proves the newest one restores (into a temporary folder, networking off, never the live data).
+  Both report to Admin -> Health.
 * **Deploys:** `deploy.sh release` makes a pre-deploy backup, starts the new version and waits for it to report
   healthy over HTTPS. If it doesn't within 4 minutes, the previous version comes back. If the database schema had
   already changed, the database is restored first.
@@ -69,7 +73,12 @@ ssh root@SERVER /srv/internpilot/bin/deploy.sh status
 ssh root@SERVER /srv/internpilot/bin/deploy.sh rollback
 ssh root@SERVER /srv/internpilot/bin/backup.sh manual
 ssh root@SERVER /srv/internpilot/bin/restore.sh /srv/internpilot/backups/<file>.tar.gpg
+ssh root@SERVER /srv/internpilot/bin/restore-drill.sh          # test the newest backup without touching live data
+scripts/pull_backups.sh                                        # on your Mac: copy the newest backups off the server
 ```
+
+Without GitHub Actions, the release gate is `scripts/release_gate.sh` (CI's checks on a clean export of the commit),
+then the manual build/release above.
 
 ## Gmail on the server
 

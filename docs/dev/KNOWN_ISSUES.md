@@ -47,6 +47,11 @@ month. A "lesson" goes here only once it was verified (a test, a measured run), 
 - **Discovery delay is measurable only for sources that give a time of day**; date-only postings are left out of the
   median (admin › Discovery says so).
 
+- **A new account's first scoring pass is slow on the 1 vCPU server** (2026-12-13 soak: ~1,300 of 7,923 listings
+  scored after 3 minutes); its best matches appear late. Fix candidate: embed listings once in the catalog.
+- **Agents share `/dev/shm`, the catalog `-shm` index and the network** (residual isolation risks, `docs/BETA.md`).
+  A hostile agent could disrupt catalog reads or squat display numbers; nothing private is readable.
+
 ## Fixed (keep about a month)
 - ~~Application reliability, 2026-12-12 (`scripts/benchmark_applications.py`)~~: SmartRecruiters fields in shadow
   roots unseen ("no application form"); Greenhouse Employment "Company name"/"Title" asked though on the résumé; a
@@ -54,6 +59,9 @@ month. A "lesson" goes here only once it was verified (a test, a measured run), 
   answered Yes for students graduating first; Hispanic/disability declines left blank (unopened dropdowns, unlisted
   wording); one block's saved "Start date month" filled the other block; a button such as "Continue to submit"
   would have been clicked as Next in a dry run (security review).
+- **Sandboxed agents could never read the catalog when started while its `-shm` index was absent** (SQLite deletes
+  it with the last connection; the Landlock rule is fixed at start). The gateway now holds the catalog open (`cc5ffe8`).
+- **Shutdown of a new account waited for its whole first scoring pass (>2 min)**; scoring now stops between batches.
 - ~~A saved "Date" answer that was not today's date passed the pre-submit check~~: now blocked, and a today's-date
   field is never answered from memory (2026-12-10, memory and reliability checkpoint).
 - ~~Correcting a saved answer left generated answers written from the old one reusable~~: any change, disable or
