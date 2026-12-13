@@ -1,6 +1,6 @@
 # State, tasks and handoff
 
-Checkpoint: `52f0008` (2026-12-12). `scripts/check_records.py` lists every commit after it.
+Checkpoint: `104de21` (2026-12-13). `scripts/check_records.py` lists every commit after it.
 
 ## Where things stand
 | Area | State | Evidence |
@@ -8,9 +8,10 @@ Checkpoint: `52f0008` (2026-12-12). `scripts/check_records.py` lists every commi
 | Discovery (own engine, no Runway) | done: verified employer directory (`internpilot/sources/employers.yaml`, 430 employers, 230 readable) over public ATS APIs + official careers APIs (Amazon, Apple, Google, AMD, Oracle HCM, Workable, Jane Street); staged classifier (intern/co-op/student vs new grad/apprentice/full-time); term-aware dedupe; ETag 304s; priority tiers every 20 min; catalog freshness kept separate from tenant copy time; Workday refused on every request incl. redirects | this checkpoint, `tests/test_discovery_engine.py` |
 | Matching | done: field-neutral rubric from `internpilot/knowledge/engineering.yaml` (19 fields, 216 skills); eligibility / fit / preferences / confidence kept apart; versioned re-scores never queue | `scripts/benchmark_matching.py`, `scripts/eval_matching.py` |
 | Companies page, admin › Discovery | done: monitored / no internships now / unavailable / being added / not monitored / third-party only; catalog health metrics | `internpilot/dashboard/companies.py`, `internpilot/discovery_metrics.py` |
-| Applying (dry run) | done on Greenhouse, Lever, Ashby, SmartRecruiters forms; Workday untested past bot check | `tests/test_portals.py` |
+| Applying (dry run) | done on Greenhouse, Lever, Ashby, SmartRecruiters (shadow-DOM wizard, simulated; no real SR run yet); Workday untested past bot check. Benchmark: 8 synthetic engineering candidates × 4 portals, entered values audited | `tests/test_portals.py`, `tests/test_application_reliability.py`, `scripts/benchmark_applications.py` |
 | Auto Submit | built; 1 confirmed real submission (Greenhouse, guided window). `dry_run: true` locally | `ccdb4f3`, `6d9d1c3` |
 | Obstacles (CAPTCHA, emailed code, refusals) | parked for the person, never bypassed; simulated only | `6010d16` |
+| Stop reasons + recovery of old stops | Needs Attention/Applications say why it stopped, what you need to do, what happens next; "Pick up where it stopped" re-checks old failures as dry runs (049). Not yet run on the real database | `104de21` |
 | My Profile, résumé versions, saved answers | done; self-ID and work authorization in an encrypted store | `366fe1f` |
 | Runtime memory (corrections, provenance, poisoning, stale dates, codes) | done 2026-12-10 | `tests/test_memory_reliability.py` |
 | Email (Gmail read-only; Outlook blocked on school admin consent) | done on the real mailbox (Gmail) | `4995fbc` |
@@ -25,7 +26,8 @@ Checkpoint: `52f0008` (2026-12-12). `scripts/check_records.py` lists every commi
 - Main build (agent, cloud, beta): `internpilot/gateway/`, `internpilot/tenant.py`, `deploy/`, `dashboard/security.py`.
 - Discovery and matching (universal engineering upgrade): this checkpoint; no open claim after it.
 - Chrome extension: `extension/` (flight-deck restyle done on branch claude/extension-flight-deck). Outreach: `internpilot/outreach/`. Email: `internpilot/mail/`.
-- Memory and reliability (this checkpoint): `db.py` KB methods, `agents/resolver.py` memory, records in `docs/dev/`.
+- Application reliability: branch claude/app-reliability (`104de21` + records), not merged or pushed.
+- Memory and reliability (2026-12-10): `db.py` KB methods, `agents/resolver.py` memory, records in `docs/dev/`.
 
 ## Next step
 1. Before invitations, owner completes authenticator enrollment, saves recovery codes privately, checks
@@ -37,9 +39,20 @@ Checkpoint: `52f0008` (2026-12-12). `scripts/check_records.py` lists every commi
    gate is the full suite on a clean export of `main` (`git archive HEAD | tar -x -C <dir>`).
 2. With API credit restored: measure prompt caching of the stable prefix (system prompt + candidate facts block,
    ~2,700 tokens per call), using the cost and latency columns of `llm_usage` before and after.
-3. Requeue the 4 Ashby jobs failed by the old "no form" misreading; try obstacle handling on a real portal.
+3. Merge claude/app-reliability. Then the owner opens Needs Attention › "Pick up where it stopped" (or runs
+   `internpilot recover` to read the plan first): 4 legacy Ashby + 3 answerable jobs re-check as dry runs. Try one
+   SmartRecruiters dry run on a real posting and obstacle handling on a real portal.
 
 ## Tests (measured)
+- 2026-12-13, `104de21` application reliability. `scripts/benchmark_applications.py` (8 synthetic candidates across
+  computer, mechanical, electrical MS, civil transfer, chemical, aerospace, freshman, biomedical × Greenhouse, Lever,
+  Ashby, SmartRecruiters; no model; values read back from the page), before = `d0b31b6` code, same harness:
+  first-pass field accuracy 0.780 → 0.940 (final round 0.78 → 1.00), silent wrong fills 4 → 0, unnecessary asks
+  14 → 0 (intervention rate 0.30 → 0), completion after the person's answers 75% → 100% (SmartRecruiters 0/8 →
+  8/8), questions per application 1.47 → 1.34, latency median 15.2 → 14.6 s, p95 24.1 → 19.7 s; recovery cases
+  15/15 both; duplicate submissions 0. Results in `docs/benchmarks/applications-{before,after}.json`. Targeted
+  backend 166 passed (portals, dashboard, memory, profile, new file), web 50, ruff and mypy clean. Full suite on a
+  clean export of `104de21`: 594 passed, 4 skipped, 1 deselected (display test). CI not run (GitHub billing).
 - 2026-12-12, `52f0008` extension identity. Extension 19 passed (new badge-contrast test). Popup at 320px and
   side panel at 360x860 rendered in local Chromium from `extension/dist` with a stubbed chrome API and synthetic
   data (Explore, Auto Submit on, Outreach): no page errors, Archivo and Inter loaded, every visible text AA (lowest 5.17:1).
@@ -113,6 +126,16 @@ Not measured: LLM answer accuracy, latency and cost of model calls, because the 
 ## Handoff log (newest first, keep 5)
 Format: **date, session: objective.** Changes · Files · Tests · Limits · Next.
 
+- **2026-12-13, Claude Code: application reliability.** Measure and fix the application agent across engineering
+  disciplines and portals with less needless intervention. · Shadow-DOM and heading-aware scan, review steps,
+  submit-like buttons never clicked as Next, degree/enrollment/employment/decline rules, per-block saved answers,
+  server stop reasons, safe recovery path (049) with a dashboard card and `internpilot recover`. Security review
+  (submit gates) found 7 items; all fixed or noted (Apply all can authorize recovered jobs: a deliberate click). ·
+  `agents/{application,profile,resolver,recovery_review}.py`, `ats/forms.py`, `dashboard/{stops,queries,app}.py`,
+  `sim_portal/scenarios.py`, `scripts/benchmark_applications.py`, Attention/Applications pages · Tests above. ·
+  Limits: no real-portal run; recovery not run on the real database; AI-dependent paths untested (KNOWN_ISSUES). ·
+  Next: merge, then the owner runs recovery.
+
 - **2026-12-12, Claude Code: extension in the flight-deck identity.** Popup, side panel and Outreach match the
   dashboard (048): navy, Archivo + Inter bundled (Instrument Serif removed), flat orange only on the primary action,
   amber focus/progress, squared radii, hairlines; icons re-rendered from `docs/brand/app-icon.svg`; palette badge
@@ -132,7 +155,3 @@ Format: **date, session: objective.** Changes · Files · Tests · Limits · Nex
 - **2026-12-12, beta security.** Session-bound enrollment, atomic waitlist decisions, validated tenant
   limits, shared spending admission and constrained child environments. See Tests and Next step.
   Security review found residual shared-UID and browser risks. Production unchanged.
-
-- **2026-12-12, Codex migration.** Shared instructions in `AGENTS.md`, two project roles under
-  .codex/agents, validated by `scripts/check_records.py`. Parallel edits use separate worktrees.
-  No runtime or deployment changes. See Tests and Next step above.

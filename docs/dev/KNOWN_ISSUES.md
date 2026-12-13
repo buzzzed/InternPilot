@@ -16,10 +16,16 @@ month. A "lesson" goes here only once it was verified (a test, a measured run), 
   is the mailbox in use.
 - **`cli assist` passes `submit=False` while `dry_run` is on**, so a guided live run needs
   `apply(job, submit=True, human=True)` from Python. Intended safety, but undocumented in the CLI help.
-- **4 real Ashby jobs FAILED** by the old "no form" misreading of a temporary refusal (fixed in `6010d16`); they
-  need a requeue.
-- **45 real jobs paused before the candidate-intelligence change** still carry old open questions; answering one
-  answers its equivalents, and Retry re-runs the form.
+- **4 real Ashby jobs FAILED** (old "no form" misreading, fixed in `6010d16`) and **45 older paused jobs** with
+  stale open questions: a safe recovery path now exists (`internpilot recover`, Needs Attention › "Pick up where it
+  stopped"; decision 049) but has **not been run on the real database**: the owner starts it. Read-only plan on a
+  copy (2026-12-12): 7 dry-run re-checks (the 4 Ashby + 3 answerable from saved answers), stale questions on
+  submitted jobs closed, 12 left to the person.
+- **SmartRecruiters**: the real one-click apply page keeps 14 of 15 inputs in open shadow roots (`spl-*`); the
+  scanner now reads them (simulated in `sim_portal/scenarios.py`), but no agent run on a real SmartRecruiters page yet.
+- **Untested without model credit**: essay quality and relevance, LLM answers to unusual required questions, semantic
+  question matching, the LLM fallback for unmatched options. Deterministic paths are measured
+  (`scripts/benchmark_applications.py`); model-dependent ones ask the person instead.
 - **`test_assist_mode_clicks_submit_itself`** fails in the agent's shell (a headed Chromium cannot start); passes in
   CI under xvfb. `test_resilience` SIGKILL test was seen failing locally on committed code (2026-12-07); passes in CI.
 - **CI test job** has outgrown 20 min; the limit is 35 min. Keep new tests fast (no browser unless needed).
@@ -42,6 +48,12 @@ month. A "lesson" goes here only once it was verified (a test, a measured run), 
   median (admin › Discovery says so).
 
 ## Fixed (keep about a month)
+- ~~Application reliability, 2026-12-12 (`scripts/benchmark_applications.py`)~~: SmartRecruiters fields in shadow
+  roots unseen ("no application form"); Greenhouse Employment "Company name"/"Title" asked though on the résumé; a
+  freshman's employment month guessed; Master's students filled in as Bachelor's; "enrolled during the internship"
+  answered Yes for students graduating first; Hispanic/disability declines left blank (unopened dropdowns, unlisted
+  wording); one block's saved "Start date month" filled the other block; a button such as "Continue to submit"
+  would have been clicked as Next in a dry run (security review).
 - ~~A saved "Date" answer that was not today's date passed the pre-submit check~~: now blocked, and a today's-date
   field is never answered from memory (2026-12-10, memory and reliability checkpoint).
 - ~~Correcting a saved answer left generated answers written from the old one reusable~~: any change, disable or

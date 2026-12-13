@@ -104,3 +104,9 @@ re-fetched (content hash) or re-scored; identical prompts are served from `llm_c
 - **048 Flight-deck identity, same token names.** Archivo + Inter, night navy, `#ff6a2b` only for primary actions
   and active state, dawn amber for captions/focus, squared radii. Tailwind tokens keep their names (copper = signal,
   champagne = amber, teal = sky) so a restyle edits `web/src/index.css` and `flight.css`, not every component.
+- **049 Recovery re-runs are dry runs; stop reasons come from the server.** `internpilot/agents/recovery_review.py`
+  plans from the database only (no browser, no model): a job with any submit intent other than `not_submitted`, an
+  unconfirmed submission or a duplicate goes to the person, never re-run. A re-check withdraws the job's
+  authorization first, so it stops at Submit until the student presses Apply again. `internpilot/dashboard/stops.py`
+  turns a status + error into why / what you need to do / what happens next for Needs Attention and Applications.
+  Form scans walk open shadow roots (SmartRecruiters' `spl-*` components) and read section headings.
