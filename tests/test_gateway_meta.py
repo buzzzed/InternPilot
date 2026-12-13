@@ -65,6 +65,9 @@ def test_private_and_unknown_pages_are_never_indexed(crawler, path):
 def test_preview_image_robots_and_sitemap_are_public(crawler):
     img = crawler.get("/og.jpg")
     assert img.status_code == 200 and img.headers["content-type"] == "image/jpeg"
+    for path in ("/og.jpg", "/", "/robots.txt"):  # unfurlers and link checkers often send HEAD first
+        assert crawler.head(path).status_code == 200, path
+    assert crawler.head("/explore").headers["X-Robots-Tag"] == "noindex, nofollow"
     robots = crawler.get("/robots.txt").text
     assert "Disallow: /api/" in robots and "Disallow: /gw/" in robots and f"Sitemap: {BASE}/sitemap.xml" in robots
     sitemap = crawler.get("/sitemap.xml")

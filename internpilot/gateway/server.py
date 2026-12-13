@@ -1011,16 +1011,16 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
     if (DIST / "assets").is_dir():
         app.mount("/assets", StaticFiles(directory=DIST / "assets"), name="assets")
 
-    @app.get("/robots.txt", include_in_schema=False)
+    @app.api_route("/robots.txt", methods=["GET", "HEAD"], include_in_schema=False)
     def robots():
         return PlainTextResponse(meta.robots_txt(public_url), headers={"Cache-Control": "public, max-age=3600"})
 
-    @app.get("/sitemap.xml", include_in_schema=False)
+    @app.api_route("/sitemap.xml", methods=["GET", "HEAD"], include_in_schema=False)
     def sitemap():
         return Response(meta.sitemap_xml(public_url), media_type="application/xml",
                         headers={"Cache-Control": "public, max-age=3600"})
 
-    @app.get("/{path:path}", include_in_schema=False)
+    @app.api_route("/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)  # link checkers send HEAD
     def spa(path: str):
         f = (DIST / path).resolve()
         if path and f.is_file() and DIST.resolve() in f.parents and f.suffix in {

@@ -28,6 +28,11 @@ the homepage adds `web/src/gateway/flight.css`. Change values there, not in comp
   Never on load, never for "filled" or "unconfirmed".
 - `prefers-reduced-motion`: every animation collapses to its end state (global rule in `index.css`).
 
+## Considered and left out
+- A dot-matrix, radar-style reveal of the mark over the homepage dawn scene (2026-12-13): the hero already has a
+  signature (glider on a dashed flight path over the ridge), and a second one competed with it and the headline.
+  Revisit only if the glider goes.
+
 ## Layout
 - The desktop nav needs 1024 px; below that the bottom bar takes over. Between 1024 and 1280 the nav tightens and
   the agent state shows its dot only (the words stay for screen readers).

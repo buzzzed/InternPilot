@@ -20,7 +20,7 @@ Checkpoint: `ea53988` (2026-12-13). `scripts/check_records.py` lists every commi
 | Public homepage + access pages | deployed dd26a4e with six-profile demo, paused-access and retry handling. `/` homepage for signed-out visitors, `/login`, `/join` (and `/invite`), `/waitlist` (and `/request-access`), `/forgot`; `/welcome` for signed-in readers | `web/src/gateway/Home.tsx`, `web/src/test/home.test.tsx` |
 | Logos (verified official domain; board, employer site, Wikidata/Commons) | done; sample of 60 eligible companies 9 → 39 with a logo; first full pass is slow (Wikimedia rate limits) | `1b2860d`, `a2349b0`, `tests/test_logos.py` |
 | Visual identity (flight deck; decision 048) | done for dashboard, public pages, brand marks and the Chrome extension (popup, side panel, icons) | `a70a554`, `52f0008` |
-| Design refinement + link previews + auto-continuation (049) | in progress on branch claude/design-refinement: server-rendered route metadata, preview image, robots/sitemap; status glyphs; OKLCH scales; motion tokens; tablet nav/table fixes; usage-limit resume. Left: homepage dot-matrix reveal, FPS profiling, dropdown/dialog motion pass, merge + deploy | `docs/dev/DESIGN.md`, `scripts/autocontinue.py` |
+| Design refinement + link previews + auto-continuation (049) | deployed 2026-12-13 (bd4312e, then the HEAD fix): server-rendered route metadata, preview image, robots/sitemap; status glyphs; OKLCH scales; motion tokens; tablet nav/table fixes; usage-limit resume. Homepage dot-matrix reveal considered and left out (see DESIGN.md) | `docs/dev/DESIGN.md`, `scripts/autocontinue.py` |
 
 ## Who is working on what (update when you start or finish)
 - Main build (agent, cloud, beta): `internpilot/gateway/`, `internpilot/tenant.py`, `deploy/`, `dashboard/security.py`.
@@ -124,7 +124,8 @@ Format: **date, session: objective.** Changes · Files · Tests · Limits · Nex
   claude/design-refinement (its own worktree beside the main checkout), continuation commit already on
   local `main` (not pushed). · Tests above. · Limits: scheduled backstop needs the owner to create it
   (`scripts/autocontinue-backstop.md`; the agent's attempt was refused); the watchdog dies with its session process.
-  · Next: homepage reveal, motion pass, merge, deploy.
+  Merged to local main (not pushed), deployed; production crawler check passed. 60 fps (p95 16.8 ms) on home and
+  dashboard. · Next: owner creates the backstop task; first real usage-limit resume to be recorded here.
 
 - **2026-12-12, Claude Code: extension in the flight-deck identity.** Popup, side panel and Outreach match the
   dashboard (048): navy, Archivo + Inter bundled (Instrument Serif removed), flat orange only on the primary action,
