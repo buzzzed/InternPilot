@@ -15,12 +15,12 @@ type Patch = Record<string, Record<string, unknown>>;
 
 function Row({ label, help, children }: { label: string; help?: ReactNode; children: ReactNode }) {
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_260px] items-center gap-6 px-5 py-3.5">
+    <div className="grid grid-cols-1 items-center gap-2.5 px-5 py-3.5 sm:grid-cols-[minmax(0,1fr)_260px] sm:gap-6">
       <div className="min-w-0">
         <div className="text-[14px] text-ink">{label}</div>
         {help && <div className="mt-0.5 text-[12.5px] leading-relaxed text-ink-2">{help}</div>}
       </div>
-      <div className="flex justify-end">{children}</div>
+      <div className="flex sm:justify-end">{children}</div>
     </div>
   );
 }
