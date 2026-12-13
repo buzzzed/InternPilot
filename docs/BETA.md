@@ -64,6 +64,14 @@ there (two clicks).
 **What the administrator sees.** Account facts (email, dates, status), usage and cost totals, storage, feedback,
 security events and the audit log. Not anyone's profile, resume, answers or applications.
 
+## Health and alerts
+
+Admin -> Health shows every area (website, agents, queue, applications, discovery, AI, spending, memory, storage,
+backups, email, isolation) as working, needs attention, not working or unknown, with what to do. It is rechecked
+every five minutes; a change is emailed to the administrator (held in Admin -> Email until SMTP is set up). Backups
+report into it (`backup.sh`), as do restore drills (`restore-drill.sh`) and off-server copies
+(`scripts/pull_backups.sh` on the owner's Mac).
+
 ## Email
 
 Without SMTP settings, messages are held in Admin → Email: verification links are not emailed, and people
@@ -104,12 +112,17 @@ Personal installations keep their existing research allowance.
 * No Google or Microsoft sign-in: email and password with two-factor is enough for ten invited people, and an
   OAuth app would add a review process and another credential to protect.
 * Rate limits are in memory and reset when the gateway restarts.
-* Agents for different people run as the same operating-system user inside one container, and Chromium runs
-  without its own sandbox (as Playwright does in containers). Isolation is by folder, per-account key and the
-  gateway's routing. The gateway rejects linked sensitive files, narrows child environments and restricts
-  Python imports. Chromium receives a separate environment. The shared display, driver and OS identity
-  remain trust boundaries. Code execution inside
-  one agent (for example a browser exploit from a malicious job page) could read other accounts' folders. The
-  gateway's own memory and environment (master key, mail password) are protected from the agents (non-dumpable
-  process). Separate OS users per account are the next hardening step before the beta grows.
-* The server fits about two running agents at once; more people means more waiting for a turn, not more memory.
+* **Isolation between accounts.** Each agent, and every browser it starts, runs inside a Landlock sandbox
+  (`internpilot/sandbox.py`, Linux 5.13+, no root needed): it can write only its own folder, read the system, the
+  app code, the public listing catalog and the model cache, and nothing else. Another account's folder, the
+  gateway's accounts database, other agents' `/proc` (environment, memory) and signals to them are refused by the
+  kernel, which also covers a browser exploit from a malicious job page. Each agent has its own virtual display with
+  its own access cookie; there is no shared display. Core dumps are off, single files are capped at 2 GB, and agents
+  carry a higher out-of-memory score than the gateway. `scripts/isolation_check.py` proves all of this inside the
+  production image (17 checks, 2026-12-13: all pass). If the kernel lacks Landlock, agents refuse to start rather
+  than run unconfined, and Admin -> Health says so.
+* **Residual risks:** agents still share one OS user, `/dev/shm` (Chromium's shared memory; names are random) and
+  the network (they can reach each other's loopback ports, which need a per-start secret). Chromium's own sandbox
+  stays off (it needs user namespaces Docker blocks); Landlock confines the whole browser instead.
+* Capacity: see docs/LAUNCH_READINESS.md (measured). On the 1.6 GB server one agent plus the crawler fits
+  comfortably; a background run waits when memory is short, and a visit makes background runs give way.

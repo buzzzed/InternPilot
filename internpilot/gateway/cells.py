@@ -25,13 +25,17 @@ import sys
 import threading
 import time
 import urllib.request
+from collections import deque
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import yaml
 
+from .. import sandbox
 from ..tenant import LOCKED
+from . import display
 from .crypto import Keys
 from .store import Store
 
@@ -42,6 +46,16 @@ _RUNTIME = ("PATH", "LANG", "LC_ALL", "TZ", "DISPLAY", "XAUTHORITY", "PLAYWRIGHT
             "SSL_CERT_FILE", "SSL_CERT_DIR", "PYTHONUNBUFFERED", "INTERNPILOT_LOG_LEVEL", "INTERNPILOT_LOG_FORMAT")
 _AGENT = ("ANTHROPIC_API_KEY", "INTERNPILOT_LLM", "INTERNPILOT_GMAIL_CLIENT_ID",
           "INTERNPILOT_OUTLOOK_CLIENT_ID", "INTERNPILOT_OUTLOOK_TENANT")
+
+# Memory planning, measured on the 1.6 GB beta server (docs/dev/STATE.md): an agent is ~0.45-0.6 GB once its local
+# embedding model has run, plus ~0.2-0.4 GB per browser. A scheduled (background) start needs this much headroom; a
+# visit needs at least VISIT_MB, after background runs have made way. An agent whose process tree stays above
+# CELL_MAX_MB is restarted (its queue is recovered at start) before it can push the gateway out of memory.
+CELL_MB = int(os.environ.get("INTERNPILOT_CELL_MB", "650"))
+VISIT_MB = int(os.environ.get("INTERNPILOT_VISIT_MB", "300"))
+CELL_MAX_MB = int(os.environ.get("INTERNPILOT_CELL_MAX_MB", "1100"))
+CRASH_WINDOW, CRASH_LIMIT, CRASH_PAUSE = 1800, 3, 1800   # 3 unexpected exits in 30 min: no background runs for 30 min
+AGENT_OOM_SCORE, CATALOG_OOM_SCORE = 500, 300            # the kernel stops browsers and agents before the gateway
 
 
 def _child_env(home: Path, *, agent: bool) -> dict[str, str]:
@@ -74,6 +88,8 @@ class Cell:
     ready: bool = False
     reason: str = "visit"           # visit | scheduled
     keep_until: float = 0.0
+    display: display.Display | None = None
+    heavy_ticks: int = 0            # consecutive scheduler ticks above CELL_MAX_MB
 
 
 class CellManager:
@@ -87,10 +103,24 @@ class CellManager:
         self.spend_lock = threading.Lock()
         self._billing_active = False
         self.starting: dict[str, threading.Event] = {}
+        # Agents told to stop keep their memory (and their data folder's lock) while they wind down, for up to a
+        # minute: they still count against capacity, and the same person's next agent waits for them to exit.
+        self.stopping: dict[str, Cell] = {}
         self._stop = threading.Event()
         self.last_run: dict[str, float] = {}
         self.catalog_proc: subprocess.Popen[bytes] | None = None
         self.catalog_started = 0.0
+        # What the admin dashboard's health page reads: recent lifecycle events (no personal data: a short account
+        # reference, a kind and a plain reason), unexpected exits per account, and starts refused for capacity.
+        self.events: deque[dict[str, Any]] = deque(maxlen=300)
+        self.crashes: dict[str, list[float]] = {}
+        self.refused: deque[float] = deque(maxlen=500)
+        mode = os.environ.get("INTERNPILOT_SANDBOX_CELLS", "auto")
+        self.sandbox_abi = 0 if mode == "off" else sandbox.landlock_abi()
+        self.sandbox_required = mode == "require" or self.sandbox_abi > 0
+
+    def event(self, kind: str, user_id: str | None, detail: str = "") -> None:
+        self.events.append({"ts": time.time(), "kind": kind, "account": (user_id or "")[:6], "detail": detail[:160]})
 
     # ------------------------------------------------------------ paths
     def folder(self, user_id: str) -> Path:
@@ -165,7 +195,9 @@ class CellManager:
             "INTERNPILOT_SECRET_KEY": self.keys.agent_key(user["id"]),
             "INTERNPILOT_SECRETS_FILE": str(d / "secrets.enc"),
             "INTERNPILOT_MODEL_CACHE": str(self.root / "models"),
+            "TMPDIR": str(d / "tmp"),
         })
+        self._pythonpath(env)
         if self.public_url:
             env["INTERNPILOT_PUBLIC_URL"] = self.public_url
         # Always the shared catalog, even before it exists: no agent reads employer boards itself.
@@ -181,6 +213,12 @@ class CellManager:
     def get(self, user: dict[str, Any], reason: str = "visit", wait_s: float = 60) -> Cell | None:
         """The person's running cell, starting it if needed. None if the server is too busy right now."""
         uid = user["id"]
+        old = self.stopping.get(uid)
+        if old is not None and old.proc.poll() is None:
+            try:  # two agents on one folder would collide on its lock: let the old one finish first
+                old.proc.wait(wait_s)
+            except subprocess.TimeoutExpired:
+                return None
         while True:
             with self.lock:
                 cell = self.cells.get(uid)
@@ -192,7 +230,7 @@ class CellManager:
                         return cell
                     ev = self.starting.get(uid)
                 elif cell:
-                    self.cells.pop(uid, None)
+                    self._exited(cell)
                     ev = None
                 else:
                     ev = None
@@ -212,10 +250,35 @@ class CellManager:
                 return cell
 
     def _make_room(self, uid: str, reason: str) -> bool:
+        ok = self._make_slot(uid, reason)
+        if ok:
+            ok = self._make_memory(uid, reason)
+        if not ok:
+            self.refused.append(time.time())
+            self.event("refused", uid, "no free agent slot or memory" + (" (background run)" if reason == "scheduled" else ""))
+        return ok
+
+    def _make_memory(self, uid: str, reason: str) -> bool:
+        need = CELL_MB if reason == "scheduled" else VISIT_MB
+        free = self.memory_headroom_mb()
+        if free is None or free >= need:
+            return True
+        if reason == "scheduled":
+            return False
+        for c in sorted(self.cells.values(), key=lambda c: c.last_used):  # background runs make way for a visit
+            if c.reason == "scheduled" and c.user_id != uid and c.proc.poll() is None:
+                self.stop(c.user_id, "making room (memory)")
+                return True  # the stopping agent frees its memory within seconds; the visit waits for readiness
+        return False
+
+    def _make_slot(self, uid: str, reason: str) -> bool:
         cap = max(1, int(self.store.setting("max_running_agents")))
         running = [c for c in self.cells.values() if c.proc.poll() is None and c.user_id != uid]
-        if len(running) < cap:
+        winding_down = [c for c in self.stopping.values() if c.proc.poll() is None and c.user_id != uid]
+        if len(running) + len(winding_down) < cap:
             return True
+        if len(running) < cap:
+            return False  # a slot frees when a stopping agent exits (within a minute); the page retries
         # Make room: a scheduled background run gives way first, then the visit idle longest (2+ minutes).
         now = time.time()
         order = sorted(running, key=lambda c: (c.reason != "scheduled", c.last_used))
@@ -233,6 +296,14 @@ class CellManager:
         if logf.exists() and logf.stat().st_size > 5_000_000:
             logf.replace(d / "agent.log.1")
         env = self.env(user, port, secret)
+        (d / "tmp").mkdir(mode=0o700, exist_ok=True)
+        screen = display.start(d, {c.display.number for c in self.cells.values() if c.display})
+        if screen:
+            env["DISPLAY"], env["XAUTHORITY"] = screen.name, str(screen.authority)
+        elif display.available():  # never fall back to a display another account could see
+            env.pop("DISPLAY", None)
+            env.pop("XAUTHORITY", None)
+            self.event("no_display", user["id"], "private display did not start; assisted sessions unavailable")
         parent, child = socket.socketpair()
         managed = user["role"] == "user"
         if managed:
@@ -240,22 +311,125 @@ class CellManager:
         try:
             with child, open(logf, "ab") as out:
                 proc = subprocess.Popen(
-                    [sys.executable, "-P", "-m", "internpilot", "start", "--skip-build"],
+                    self._confined(d, [sys.executable, "-P", "-m", "internpilot", "start", "--skip-build"],
+                                   AGENT_OOM_SCORE, ro=self._shared_ro(), rw_files=self._catalog_files()),
                     cwd=str(d), env=env, stdout=out, stderr=subprocess.STDOUT,
                     pass_fds=(child.fileno(),) if managed else (),
                     stdin=subprocess.DEVNULL, start_new_session=True, umask=0o077)
         except Exception:
             parent.close()
+            if screen:
+                screen.stop()
             raise
         if managed:
             threading.Thread(target=self._permit_calls, args=(user["id"], parent), daemon=True).start()
         else:
             parent.close()
-        cell = Cell(user["id"], port, secret, proc, reason=reason)
+        cell = Cell(user["id"], port, secret, proc, reason=reason, display=screen)
         self.cells[user["id"]] = cell
         self.last_run[user["id"]] = time.time()
+        self.event("started", user["id"], reason)
         log.info("agent started for an account (%s)", reason)
         return cell
+
+    # ------------------------------------------------------------ confinement (internpilot/sandbox.py)
+    def _code_dirs(self) -> list[str]:
+        """The app's code and interpreter, readable by every agent; never the data root inside them."""
+        code = Path(__file__).resolve().parents[2]
+        data = self.root.resolve()
+        out = {sys.prefix, sys.base_prefix, sys.exec_prefix}
+        for child in code.iterdir():
+            c = child.resolve()
+            if c == data or c in data.parents or child.name.startswith("."):
+                continue
+            out.add(str(child))
+        venv = code / ".venv"  # a development checkout's interpreter lives under the code root
+        if venv.exists() and str(Path(sys.prefix).resolve()).startswith(str(venv.resolve())):
+            out.add(str(venv))
+        return sorted(out)
+
+    def code_view(self) -> Path:
+        """A folder of links to the app's code, used as a confined agent's PYTHONPATH.
+
+        In the image the data root sits inside the code root (/app/data in /app). An agent may not list /app (that
+        would show every account's folder name), and Python's importer lists each PYTHONPATH entry, so agents import
+        from this view instead; Landlock checks each link's target (/app/internpilot, ...) as usual."""
+        view = self.root / ".code"
+        view.mkdir(mode=0o700, exist_ok=True)
+        code = Path(__file__).resolve().parents[2]
+        data = self.root.resolve()
+        for child in code.iterdir():
+            c = child.resolve()
+            if c == data or c in data.parents or child.name.startswith("."):
+                continue
+            link = view / child.name
+            if link.is_symlink() and link.resolve() == c:
+                continue
+            if link.is_symlink() or link.exists():
+                link.unlink()
+            link.symlink_to(c)
+        return view
+
+    def _pythonpath(self, env: dict[str, str]) -> None:
+        if self.sandbox_abi > 0:
+            env["PYTHONPATH"] = str(self.code_view())
+
+    def _shared_ro(self) -> list[str]:
+        out = [str(self.catalog_db.parent), str(self.root / "models"), str(self.root / ".code")]
+        if os.environ.get("PLAYWRIGHT_BROWSERS_PATH"):
+            out.append(os.environ["PLAYWRIGHT_BROWSERS_PATH"])
+        return out
+
+    def _catalog_files(self) -> list[str]:
+        # A read-only connection to a WAL database maps its -shm index; nothing else in the catalog is writable.
+        return [str(self.catalog_db) + "-shm"]
+
+    def _confined(self, d: Path, cmd: list[str], oom: int, ro: Sequence[str], rw_files: Sequence[str] = (),
+                  rw: Sequence[str] = ()) -> list[str]:
+        """The command, run through the sandbox launcher: its own folder writable, the rest read-only or hidden."""
+        if os.name != "posix":
+            return cmd
+        args = [sys.executable, "-P", "-m", "internpilot.sandbox", "--oom", str(oom), "--max-file-mb", "2048"]
+        if self.sandbox_abi > 0:
+            args += ["--rw", str(d)] + [f"--rw={p}" for p in rw]
+            for p in [*self._code_dirs(), *ro]:
+                args.append(f"--ro={p}")
+            for p in rw_files:
+                args.append(f"--rw-file={p}")
+            if self.sandbox_required:
+                args.append("--require")
+        return args + ["--"] + cmd
+
+    def memory_headroom_mb(self) -> float | None:
+        """Memory still available to this container (cgroup v2), or to the machine; None when unknown."""
+        return memory_headroom_mb()
+
+    def crashing(self, user_id: str) -> bool:
+        now = time.time()
+        recent = [t for t in self.crashes.get(user_id, []) if now - t < CRASH_WINDOW + CRASH_PAUSE]
+        self.crashes[user_id] = recent
+        window = [t for t in recent if recent and recent[-1] - t < CRASH_WINDOW]
+        return len(window) >= CRASH_LIMIT and now - recent[-1] < CRASH_PAUSE
+
+    def _exited(self, cell: Cell) -> None:
+        """A cell that stopped without being asked to: record it (OOM kills show as signal 9)."""
+        with self.lock:
+            if self.cells.get(cell.user_id) is cell:
+                self.cells.pop(cell.user_id, None)
+        try:  # leftovers of the dead agent (Playwright driver, browsers) go with it
+            os.killpg(cell.proc.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+        if cell.display:
+            cell.display.stop()
+        code = cell.proc.returncode
+        why = ("stopped by the system (likely out of memory)" if code == -signal.SIGKILL
+               else f"signal {-code}" if code is not None and code < 0 else f"exit code {code}")
+        if code == 70:
+            why = "refused to start without its sandbox"
+        self.crashes.setdefault(cell.user_id, []).append(time.time())
+        self.event("crashed", cell.user_id, why)
+        log.warning("an agent stopped unexpectedly (%s)", why)
 
     def _await_ready(self, cell: Cell, ev: threading.Event) -> None:
         deadline = time.time() + 90
@@ -270,7 +444,11 @@ class CellManager:
             time.sleep(0.5)
         if not cell.ready:
             log.warning("an agent did not become ready")
-            self.stop(cell.user_id, "not ready")
+            if cell.proc.poll() is not None:
+                self._exited(cell)
+            else:
+                self.event("not_ready", cell.user_id, "did not answer within 90 seconds")
+                self.stop(cell.user_id, "not ready")
         with self.lock:
             self.starting.pop(cell.user_id, None)
         ev.set()
@@ -281,14 +459,18 @@ class CellManager:
         if not cell or cell.proc.poll() is not None:
             return
         log.info("stopping an agent (%s)", why)
+        self.event("stopped", user_id, why)
+        self.stopping[user_id] = cell
         try:
             os.killpg(cell.proc.pid, signal.SIGTERM)
         except ProcessLookupError:
+            if cell.display:
+                cell.display.stop()
+            self.stopping.pop(user_id, None)
             return
         threading.Thread(target=self._reap, args=(cell,), daemon=True).start()
 
-    @staticmethod
-    def _reap(cell: Cell) -> None:
+    def _reap(self, cell: Cell) -> None:
         try:
             cell.proc.wait(60)
         except subprocess.TimeoutExpired:
@@ -297,6 +479,11 @@ class CellManager:
             except ProcessLookupError:
                 pass
             cell.proc.wait(5)
+        finally:
+            if cell.display:
+                cell.display.stop()
+            if self.stopping.get(cell.user_id) is cell:
+                self.stopping.pop(cell.user_id, None)
 
     def restart_users(self) -> None:
         """After a control changes (kill switch, live submissions): beta users' agents pick it up on restart."""
@@ -315,7 +502,7 @@ class CellManager:
     def running(self) -> list[dict[str, Any]]:
         now = time.time()
         return [{"user_id": c.user_id, "since": c.started, "idle_s": int(now - c.last_used), "reason": c.reason,
-                 "ready": c.ready, "rss_mb": _rss_mb(c.proc.pid)}
+                 "ready": c.ready, "rss_mb": _rss_mb(c.proc.pid), "browsers": _browsers(c.proc.pid)}
                 for c in self.cells.values() if c.proc.poll() is None]
 
     # ------------------------------------------------------------ cost and storage
@@ -463,15 +650,19 @@ class CellManager:
         env = _child_env(d, agent=False)
         env.update({"INTERNPILOT_CONFIG": str(cfg), "INTERNPILOT_MODEL_CACHE": str(self.root / "models"),
                     "INTERNPILOT_DRY_RUN": "1"})
+        self._pythonpath(env)
         logf = d / "catalog.log"
         if logf.exists() and logf.stat().st_size > 5_000_000:
             logf.replace(d / "catalog.log.1")
         out = open(logf, "ab")  # noqa: SIM115 - handed to the child process
-        self.catalog_proc = subprocess.Popen([sys.executable, "-P", "-m", "internpilot", "catalog"], cwd=str(d), env=env,
+        cmd = self._confined(d, [sys.executable, "-P", "-m", "internpilot", "catalog"], CATALOG_OOM_SCORE,
+                             ro=[p for p in self._shared_ro() if p != str(d)], rw=[str(self.root / "models")])
+        self.catalog_proc = subprocess.Popen(cmd, cwd=str(d), env=env,
                                              stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                              start_new_session=True, umask=0o077)
         out.close()
         self.catalog_started = time.time()
+        self.event("catalog_started", None)
         log.info("listing catalog started")
 
     def stop_catalog(self) -> None:
@@ -506,8 +697,13 @@ class CellManager:
         idle = int(self.store.setting("idle_minutes")) * 60
         for c in list(self.cells.values()):
             if c.proc.poll() is not None:
-                with self.lock:
-                    self.cells.pop(c.user_id, None)
+                self._exited(c)
+                continue
+            rss = _rss_mb(c.proc.pid)
+            c.heavy_ticks = c.heavy_ticks + 1 if rss > CELL_MAX_MB else 0
+            if c.heavy_ticks >= 2:  # a minute above the ceiling: restart it before it takes the gateway down
+                self.stop(c.user_id, f"using {rss:.0f} MB, over the {CELL_MAX_MB} MB limit")
+                self.crashes.setdefault(c.user_id, []).append(now)
                 continue
             busy = self.pending_work(c.user_id) > 0
             limit = 900 if c.reason == "scheduled" else idle
@@ -530,6 +726,8 @@ class CellManager:
                 continue
             if u["role"] != "admin" and (not st["agents_enabled"] or not u["agent_authorized"]):
                 continue
+            if self.crashing(u["id"]):  # repeated unexpected exits: wait before trying in the background again
+                continue
             last = self.last_run.get(u["id"], 0)
             if self.pending_work(u["id"]) or now - last > 6 * 3600:
                 due.append((last, u))
@@ -545,15 +743,79 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
-def _rss_mb(pid: int) -> float:
-    """Resident memory of a cell and its children (Chromium), Linux only."""
-    total = 0
+def _tree(pid: int) -> list[Any]:
+    import psutil
+
     try:
-        pids = [pid] + [int(p) for p in Path(f"/proc/{pid}/task/{pid}/children").read_text().split()]
-        for p in pids:
-            for line in Path(f"/proc/{p}/status").read_text().splitlines():
-                if line.startswith("VmRSS:"):
-                    total += int(line.split()[1])
+        root = psutil.Process(pid)
+        return [root, *root.children(recursive=True)]
+    except psutil.Error:
+        return []
+
+
+def _rss_mb(pid: int) -> float:
+    """Resident memory of a cell and everything under it (the sandbox launcher's exec, Playwright, Chromium).
+
+    Shared pages are counted once per process, so this is an upper bound."""
+    import psutil
+
+    total = 0
+    for p in _tree(pid):
+        try:
+            total += p.memory_info().rss
+        except psutil.Error:
+            pass
+    return round(total / 1_048_576, 1)
+
+
+def _browsers(pid: int) -> int:
+    """Browser windows open in a cell: Chromium's top-level processes (renderers carry --type=)."""
+    import psutil
+
+    n = 0
+    for p in _tree(pid):
+        try:
+            cmd = p.cmdline()
+        except psutil.Error:
+            continue
+        if cmd and ("chrom" in Path(cmd[0]).name or "headless_shell" in cmd[0]) and not any(
+                a.startswith("--type=") for a in cmd):
+            n += 1
+    return n
+
+
+def memory_headroom_mb() -> float | None:
+    """Memory this container may still use: cgroup v2 limit minus usage (reclaimable file cache counted as free);
+    the machine's MemAvailable when there is no limit. None when neither can be read (macOS)."""
+    cg = Path("/sys/fs/cgroup")
+    try:
+        limit = (cg / "memory.max").read_text().strip()
+        if limit != "max":
+            used = int((cg / "memory.current").read_text())
+            stat = dict(line.split() for line in (cg / "memory.stat").read_text().splitlines())
+            reclaim = int(stat.get("inactive_file", 0))
+            return round((int(limit) - used + reclaim) / 1_048_576, 1)
     except (OSError, ValueError):
-        return 0.0
-    return round(total / 1024, 1)
+        pass
+    try:
+        for line in Path("/proc/meminfo").read_text().splitlines():
+            if line.startswith("MemAvailable:"):
+                return round(int(line.split()[1]) / 1024, 1)
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def memory_status() -> dict[str, Any]:
+    """Container memory for the health page: limit, used, swap, and OOM kills since the container started."""
+    cg = Path("/sys/fs/cgroup")
+    out: dict[str, Any] = {"limit_mb": None, "used_mb": None, "oom_kills": None, "headroom_mb": memory_headroom_mb()}
+    try:
+        limit = (cg / "memory.max").read_text().strip()
+        out["limit_mb"] = None if limit == "max" else round(int(limit) / 1_048_576)
+        out["used_mb"] = round(int((cg / "memory.current").read_text()) / 1_048_576)
+        ev = dict(line.split() for line in (cg / "memory.events").read_text().splitlines())
+        out["oom_kills"] = int(ev.get("oom_kill", 0))
+    except (OSError, ValueError):
+        pass
+    return out
