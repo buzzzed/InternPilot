@@ -4,11 +4,10 @@ Keep entries short: symptom, cause, status. Mark fixed ones ~~struck~~ with the 
 month. A "lesson" goes here only once it was verified (a test, a measured run), not on suspicion.
 
 ## Open
-- Code review 2026-12-12, pending regression tests. In `internpilot/gateway/server.py` approval can issue
-  another invitation on retry. Denial does not revoke an existing invite. Make pending decisions atomic.
-- `internpilot/tenant.py` interprets malformed policy as personal mode. Require valid policy for managed users.
-  In `internpilot/gateway/cells.py` failed usage reads can report zero. Research has a separate allowance
-  up to another daily AI budget. Surface unknown spend and test combined limits.
+- **Beta rollout pending.** The last deployment record reports password-only admin access. New code
+  ignores the bypass. Coordinate live enrollment before invitations. Autofill mismatch reproduced in a
+  component test, exact historical cause unconfirmed. See docs/BETA.md for rollout and spend reconciliation.
+- Same OS user, shared display and unsandboxed Chromium remain. Verify Docker and browser flows on Linux.
 - `agents/matching.py` treats mixed titles like BS/MS/PhD as PhD-only and a missing degree as undergraduate.
   Test mixed and unknown credentials alongside explicit graduate-only requirements.
 - **No Anthropic credit** (first seen 2026-12-06, resolved, then reported again by another session). The API returns "credit balance is too low"; every
@@ -66,6 +65,3 @@ month. A "lesson" goes here only once it was verified (a test, a measured run), 
   **opening CORS** were rejected for a native-messaging token (ADR-025).
 - **LinkedIn search or messaging APIs** offer individuals nothing usable; outreach drafts and the user sends (ADR-032).
 - **Treating a source failure as a closed posting** closed live postings; now two clean misses and 6 h (`a6c0795`).
-- **Admin authenticator turned off (owner's request, 2026-12-12).** The server's `.env` has `INTERNPILOT_ADMIN_MFA=off`
-  because setup kept rejecting the re-entered password; the admin signs in with the password alone. Turn it back on
-  by deleting that line and restarting, then set up the app from the gate screen.

@@ -74,13 +74,30 @@ INTERNPILOT_SMTP_HOST=...  INTERNPILOT_SMTP_PORT=587  INTERNPILOT_SMTP_USER=... 
 INTERNPILOT_MAIL_FROM=InternPilot <beta@your-domain>
 ```
 
+## Administrator rollout
+
+Coordinate deployment with the owner present. The old INTERNPILOT_ADMIN_MFA switch has no effect.
+Use the signed-in account's exact password and finish enrollment in the same session within ten minutes.
+Restart setup if it expires. Save all eight recovery codes offline before leaving the screen. Check a new
+login in a separate browser with a fresh code before closing the enrolled session. Remove the obsolete
+environment setting after confirmation. Never send credentials, codes or the enrollment QR through chat.
+
+Approving a request again returns the existing decision without resending credentials. If SMTP fails,
+the first response contains a manual link. Confirm identity separately before marking an inbox verified.
+Denying a request closes unused links. Account suspension remains a separate administrator action.
+
 ## Cost
 
-The server is one 2 GB VM (about $10–12/month whatever the number of people). AI spend is per account
-(`llm_usage` in each database): capped at `daily_ai_usd` (default $1) per person per day, plus the same amount in
-whole dollars for recruiter research, and `monthly_ai_usd_platform` ($40) in total. Over the platform budget, or
-when an agent is paused, a beta agent gets no AI budget at all (its agents restart under the new limit). Admin → Overview
-shows each person's AI spend this month and the server's share.
+Beta users share one daily limit per account across applications and recruiter research (UTC midnight).
+The gateway checks the rolling 30-day platform limit and current account authorization before each paid
+call. A private socket per agent serializes calls through usage recording. Deleted accounts contribute
+only anonymous totals for up to 30 more days, which can temporarily overestimate platform spend.
+Admission uses estimated input, maximum output and search costs. Provider invoices may differ.
+
+Unknown totals stop paid calls. Check database availability and the gateway's unsettled_call timestamp.
+If a call ended without confirmed accounting, reconcile the provider report against recorded spend
+before clearing that marker under maintenance. Never assume an interrupted request cost zero.
+Personal installations keep their existing research allowance.
 
 ## Limits and known gaps
 
@@ -89,7 +106,9 @@ shows each person's AI spend this month and the server's share.
 * Rate limits are in memory and reset when the gateway restarts.
 * Agents for different people run as the same operating-system user inside one container, and Chromium runs
   without its own sandbox (as Playwright does in containers). Isolation is by folder, per-account key and the
-  gateway's routing; it holds against anything a person can do through the website, but code execution inside
+  gateway's routing. The gateway rejects linked sensitive files, narrows child environments and restricts
+  Python imports. Chromium receives a separate environment. The shared display, driver and OS identity
+  remain trust boundaries. Code execution inside
   one agent (for example a browser exploit from a malicious job page) could read other accounts' folders. The
   gateway's own memory and environment (master key, mail password) are protected from the agents (non-dumpable
   process). Separate OS users per account are the next hardening step before the beta grows.

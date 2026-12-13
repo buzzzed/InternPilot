@@ -1,6 +1,6 @@
 # State, tasks and handoff
 
-Checkpoint: `8e2ac06` (2026-12-12). `scripts/check_records.py` lists every commit after it.
+Checkpoint: `ffd6264` (2026-12-12). `scripts/check_records.py` lists every commit after it.
 
 ## Where things stand
 | Area | State | Evidence |
@@ -16,7 +16,7 @@ Checkpoint: `8e2ac06` (2026-12-12). `scripts/check_records.py` lists every commi
 | Email (Gmail read-only; Outlook blocked on school admin consent) | done on the real mailbox (Gmail) | `4995fbc` |
 | Outreach (recruiter research + drafts; user sends) | done; verified on 7 real companies; nothing sent | `950804d`, `8bf69e8` |
 | Cloud (one server, Caddy, backups, sign-in + TOTP) | done for one person | `50275ef`, `deploy/README.md` |
-| Multi-user beta (invitation gateway, process per user, admin, tenant caps) | deployed 2026-12-12 (`8e2ac06`: discovery/matching upgrade + homepage; catalog on 0012, accounts migrate on next start, tested on a copy); live audit: SpaceX 13/13, NVIDIA 94%, Microsoft 89%, Lockheed 74% recall vs their own boards; owner data migrated; admin not created yet; no invitations sent | `159a57c`, `0e9a270`, `docs/BETA.md` |
+| Multi-user beta (invitation gateway, process per user, admin, tenant caps) | deployed 2026-12-12 (`8e2ac06`: discovery/matching upgrade + homepage; catalog on 0012, accounts migrate on next start, tested on a copy); live audit: SpaceX 13/13, NVIDIA 94%, Microsoft 89%, Lockheed 74% recall vs their own boards; owner data migrated; admin enrollment pending confirmation. New MFA, waitlist, policy and spending controls tested locally, not deployed | `159a57c`, `0e9a270`, `docs/BETA.md` |
 | Public homepage + access pages | done: `/` homepage for signed-out visitors, `/login`, `/join` (and `/invite`), `/waitlist` (and `/request-access`), `/forgot`; `/welcome` for signed-in readers | `web/src/gateway/Home.tsx`, `web/src/test/home.test.tsx` |
 | Logos (verified official domain; board, employer site, Wikidata/Commons) | done; sample of 60 eligible companies 9 → 39 with a logo; first full pass is slow (Wikimedia rate limits) | `1b2860d`, `a2349b0`, `tests/test_logos.py` |
 | Warm ambient look (dashboard + extension) | done | `15583c2`, `82e81f1` |
@@ -28,10 +28,9 @@ Checkpoint: `8e2ac06` (2026-12-12). `scripts/check_records.py` lists every commi
 - Memory and reliability (this checkpoint): `db.py` KB methods, `agents/resolver.py` memory, records in `docs/dev/`.
 
 ## Next step
-- Before widening access, test atomic waitlist decisions and managed policy failures. Then address mixed-degree
-  exclusions and prioritize approved sources for civil, environmental, petroleum and mining roles. Measure
-  fresh unique listings per discipline. Track verified logo coverage separately. See KNOWN_ISSUES.
-1. Beta: create the admin account and approve launch before any invitation goes out (owner's call).
+1. Before invitations, validate the Docker image and Chromium journey on Linux. Coordinate rollout and
+   administrator enrollment with the owner (docs/BETA.md). Confirm a fresh login and recovery-code storage.
+   Then address mixed-degree exclusions and coverage in civil, environmental, petroleum and mining roles.
    **GitHub Actions is not running:** every CI run since 2026-12-09 fails in seconds with "recent account
    payments have failed or your spending limit needs to be increased". The owner must fix billing; until then the
    gate is the full suite on a clean export of `main` (`git archive HEAD | tar -x -C <dir>`).
@@ -40,6 +39,10 @@ Checkpoint: `8e2ac06` (2026-12-12). `scripts/check_records.py` lists every commi
 3. Requeue the 4 Ashby jobs failed by the old "no form" misreading; try obstacle handling on a real portal.
 
 ## Tests (measured)
+- 2026-12-12, beta readiness at `ffd6264`. Backend selection 134 passed, one live lookup skipped,
+  one dashboard batch test excluded after macOS blocked Chromium startup. Two-account journey passed
+  with INTERNPILOT_TEST_TEXT_ONLY=1 (simulated page, real form filler, gateway and loopback dashboards).
+  Web 43 passed, build and typecheck passed. Ruff and mypy passed. No live sends or paid calls.
 - 2026-12-12, Codex migration. Gateway, tenant catalog, discovery engine, matching, logos and memory reliability
   had 160 passes plus five blocked loopback binds. All five passed on rerun with network access.
   Record check, Ruff and mypy on the checker passed. Full suite not repeated.
@@ -97,6 +100,10 @@ Not measured: LLM answer accuracy, latency and cost of model calls, because the 
 ## Handoff log (newest first, keep 5)
 Format: **date, session: objective.** Changes · Files · Tests · Limits · Next.
 
+- **2026-12-12, beta security.** Session-bound enrollment, atomic waitlist decisions, validated tenant
+  limits, shared spending admission and constrained child environments. See Tests and Next step.
+  Security review found residual shared-UID and browser risks. Production unchanged.
+
 - **2026-12-12, Codex migration.** Shared instructions in `AGENTS.md`, two project roles under
   .codex/agents, validated by `scripts/check_records.py`. Parallel edits use separate worktrees.
   No runtime or deployment changes. See Tests and Next step above.
@@ -118,17 +125,3 @@ Format: **date, session: objective.** Changes · Files · Tests · Limits · Nex
   logo sample 9 → 39 of 60; details in DEVELOPMENT_PROGRESS.md. · Limits: first logo pass takes hours (Wikimedia);
   AMD and Meta have no postings (Workday / not listed); stored postings need `internpilot recheck` for the location
   fix. · Next: deploy (see "Next step").
-
-- **2026-12-11, main build: invitation-only multi-user beta, deployed.** `159a57c` gateway, tenant caps, shared
-  catalog, admin, auth pages; `0e9a270` fixes from the security review (forwarded headers reached agents and would
-  have refused every proxied call; admin agent now needs TOTP; held agents get $0 AI; research capped in USD;
-  delete waits for the agent; setup link in a 600 file, not logs; gateway non-dumpable). Image runs the gateway
-  (catalog supervised by it); first start moved the owner's data to `data/users/<id>/`, secrets re-encrypted to
-  the derived key. · Tests: gateway+tenant 45 passed; staged tree alone 100 passed (gateway, tenant, dashboard,
-  cloud, cli); vitest 39; ruff, mypy clean; pip-audit and npm audit 0; secret grep clean. Staging on the server
-  with a copy of real data: migration, setup, TOTP sign-in, owner agent through gateway (4,531 listings, profile),
-  secrets and private.enc open. Live: health OK, `/api/*` 401 signed out, headers, cross-site POST 403; new backup
-  covers gateway.db + account dbs. Full suite last run before the fixes: 424 passed, 1 timeout
-  (`test_legacy_demo_runs`, passes alone). CI not run (Actions billing). · Limits: agents share one OS user and
-  Chromium is unsandboxed (docs/BETA.md); the extension talks to the local agent, not the beta server; no SMTP.
-  · Next: "Next step" 1.

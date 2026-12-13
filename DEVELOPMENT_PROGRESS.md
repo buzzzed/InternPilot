@@ -1821,3 +1821,17 @@ Old Phase 2 plan:
   `agents/application.py`, `mail/service.py`, `llm.py`, `profile_changes.py`, `scripts/measure_prompts.py`,
   `tests/test_memory_reliability.py` · Tests: see "Tests". · Limits: the gateway's own isolation is the Main
   build session's; LLM accuracy unmeasured (no credit); CI blocked by GitHub billing. · Next: "Next step" above.
+
+- **2026-12-11, main build: invitation-only multi-user beta, deployed.** `159a57c` gateway, tenant caps, shared
+  catalog, admin, auth pages; `0e9a270` fixes from the security review (forwarded headers reached agents and would
+  have refused every proxied call; admin agent now needs TOTP; held agents get $0 AI; research capped in USD;
+  delete waits for the agent; setup link in a 600 file, not logs; gateway non-dumpable). Image runs the gateway
+  (catalog supervised by it); first start moved the owner's data to `data/users/<id>/`, secrets re-encrypted to
+  the derived key. · Tests: gateway+tenant 45 passed; staged tree alone 100 passed (gateway, tenant, dashboard,
+  cloud, cli); vitest 39; ruff, mypy clean; pip-audit and npm audit 0; secret grep clean. Staging on the server
+  with a copy of real data: migration, setup, TOTP sign-in, owner agent through gateway (4,531 listings, profile),
+  secrets and private.enc open. Live: health OK, `/api/*` 401 signed out, headers, cross-site POST 403; new backup
+  covers gateway.db + account dbs. Full suite last run before the fixes: 424 passed, 1 timeout
+  (`test_legacy_demo_runs`, passes alone). CI not run (Actions billing). · Limits: agents share one OS user and
+  Chromium is unsandboxed (docs/BETA.md); the extension talks to the local agent, not the beta server; no SMTP.
+  · Next: "Next step" 1.
