@@ -1,6 +1,6 @@
 # State, tasks and handoff
 
-Checkpoint: `622cfdf` (2026-12-13). `scripts/check_records.py` lists every commit after it.
+Checkpoint: `8637f67` (2026-12-13). `scripts/check_records.py` lists every commit after it.
 
 ## Where things stand
 | Area | State | Evidence |
@@ -20,13 +20,12 @@ Checkpoint: `622cfdf` (2026-12-13). `scripts/check_records.py` lists every commi
 | Multi-user beta (invitation gateway, process per user, admin, tenant caps) | deployed 2026-12-12 (`8e2ac06`: discovery/matching upgrade + homepage; catalog on 0012, accounts migrate on next start, tested on a copy); live audit: SpaceX 13/13, NVIDIA 94%, Microsoft 89%, Lockheed 74% recall vs their own boards; owner data migrated; admin enrollment pending confirmation. MFA enforcement, atomic waitlist decisions and shared spend controls deployed at ce322cb | `159a57c`, `0e9a270`, `docs/BETA.md` |
 | Public homepage + access pages | deployed dd26a4e with six-profile demo, paused-access and retry handling. `/` homepage for signed-out visitors, `/login`, `/join` (and `/invite`), `/waitlist` (and `/request-access`), `/forgot`; `/welcome` for signed-in readers | `web/src/gateway/Home.tsx`, `web/src/test/home.test.tsx` |
 | Logos (verified official domain; board, employer site, Wikidata/Commons) | done; sample of 60 eligible companies 9 → 39 with a logo; first full pass is slow (Wikimedia rate limits) | `1b2860d`, `a2349b0`, `tests/test_logos.py` |
-| Operations and isolation (051–053) | deployed 2026-12-13 in the combined release `999185c` (gate 628 passed): Landlock per agent + confined private Xvfb, subreaper launcher, no-follow gateway file ops, fail-closed compose; Admin › Health (12 areas, email alerts); memory-admitted capacity, crash backoff; restore drill and off-server backup scripts | `docs/LAUNCH_READINESS.md`, `internpilot:999185c5bca7` on the server |
+| Operations and isolation (051–053) | deployed 2026-12-13 in the combined release `999185c` (gate 628 passed): Landlock per agent + confined private Xvfb, subreaper launcher, no-follow gateway file ops, fail-closed compose; Admin › Health (12 areas, email alerts); memory-admitted capacity, crash backoff; restore drill and off-server backup scripts | `docs/LAUNCH_READINESS.md`, `internpilot:8637f6704ec2` on the server |
 | Visual identity (flight deck; decision 048) | done for dashboard, public pages, brand marks and the Chrome extension (popup, side panel, icons) | `a70a554`, `52f0008` |
-| Design refinement + link previews + auto-continuation (049) | deployed 2026-12-13 (bd4312e, then the HEAD fix): server-rendered route metadata, preview image, robots/sitemap; status glyphs; OKLCH scales; motion tokens; tablet nav/table fixes; usage-limit resume. Chart Your Course combines the reveal and glider (054) | `docs/dev/DESIGN.md`, `scripts/autocontinue.py` |
+| Design refinement + link previews + auto-continuation (049) | deployed 2026-12-13 (bd4312e, then the HEAD fix): server-rendered route metadata, preview image, robots/sitemap; status glyphs; OKLCH scales; motion tokens; tablet nav/table fixes; usage-limit resume. Chart Your Course (054) live 8637f6704ec2 | `docs/dev/DESIGN.md`, `scripts/autocontinue.py` |
 
 ## Who is working on what (update when you start or finish)
-- Codex Chart Your Course from 999185c. course owns public interaction, course-brand owns identity assets.
-  Live 999185c. Pending final release gate and public verification. Preserve Claude logos checkout.
+- Chart Your Course merged and verified live. Preserve separate Claude logos checkout and earlier public-flight prototype.
 - Main build (agent, cloud, beta): `internpilot/gateway/`, `internpilot/tenant.py`, `deploy/`, `dashboard/security.py`.
 - Discovery and matching (universal engineering upgrade): this checkpoint; no open claim after it.
 - Chrome extension: `extension/` (flight-deck restyle done on branch claude/extension-flight-deck). Outreach: `internpilot/outreach/`. Email: `internpilot/mail/`.
@@ -50,6 +49,8 @@ Checkpoint: `622cfdf` (2026-12-13). `scripts/check_records.py` lists every commi
    SmartRecruiters dry run on a real posting and obstacle handling on a real portal.
 
 ## Tests (measured)
+- 2026-12-13, 8637f6704ec2. Clean gate 628 backend passed, 6 skipped, 1 excluded, web 67, extension 19. Live
+  320–2560px 58.8–60 fps, p95 ≤16.8ms in headless Chromium. CI 49173794807 blocked by billing. See DEVELOPMENT_PROGRESS.md.
 - 2026-12-13, live `999185c`: restore drill passed (10 s, schema at head, 1/1 secrets decrypt, network off); isolation
   check in the app container 20/20; live agent, catalog and Xvfb run under `landlock-11`.
 - 2026-12-13, `ea53988` design refinement. Web 51 passed (2 new status tests), typecheck and build; gateway 39 +
@@ -124,7 +125,7 @@ Format: **date, session: objective.** Changes · Files · Tests · Limits · Nex
 
 - **2026-12-13, Codex: Chart Your Course.** Public flight, interactive student journey, new mark across surfaces.
   See DESIGN.md. Web 67, extension 19, gateway/metadata/journey 49 passed. Six Playwright widths, axe clean on
-  home/login/join/waitlist. No authenticated production smoke. Next: release checks above.
+  home/login/join/waitlist. No authenticated production smoke. Next: owner checks above.
 - **2026-12-13, Claude Code: design refinement + auto-continuation.** Owner asked for refinement (not redesign),
   link previews and automatic resume after usage limits. · See 049 and `docs/dev/DESIGN.md`; branch
   claude/design-refinement (its own worktree beside the main checkout), continuation commit already on

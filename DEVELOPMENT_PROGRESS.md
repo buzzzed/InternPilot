@@ -1894,3 +1894,17 @@ Older test results moved from STATE.md (2026-12-13, second batch):
   Claude-generated look and keep one memory for both tools. · Flight-deck identity across tokens, homepage, account
   pages, app controls, favicon and marks (048); `AGENTS.md` names both tools, `.claude/agents/` wrap the Codex roles
   and `check_records.py` verifies them. · Tests above. · Limits: extension not restyled. · Next: unchanged.
+
+### 2026-12-13 — Chart Your Course, 8637f6704ec2
+- Inspected a14d260b103b, then captured the newer 999185c5bca7 release before integration. Preserved ongoing worktrees.
+  The clean release gate passed (docs/benchmarks/release-gate-8637f6704ec2.txt). GitHub CI 49173794807 failed
+  before starting jobs due to billing. Existing deploy.sh backed up and released 8637f6704ec2, health green,
+  schema unchanged. Public JS index-CC-iuRSf.js matched the image. Verified canonical, HEAD, social tags, noindex,
+  robots, sitemap and byte-identical 1200×630 og.jpg. Network-disabled image metadata + synthetic journey 10 passed.
+- Playwright Chromium viewport widths 320/390/768/1024/1440/2560, scroll frame timing via requestAnimationFrame
+  without video capture, 2 intervals over 25 ms in 1010 samples. Desktop four phases, manual mobile steps, project
+  switch, keyboard FAQ, pointer drift, wake fade and motion preference changes verified. Local axe clean on four
+  public pages. Impeccable browser attachment rejected, used Playwright for visuals. Independent Impeccable + Emil
+  critique led to reverse banking, tail fade, faster direct feedback and narrow layout changes.
+- Figma MCP created the editable study linked in DESIGN.md. Codex resume verified at configuration level only.
+  No live user journey, real application, email or invite. Extension tested by harness only.

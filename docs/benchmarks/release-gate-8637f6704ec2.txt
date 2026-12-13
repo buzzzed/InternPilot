@@ -1,0 +1,7 @@
+release gate for 8637f6704ec2 (2026-12-13T22:20:28Z)
+records    PASS  0s  records OK (Alembic head 0012_discovery_quality)
+ruff       PASS  0s  All checks passed!
+mypy       PASS  10s  Success: no issues found in 109 source files
+backend    PASS  1113s  628 passed, 6 skipped in 1110.67s (0:18:30)
+web        PASS  8s  ✓ built in 268ms
+extension  PASS  1s  ℹ duration_ms 77.538125
