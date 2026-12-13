@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import Home from "../gateway/Home";
@@ -43,4 +43,19 @@ describe("public homepage", () => {
     const footer = screen.getByRole("navigation", { name: /footer/i });
     expect(within(footer).queryByRole("link", { name: /^sign in$/i })).toBeNull();
   });
+});
+
+it("follows a selected profile to the point where the student must answer", () => {
+  render(<MemoryRouter><Home /></MemoryRouter>);
+  const example = within(screen.getByRole("region", {name: /inside internpilot/i}));
+  fireEvent.change(example.getByLabelText(/sample profile/i), { target: { value: "1" } });
+  expect(example.getByText("Water Resources Intern")).toBeVisible();
+  fireEvent.click(example.getByText("See why it fits"));
+  expect(example.getByText(/hydrology/)).toBeVisible();
+  fireEvent.click(example.getByText("Preview form"));
+  expect(example.getByText(/B.S. in Civil Engineering/)).toBeVisible();
+  fireEvent.click(example.getByText("Review draft"));
+  expect(example.getByText("Nothing sent")).toBeVisible();
+  fireEvent.click(example.getByText("Back to discovery"));
+  expect(example.getByText("New on the careers page")).toBeVisible();
 });
