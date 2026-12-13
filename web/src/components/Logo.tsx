@@ -1,43 +1,20 @@
-// The InternPilot mark: a folded dart heading up and to the right. A leading facet and a shorter trailing fold, split
-// by a clean gap, so it reads in one colour at 16 px. The colour version lights the leading facet champagne into
-// copper and puts the fold in sage shadow, which gives it depth; the monochrome version uses currentColor. The same
-// geometry is in public/favicon.svg and docs/brand/.
-import { useId } from "react";
-
+// Keep the split wing legible at toolbar sizes. The editable vectors live in docs/brand.
 export function Mark({ size = 18, className, mono = false }: { size?: number; className?: string; mono?: boolean }) {
-  const id = useId().replace(/:/g, "");
-  if (mono) {
-    return (
-      <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden className={className}>
-        <path d="M28 4 4 15.6l11.2 3Z" fill="currentColor" />
-        <path d="M28 4 17.2 20.4 14.6 28Z" fill="currentColor" opacity="0.62" />
-      </svg>
-    );
-  }
   return (
     <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden className={className}>
-      <defs>
-        <linearGradient id={`${id}-a`} x1="28" y1="4" x2="6" y2="17" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#ffd7ae" />
-          <stop offset="0.55" stopColor="#ff9a6a" />
-          <stop offset="1" stopColor="#ff6a2b" />
-        </linearGradient>
-        <linearGradient id={`${id}-b`} x1="28" y1="4" x2="15" y2="28" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#cfe6d8" />
-          <stop offset="1" stopColor="#6fa98a" />
-        </linearGradient>
-      </defs>
-      <path d="M28 4 4 15.6l11.2 3Z" fill={`url(#${id}-a)`} />
-      <path d="M28 4 17.2 20.4 14.6 28Z" fill={`url(#${id}-b)`} />
+      <path d="M30 2Q27 1 23 5L17 11 5 9 1 13 13 16 8 22 3 22 1 24 7 26 9 31 11 29 11 24 27 9Q31 5 30 2Z" fill={mono ? "currentColor" : "#ff6936"} />
+      <path d="M21 17 24 14 26 26 22 30 19 19Z" fill={mono ? "currentColor" : "#fff4df"} />
     </svg>
   );
 }
 
 export function Wordmark() {
   return (
-    <span className="flex items-center gap-2 text-ink" aria-label="InternPilot">
-      <Mark size={22} />
-      <span className="font-display text-[22px] leading-none tracking-[-0.01em]">InternPilot</span>
+    <span className="flex items-center gap-2 text-[#fff4df]" aria-label="InternPilot">
+      <Mark size={24} />
+      <span className="font-display text-[22px] leading-none" style={{ fontWeight: 680, fontStretch: "108%", letterSpacing: "-0.035em" }}>
+        InternPilot
+      </span>
     </span>
   );
 }
