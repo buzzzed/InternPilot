@@ -531,14 +531,25 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
         cells.stop(uid, "account deleted")
         if cell is not None:
             cells._reap(cell)  # wait until the agent and its browser have exited before removing the folder
-        folder = cells.folder(uid)
-        if folder.exists():
-            shutil.rmtree(folder, ignore_errors=True)
-        with store.tx() as conn:
-            conn.execute(delete(sessions).where(sessions.c.user_id == uid))
-            conn.execute(delete(tokens).where(tokens.c.user_id == uid))
-            conn.execute(update(feedback).where(feedback.c.user_id == uid).values(user_id=None, context=None))
-            conn.execute(delete(users).where(users.c.id == uid))
+        with cells.spend_lock:
+            now = time.time()
+            spent = cells.usage(uid, now - 30 * 86400)["ai_usd"]
+            history = json.loads(store.get_kv("retired_costs") or "[]")
+            history = [item for item in history if item[0] >= now - 30 * 86400]
+            if spent is None:
+                store.set_kv("unsettled_call", str(int(now)))
+            elif spent:
+                history.append([int(now), spent])
+            store.set_kv("retired_costs", json.dumps(history))
+            folder = cells.folder(uid)
+            if folder.exists():
+                shutil.rmtree(folder, ignore_errors=True)
+            with store.tx() as conn:
+                conn.execute(delete(sessions).where(sessions.c.user_id == uid))
+                conn.execute(delete(tokens).where(tokens.c.user_id == uid))
+                conn.execute(update(feedback).where(feedback.c.user_id == uid).values(user_id=None, context=None))
+                conn.execute(delete(users).where(users.c.id == uid))
+            store.set_kv(f"usage_seen:{uid}", None)
         store.set_kv(f"pending_totp:{uid}", None)
         store.audit(actor, "account.deleted", uid, {}, ip)
 
@@ -719,6 +730,8 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
             for k, v in body.limits.items():
                 if k not in allowed or not allowed[k][0] <= v <= allowed[k][1]:
                     raise AuthError(f"{k} is out of range.")
+                if k != "daily_ai_usd" and not v.is_integer():
+                    raise AuthError(f"{k} must be a whole number.")
                 lim[k] = v
             vals["limits"] = json.dumps(lim)
         if vals:
@@ -870,6 +883,8 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
                     raise AuthError(f"{k} is on or off.")
             elif not isinstance(v, (int, float)) or isinstance(v, bool) or not bounds[k][0] <= v <= bounds[k][1]:
                 raise AuthError(f"{k} must be between {bounds[k][0]:g} and {bounds[k][1]:g}.")
+            if type(DEFAULTS[k]) is int and not float(v).is_integer():
+                raise AuthError(f"{k} must be a whole number.")
             changes[k] = v
         for k, v in changes.items():
             store.set_setting(k, v)

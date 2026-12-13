@@ -112,8 +112,13 @@ class LLM:
                         raise LLMUnavailable("Platform budget unavailable")
                     try:
                         yield
-                    finally:
-                        channel.sendall(b"D")
+                    except Exception as exc:
+                        # Only a confirmed client rejection is known not to need usage recording.
+                        status = getattr(exc.__cause__, "status_code", None)
+                        rejected = isinstance(exc, LLMUnavailable) and status in (400, 401, 403, 404, 413, 422, 429)
+                        channel.sendall(b"D" if rejected else b"?")
+                        raise
+                    channel.sendall(b"D")
             except (KeyError, OSError, ValueError) as exc:
                 raise LLMUnavailable("Budget service unavailable") from exc
 

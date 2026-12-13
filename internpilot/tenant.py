@@ -1,14 +1,7 @@
 """Limits the multi-user gateway places on one person's agent (internpilot/gateway).
 
-The gateway starts each beta user's agent with INTERNPILOT_TENANT_POLICY, a JSON object:
-
-    {"role": "user", "locked": ["llm", "discovery", "mail.client_id"], "caps": {"application.max_per_day": 15}}
-
-* locked: settings sections ("llm") or single fields ("mail.client_id") the dashboard may not change.
-* caps: upper bounds on numeric settings. They apply to whatever config.yaml says, at every load and reload, so an
-  edited file cannot raise them either.
-
-Without the variable (a personal install, or the owner's own agent) nothing is locked or capped.
+The gateway sets a separate cell role and a complete policy for each beta user.
+Personal installs have neither. Caps apply at every settings load and reload.
 """
 from __future__ import annotations
 
@@ -25,7 +18,7 @@ _REQUIRED = {"application.max_per_day", "application.workers", "llm.daily_budget
 
 
 @lru_cache(maxsize=2)
-def _load(raw: str, managed: bool) -> dict[str, Any]:
+def _load(raw: str) -> dict[str, Any]:
     try:
         p = json.loads(raw)
         if not isinstance(p, dict) or not p:
@@ -38,12 +31,9 @@ def _load(raw: str, managed: bool) -> dict[str, Any]:
             or (k != "llm.daily_budget_usd" and type(v) is not int) for k, v in limits.items()
         ):
             raise ValueError
-        if managed or "role" in p:
-            if (p.get("role") != "user" or type(p.get("hold")) is not bool or not set(LOCKED) <= set(locks)
-                    or not _REQUIRED <= limits.keys() or limits["application.workers"] < 1
-                    or (p["hold"] and (limits["llm.daily_budget_usd"] or limits["outreach.research_budget"]))):
-                raise ValueError
-        elif not (locks or limits or p.get("hold") is True):
+        if (p.get("role") != "user" or type(p.get("hold")) is not bool or not set(LOCKED) <= set(locks)
+                or not _REQUIRED <= limits.keys() or limits["application.workers"] < 1
+                or (p["hold"] and (limits["llm.daily_budget_usd"] or limits["outreach.research_budget"]))):
             raise ValueError
     except (ValueError, TypeError, OverflowError):
         raise ValueError("Invalid tenant policy. Refusing unrestricted startup.") from None
@@ -54,12 +44,12 @@ def policy() -> dict[str, Any]:
     raw = os.environ.get("INTERNPILOT_TENANT_POLICY")
     role = os.environ.get("INTERNPILOT_CELL_ROLE")
     if role is None and not os.environ.get("INTERNPILOT_GATEWAY_SECRET"):
-        return {} if raw is None else _load(raw, False)
+        return {} if raw is None else _load(raw)
     if role == "admin" and raw is None:
         return {}
     if role != "user" or raw is None:
         raise ValueError("Missing managed account policy or role")
-    return _load(raw, True)
+    return _load(raw)
 
 
 def is_tenant() -> bool:

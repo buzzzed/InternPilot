@@ -85,6 +85,7 @@ class CellManager:
         self.cells: dict[str, Cell] = {}
         self.lock = threading.RLock()
         self.spend_lock = threading.Lock()
+        self._billing_active = False
         self.starting: dict[str, threading.Event] = {}
         self._stop = threading.Event()
         self.last_run: dict[str, float] = {}
@@ -133,7 +134,7 @@ class CellManager:
         return cfg
 
     # ------------------------------------------------------------ policy
-    def policy(self, user: dict[str, Any]) -> dict[str, Any] | None:
+    def policy(self, user: dict[str, Any], estimate: float = 0) -> dict[str, Any] | None:
         """None for the administrator (the owner's own agent runs as before)."""
         if user["role"] == "admin":
             return None
@@ -141,7 +142,11 @@ class CellManager:
         lim = {**{k: st[k] for k in ("max_per_day", "workers", "daily_ai_usd", "outreach_per_day")},
                **json.loads(user.get("limits") or "{}")}
         hold = (not st["agents_enabled"] or not user["agent_authorized"] or user["status"] != "active"
-                or self.platform_over_budget())
+                or self.platform_over_budget(estimate))
+        # Older administrator overrides stored whole counts as JSON floats.
+        for key in ("workers", "outreach_per_day", "max_per_day"):
+            if isinstance(lim[key], float) and lim[key].is_integer():
+                lim[key] = int(lim[key])
         ai = 0.0 if hold else float(lim["daily_ai_usd"])  # held: no AI spend at all, whatever starts it
         # Research is a sublimit of the shared daily budget.
         return {"role": "user", "locked": LOCKED, "hold": hold,
@@ -319,7 +324,8 @@ class CellManager:
         db = self.folder(user_id) / "internpilot.db"
         out: dict[str, float | None] = {"ai_usd": 0.0, "ai_calls": 0, "applications": 0}
         if not db.exists():
-            return out
+            # A newly provisioned account has no database until first start.
+            return dict.fromkeys(out) if self.store.get_kv(f"usage_seen:{user_id}") else out
         since = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(since_ts))
         try:
             con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=2)
@@ -329,6 +335,8 @@ class CellManager:
                 out["ai_usd"], out["ai_calls"] = float(r[0] or 0), int(r[1] or 0)
                 r = con.execute("SELECT COUNT(*) FROM applications WHERE started_at >= ?", (since,)).fetchone()
                 out["applications"] = int(r[0] or 0)
+                if not self.store.get_kv(f"usage_seen:{user_id}"):
+                    self.store.set_kv(f"usage_seen:{user_id}", "1")
             finally:
                 con.close()
         except (sqlite3.Error, ValueError, TypeError):
@@ -370,7 +378,11 @@ class CellManager:
         from .store import users
 
         start = time.time() - 30 * 86400
-        total = 0.0
+        if not self._billing_active and self.store.get_kv("unsettled_call"):
+            return None
+        # Deleted accounts retain only anonymous aggregate costs, conservatively for 30 days.
+        history = json.loads(self.store.get_kv("retired_costs") or "[]")
+        total = sum(amount for when, amount in history if when >= start)
         for u in self.store.all(select(users.c.id).where(users.c.role != "admin")):
             spend = self.usage(u["id"], start)["ai_usd"]
             if spend is None or not math.isfinite(spend) or spend < 0:
@@ -391,14 +403,24 @@ class CellManager:
                     estimate = float(line)
                     with self.spend_lock:
                         user = self.store.user(uid)
-                        pol = self.policy(user) if user and user["role"] == "user" else None
-                        if (not pol or pol["hold"] or not 0 < estimate < math.inf
-                                or self.platform_over_budget(estimate)):
+                        pol = self.policy(user, estimate) if user and user["role"] == "user" else None
+                        now = time.time()
+                        today = self.usage(uid, now - now % 86400)["ai_usd"]
+                        if (not pol or pol["hold"] or today is None or not 0 < estimate < math.inf
+                                or today + estimate > pol["caps"]["llm.daily_budget_usd"]):
                             channel.sendall(b"N")
                             continue
-                        channel.sendall(b"Y")
-                        if reader.read(1) != b"D":
-                            return
+                        self._billing_active = True
+                        try:
+                            self.store.set_kv("unsettled_call", str(int(now)))
+                            channel.settimeout(180)
+                            channel.sendall(b"Y")
+                            if reader.read(1) != b"D":
+                                return
+                            self.store.set_kv("unsettled_call", None)
+                            channel.settimeout(None)
+                        finally:
+                            self._billing_active = False
             except (OSError, ValueError):
                 return
 

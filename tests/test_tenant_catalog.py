@@ -101,7 +101,12 @@ def test_missing_catalog_reads_no_employer_boards(settings, tmp_path):
 @pytest.fixture()
 def policy(monkeypatch):
     def set_(p: dict) -> None:
-        monkeypatch.setenv("INTERNPILOT_TENANT_POLICY", json.dumps(p))
+        hold = p.get("hold", False)
+        caps = {"application.max_per_day": 15, "application.workers": 1,
+                "outreach.daily_cap": 2, "outreach.research_budget": 0 if hold else 1,
+                "llm.daily_budget_usd": 0 if hold else 1.0, **p.get("caps", {})}
+        full = {"role": "user", "locked": tenant.LOCKED, "hold": hold, "caps": caps}
+        monkeypatch.setenv("INTERNPILOT_TENANT_POLICY", json.dumps(full))
         tenant._load.cache_clear()
     yield set_
     monkeypatch.delenv("INTERNPILOT_TENANT_POLICY", raising=False)

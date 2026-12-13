@@ -39,7 +39,7 @@ class Mailer:
         return bool(self.host and self.sender)
 
     def send(self, to: str, subject: str, body: str, sensitive: bool = True, *, wait: bool = False) -> bool:
-        """With wait=True, return SMTP acceptance. Otherwise send in the background. Returns whether it will be sent (False: held in the outbox). A message that
+        """With wait=True, return SMTP acceptance. Otherwise report whether delivery was queued. A message that
         carries a sign-in or reset link is recorded without its body, so the outbox never holds live links."""
         if not self.configured:
             self._record(to, subject, "" if sensitive else body, "held", "email is not set up on the server")
