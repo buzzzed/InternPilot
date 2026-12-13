@@ -10,6 +10,7 @@ async function setBadge(s: Summary | null): Promise<void> {
   const b = badge(s);
   await chrome.action.setBadgeText({ text: b.text });
   await chrome.action.setBadgeBackgroundColor({ color: b.color });
+  await chrome.action.setBadgeTextColor({ color: b.ink });
   await chrome.action.setTitle({ title: b.title });
 }
 

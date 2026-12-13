@@ -63,12 +63,14 @@ export const HEADLINE: Record<Kind, string> = {
 
 export const key = (i: AttentionItem): string => (i.kind === "email" ? `email:${i.email_id}` : `${i.kind}:${i.job_id}`);
 
-export function badge(s: Summary | null): { text: string; color: string; title: string } {
-  if (!s) return { text: "off", color: "#6a6a73", title: "InternPilot: not connected" };
-  if (!s.agent_alive) return { text: "off", color: "#6a6a73", title: "InternPilot: agent not running" };
+// Badge colours from the flight-deck palette (decision 048); text colour is set explicitly so it stays AA on each.
+export function badge(s: Summary | null): { text: string; color: string; ink: string; title: string } {
+  const off = { text: "off", color: "#343c4e", ink: "#eef2f8" };
+  if (!s) return { ...off, title: "InternPilot: not connected" };
+  if (!s.agent_alive) return { ...off, title: "InternPilot: agent not running" };
   const n = s.attention.count;
-  if (n > 0) return { text: n > 99 ? "99+" : String(n), color: "#e5484d", title: `InternPilot: ${n} need${n === 1 ? "s" : ""} you` };
-  return { text: "", color: "#4c8dff", title: `InternPilot: ${s.mode}` };
+  if (n > 0) return { text: n > 99 ? "99+" : String(n), color: "#e2645c", ink: "#1a0c04", title: `InternPilot: ${n} need${n === 1 ? "s" : ""} you` };
+  return { text: "", color: "#7fb0e0", ink: "#0b0e16", title: `InternPilot: ${s.mode}` };
 }
 
 /** Notifications for items that appeared since the last poll, and for a batch that just finished. */
