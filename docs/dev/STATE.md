@@ -1,6 +1,6 @@
 # State, tasks and handoff
 
-Checkpoint: `fed889c` (2026-12-13). `scripts/check_records.py` lists every commit after it.
+Checkpoint: `a72f507` (2026-12-13). `scripts/check_records.py` lists every commit after it.
 
 ## Where things stand
 | Area | State | Evidence |
@@ -21,7 +21,7 @@ Checkpoint: `fed889c` (2026-12-13). `scripts/check_records.py` lists every commi
 | Public homepage + access pages | deployed dd26a4e with six-profile demo, paused-access and retry handling. `/` homepage for signed-out visitors, `/login`, `/join` (and `/invite`), `/waitlist` (and `/request-access`), `/forgot`; `/welcome` for signed-in readers | `web/src/gateway/Home.tsx`, `web/src/test/home.test.tsx` |
 | Logos (verified official domain; board, employer site, Wikidata/Commons) | done; sample of 60 eligible companies 9 → 39 with a logo; first full pass is slow (Wikimedia rate limits) | `1b2860d`, `a2349b0`, `tests/test_logos.py` |
 | Operations and isolation (051–053) | deployed 2026-12-13 in the combined release `999185c` (gate 628 passed): Landlock per agent + confined private Xvfb, subreaper launcher, no-follow gateway file ops, fail-closed compose; Admin › Health (12 areas, email alerts); memory-admitted capacity, crash backoff; restore drill and off-server backup scripts | `docs/LAUNCH_READINESS.md`, `internpilot:3c9cd4ba90d0` on the server |
-| Flight log, map, boards and recruiter directory (060) | done for dashboard, public pages, brand marks and the Chrome extension (popup, side panel, icons) | `3c9cd4b`, [design](DESIGN.md) |
+| Flight log, map, boards, directory and inline fixes (061) | done for dashboard, public pages, brand marks and the Chrome extension (popup, side panel, icons) | `3c9cd4b`, [design](DESIGN.md) |
 | Design refinement + link previews + auto-continuation (049) | deployed 2026-12-13 (bd4312e, then the HEAD fix): server-rendered route metadata, preview image, robots/sitemap; status glyphs; OKLCH scales; motion tokens; tablet nav/table fixes; usage-limit resume. Chart Your Course (054) superseded by 055 | `docs/dev/DESIGN.md`, `scripts/autocontinue.py` |
 
 ## Who is working on what (update when you start or finish)
@@ -48,6 +48,8 @@ Checkpoint: `fed889c` (2026-12-13). `scripts/check_records.py` lists every commi
    SmartRecruiters dry run on a real posting and obstacle handling on a real portal.
 
 ## Tests (measured)
+- 2026-12-13, live a72f507253a9. Web 93, Linux 35 passed, one live Hunter test skipped. Synthetic People saved a profile without drafting.
+- 2026-12-13, d17391ca1e59. Web 92 passed. Synthetic answer/save and mocked waitlist failure + success in Chromium and WebKit. Normal and reduced-motion sample submissions in Chromium.
 - 2026-12-13, live fed889ce6447. Web 91 and Linux 12 passed. Synthetic Applications at 320–1440px, map, Explore refresh, attention filter and People at 375/1440px.
 - 2026-12-13, live 3c9cd4ba90d0. Web 82, Linux 12 passed. Chromium and WebKit synthetic dashboard and refresh checks passed.
 - 2026-12-13, live e231573b02a6. Public web only. Clean web 82 passed plus typecheck and build, Linux 12 passed.
@@ -132,6 +134,8 @@ Not measured: LLM answer accuracy, latency and cost of model calls, because the 
 ## Handoff log (newest first, keep 5)
 Format: **date, session: objective.** Changes · Files · Tests · Limits · Next.
 
+- **2026-12-13, Codex: Inline fixes, motion and recruiter discovery (061).** See DESIGN.md and DEVELOPMENT_PROGRESS.md.
+  Attention rows, slashed zeros, motion and People search links. Owner retains signed-in smoke.
 - **2026-12-13, Codex: Application board and recruiter directory (060).** See DESIGN.md and DEVELOPMENT_PROGRESS.md.
   Updated signed-in surfaces and public walkthrough. Synthetic checks only for private pages. Owner retains signed-in smoke.
 - **2026-12-13, Codex: Dashboard and flight sequence (059).** See DESIGN.md and DEVELOPMENT_PROGRESS.md.
@@ -140,5 +144,3 @@ Format: **date, session: objective.** Changes · Files · Tests · Limits · Nex
   Globe drag, split-flap demo and six-stage plane walkthrough deployed. Public demo only. Next: owner smoke.
 - **2026-12-13, Codex: Globe and orbital homepage (057).** See DESIGN.md and DEVELOPMENT_PROGRESS.md.
   MapHome, Home, motion, styles and brand assets. Synthetic desktop and mobile passed. Released and healthy.
-- **2026-12-13, Codex: Company arc + application map (056).** See DESIGN.md and DEVELOPMENT_PROGRESS.md.
-  Web 78, extension 19, Linux image 86 passed. Fixed test teardown race. Deployed and verified.

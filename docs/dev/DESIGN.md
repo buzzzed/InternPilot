@@ -1,3 +1,7 @@
+# Inline fixes and motion · 061
+- Needs Attention groups by blocker. Keep the reason, next step and controls together. Use a number alone in the navigation badge. The mono stack uses Inconsolata for U+0030 because Plex Mono draws a dot.
+- Preserve native scrolling. Ease the art after the globe and leave controls interactive. A plane indicates activity. Reserve confirmation for acknowledged results and keep fictional receipts labeled.
+
 # Flight log and workspace · 060
 - Use the shared slate board for Applications and Explore. Keep glass on navigation, red for action or failure, text and glyphs alongside color. Retain raw location in details and filters.
 - Outreach opens with companies and recruiter profiles. Keep messages, history and presets accessible. Never infer profile URLs.
@@ -81,3 +85,5 @@ the homepage adds `web/src/gateway/flight.css`. Change values there, not in comp
 - The gateway renders per-route title, description, canonical, Open Graph and Twitter tags on the server
   (`internpilot/gateway/meta.py`). Only `/` and `/waitlist` are indexable; everything else is noindex with an
   `X-Robots-Tag` header. The preview image is `web/public/og.jpg` (1200x630), source `docs/brand/og-image.html`.
+
+People lists saved profiles first, then submitted employers. Label company search links separately from personal profile links. Never start research or draft on page load. Saving a profile in People does not draft.

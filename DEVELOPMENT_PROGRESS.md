@@ -1982,3 +1982,12 @@ Older test results moved from STATE.md (2026-12-13, second batch):
 ## 060 · Application board and recruiter directory · 2026-12-13
 fed889ce6447. Applications shares Explore's flaps and company marks. Explore shortens displayed locations. Outreach opens on People, with no research on load. Six selectable flight log entries replace the homepage slideshow. Verified the production web build, typecheck, 91 web tests and synthetic desktop/mobile navigation, filters, refresh, globe and recruiter links. No live contact or submission.
 Released healthy. All 12 targeted Linux tests passed. Public flight log passed Chromium and WebKit at 375 and 1440px with six distinct keyboard-selected views. GitHub Actions still blocked by billing.
+
+- **2026-12-13, Codex: Company arc + application map (056).** See DESIGN.md and DEVELOPMENT_PROGRESS.md.
+  Web 78, extension 19, Linux image 86 passed. Fixed test teardown race. Deployed and verified.
+
+## 061 · Attention and motion · 2026-12-13
+d17391ca1e59. Answer in place, retry a specific role, and invalidate stale board caches. Authentication and human checks stay in the existing verification session. Numeric attention badge, Inconsolata zero, reduced-motion-aware transitions. No real applications or emails. Web build, typecheck, 92 tests, synthetic answer flow at 320/375/1440px and public six-view walkthrough at 375/1440px passed.
+
+a72f507253a9 adds submitted companies without changing message groups, restores search links on empty research and exposes retry notes. People can save a manual LinkedIn profile with draft=false. Simulated desktop/mobile contact save passed. No real recruiter lookup, draft or message. Owner can check live source availability in Outreach.
+Released a72f507253a9 healthy. Linux 35 passed and one opt-in live test skipped. Live public walkthrough passed Chromium and WebKit at 375 and 1440px. GitHub Actions remains billing-blocked.
