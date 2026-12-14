@@ -1,0 +1,56 @@
+.departures-table {
+  --color-ink: #fff;
+  --color-ink-2: #ddd;
+  --color-ink-3: #bbb;
+  --color-accent-ink: #ffdc86;
+  --color-good-ink: #9ae6ba;
+  --color-warn-ink: #ffe19e;
+  --color-info-ink: #adddff;
+  --color-bad-ink: #ffb8b8;
+  --color-line: #363636;
+  color: #fafafa;
+  background: #101010;
+  color-scheme: dark;
+}
+.departures-table [role="columnheader"] .label {
+  font: 500 12px var(--font-mono);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: #ffda86;
+}
+.departures-table [role="row"]:first-child:not([aria-rowindex]) { background: #191919; }
+.departures-table [data-selected="true"] { background: #2a271e; box-shadow: inset 3px 0 #ffda86; }
+.departures-table [aria-rowindex]:hover, .departures-table [aria-rowindex]:focus-within { background: #292929; }
+.departures-table [data-testid="company-logo"] { --color-ink-2: #222; }
+.departures-table input { accent-color: #ffda86; }
+.departures-table :focus-visible { outline-color: #ffda86; }
+.departures-table .tiles { font-size: 12px; letter-spacing: 0; vertical-align: middle; }
+.departures-table .match-flaps .tiles { color: #ffda86; font-size: 18px; }
+.departures-table .tile { flex: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .departures-table .flapping .tile {
+    animation: flap-arrival 420ms cubic-bezier(.22,.64,.4,1) calc(var(--row)*22ms + min(var(--letter), 18)*12ms) both;
+  }
+  .departures-table .flapping .tile::before {
+    content: attr(data-roll);
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    background: inherit;
+    color: #b7b7b7;
+    animation: roll-away 180ms steps(1) calc(var(--row)*22ms + min(var(--letter), 18)*12ms) both;
+  }
+  @keyframes roll-away {
+    0% { visibility: visible; }
+    100% { visibility: hidden; }
+  }
+  @keyframes flap-arrival {
+    0% { transform: rotateX(-78deg); color: transparent; }
+    27% { transform: rotateX(12deg); color: #aaa; }
+    44% { transform: rotateX(86deg); }
+    45% { transform: rotateX(-86deg); }
+    83% { transform: rotateX(6deg); }
+    100% { transform: rotateX(0); }
+  }
+}

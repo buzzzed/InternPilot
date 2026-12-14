@@ -9,11 +9,14 @@ import { AutoSubmitSwitch } from "../components/AutoSubmit";
 import type { ApplyResult, Discovery, JobRow, SearchScope } from "../api/types";
 import * as Icon from "../components/icons";
 import { CompanyLogo, useCompanyName } from "../components/CompanyLogo";
-import { Dot, EmptyState, PageHeader, Popover, Score, Status, SuccessCheck } from "../components/kit";
+import { Dot, EmptyState, PageHeader, Popover, Status, SuccessCheck } from "../components/kit";
 import { ScoreBreakdown } from "../components/JobDrawer";
 import { Button, cx, Drawer, ErrorState, Loading } from "../components/ui";
 import { ago, date, datetime } from "../lib/format";
 import { APPLYABLE, STATUS_GROUPS, statusView } from "../lib/status";
+
+import { SplitFlap } from "../components/SplitFlap";
+import "./explore.css";
 
 const LIMIT = 200;
 const ROW = 64;
@@ -281,7 +284,7 @@ const Row = memo(function Row({ r, checked, onCheck, onOpen, onApply, pending, c
     <div role="row" aria-rowindex={index + 2} onClick={() => onOpen(r.id)}
       className={cx("group relative grid h-full cursor-pointer items-center border-b border-line px-4 text-sm transition-colors duration-100 md:px-8", GRID,
         current || checked ? "bg-accent/10 shadow-[inset_3px_0_var(--color-accent)]" : "hover:bg-ink/5 focus-within:bg-ink/5")}
-      style={{ "--cols": COLS } as CSSProperties}>
+      data-selected={current || checked} style={{ "--cols": COLS, "--row": index % 12 } as CSSProperties}>
       <div role="cell" onClick={e => e.stopPropagation()}>
         <label className="-ml-2 flex h-10 w-8 items-center justify-center">
           <input type="checkbox" aria-label={`Select ${name} ${r.title}`} checked={checked} onChange={() => onCheck(r.id)} />
@@ -295,7 +298,7 @@ const Row = memo(function Row({ r, checked, onCheck, onOpen, onApply, pending, c
             {r.title}
           </button>
           <div className="flex min-w-0 items-center gap-2 text-[13px] text-ink-2">
-            <span className="truncate">{name}</span>
+            <span className="truncate"><SplitFlap text={name} /></span>
             {saved && <span className="flex shrink-0 items-center text-accent-ink"><Bookmark filled /><span className="sr-only">Saved</span></span>}
             {r.priority && <span className="hidden shrink-0 text-xs font-medium text-good-ink sm:inline">Top match</span>}
           </div>
@@ -303,14 +306,15 @@ const Row = memo(function Row({ r, checked, onCheck, onOpen, onApply, pending, c
           <Status s={r.status} className="!text-xs lg:!hidden" />
         </div>
       </div>
-      <div role="cell" className={cx("min-w-0 truncate pr-3 text-ink-2", WIDE)}>{location}</div>
+      <div role="cell" className={cx("min-w-0 truncate pr-3 text-ink-2", WIDE)}><SplitFlap text={location} /></div>
       <div role="cell">
-        <span className="hidden lg:block"><Score v={r.score} /></span>
-        <span className="num font-medium lg:hidden">{r.score == null ? "—" : Math.round(r.score)}</span>
+        <span className="match-flaps" title={r.score == null ? "Unscored" : `Match ${Math.round(r.score)} / 100`}>
+          <SplitFlap text={r.score == null ? "—" : String(Math.round(r.score))} />
+        </span>
       </div>
       <div role="cell" className={cx("num text-[13px] text-ink-3", WIDE)}
         title={r.posted_at ? `Posted ${date(r.posted_at)} · found ${date(r.discovered_at)}` : `Posting date not given · found ${date(r.discovered_at)}`}>
-        {when}
+        <SplitFlap text={when} />
       </div>
       <div role="cell" className={cx("min-w-0 truncate", WIDE)}><Status s={r.status} /></div>
       <div role="cell" className="hidden justify-end lg:flex" onClick={e => e.stopPropagation()}>
@@ -326,10 +330,31 @@ const Row = memo(function Row({ r, checked, onCheck, onOpen, onApply, pending, c
 });
 
 // Only the window of rows observes scrolling. Keep queries and the rest of the page off this render path.
-const Results = memo(function Results({ rows, selected, open, saved, fetching, ...actions }: Actions & {
-  rows: JobRow[]; selected: Set<string>; open: string | null; saved: Saved[]; fetching: boolean;
+const Results = memo(function Results({ rows, selected, open, saved, fetching, refresh, ...actions }: Actions & {
+  rows: JobRow[]; selected: Set<string>; open: string | null; saved: Saved[]; fetching: boolean; refresh: number;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
+  // Run only for the rows on screen at entry or on a completed discovery run.
+  // Recycled rows stay still while scrolling and background polling never resets the board.
+  const played = useRef<number | null>(null);
+  useEffect(() => {
+    const node = scroller.current;
+    if (!node || fetching || played.current === refresh || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    const frame = requestAnimationFrame(() => {
+      const top = node.scrollTop, bottom = top + node.clientHeight;
+      const visible = Array.from(node.querySelectorAll<HTMLElement>("[aria-rowindex]")).filter(row => {
+        const y = (Number(row.getAttribute("aria-rowindex")) - 2) * row.clientHeight;
+        return y < bottom && y + row.clientHeight > top;
+      });
+      if (!visible.length) return;
+      played.current = refresh;
+      for (const row of visible) {
+        row.classList.add("flapping");
+        window.setTimeout(() => row.classList.remove("flapping"), 1000);
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [fetching, refresh, rows]);
   const [compact, setCompact] = useState(() => !window.matchMedia?.("(min-width: 64rem)").matches);
   useEffect(() => {
     const media = window.matchMedia?.("(min-width: 64rem)");
@@ -717,7 +742,7 @@ export default function Explore() {
       )}
       {res.error && <div className="px-4 pb-4 md:px-8"><ErrorState error={res.error} /></div>}
 
-      <div role="table" aria-label="Internships" aria-rowcount={rows.length+1} className="flex min-h-64 flex-1 flex-col">
+      <div role="table" aria-label="Internships" aria-rowcount={rows.length+1} className={cx("flex min-h-64 flex-1 flex-col", rows.length > 0 && "departures-table")}>
         <Header sort={sort} allChecked={allChecked} someChecked={pageIds.some((id) => selected.has(id))}
           onAll={() => setSelected((s) => { const n = new Set(s); if (allChecked) pageIds.forEach((id) => n.delete(id)); else pageIds.forEach((id) => n.add(id)); return n; })}
           onSort={(k) => setSort((s) => ({ key: k, desc: s.key === k ? !s.desc : k === "score" || k === "posted_at" }))} />
@@ -729,7 +754,7 @@ export default function Explore() {
             </EmptyState>
           ) : <EmptyList facets={res.data?.facets?.status} profileMissing={preview.data?.profile_missing} onShowLow={() => set({ group: "low" })} />}</div>
         ) : (
-          <Results key={scope+":"+offset} rows={rows} selected={selected} open={open} saved={saved} fetching={res.isFetching} onCheck={toggle} onOpen={setOpen} onApply={applyOne} pending={apply.isPending}/>
+          <Results refresh={disc.data?.last_run?.finished ?? 0} key={scope+":"+offset} rows={rows} selected={selected} open={open} saved={saved} fetching={res.isFetching} onCheck={toggle} onOpen={setOpen} onApply={applyOne} pending={apply.isPending}/>
         )}
       </div>
 

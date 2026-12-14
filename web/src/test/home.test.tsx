@@ -106,10 +106,13 @@ it("walks through a sample without changing the board's application status", () 
   render(<MemoryRouter><Home /></MemoryRouter>);
   const guide = within(screen.getByRole("region", { name: "How it works" }));
   const row = screen.getByRole("button", { name: /Helio Works/ });
+  const views = new Set([guide.getByRole("img").getAttribute("aria-label")]);
   for (const name of ["Matching", "Preparation", "Human review", "Submission", "Confirmation"]) {
     fireEvent.click(guide.getAllByRole("button", { name }).at(-1)!);
+    views.add(guide.getByRole("img").getAttribute("aria-label"));
     expect(guide.getByRole("button", { name, current: "step" })).toBeVisible();
   }
+  expect(views.size).toBe(6);
   expect(guide.getByRole("heading")).toHaveTextContent("Proof of receipt");
   fireEvent.click(guide.getByText("Replay"));
   expect(guide.getByRole("heading")).toHaveTextContent("Finding openings");

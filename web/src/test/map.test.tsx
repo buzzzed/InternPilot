@@ -18,7 +18,8 @@ const base = {
   location: "Austin, TX",
 };
 function openMap(items: object[]) {
-  request.mockResolvedValue({ items, total: items.length });
+  request.mockImplementation(async (path) => path === "/api/logos"
+    ? { companies: {}, pending: 0 } : { items, total: items.length });
   render(
     <MemoryRouter>
       <QueryClientProvider client={new QueryClient()}>
@@ -54,7 +55,10 @@ describe("Application destinations", () => {
   });
   it("cycles co-located roles and links to their own application records", async () => {
     openMap([base, { ...base, job_id: "B", id: 2, company: "Another" }]);
-    fireEvent.click(await screen.findByRole("button", { name: /Show Another/ }));
+    const pin = await screen.findByRole("button", { name: /Show Another/ });
+    expect(pin.querySelector('[data-testid="company-logo"]')).toHaveTextContent("Ex");
+    fireEvent.click(pin);
+    expect(pin.querySelector('[data-testid="company-logo"]')).toHaveTextContent("An");
     expect(screen.getByText("View application →")).toHaveAttribute("href", "/applications?app=2");
     fireEvent.focus(screen.getByRole("button", { name: /^Example/ }));
     expect(screen.getByText("View application →")).toHaveAttribute("href", "/applications?app=1");

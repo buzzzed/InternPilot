@@ -82,24 +82,29 @@ export function mount(
         .to(flights, { opacity: 0, duration: 0.12, immediateRender: false }, 0)
         .to(sky.querySelector(".twilight"), { opacity: 1 }, 0);
       const terminal = root.querySelector(".terminal")!;
-      gsap.from(terminal.querySelectorAll(".tile"), {
-        rotationX: -90, opacity: 0, duration: 0.32, stagger: { each: 0.006, from: "start" },
+      // Flip two strips per row instead of forcing a compositor layer per letter.
+      gsap.from(terminal.querySelectorAll(".tiles"), {
+        rotationX: -90, opacity: 0, duration: 0.34, stagger: 0.044,
         scrollTrigger: { trigger: terminal, start: "top 92%", toggleActions: "play none none reset" },
       });
-      const wave = root.querySelector(".paper-wave")!;
-      // A winding trail of company marks approaches the viewer as the section passes.
-      const trail = gsap.timeline({
-        scrollTrigger: { trigger: wave, start: "top bottom", end: "bottom top", scrub: true },
-      });
-      Array.from(wave.children).forEach((card, i) => {
-        const angle = i * 2.4;
-        const x = Math.cos(angle) * 172;
-        const y = Math.sin(angle) * 139;
-        trail.fromTo(card,
-          { xPercent: -50, yPercent: -50, scale: 0.08, opacity: 0 },
-          { xPercent: x - 50, yPercent: y - 50, scale: 1.35, duration: 1, ease: "power1.in" },
-          i * 0.094,
-        ).to(card, { opacity: 1, duration: 0.14 }, i * 0.094);
+      const wave = root.querySelector<HTMLElement>(".paper-wave")!;
+      const track = wave.querySelector<HTMLElement>(".flight-track")!;
+      const line = track.querySelector<SVGPathElement>(".itinerary-line")!;
+      const plane = track.querySelector<SVGPathElement>(".guide-plane")!;
+      const length = line.getTotalLength();
+      // Pan the scene with the plane, leaving native scrolling and anchors intact.
+      const travel = { distance: 0 };
+      gsap.to(travel, {
+        distance: length, ease: "none",
+        scrollTrigger: { trigger: wave, start: "top 70%", end: "bottom 30%", scrub: true },
+        onUpdate() {
+          const d = travel.distance;
+          const pos = line.getPointAtLength(d);
+          const ahead = line.getPointAtLength(Math.min(length, d + 2));
+          const bank = Math.atan2(ahead.y-pos.y, ahead.x-pos.x) * 180 / Math.PI;
+          plane.setAttribute("transform", `translate(${pos.x} ${pos.y}) rotate(${bank})`);
+          track.style.transform = `translate3d(calc(${20+60*pos.x/1600}vw - ${pos.x/16}%), ${(350-pos.y)/14}%, 0)`;
+        },
       });
       // Keep native wheel, keyboard and touch. Only explicit in-page jumps glide.
       const lenis = new Lenis({ autoRaf: false, smoothWheel: false, syncTouch: false });

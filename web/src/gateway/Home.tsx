@@ -1,3 +1,4 @@
+import { SplitFlap } from "../components/SplitFlap";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { World } from "./World";
@@ -149,17 +150,6 @@ function Seal({ index }: { index: number }) {
   );
 }
 
-function SplitFlap({ text, size }: { text: string; size: number }) {
-  return (
-    <span className="tiles">
-      <span className="sr-only">{text}</span>
-      {Array.from(text.padEnd(size), (letter, i) => (
-        <span className="tile" key={i} aria-hidden="true">{letter}</span>
-      ))}
-    </span>
-  );
-}
-
 export default function Home({ signedIn = false }: { signedIn?: boolean }) {
   const [paused, pause] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -281,6 +271,7 @@ export default function Home({ signedIn = false }: { signedIn?: boolean }) {
       </a>
       <PublicHeader anchors signedIn={signedIn} />
       <main id="main">
+        <div className="night-flight">
         <div className="voyage">
           <div className="sky" aria-hidden="true">
             <div className="planet">
@@ -337,10 +328,10 @@ export default function Home({ signedIn = false }: { signedIn?: boolean }) {
           </section>
           <section className="measure scene closeup" id="journey">
             <div className="terminal" aria-hidden="true">
-              <strong>Departures</strong>
-              {examples.map(([, , company, city], i) => (
+              <strong>Companies</strong>
+              {examples.map(([, , company], i) => (
                 <div key={company} className={field === i ? "current" : ""}>
-                  <SplitFlap text={city.split(",")[0]!} size={9} />
+                  <SplitFlap text={company} size={15} />
                   <SplitFlap text={statuses[steps[i]!]!} size={12} />
                 </div>
               ))}
@@ -415,11 +406,20 @@ export default function Home({ signedIn = false }: { signedIn?: boolean }) {
           </div>
         </section>
         <div className="paper-wave" aria-hidden>
+          <div className="flight-window">
+          <div className="flight-track">
+          <svg viewBox="0 0 1600 700" fill="none">
+            <path className="itinerary-line" d="M0 380 C260 400 300 100 535 242 S840 590 1060 405 S1380 150 1600 330"
+              stroke="#a8bace" strokeWidth="2" strokeDasharray="3 10" />
+            <path className="guide-plane" fill="#ffdb79" d="M30 0Q28-4 19-4H7L-8-27H-14L-7-4H-20L-26-12H-30L-27 0L-30 12H-26L-20 4H-7L-14 27H-8L7 4H19Q28 4 30 0Z"/>
+          </svg>
           {showcase.map(([name, backgroundColor, width]) => (
             <i key={name} style={{ backgroundColor }}>
               <img src={`/assets/companies/${name.toLowerCase()}.svg`} alt="" style={{ width }} />
             </i>
           ))}
+        </div>
+          </div>
         </div>
         <section id="how" className="process" aria-label="How it works">
           <div className="measure">
@@ -449,6 +449,8 @@ export default function Home({ signedIn = false }: { signedIn?: boolean }) {
             </div>
           </div>
         </section>
+        <div className="daybreak" aria-hidden="true" />
+        </div>
         <section className="measure follow" id="features">
           <h2>Employer replies</h2>
           <div>

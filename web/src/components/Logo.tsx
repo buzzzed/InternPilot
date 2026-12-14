@@ -11,7 +11,7 @@ export function Mark({
 }) {
   return (
     <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden className={className}>
-      <path d={direction} fill={mono ? "currentColor" : "#04654c"} />
+      <path d={direction} fill={mono ? "currentColor" : "#111111"} />
     </svg>
   );
 }

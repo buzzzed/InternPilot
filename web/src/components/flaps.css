@@ -1,0 +1,26 @@
+.tiles {
+  display: inline-flex;
+  gap: .11em;
+  font-family: var(--font-mono);
+  font-weight: 500;
+  line-height: 1;
+  text-transform: uppercase;
+  perspective: 600px;
+}
+.tile {
+  display: inline-grid;
+  place-items: center;
+  width: .86em;
+  height: 1.45em;
+  border-radius: .09em;
+  background: linear-gradient(#303030, #222 49%, #090909 49% 53%, #393939 53%, #282828);
+  box-shadow: 0 1px #000, inset 0 1px #ffffff24;
+  position: relative;
+}
+.tile::after {
+  content: "";
+  position: absolute;
+  inset: 50% 0 auto;
+  height: 1px;
+  background: #0006;
+}

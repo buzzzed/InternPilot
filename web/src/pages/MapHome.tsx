@@ -9,6 +9,8 @@ import { api } from "../api/client";
 import type { AppRow, Page } from "../api/types";
 import { ErrorState, Loading } from "../components/ui";
 import { locate, type Point } from "../lib/places";
+import { earthRenderer } from "../lib/earth";
+import { CompanyLogo } from "../components/CompanyLogo";
 import "./map.css";
 
 const world = atlas as unknown as Topology<{ land: GeometryCollection }>;
@@ -35,6 +37,28 @@ export async function submitted(signal: AbortSignal) {
     offset += page.items.length;
   }
   return Array.from(rows.values());
+}
+
+// Share the public demo's projection, but keep the camera and markers driven
+// exclusively by submitted jobs. The vector map stays available during loading.
+function Satellite({ center }: { center: Point }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [paint, setPaint] = useState<ReturnType<typeof earthRenderer>>();
+  useEffect(() => {
+    const image = new Image();
+    image.onload = () => {
+      const render = earthRenderer(canvas.current!, image);
+      setPaint(() => render);
+    };
+    image.src = "/assets/brand/world.jpg";
+    return () => { image.onload = null; };
+  }, []);
+  useEffect(() => {
+    if (!paint) return;
+    paint({ lon: center[0] * Math.PI / 180, lat: center[1] * Math.PI / 180 });
+    canvas.current!.dataset.ready = "true";
+  }, [center, paint]);
+  return <canvas className="satellite" width={540} height={540} ref={canvas} aria-hidden="true" />;
 }
 
 function Globe({ rows, active, select }: { rows: Entry[]; active?: Entry; select: (id: number) => void }) {
@@ -82,7 +106,7 @@ function Globe({ rows, active, select }: { rows: Entry[]; active?: Entry; select
     const path = geoPath(projection);
     const markers: { group: Entry[]; key: string; actual: Point; x: number; y: number }[] = [];
     // Preserve the geographic anchor, nudging only the hit target for close cities.
-    const gap = (30 * 520) / size;
+    const gap = (39 * 520) / size;
     for (const group of groups) {
       const point = group[0]!.point!;
       const actual = project(point);
@@ -170,19 +194,22 @@ function Globe({ rows, active, select }: { rows: Entry[]; active?: Entry; select
         }}
         onPointerLeave={() => show(undefined)}
       >
+        <Satellite center={center} />
         <svg viewBox="0 0 520 520" aria-hidden="true">
           <circle
             cx="260"
             cy="260"
             r="246"
             fill="none"
-            stroke="#77ada0"
+            stroke="#9bc7ee"
             strokeDasharray="1 7"
             strokeWidth="4"
           />
-          <circle cx="260" cy="260" r="226" fill="#113933" stroke="#86b7a6" />
-          <path d={path.land} fill="#488c75" />
+          <g className="continents">
+          <circle cx="260" cy="260" r="226" fill="#112844" stroke="#86b7da" />
+          <path d={path.land} fill="#668d97" />
           <path d={path.grid} fill="none" stroke="#e6f5df" strokeOpacity=".18" strokeWidth=".65" />
+          </g>
           {markers.map(({ key, x, y, actual: [a, b] }) =>
             x === a && y === b ? null : (
               <g key={key} stroke="#ebf2dc">
@@ -191,13 +218,13 @@ function Globe({ rows, active, select }: { rows: Entry[]; active?: Entry; select
               </g>
             ),
           )}
-          {tip && <circle cx={tip[0]} cy={tip[1]} r="13" stroke="#d6fc85" strokeWidth="1.5" fill="none" />}
+          {tip && <circle cx={tip[0]} cy={tip[1]} r="13" stroke="#ffda86" strokeWidth="1.5" fill="none" />}
           {curve && (
             <>
               <path
                 className="flight-line"
                 d={curve}
-                stroke="#d6fc85"
+                stroke="#ffda86"
                 strokeWidth="1.8"
                 strokeDasharray="4 4"
                 fill="none"
@@ -214,6 +241,7 @@ function Globe({ rows, active, select }: { rows: Entry[]; active?: Entry; select
         </svg>
         {markers.map(({ group, key, x, y }) => {
           const first = group[0]!;
+          const displayed = group.find((r) => r.id === active?.id) ?? first;
           const next = group[(group.findIndex((r) => r.id === active?.id) + 1) % group.length]!;
           function reveal() {
             show(key);
@@ -240,7 +268,8 @@ function Globe({ rows, active, select }: { rows: Entry[]; active?: Entry; select
                 select(next.id);
               }}
             >
-              <span>{group.length > 1 ? group.length : ""}</span>
+              <CompanyLogo company={displayed.company ?? ""} size={27} />
+              {group.length > 1 && <small>{group.length}</small>}
             </button>
           );
         })}
@@ -369,7 +398,8 @@ export default function MapHome() {
                   }}
                   aria-pressed={row === active}
                 >
-                  <strong>{row.company}</strong>
+                  <CompanyLogo company={row.company ?? ""} size={34} />
+                  <strong>{row.company || "Employer unavailable"}</strong>
                   <span>{row.title}</span>
                   <small>
                     {row.location || "Location unavailable"}
@@ -386,7 +416,7 @@ export default function MapHome() {
         </section>
       </div>
       <p className="map-credit">
-        Approximate job locations · Natural Earth /{" "}
+        Approximate job locations · <a href="/assets/campuses/credits.html">NASA Earth imagery</a> · Natural Earth /{" "}
         <a href="https://www.geonames.org/" rel="noreferrer">
           GeoNames
         </a>{" "}
