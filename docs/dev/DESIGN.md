@@ -1,3 +1,6 @@
+# Flight walkthrough · 062
+Keep the first scenes through the globe intact. Six named stage controls change the airliner view, ribbon and example text. Keep stage labels readable without gold microtype. The private map identifies external email confirmations and uses only supported city and region pairs.
+
 # Inline fixes and motion · 061
 - Needs Attention groups by blocker. Keep the reason, next step and controls together. Use a number alone in the navigation badge. The mono stack uses Inconsolata for U+0030 because Plex Mono draws a dot.
 - Preserve native scrolling. Ease the art after the globe and leave controls interactive. A plane indicates activity. Reserve confirmation for acknowledged results and keep fictional receipts labeled.

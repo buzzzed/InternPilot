@@ -1,6 +1,6 @@
 # State, tasks and handoff
 
-Checkpoint: `a72f507` (2026-12-13). `scripts/check_records.py` lists every commit after it.
+Checkpoint: `9031062` (2026-12-13). `scripts/check_records.py` lists every commit after it.
 
 ## Where things stand
 | Area | State | Evidence |
@@ -35,7 +35,7 @@ Checkpoint: `a72f507` (2026-12-13). `scripts/check_records.py` lists every commi
 0. Branches app-reliability and launch-readiness merged into main 2026-12-13 (`docs/LAUNCH_READINESS.md`); combined
    release `999185c` verified live (restore drill and isolation 20/20, below). Left: `scripts/pull_backups.sh` on the
    Mac, confirm Admin › Health. Owner: AI key, SMTP, admin MFA, backup key.
-1. Before invitations, owner completes authenticator enrollment, saves recovery codes privately, checks
+1. Before invitations, owner checks recovery codes privately, verifies
    a fresh sign-in and runs their manual production smoke test. Remove obsolete MFA environment flag after confirmation.
    Then address mixed-degree exclusions and coverage in civil, environmental, petroleum and mining roles.
    **GitHub Actions is not running:** every CI run since 2026-12-09 fails in seconds with "recent account
@@ -48,6 +48,7 @@ Checkpoint: `a72f507` (2026-12-13). `scripts/check_records.py` lists every commi
    SmartRecruiters dry run on a real posting and obstacle handling on a real portal.
 
 ## Tests (measured)
+- 2026-12-13, d651a8f. Local web 93, targeted Python 134 passed and one live Hunter skipped. Chromium virtual passkey registration and login, email map editing and six stages in Chromium/WebKit.
 - 2026-12-13, live a72f507253a9. Web 93, Linux 35 passed, one live Hunter test skipped. Synthetic People saved a profile without drafting.
 - 2026-12-13, d17391ca1e59. Web 92 passed. Synthetic answer/save and mocked waitlist failure + success in Chromium and WebKit. Normal and reduced-motion sample submissions in Chromium.
 - 2026-12-13, live fed889ce6447. Web 91 and Linux 12 passed. Synthetic Applications at 320–1440px, map, Explore refresh, attention filter and People at 375/1440px.
@@ -134,6 +135,8 @@ Not measured: LLM answer accuracy, latency and cost of model calls, because the 
 ## Handoff log (newest first, keep 5)
 Format: **date, session: objective.** Changes · Files · Tests · Limits · Next.
 
+- **2026-12-13, Codex: Discovery, receipts, sign-in and walkthrough (062).** See DEVELOPMENT_PROGRESS.md.
+  Owner-authorized research and history only. Provider buttons require credentials. Retain recovery until a real passkey works.
 - **2026-12-13, Codex: Inline fixes, motion and recruiter discovery (061).** See DESIGN.md and DEVELOPMENT_PROGRESS.md.
   Attention rows, slashed zeros, motion and People search links. Owner retains signed-in smoke.
 - **2026-12-13, Codex: Application board and recruiter directory (060).** See DESIGN.md and DEVELOPMENT_PROGRESS.md.
@@ -142,5 +145,3 @@ Format: **date, session: objective.** Changes · Files · Tests · Limits · Nex
   Shared Earth renderer, employer pins, Explore flap refresh and curved public route. Owner retains signed-in smoke.
 - **2026-12-13, Codex: Flight demo (058).** Home, World, FlightDemo, Airliner and departures motion.
   Globe drag, split-flap demo and six-stage plane walkthrough deployed. Public demo only. Next: owner smoke.
-- **2026-12-13, Codex: Globe and orbital homepage (057).** See DESIGN.md and DEVELOPMENT_PROGRESS.md.
-  MapHome, Home, motion, styles and brand assets. Synthetic desktop and mobile passed. Released and healthy.

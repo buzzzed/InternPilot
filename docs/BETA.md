@@ -132,3 +132,11 @@ Personal installations keep their existing research allowance.
   browser instead.
 * Capacity: see docs/LAUNCH_READINESS.md (measured). On the 1.6 GB server one agent plus the crawler fits
   comfortably; a background run waits when memory is short, and a visit makes background runs give way.
+
+## Optional sign-in methods and owner automation
+
+On HTTPS, register a passkey in Account after signing in. Protect the existing recovery path until a fresh device sign-in works. A user-verified passkey can open an already enrolled administrator account. Social sign-in alone cannot open a protected account.
+
+For each provider, set both `INTERNPILOT_LOGIN_<PROVIDER>_ID` and `INTERNPILOT_LOGIN_<PROVIDER>_SECRET` only in the gateway environment. Register the exact HTTPS callback `/gw/signin/<provider>/callback` on the public origin. Use GOOGLE, MICROSOFT or LINKEDIN for the variable names and lowercase for the path. Enable OpenID Connect. Use separate login credentials from mailbox access. Existing eligible accounts must explicitly link an identity under Account. Login never grants membership by matching an email address.
+
+Only with explicit owner consent, set `INTERNPILOT_RESEARCH_OWNER` or `INTERNPILOT_RECEIPT_OWNER` to the active owner account ID. These defaults apply only to that administrator. Outreach can turn off automatic research. The second setting authorizes one targeted Gmail history pass. Remove it after the import. Never put secrets, account IDs or mailbox content in project records.

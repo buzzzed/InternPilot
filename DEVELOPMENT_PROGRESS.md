@@ -1991,3 +1991,14 @@ d17391ca1e59. Answer in place, retry a specific role, and invalidate stale board
 
 a72f507253a9 adds submitted companies without changing message groups, restores search links on empty research and exposes retry notes. People can save a manual LinkedIn profile with draft=false. Simulated desktop/mobile contact save passed. No real recruiter lookup, draft or message. Owner can check live source availability in Outreach.
 Released a72f507253a9 healthy. Linux 35 passed and one opt-in live test skipped. Live public walkthrough passed Chromium and WebKit at 375 and 1440px. GitHub Actions remains billing-blocked.
+
+- **2026-12-13, Codex: Globe and orbital homepage (057).** See DESIGN.md and DEVELOPMENT_PROGRESS.md.
+  MapHome, Home, motion, styles and brand assets. Synthetic desktop and mobile passed. Released and healthy.
+
+## 062 · Automatic recruiter discovery, external receipts, sign-in and walkthrough · 2026-12-13
+- Automatic research runs in an active dashboard cell. One submitted company per pass, skip stored profiles, no extra paid sources, drafting or messaging. Total AI and research allowances both apply. Per-account toggle and host owner default.
+- The map reads linked and external confirmations separately. Never fabricate submission events or headquarters pins. Owner-authorized history checks up to 200 candidates from 365 days of Gmail. No cursor changes, mail actions or model classification. Owner-only environment settings are described in docs/BETA.md.
+- Device passkey setup requires an authenticated session and password. A virtual authenticator verified admin registration, sign-out and fresh sign-in. Provider binding tested with stub identity only. No new registrations via social login.
+- Walkthrough uses six keyboard controls and an animated airfoil. Verified Chromium and WebKit 375/1440. Local web 93 and Python 134 passed with one live Hunter skip.
+Receipt parsing follow-up 9031062 handles corporate suffixes, employer addresses in ATS sender names and role-first subjects. Verified against a read-only projection. Keep sensitive personal records out of logs and examples.
+Release 9031062fea04 healthy. Linux image 107 passed, one opt-in live Hunter skip. Unauthenticated mail projection returned 401. Owner-only one-time receipt import completed and its host flag was removed. Research stayed under both caps. GitHub Actions remains billing-blocked.
