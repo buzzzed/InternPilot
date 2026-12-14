@@ -77,23 +77,20 @@ export function mount(
         )
         .to(sky.querySelector(".twilight"), { opacity: 1 }, 0);
       const wave = root.querySelector(".paper-wave")!;
-      gsap.fromTo(
-        wave.children,
-        {
-          rotationY: -65,
-          rotationZ: -24,
-          yPercent: 42,
-        },
-        {
-          rotationY: 40,
-          rotationZ: 18,
-          yPercent: -32,
-          stagger: 0.048,
-          duration: 0.8,
-          ease: "sine.inOut",
-          scrollTrigger: { trigger: wave, start: "top bottom", end: "bottom top", scrub: true },
-        },
-      );
+      // A winding trail of company marks approaches the viewer as the section passes.
+      const trail = gsap.timeline({
+        scrollTrigger: { trigger: wave, start: "top bottom", end: "bottom top", scrub: true },
+      });
+      Array.from(wave.children).forEach((card, i) => {
+        const angle = i * 2.4;
+        const x = Math.cos(angle) * 172;
+        const y = Math.sin(angle) * 139;
+        trail.fromTo(card,
+          { xPercent: -50, yPercent: -50, scale: 0.08, opacity: 0 },
+          { xPercent: x - 50, yPercent: y - 50, scale: 1.35, duration: 1, ease: "power1.in" },
+          i * 0.094,
+        ).to(card, { opacity: 1, duration: 0.14 }, i * 0.094);
+      });
       const preview = root.querySelector(".specimen article")!;
       gsap.from(preview, {
         rotationX: 44,

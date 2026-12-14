@@ -82,12 +82,19 @@ it("keeps a change local to one board row and separates a simulated send from co
   expect(board.queryByRole("article")).toBeNull();
 });
 
-it("lets visitors pause and resume the company orbit without losing the photos", () => {
+it("lets visitors pause and resume the company orbit without losing the company logos", () => {
   render(<MemoryRouter><Home /></MemoryRouter>);
-  const ring=screen.getByRole("group",{name:"Company photography"});
+  const ring=screen.getByRole("group",{name:"Company logos"});
   fireEvent.click(screen.getByRole("button",{name:"Pause company rotation"}));
   expect(ring).toHaveAttribute("data-paused","true");
-  expect(ring.querySelectorAll("img")).toHaveLength(10);
+  const logos = Array.from(ring.querySelectorAll("img"));
+  expect(new Set(logos.map(img => img.alt)).size).toBe(10);
+  const trail = Array.from(document.querySelectorAll<HTMLImageElement>(".paper-wave img"));
+  expect(trail.map(img => img.src)).toEqual(logos.map(img => img.src));
+  for (const img of logos) {
+    expect(img.getAttribute("src")).toBe(`/assets/companies/${img.alt.toLowerCase()}.svg`);
+    expect(img.closest("figure")?.style.backgroundColor).toBeTruthy();
+  }
   fireEvent.click(screen.getByRole("button",{name:"Play company rotation"}));
   expect(ring).toHaveAttribute("data-paused","false");
 });

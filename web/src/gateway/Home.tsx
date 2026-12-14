@@ -97,17 +97,17 @@ const next = [
 ];
 
 const companies = [
-  "Intel",
-  "Adobe",
-  "Microsoft",
-  "Apple",
-  "Rocket Lab",
-  "Amazon",
-  "Google",
-  "NVIDIA",
-  "Salesforce",
-  "Tesla",
-];
+  ["Intel", "#0068b5", "72%"],
+  ["Adobe", "#eb1000", "51%"],
+  ["Microsoft", "#f2f2f2", "47%"],
+  ["Apple", "#161616", "52%"],
+  ["NVIDIA", "#76b900", "67%"],
+  ["Google", "#ffffff", "54%"],
+  ["Tesla", "#e31937", "54%"],
+  ["SpaceX", "#101c31", "75%"],
+  ["Salesforce", "#d3f1ff", "78%"],
+  ["Amazon", "#232f3e", "55%"],
+] as const;
 
 const marks = [
   "M12 0v24M0 12h24M3 3l18 18M3 21L21 3",
@@ -263,12 +263,11 @@ export default function Home({ signedIn = false }: { signedIn?: boolean }) {
             <div className="twilight" />
           </div>
           <section className="poster">
-            <div className="arc" data-paused={paused} aria-label="Company photography" role="group">
-              {companies.map((name, i) => (
-                <div className="photo-slot" key={name} style={{ "--slot": i - 4.5 } as CSSProperties}>
-                  <figure>
-                    <img src={`/assets/campuses/${name.toLowerCase().replace(" ", "-")}.webp`} alt="" />
-                    <figcaption>{name}</figcaption>
+            <div className="arc" data-paused={paused} aria-label="Company logos" role="group">
+              {companies.map(([name, backgroundColor, width], i) => (
+                <div className="company-slot" key={name} style={{ "--slot": i - 4.5 } as CSSProperties}>
+                  <figure style={{ backgroundColor }}>
+                    <img src={`/assets/companies/${name.toLowerCase()}.svg`} alt={name} style={{ width }} />
                   </figure>
                 </div>
               ))}
@@ -373,17 +372,9 @@ export default function Home({ signedIn = false }: { signedIn?: boolean }) {
           </div>
         </section>
         <div className="paper-wave" aria-hidden>
-          {Array.from({ length: 34 }, (_, i) => (
-            <i
-              key={i}
-              style={
-                {
-                  "--lift": Math.sin(i * 0.28) * 3,
-                  "--tone": 78 + i * 2.85,
-                } as CSSProperties
-              }
-            >
-              <Mark size={16} mono />
+          {companies.map(([name, backgroundColor, width]) => (
+            <i key={name} style={{ backgroundColor }}>
+              <img src={`/assets/companies/${name.toLowerCase()}.svg`} alt="" style={{ width }} />
             </i>
           ))}
         </div>
@@ -443,7 +434,7 @@ export default function Home({ signedIn = false }: { signedIn?: boolean }) {
             <h2>Before you join</h2>
             <Link to="/privacy">Read the privacy guide ↗</Link>
             <br />
-            <a href="/assets/campuses/credits.html">Photo credits ↗</a>
+            <a href="/assets/campuses/credits.html">Image credits ↗</a>
           </div>
           <div>
             {questions.map(([q, a]) => (

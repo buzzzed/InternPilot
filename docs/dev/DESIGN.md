@@ -1,6 +1,7 @@
 # Globe interaction and Earth sequence · 057
 - [Scroll study](https://www.pinterest.com/pin/852447035707179841/). One sticky Earth rises into the introduction, moves beside the map explanation and fills the background before the sample board. Normal scrolling drives the transitions. The public Earth is a credited [NASA Suomi NPP composite](https://commons.wikimedia.org/wiki/File:North_America_from_low_orbiting_satellite_Suomi_NPP.jpg) with CSS shading. It never requests account data.
-- The company photos share a timed orbit, paused by hover, explicit pause, reduced motion or leaving the viewport. Keep slot positioning independent of the card hover transform.
+- Ten local SVG company marks on brand-colored cards share a timed orbit, paused by explicit pause, reduced motion or leaving the viewport. Pointer crossings must never stall rotation. Keep slot positioning independent of the card hover transform.
+- The [OFF+BRAND study](https://www.pinterest.com/pin/244109242302453231/) inspired the second employer sequence. Scroll moves the same marks from depth into the foreground, with a static grid under reduced motion. Only brand cards carry color on the public homepage.
 - MapHome.tsx projects real submitted-job locations locally. Drag or arrow keys rotate in two axes. Home recenters. Group identical coordinates and offset nearby markers with leader lines. Hover, tap or focus selects a city. All records stay available in the list. The flight connects selections, clips at the horizon and implies no actual itinerary.
 - See [current palette and type](../../design-system/internpilot/MASTER.md). Earlier visual decisions below are historical.
 
