@@ -1923,3 +1923,17 @@ Older test results moved from STATE.md (2026-12-13, second batch):
 - Playwright Chromium/WebKit public widths 320/375/768/1024/1440/1920, reduced motion, step changes, keyboard and zoom. Synthetic workspace 16 states × five Chromium widths and two WebKit widths with a temporary database and simulated login. Wait for native dialog focus restoration before shortcut tests. No axe WCAG A/AA violations reported on Chromium workspace screens or sampled homepages. Safari automation disabled. Extension tested by harness only.
 - Clean archive gate 628 backend passed, 6 skipped, one display test excluded, 74 web and 19 extension passed. Linux image with networking disabled 75 targeted tests passed. CI 49179554240 blocked before execution by GitHub billing. No real applications, invitations or recruiter messages.
 - Released after a fresh backup retry. Server healthy, schema unchanged. Live module index-CPo0U-Cj.js matched container, canonical, OG bytes, HEAD, sitemap, robots and private noindex passed. Chromium and WebKit reached all six story states and disabled smoothing for reduced motion. Owner retains the production account smoke test.
+
+- **2026-12-13, Claude Code: production excellence and launch readiness.** Tenant isolation (Landlock, private
+  confined displays, subreaper launcher, no-follow file ops), Admin › Health with alerts, memory-admitted capacity
+  and crash backoff, interruptible scoring, catalog index kept for sandboxed agents, backup status/restore drill/
+  off-server copy, release gate script, CI path filters; new-student UX fixes (merged from a walkthrough worktree);
+  independent security review: 7 findings fixed. · `internpilot/sandbox.py`, `gateway/{cells,display,health}.py`,
+  `deploy/`, `scripts/{isolation_check,gateway_soak,restore_check,release_gate,pull_backups}`, `web/src/gateway/Admin.tsx`.
+  · Tests above. · Limits: not deployed (permission refused); restore drill not yet run in production; agents touch
+  `agents/matching.py`/`supervisor.py` (shutdown flag only). · Next: step 0.
+
+### 2026-12-13 · Company arc and private map · checkpoint
+- 5f9fb8a implements both Pinterest studies, ten credited company photos, indigo theme, new social preview, wave, / map for signed-in users, /explore, local city lookup and animated selection. See DESIGN.md. No real submissions or production accounts used.
+- Screens and recording under outputs/Company-arc in the original Codex session. work/pin contains Playwright checks, synthetic mapqa.py and video harness, reference and image attribution research, live.py and motion.py. Chromium and WebKit public widths 320, 375, 768, 860, 1024, 1440, 1920. Synthetic login, 9 submitted records, clustered pins, receipt, saved roles, dry run and attention journey passed at 5 Chromium widths and 2 WebKit widths. No reported axe violations on sampled pages.
+- bccdaa6 fixes fake Gmail teardown racing the first sync. Two tests repeated six times and all 10 Gmail tests passed. Runtime mail unchanged. Web 78 and extension 19 passed, network-disabled Linux image bccdaa6373dc passed 86 tests. Clean gate attempt 2 stopped at the simulated headed test after 554 passed. Gate selected the wrong module for its documented display exclusion. Corrected the path and restarted. Check docs/benchmarks/release-gate-bccdaa6373dc.txt when complete. Preserve the separate display test result. No deployment yet.

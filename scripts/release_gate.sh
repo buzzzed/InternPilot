@@ -26,7 +26,7 @@ step records "$PY" scripts/check_records.py
 step ruff "$HERE/.venv/bin/ruff" check .
 step mypy "$HERE/.venv/bin/mypy"
 step backend "$PY" -m pytest -q -p no:cacheprovider -x --timeout 900 \
-     --deselect tests/test_cloud.py::test_assist_mode_clicks_submit_itself
+     --deselect tests/test_portals.py::test_assist_mode_clicks_submit_itself
 if [ -d "$HERE/web/node_modules" ]; then
   ln -s "$HERE/web/node_modules" web/node_modules
   step web bash -c 'cd web && npm run -s typecheck && npx vitest run && npm run -s build'

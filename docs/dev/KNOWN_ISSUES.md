@@ -4,6 +4,8 @@ Keep entries short: symptom, cause, status. Mark fixed ones ~~struck~~ with the 
 month. A "lesson" goes here only once it was verified (a test, a measured run), not on suspicion.
 
 ## Open
+- ~~Gmail test teardown disposed SQLite during first sync.~~ bccdaa6 waits for completion in both synthetic sign-in cases.
+- Display gate exclusion should name test_portals.py, not test_cloud.py. Older reports may include the headed test even when notes said excluded. Verify it separately with a display.
 - Pre-deploy backup can abort before switching releases if a tenant directory changes during archiving.
   Observed 2026-12-13. Retrying the release with a fresh backup succeeded. Preserve the backup check.
 - Admin MFA enforced from ce322cb. Confirm owner enrollment, recovery-code storage and fresh sign-in.

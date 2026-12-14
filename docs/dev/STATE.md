@@ -1,6 +1,6 @@
 # State, tasks and handoff
 
-Checkpoint: `180f0a6` (2026-12-13). `scripts/check_records.py` lists every commit after it.
+Checkpoint: `bccdaa6` (2026-12-13). `scripts/check_records.py` lists every commit after it.
 
 ## Where things stand
 | Area | State | Evidence |
@@ -32,6 +32,9 @@ Checkpoint: `180f0a6` (2026-12-13). `scripts/check_records.py` lists every commi
 - Memory and reliability (2026-12-10): `db.py` KB methods, `agents/resolver.py` memory, records in `docs/dev/`.
 
 ## Next step
+- 056 saved on codex/company-arc-map and local main. Production remains 180f0a64b2d2.
+  Finish clean gate for bccdaa6373dc (log /tmp/sky-gate3), verify headed simulated portal separately
+  (/tmp/sky-assist), push main after validation, release built image and verify public assets. No real submissions.
 0. Branches app-reliability and launch-readiness merged into main 2026-12-13 (`docs/LAUNCH_READINESS.md`); combined
    release `999185c` verified live (restore drill and isolation 20/20, below). Left: `scripts/pull_backups.sh` on the
    Mac, confirm Admin › Health. Owner: AI key, SMTP, admin MFA, backup key.
@@ -124,6 +127,8 @@ Not measured: LLM answer accuracy, latency and cost of model calls, because the 
 ## Handoff log (newest first, keep 5)
 Format: **date, session: objective.** Changes · Files · Tests · Limits · Next.
 
+- **2026-12-13, Codex: Company arc + application map (056).** See DESIGN.md and DEVELOPMENT_PROGRESS.md.
+  Web 78, extension 19, Linux image 86 passed. Fixed test teardown race. Release validation pending.
 - **2026-12-13, Codex: Departures / 27.** UI and identity, opportunity index and performance, ticket, responsive
   and keyboard checks. Web 74, extension 19, metadata + beta journey 10 passed. Safari driver disabled, tested
   Playwright WebKit. See DEPARTURES.md and DEVELOPMENT_PROGRESS.md. No production submissions.
@@ -146,11 +151,3 @@ Format: **date, session: objective.** Changes · Files · Tests · Limits · Nex
   `sim_portal/scenarios.py`, `scripts/benchmark_applications.py`, Attention/Applications pages · Tests above. ·
   Limits: no real-portal run; recovery not run on the real database; AI-dependent paths untested (KNOWN_ISSUES). ·
   Next: merge, then the owner runs recovery.
-- **2026-12-13, Claude Code: production excellence and launch readiness.** Tenant isolation (Landlock, private
-  confined displays, subreaper launcher, no-follow file ops), Admin › Health with alerts, memory-admitted capacity
-  and crash backoff, interruptible scoring, catalog index kept for sandboxed agents, backup status/restore drill/
-  off-server copy, release gate script, CI path filters; new-student UX fixes (merged from a walkthrough worktree);
-  independent security review: 7 findings fixed. · `internpilot/sandbox.py`, `gateway/{cells,display,health}.py`,
-  `deploy/`, `scripts/{isolation_check,gateway_soak,restore_check,release_gate,pull_backups}`, `web/src/gateway/Admin.tsx`.
-  · Tests above. · Limits: not deployed (permission refused); restore drill not yet run in production; agents touch
-  `agents/matching.py`/`supervisor.py` (shutdown flag only). · Next: step 0.
