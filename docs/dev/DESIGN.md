@@ -1,3 +1,6 @@
+# Airliner and sign-in · 063
+The walkthrough uses six transparent WebP views of one original jet over the quieter ribbon. Regenerate with `scripts/render_airliner.py` using isolated bpy 5.1.2 and Pillow. Keep the fixed aspect ratio and reduced-motion fallback. Sign-in uses the local Google mark and explicit white button color because the theme remaps white.
+
 # Flight walkthrough · 062
 Keep the first scenes through the globe intact. Six named stage controls change the airliner view, ribbon and example text. Keep stage labels readable without gold microtype. The private map identifies external email confirmations and uses only supported city and region pairs.
 

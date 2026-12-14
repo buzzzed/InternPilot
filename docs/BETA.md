@@ -109,8 +109,6 @@ Personal installations keep their existing research allowance.
 
 ## Limits and known gaps
 
-* No Google or Microsoft sign-in: email and password with two-factor is enough for ten invited people, and an
-  OAuth app would add a review process and another credential to protect.
 * Rate limits are in memory and reset when the gateway restarts.
 * **Isolation between accounts.** Each agent, and every browser it starts, runs inside a Landlock sandbox
   (`internpilot/sandbox.py`, Linux 5.13+, no root needed): it can write only its own folder, read the system, the
@@ -137,6 +135,8 @@ Personal installations keep their existing research allowance.
 
 On HTTPS, register a passkey in Account after signing in. Protect the existing recovery path until a fresh device sign-in works. A user-verified passkey can open an already enrolled administrator account. Social sign-in alone cannot open a protected account.
 
-For each provider, set both `INTERNPILOT_LOGIN_<PROVIDER>_ID` and `INTERNPILOT_LOGIN_<PROVIDER>_SECRET` only in the gateway environment. Register the exact HTTPS callback `/gw/signin/<provider>/callback` on the public origin. Use GOOGLE, MICROSOFT or LINKEDIN for the variable names and lowercase for the path. Enable OpenID Connect. Use separate login credentials from mailbox access. Existing eligible accounts must explicitly link an identity under Account. Login never grants membership by matching an email address.
+For each provider, set both `INTERNPILOT_LOGIN_<PROVIDER>_ID` and `INTERNPILOT_LOGIN_<PROVIDER>_SECRET` only in the gateway environment. Register the exact HTTPS callback `/gw/signin/<provider>/callback` on the public origin. Use GOOGLE, MICROSOFT or LINKEDIN for the variable names and lowercase for the path. Enable OpenID Connect. Use separate login credentials from mailbox access. Google uses a [Web application client](https://console.cloud.google.com/auth/clients) with only `openid email`. Use the exact public origin plus `/gw/signin/google/callback` as the authorized redirect URI. Check `/gw/signin/options` after restarting the gateway. The Google button only appears when configured.
+
+With an existing active, verified beta account, choose Continue with Google and select the matching address. Confirm the InternPilot password once to link it. Subsequent logins check the signed issuer and subject. Protected accounts also require a fresh second factor on each Google sign-in. Restart from Sign in if confirmation expires or fails. Account can link a different Google address or unlink social accounts. Microsoft and LinkedIn require explicit linking from Account. No provider grants membership by email match or replaces invite registration.
 
 Only with explicit owner consent, set `INTERNPILOT_RESEARCH_OWNER` or `INTERNPILOT_RECEIPT_OWNER` to the active owner account ID. These defaults apply only to that administrator. Outreach can turn off automatic research. The second setting authorizes one targeted Gmail history pass. Remove it after the import. Never put secrets, account IDs or mailbox content in project records.

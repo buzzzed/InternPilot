@@ -1,6 +1,6 @@
 # State, tasks and handoff
 
-Checkpoint: `9031062` (2026-12-13). `scripts/check_records.py` lists every commit after it.
+Checkpoint: `7d55ee9` (2026-12-14). `scripts/check_records.py` lists every commit after it.
 
 ## Where things stand
 | Area | State | Evidence |
@@ -48,6 +48,7 @@ Checkpoint: `9031062` (2026-12-13). `scripts/check_records.py` lists every commi
    SmartRecruiters dry run on a real posting and obstacle handling on a real portal.
 
 ## Tests (measured)
+- 2026-12-14, live 7d55ee9065d7. Linux release 108 passed, 1 opt-in Hunter skipped. Web 93 passed. Synthetic Google first link and repeat sign-in in Chromium and WebKit. GitHub Actions billing still blocked.
 - 2026-12-13, d651a8f. Local web 93, targeted Python 134 passed and one live Hunter skipped. Chromium virtual passkey registration and login, email map editing and six stages in Chromium/WebKit.
 - 2026-12-13, live a72f507253a9. Web 93, Linux 35 passed, one live Hunter test skipped. Synthetic People saved a profile without drafting.
 - 2026-12-13, d17391ca1e59. Web 92 passed. Synthetic answer/save and mocked waitlist failure + success in Chromium and WebKit. Normal and reduced-motion sample submissions in Chromium.
@@ -135,6 +136,8 @@ Not measured: LLM answer accuracy, latency and cost of model calls, because the 
 ## Handoff log (newest first, keep 5)
 Format: **date, session: objective.** Changes · Files · Tests · Limits · Next.
 
+- **2026-12-14, Codex: Google sign-in and airliner (063).** Live 7d55ee9. See docs/BETA.md and DESIGN.md.
+  Next: configure a dedicated Web OAuth client and verify Google login. Preserve mailbox separation and admin MFA.
 - **2026-12-13, Codex: Discovery, receipts, sign-in and walkthrough (062).** See DEVELOPMENT_PROGRESS.md.
   Owner-authorized research and history only. Provider buttons require credentials. Retain recovery until a real passkey works.
 - **2026-12-13, Codex: Inline fixes, motion and recruiter discovery (061).** See DESIGN.md and DEVELOPMENT_PROGRESS.md.
@@ -143,5 +146,3 @@ Format: **date, session: objective.** Changes · Files · Tests · Limits · Nex
   Updated signed-in surfaces and public walkthrough. Synthetic checks only for private pages. Owner retains signed-in smoke.
 - **2026-12-13, Codex: Dashboard and flight sequence (059).** See DESIGN.md and DEVELOPMENT_PROGRESS.md.
   Shared Earth renderer, employer pins, Explore flap refresh and curved public route. Owner retains signed-in smoke.
-- **2026-12-13, Codex: Flight demo (058).** Home, World, FlightDemo, Airliner and departures motion.
-  Globe drag, split-flap demo and six-stage plane walkthrough deployed. Public demo only. Next: owner smoke.

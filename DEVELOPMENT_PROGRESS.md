@@ -2002,3 +2002,10 @@ Released a72f507253a9 healthy. Linux 35 passed and one opt-in live test skipped.
 - Walkthrough uses six keyboard controls and an animated airfoil. Verified Chromium and WebKit 375/1440. Local web 93 and Python 134 passed with one live Hunter skip.
 Receipt parsing follow-up 9031062 handles corporate suffixes, employer addresses in ATS sender names and role-first subjects. Verified against a read-only projection. Keep sensitive personal records out of logs and examples.
 Release 9031062fea04 healthy. Linux image 107 passed, one opt-in live Hunter skip. Unauthenticated mail projection returned 401. Owner-only one-time receipt import completed and its host flag was removed. Research stayed under both caps. GitHub Actions remains billing-blocked.
+
+- **2026-12-13, Codex: Flight demo (058).** Home, World, FlightDemo, Airliner and departures motion.
+  Globe drag, split-flap demo and six-stage plane walkthrough deployed. Public demo only. Next: owner smoke.
+
+## 063 · 2026-12-14 · Google sign-in and airliner
+7c72ff2 and 7d55ee9 released after Linux image checks. Six locally rendered WebP views replace the dot canvas. Google uses signed issuer/subject bindings, single-use confirmation, exact current password on first link and a second factor on protected accounts. Tested synthetic signed tokens, replay, wrong credentials, issuer, audience, nonce, account restrictions, unlinking and autofill. Server lacks dedicated login credentials. No mailbox changes or real Google sign-in. See docs/BETA.md for activation.
+Public release passed six distinct loaded aircraft views and keyboard selection without horizontal overflow in Chromium and WebKit at 375 and 1440 pixels.
