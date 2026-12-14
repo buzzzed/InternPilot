@@ -4,6 +4,7 @@ Keep entries short: symptom, cause, status. Mark fixed ones ~~struck~~ with the 
 month. A "lesson" goes here only once it was verified (a test, a measured run), not on suspicion.
 
 ## Open
+- ~~Apply returned to review after a long scoring pass.~~ c04046b guards stale writes and retains eligible authorized queue entries. Old requests stay in review.
 - ~~Gmail test teardown disposed SQLite during first sync.~~ bccdaa6 waits for completion in both synthetic sign-in cases.
 - ~~Wrong display test path in the gate.~~ Fixed in 1415bf0. Older reports may include the headed test even when notes said excluded. Verify it separately with a display.
 - Pre-deploy backup can abort before switching releases if a tenant directory changes during archiving.

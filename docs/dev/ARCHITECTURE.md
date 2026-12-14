@@ -129,3 +129,4 @@ re-fetched (content hash) or re-scored; identical prompts are served from `llm_c
 - **054 Chart Your Course.** Public motion only. One decorative aircraft, one synthetic profile and explicit stage controls. See DESIGN.md.
 - **055 Departures / 27.** Split public page and optional motion from account entry. Native workspace scroll, per-account memory shortlist, verified attempt receipts. See DEPARTURES.md.
 - **056 Application map.** Signed-in / loads the latest submitted jobs from tenant history. Resolve cities locally, with no external geocoder. /explore retains the dashboard. Public photographs are static examples only.
+- **065 Clear drafts.** Store exact eligible dry-run attempt IDs in tenant state after a snapshot check. Only the Applications board filters them. Preserve all evidence, queue state and permissions.
