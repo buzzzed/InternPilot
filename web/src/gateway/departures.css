@@ -680,6 +680,7 @@
 }
 
 .voyage {
+  overflow: clip;
   color: #f0f4dd;
   background:
     linear-gradient(#0b2724, transparent 12%), radial-gradient(ellipse at top, #153a32 0, #061916 47%, #030f0f);
