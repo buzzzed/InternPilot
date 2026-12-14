@@ -54,7 +54,7 @@ export function Status({ s, className, board }: { board?: boolean; s: string | n
   }, [s]);
   const live = s === "applying" || s === "running";
   return (
-    <span className={cx("inline-flex items-center gap-1.5 whitespace-nowrap text-[13px]", TEXT[v.tone], className)}>
+    <span data-signal={s ? GLYPH[s] : undefined} className={cx("inline-flex items-center gap-1.5 whitespace-nowrap text-[13px]", TEXT[v.tone], className)}>
       <StatusGlyph g={(s && GLYPH[s]) || "dot"} tone={v.tone} live={live} celebrate={celebrate} />
       <span key={s ?? ""} className="status-in">{board ? <SplitFlap text={v.label} /> : v.label}</span>
     </span>

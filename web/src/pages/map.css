@@ -32,12 +32,18 @@
   border-radius: 9px;
   overflow: hidden;
   border: 1px solid var(--color-line);
-  background: var(--color-panel);
+  background: #303840;
+  color: #f2f1ec;
+  --color-ink-2: #e0e4e8;
+  --color-ink-3: #c3cad0;
+  --color-line: #4b555f;
+  --color-accent: #ffda86;
+  --color-accent-ink: #ffda86;
 }
 .map-stage {
   background: radial-gradient(circle at 32% 65%, #ffffff55 .55px, transparent 1px) 0 0 / 137px 107px,
     radial-gradient(circle at 86% 24%, #ffffff55 .6px, transparent 1px) 0 0 / 89px 119px,
-    radial-gradient(ellipse at 50% 35%, #132237, #08090b 66%);
+    radial-gradient(ellipse at 50% 35%, #22354a, #262d35 72%, #303840);
   color: #ffffff;
   display: flex;
   flex-direction: column;
@@ -178,8 +184,8 @@
   padding: 0 10px;
 }
 .manifest-row[data-current="true"] {
-  background: #f3f3f3;
-  box-shadow: inset 3px 0 #121212;
+  background: #424b55;
+  box-shadow: inset 3px 0 #ffda86;
 }
 .manifest-row button {
   display: grid;
@@ -361,3 +367,7 @@
 @media (max-width: 800px) {
   .earth::before { inset-inline: -4%; }
 }
+
+.manifest [data-testid="company-logo"] { background: #eceef0; --color-ink-2: #303840; }
+.manifest :focus-visible { outline-color: #ffda86; }
+.manifest-list, .city-links { scrollbar-color: #697581 #303840; }

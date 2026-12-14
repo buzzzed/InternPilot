@@ -35,7 +35,7 @@ function NavItem({ to, label, count }: { to: string; label: string; count?: numb
         isActive ? "font-semibold text-accent-ink underline decoration-2 underline-offset-8" : "text-ink-2 hover:text-ink",
       )}>
       {label}
-      {count ? <span className="num rounded-[7px] bg-warn/15 px-1.5 text-[11px] font-medium leading-[18px] text-warn-ink">{count}</span> : null}
+      {count ? <span className="num attention-count rounded-[7px] px-1.5 text-[11px] font-medium leading-[18px] text-warn-ink">{count}</span> : null}
     </NavLink>
   );
 }
@@ -295,7 +295,7 @@ function MobileNav({ attention }: { attention: number }) {
       className={({ isActive }) => cx("relative flex min-h-14 flex-1 flex-col items-center justify-center rounded-[16px] text-[11.5px] transition-colors duration-200",
         isActive ? "bg-white/[0.1] text-ink" : "text-ink-3")}>
       {label}
-      {count ? <span className="num absolute right-[12%] top-1 rounded-[7px] bg-warn/20 px-1 text-[10px] leading-[14px] text-warn-ink">{count}</span> : null}
+      {count ? <span className="num attention-count absolute right-[12%] top-1 rounded-[7px] px-1 text-[10px] leading-[14px] text-warn-ink">{count}</span> : null}
     </NavLink>
   );
   return (
