@@ -1,6 +1,7 @@
 """Read models for the dashboard: aggregates and pages computed in the database, never whole tables in memory."""
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import time
@@ -13,7 +14,7 @@ from sqlalchemy import and_, func, or_, select
 
 from ..core.lifecycle import CHECKPOINTS, STATUS_LIFECYCLE, Lifecycle
 from ..models import JobStatus
-from ..schema import applications, events, jobs, llm_usage, pending_questions, state_transitions
+from ..schema import applications, events, jobs, llm_usage, pending_questions, state_transitions, submit_authorizations
 from .stops import stop_reason
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -488,8 +489,26 @@ def application_detail(db, app_id: int) -> dict[str, Any] | None:  # noqa: ANN00
     return detail
 
 
+CLEARED_DRAFTS = "applications_cleared_ids"
+
+
+def draft_snapshot(db) -> tuple[list[int], str]:  # noqa: ANN001
+    ids = sorted(r["id"] for r in db._all(draft_rows()))
+    return ids, hashlib.sha256(json.dumps(ids).encode()).hexdigest()
+
+
+def draft_rows():  # noqa: ANN201
+    """Only completed dry runs, never live or ambiguous attempts. New attempts reappear."""
+    a = applications.c
+    latest = select(func.max(a.id)).group_by(a.job_id)
+    protected = select(a.job_id).where(a.status.in_(("submitted", "uncertain")))
+    return (select(a.job_id, a.id).join(jobs, jobs.c.id == a.job_id)
+            .where(jobs.c.status == "dry_run_ok", a.status == "dry_run_ok", a.dry_run == 1,
+                   a.id.in_(latest), a.job_id.not_in(protected)))
+
+
 def applications_page(db, status: list[str] | None = None, offset: int = 0, limit: int = 50,  # noqa: ANN001
-                      job_status: list[str] | None = None) -> dict[str, Any]:
+                      job_status: list[str] | None = None, board: str = "") -> dict[str, Any]:
     """Application attempts, newest first. `job_status` groups by where each job stands now (Submitted, Needs
     Attention, Submission Uncertain…) and returns only each job's latest attempt."""
     A, J = applications.c, jobs.c
@@ -498,6 +517,19 @@ def applications_page(db, status: list[str] | None = None, offset: int = 0, limi
                J.lifecycle, J.score, J.status.label("job_status")
                ).select_from(applications.outerjoin(jobs, J.id == A.job_id))
     cq = select(func.count().label("n")).select_from(applications.outerjoin(jobs, J.id == A.job_id))
+    summary = {}
+    if board:
+        ids, snapshot = draft_snapshot(db)
+        hidden = set(ids).intersection(json.loads(db.get_state(CLEARED_DRAFTS) or "[]"))
+        drafts = draft_rows().subquery()
+        cleared = select(drafts.c.job_id).where(drafts.c.id.in_(hidden))
+        visible = A.job_id.in_(cleared) if board == "cleared" else A.job_id.not_in(cleared)
+        q, cq = q.where(visible), cq.where(visible)
+        auth = submit_authorizations.c
+        live = select(auth.job_id).join(jobs, jobs.c.id == auth.job_id).where(
+            auth.revoked_at.is_(None), jobs.c.status == "queued_auto")
+        summary = {"drafts": len(ids) - len(hidden), "cleared": len(hidden),
+                   "snapshot": snapshot, "authorized": [r["job_id"] for r in db._all(live)]}
     if status:
         q, cq = q.where(A.status.in_(status)), cq.where(A.status.in_(status))
     if job_status:
@@ -507,7 +539,7 @@ def applications_page(db, status: list[str] | None = None, offset: int = 0, limi
     rows = db._all(q.order_by(A.id.desc()).offset(offset).limit(min(limit, 200)))
     for r in rows:
         r["duration_s"] = _seconds(r["started_at"], r["finished_at"])
-    return {"total": db._one(cq)["n"], "items": rows}
+    return {"total": db._one(cq)["n"], "items": rows, **summary}
 
 
 # ------------------------------------------------------------------ human action center

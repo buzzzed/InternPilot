@@ -201,6 +201,14 @@ def test_dashboard_drives_a_dry_run_end_to_end(container):
             shot(page, "06-application-detail")
             page.keyboard.press("Escape")
 
+            page.get_by_role("button", name=re.compile(r"Clear drafts \(\d+\)")).click()
+            expect(app_row).to_have_count(0)
+            page.get_by_role("button", name=re.compile(r"Cleared \(\d+\)")).click()
+            expect(app_row).to_be_visible()
+            page.get_by_role("button", name="Restore all", exact=True).click()
+            expect(page.get_by_text("Drafts restored.")).to_be_visible()
+            expect(app_row).to_be_visible()
+
             # Settings: the Auto Submit switch is the submission mode; it is off, so everything above was a dry run.
             page.get_by_role("link", name="Settings").click()
             expect(page.get_by_role("heading", name="General")).to_be_visible()

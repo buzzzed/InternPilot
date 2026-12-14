@@ -429,21 +429,20 @@ class MatchingAgent:
         for j in self.db.list_jobs(status=statuses, limit=5000):
             groups.setdefault(f"{norm_company(j.company)}|{norm_title(j.title)}|{j.season.lower()}", []).append(j)
         prefs = [p.lower() for p in self.s.targets.preferred_locations]
+        authorized = self.db.authorized_ids([j.id for group in groups.values() if len(group) > 1
+                                             for j in group if j.status == JobStatus.QUEUED_AUTO])
         merged = 0
         for jobs in groups.values():
             if len(jobs) < 2:
                 continue
-            jobs.sort(key=lambda j: (j.status in self.LIVE, j.score or 0,
+            jobs.sort(key=lambda j: (j.status in self.LIVE, j.id in authorized, j.score or 0,
                                      any(p in (j.location or "").lower() for p in prefs)), reverse=True)
             keep = jobs[0]
             for j in jobs[1:]:
                 if j.status not in self.QUEUED:
                     continue
-                j.status = JobStatus.DUPLICATE
-                j.duplicate_of = keep.id
-                j.explanation = f"Same role as {keep.location or 'another posting'} (applying once). " + (j.explanation or "")
-                self.db.save_job(j)
-                merged += 1
+                if self.db.mark_sibling(j, keep):
+                    merged += 1
         if merged:
             self.db.log(f"Merged {merged} postings of the same role in other cities", "matching")
         return merged
@@ -459,6 +458,9 @@ class MatchingAgent:
             job.status = JobStatus.REJECTED
         elif res.conflicts:
             job.status = JobStatus.SKIPPED
+        elif rescore and before == JobStatus.QUEUED_AUTO and self.db.authorization(job.id):
+            # Keep an explicit Apply request after checking eligibility and preferences.
+            job.status = before
         elif m.auto_queue and job.score >= m.auto_apply_threshold and not (rescore and before != JobStatus.QUEUED_AUTO):
             # A re-score never queues anything for applying on its own: only a fresh posting, with Auto-queue on.
             job.status = JobStatus.QUEUED_AUTO
@@ -470,7 +472,10 @@ class MatchingAgent:
             job.status = JobStatus.QUEUED_REVIEW
         else:
             job.status = JobStatus.SKIPPED
-        self.db.save_job(job, reason="re-scored" if rescore else "")
+        if rescore:
+            self.db.save_rescore(job, before)
+        else:
+            self.db.save_job(job)
 
     @staticmethod
     def explain(res: ScoreResult) -> str:

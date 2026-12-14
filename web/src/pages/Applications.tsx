@@ -1,6 +1,6 @@
 import { useEffect, useRef, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { useApplication, useApplications, useExplorer } from "../api/queries";
+import { useApplication, useApplications, useDraftDisplay, useExplorer, useOverview } from "../api/queries";
 import type { AppRow, ApplicationView, JobDetail, StopReason } from "../api/types";
 import * as Icon from "../components/icons";
 import { CompanyLogo, useCompanyName } from "../components/CompanyLogo";
@@ -9,7 +9,7 @@ import { EmptyState, PageHeader, Score, Status } from "../components/kit";
 import { SplitFlap } from "../components/SplitFlap";
 import "../components/departures-table.css";
 import { EmailRow, KindBadge } from "../components/EmailCard";
-import { cx, Drawer, ErrorState, Loading } from "../components/ui";
+import { Button, cx, Drawer, ErrorState, Loading } from "../components/ui";
 import { ago, datetime, duration } from "../lib/format";
 
 // Grouped by where each application stands now (the job's status), showing each job's latest attempt.
@@ -212,7 +212,7 @@ function CompanyName({ company }: { company: string }) {
   return <>{useCompanyName(company)}</>;
 }
 
-function AppRowView({ l, index }: { l: Line; index: number }) {
+function AppRowView({ l, index, queue }: { l: Line; index: number; queue?: string }) {
   const name = useCompanyName(l.company);
   const row = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -243,7 +243,10 @@ function AppRowView({ l, index }: { l: Line; index: number }) {
       <div role="cell" className={cx("num items-center text-ink-3", WIDE)}><SplitFlap text={l.when ? datetime(l.when) : "Queued"} /></div>
       <div role="cell" className={cx("items-center", WIDE)}><span className="match-flaps"><SplitFlap text={l.score == null ? "—" : String(Math.round(l.score))} /></span></div>
       <div role="cell" className="flex min-w-0 items-center gap-2 pl-[52px] sm:pl-0">
-        <Status s={l.status} board />
+        <div>
+          <Status s={l.status} board />
+          {queue && <div className="mt-1 text-xs text-ink-2">{queue}</div>}
+        </div>
         {l.attempts > 1 && <span className="num text-[11px] text-ink-3">×{l.attempts}</span>}
       </div>
       <div role="cell" className={cx("min-w-0 items-center gap-2", WIDE)} title={l.email?.subject ?? undefined}>
@@ -268,8 +271,18 @@ export default function Applications() {
   const [filter, setFilter] = useState<Filter>("all");
   const [params, setParams] = useSearchParams();
   const openId = params.get("app") ? Number(params.get("app")) : null;
-  const apps = useApplications([], 0, 200, FILTERS[filter].jobs);
-  const showQueued = filter === "all" || filter === "queued" || filter === "applying";
+  const [cleared, setCleared] = useState(false);
+  const drafts = useDraftDisplay();
+  const overview = useOverview().data;
+  const apps = useApplications([], 0, 200, FILTERS[filter].jobs, cleared ? "cleared" : "active");
+  const count = apps.data?.drafts ?? 0;
+  const hidden = apps.data?.cleared ?? 0;
+  const busy = apps.isFetching || drafts.isPending;
+  const queueNote = !overview ? "" : !overview.agent_alive ? "Agent offline" :
+    overview.mode !== "running" ? "Agent " + overview.mode :
+    overview.activity === "scoring" ? "Scoring internships first" :
+    overview.activity === "discovering" ? "Checking new listings first" : "Waiting for agent";
+  const showQueued = !cleared && (filter === "all" || filter === "queued" || filter === "applying");
   const queuedStatuses = filter === "all" ? ["queued_auto", "retry_scheduled", "applying"] : FILTERS[filter].jobs;
   const queued = useExplorer({ status: queuedStatuses, sort: "score", desc: true, offset: 0, limit: 200 }, showQueued);
 
@@ -289,7 +302,26 @@ export default function Applications() {
 
   return (
     <div className="flex h-full flex-col">
-      <PageHeader title="Applications" sub="Select an application to review answers, attempts and employer confirmations." />
+      <PageHeader title={cleared ? "Cleared drafts" : "Applications"}
+        sub={cleared ? "These forms were filled but never sent. Restoring them only changes this list."
+          : "Select an application to review answers, attempts and employer confirmations."}>
+        {(cleared || hidden > 0) && <Button onClick={() => { setCleared(!cleared); setFilter("all"); drafts.reset(); }}>
+          {cleared ? "Back to applications" : `Cleared (${hidden})`}
+        </Button>}
+        {cleared && hidden > 0 && <Button disabled={busy} onClick={() => drafts.mutate(null, {onSuccess: () => setCleared(false)})}>
+          Restore all
+        </Button>}
+        {!cleared && count > 0 && <Button disabled={busy} title="Hide filled dry runs only. Restore them from Cleared."
+          onClick={() => drafts.mutate(apps.data!.snapshot)}>
+          Clear drafts ({count})
+        </Button>}
+      </PageHeader>
+      {drafts.error && <ErrorState error={drafts.error} />}
+      {drafts.isSuccess && <div role="status" className="px-4 pb-3 text-sm md:px-8">
+        {drafts.variables ? "Filled drafts cleared. Nothing was submitted or deleted." : "Drafts restored."}
+        {!!drafts.variables && <button className="ml-3 underline" disabled={busy} onClick={() => drafts.mutate(null)}>Restore all</button>}
+      </div>}
+      {!cleared && (
       <div className="shrink-0 px-4 pb-4 md:px-8">
         <select aria-label="Filter applications" value={filter} onChange={(e) => setFilter(e.target.value as Filter)}
           className="h-11 w-full rounded-sm border border-line-strong bg-panel px-2 text-base xl:hidden">
@@ -303,7 +335,7 @@ export default function Applications() {
             </button>
           ))}
         </div>
-      </div>
+      </div>)}
       <div role="table" aria-label="Applications" className={cx("flex min-h-0 flex-1 flex-col", !loading && !error && lines.length > 0 && "departures-table application-board")}>
         <div role="row" className={cx("hidden h-9 shrink-0 sm:grid items-center gap-x-2 border-b border-line px-4 xl:gap-x-0 md:px-8", GRID)} style={{ "--cols": COLS } as CSSProperties}>
           <div role="columnheader" className="label md:pl-[52px]">Company / Role</div><div role="columnheader" className={cx("label", WIDE)}>Started</div>
@@ -311,11 +343,14 @@ export default function Applications() {
           <div role="columnheader" className={cx("label", WIDE)}>Latest email</div>
         </div>
         {loading ? <div className="px-4 py-4 md:px-8"><Loading rows={8} /></div> : error ? <div className="px-4 py-4 md:px-8"><ErrorState error={error} /></div> : lines.length === 0 ? (
-          filter === "all" ? <EmptyState title="No applications yet">Pick internships in Explore and press Apply. They show up here as the agent works through them.</EmptyState>
+          cleared ? <EmptyState title="No cleared drafts">All drafts are visible in Applications.</EmptyState> : filter === "all" && hidden ? <EmptyState title="No active applications">Open Cleared to review your drafts.</EmptyState> : filter === "all" ? <EmptyState title="No applications yet">Pick internships in Explore and press Apply. They show up here as the agent works through them.</EmptyState>
             : <EmptyState title="No applications in this view"><button className="underline" onClick={() => setFilter("all")}>View all applications</button></EmptyState>
         ) : (
           <div role="rowgroup" className="min-h-0 flex-1 overflow-y-auto" tabIndex={0} aria-label="Applications list">
-            {lines.map((l, index) => <AppRowView key={l.key} index={index} l={l} />)}
+            {lines.map((l, index) => <AppRowView key={l.key} index={index} l={l}
+              queue={l.status === "queued_auto" && overview && apps.data?.authorized
+                ? queueNote + " · " + (overview.live_submissions && apps.data.authorized.includes(l.jobId)
+                  ? "Submit authorized" : "Fill only") : undefined} />)}
           </div>
         )}
       </div>

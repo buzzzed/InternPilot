@@ -75,10 +75,10 @@ export const useApplication = (id: number | null) =>
 export const usePipeline = () => useQuery({ queryKey: ["pipeline"], queryFn: () => api<PipelineData>("/api/pipeline") });
 
 /** Application attempts. `jobStatus` groups by where each job stands now and returns each job's latest attempt. */
-export const useApplications = (status: string[], offset: number, limit = 50, jobStatus: string[] = []) =>
+export const useApplications = (status: string[], offset: number, limit = 50, jobStatus: string[] = [], board = "") =>
   useQuery({
-    queryKey: ["applications", status, offset, limit, jobStatus],
-    queryFn: () => api<Page<AppRow>>(`/api/applications/page?offset=${offset}&limit=${limit}${status.length ? `&status=${status.join(",")}` : ""}${jobStatus.length ? `&job_status=${jobStatus.join(",")}` : ""}`),
+    queryKey: ["applications", status, offset, limit, jobStatus, board],
+    queryFn: () => api<Page<AppRow> & { drafts: number; cleared: number; snapshot: string; authorized: string[] }>(`/api/applications/page?board=${board}&offset=${offset}&limit=${limit}${status.length ? `&status=${status.join(",")}` : ""}${jobStatus.length ? `&job_status=${jobStatus.join(",")}` : ""}`),
     placeholderData: keepPreviousData,
   });
 
@@ -104,6 +104,9 @@ function useInvalidating<TArgs, TOut>(fn: (a: TArgs) => Promise<TOut>, keys: str
     onSettled: () => keys.forEach((k) => void qc.invalidateQueries({ queryKey: k })),
   });
 }
+
+export const useDraftDisplay = () =>
+  useInvalidating((snapshot: string | null) => post("/api/applications/drafts", { snapshot }), [["applications"]]);
 
 export const useJobAction = () =>
   useInvalidating(({ id, action }: { id: string; action: string }) => post<{ ok: boolean; status: string }>(`/api/jobs/${id}/action`, { action }),

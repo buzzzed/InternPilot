@@ -18,7 +18,7 @@ import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlparse
 
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile, WebSocket
@@ -42,6 +42,10 @@ FALLBACK = """<!doctype html><meta charset="utf-8"><title>InternPilot</title>
 <body style="font:14px system-ui;background:#0b0b0d;color:#ddd;padding:40px">
 <h1>InternPilot</h1><p>The dashboard has not been built yet. Run:</p>
 <pre>cd web &amp;&amp; npm ci &amp;&amp; npm run build</pre><p>The JSON API is available under <code>/api</code>.</p>"""
+
+
+class DraftDisplayIn(BaseModel):
+    snapshot: str | None = Field(..., max_length=64)
 
 
 class ReceiptLocationIn(BaseModel):
@@ -673,11 +677,22 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
             out.append(d)
         return out
 
+    @app.post("/api/applications/drafts")
+    def display_drafts(body: DraftDisplayIn):
+        # Only a per-account board preference. Never mutate job status, evidence or permissions.
+        ids: list[int] = []
+        if body.snapshot is not None:
+            ids, snapshot = queries.draft_snapshot(db)
+            if body.snapshot != snapshot:
+                raise HTTPException(409, "The draft list changed. Refresh and try again.")
+        db.set_state(queries.CLEARED_DRAFTS, json.dumps(ids))
+        return {"ok": True}
+
     @app.get("/api/applications/page")
     def applications_page(status: str | None = None, job_status: str | None = None, offset: int = Query(0, ge=0),
-                          limit: int = Query(50, ge=1, le=200)):
+                          limit: int = Query(50, ge=1, le=200), board: Literal["active", "cleared", ""] = ""):
         out = queries.applications_page(db, status.split(",") if status else None, offset, limit,
-                                        job_status.split(",") if job_status else None)
+                                        job_status.split(",") if job_status else None, board)
         for r in out["items"]:
             r["error"] = redactor().text(r.get("error"))
         latest = mail.latest_by_job(list({r["job_id"] for r in out["items"] if r.get("job_id")}))

@@ -345,6 +345,27 @@ class Database:
             conn.execute(self._upsert(jobs, ("id",), JOB_UPDATE_COLS), vals)
         j.lifecycle = vals["lifecycle"]
 
+    def save_rescore(self, j: Job, before: JobStatus) -> None:
+        """Claim only the unchanged row and update matching fields, never overwrite newer user actions."""
+        with self._tx() as conn:
+            result = conn.execute(update(jobs).where(jobs.c.id == j.id, jobs.c.status == before.value).values(
+                score=j.score, score_breakdown=json.dumps(j.score_breakdown), explanation=j.explanation,
+                kind=j.kind or "internship", kind_confidence=j.kind_confidence,
+                match=json.dumps(j.match) if j.match else None))
+            if result.rowcount:
+                self._move(conn, j.id, j.status, "system", "re-scored")
+            else:
+                current, _ = self._status_of(conn, j.id)
+                j.status = current or before
+
+    def mark_sibling(self, j: Job, keep: Job) -> bool:
+        """Do not merge a role whose queue state changed since grouping."""
+        with self._tx() as conn:
+            result = conn.execute(update(jobs).where(jobs.c.id == j.id, jobs.c.status == j.status.value).values(
+                duplicate_of=keep.id, explanation=f"Same role as {keep.location or 'another posting'} "
+                f"(applying once). {j.explanation or ''}"))
+            return bool(result.rowcount) and self._move(conn, j.id, JobStatus.DUPLICATE, "system", "same role")
+
     def get_job(self, job_id: str) -> Job | None:
         rows = self._all(select(jobs).where(jobs.c.id == job_id))
         return self._row_to_job(rows[0]) if rows else None

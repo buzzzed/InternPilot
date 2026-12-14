@@ -414,3 +414,44 @@ def test_map_locations_follow_latest_submitted_job(db):
     assert result["total"] == 1
     row = result["items"][0]
     assert (row["location"], row["workplace"], row["status"]) == ("Austin, TX", "remote", "submitted")
+
+
+def test_clear_drafts_only_changes_board_and_new_attempt_reappears(container):
+    from internpilot.models import Application, AppStatus, Job
+
+    db = container.db
+    api = dashboard_client(container)
+    url = "/api/applications/page"
+    action = "/api/applications/drafts"
+
+    def add(name, current="dry_run_ok", status=AppStatus.DRY_RUN_OK, dry=True):
+        j = Job(source="test", external_id=name, company=name, title="Intern")
+        db.save_job(j)
+        _force(container, j.id, JobStatus(current))
+        return db.save_application(Application(job_id=j.id, status=status, dry_run=dry))
+
+    older = add("running", status=AppStatus.RUNNING)
+    draft = add("filled")
+    add("queued", "queued_auto")
+    add("sent", "submitted", AppStatus.SUBMITTED, False)
+    add("unknown", "submit_uncertain", AppStatus.UNCERTAIN, False)
+    add("answer", "needs_input")
+    add("live", dry=False)
+    page = api.get(url + "?board=active").json()
+    assert page["drafts"] == 1 and page["cleared"] == 0
+    assert api.post(action, json={"snapshot": "stale"}).status_code == 409
+    for _ in range(2):
+        assert api.post(action, json={"snapshot": page["snapshot"]}).status_code == 200
+    older.status = AppStatus.DRY_RUN_OK
+    db.save_application(older)
+    assert api.post(action, json={"snapshot": page["snapshot"]}).status_code == 409
+    visible = api.get(url + "?board=active").json()
+    assert visible["total"] == 6 and visible["cleared"] == 1 and visible["drafts"] == 1
+    assert api.get(url + "?board=cleared").json()["items"][0]["id"] == draft.id
+    assert api.get(url).json()["total"] == 7
+    assert db.get_job(draft.job_id).status == JobStatus.DRY_RUN_OK
+    assert api.post(action, json={"snapshot": visible["snapshot"]}).is_success
+    db.save_application(Application(job_id=draft.job_id, status=AppStatus.DRY_RUN_OK, dry_run=True))
+    assert api.get(url + "?board=cleared").json()["total"] == 1
+    assert api.post(action, json={"snapshot": None}).is_success
+    assert api.get(url + "?board=active").json()["total"] == 8

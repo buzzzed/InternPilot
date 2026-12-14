@@ -340,3 +340,43 @@ def test_match_percentage_is_never_called_a_probability(m):
 
 
 from internpilot.agents.matching import MATCH_VERSION  # noqa: E402
+
+
+def test_rescore_respects_apply_during_and_before_scoring(m, db):
+    m.s.matching.auto_queue = False
+    j = job("Software Engineering Intern (Summer 2027)", GOOD)
+    j.status = JobStatus.QUEUED_REVIEW
+    db.save_job(j)
+    result = m.score(j)
+    db.set_job_status(j.id, JobStatus.QUEUED_AUTO, actor="user", reason="dashboard: apply")
+    db.authorize([j.id], "test", "dashboard")
+    m.apply_result(j, result, rescore=True)
+    assert db.get_job(j.id).status == JobStatus.QUEUED_AUTO
+    m.apply_result(db.get_job(j.id), result, rescore=True)
+    assert db.get_job(j.id).status == JobStatus.QUEUED_AUTO
+    result.conflicts.append("country")
+    m.apply_result(db.get_job(j.id), result, rescore=True)
+    assert db.get_job(j.id).status == JobStatus.SKIPPED
+
+
+def test_rescore_cannot_restore_a_cancelled_queue_entry(m, db):
+    j = job("Software Engineering Intern (Summer 2027)", GOOD)
+    j.status = JobStatus.QUEUED_AUTO
+    db.save_job(j)
+    db.set_job_status(j.id, JobStatus.SKIPPED, actor="user", reason="skip")
+    m.apply_result(j, m.score(j), rescore=True)
+    assert db.get_job(j.id).status == JobStatus.SKIPPED
+
+
+def test_merge_prefers_authorized_location_and_respects_new_queue_change(m, db):
+    chosen, other = [Job(source="t", company="Acme", title="Software Engineer Intern", location=loc,
+                         apply_url=f"https://x/{loc}", score=score, status=JobStatus.QUEUED_REVIEW)
+                     for loc, score in [("Atlanta", 75), ("Chicago", 95)]]
+    db.save_job(chosen)
+    db.save_job(other)
+    db.set_job_status(chosen.id, JobStatus.QUEUED_AUTO, actor="user")
+    db.authorize([chosen.id], "test", "dashboard")
+    assert not db.mark_sibling(chosen, other)
+    assert m.collapse_location_siblings() == 1
+    assert db.get_job(chosen.id).status == JobStatus.QUEUED_AUTO
+    assert db.get_job(other.id).duplicate_of == chosen.id
