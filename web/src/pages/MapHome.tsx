@@ -1,7 +1,7 @@
-import { useMemo, useState } from "react";
+import { useEffect, useRef, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { geoOrthographic, geoPath, geoGraticule10, geoDistance } from "d3-geo";
+import { geoOrthographic, geoPath, geoInterpolate, geoGraticule10, geoDistance } from "d3-geo";
 import { feature } from "topojson-client";
 import type { Topology, GeometryCollection } from "topojson-specification";
 import atlas from "world-atlas/land-110m.json";
@@ -38,72 +38,238 @@ export async function submitted(signal: AbortSignal) {
 }
 
 function Globe({ rows, active, select }: { rows: Entry[]; active?: Entry; select: (id: number) => void }) {
-  const [view, turn] = useState<{ id?: number; angle: number } | null>(null);
-  const rotation = view && view.id === active?.id ? view.angle : null;
+  const surface = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ id: number; x: number; y: number; center: Point; moved: boolean } | null>(null);
+  const frame = useRef(0);
+  const [size, resize] = useState(420);
+  const [preview, show] = useState<string>();
+  const [spinning, spin] = useState(false);
   const target = active?.point;
-  const center = target && geoDistance(target, home) > 1.1 ? target : home;
-  const lon = rotation ?? center[0],
-    lat = rotation === null ? center[1] : 24;
-  const { path, project, markers } = useMemo(() => {
-    const projection = geoOrthographic().translate([260, 260]).scale(226).rotate([-lon, -lat]);
-    const project = (point: Point) => (geoDistance(point, [lon, lat]) < Math.PI / 2 ? projection(point) : null);
-    const path = geoPath(projection);
-    const groups = new Map<string, Entry[]>();
+  const [center, turn] = useState<Point>(() => (target && geoDistance(target, home) > 1.2 ? target : home));
+  const [last, remember] = useState(target);
+  const [origin, depart] = useState<Point | null>(null);
+
+  // A pin selection never moves the city out from under the pointer. A selection
+  // from the list can be on the far side, in which case frame both endpoints.
+  if (target && last?.join() !== target.join()) {
+    if (geoDistance(center, target) >= Math.PI / 2) turn(last ? geoInterpolate(last, target)(0.5) : target);
+    depart(last ?? null);
+    remember(target);
+  }
+  useEffect(() => {
+    const node = surface.current!;
+    const observer =
+      typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => resize(node.clientWidth || 420)) : null;
+    observer?.observe(node);
+    return () => {
+      observer?.disconnect();
+      cancelAnimationFrame(frame.current);
+    };
+  }, []);
+  const groups = useMemo(() => {
+    const cities = new Map<string, Entry[]>();
     for (const row of rows) {
-      if (!row.point || !project(row.point)) continue;
+      if (!row.point) continue;
       const key = row.point.join();
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key)!.push(row);
+      if (!cities.has(key)) cities.set(key, []);
+      cities.get(key)!.push(row);
     }
-    return { path: { land: path(land)!, grid: path(grid)! }, project, markers: [...groups.values()] };
-  }, [rows, lon, lat]);
+    return [...cities.values()];
+  }, [rows]);
+  const { path, markers, project } = useMemo(() => {
+    const projection = geoOrthographic().translate([260, 260]).scale(226).rotate([-center[0], -center[1]]);
+    const project = (p: Point) => (geoDistance(p, center) < Math.PI / 2 ? projection(p) : null);
+    const path = geoPath(projection);
+    const markers: { group: Entry[]; key: string; actual: Point; x: number; y: number }[] = [];
+    // Preserve the geographic anchor, nudging only the hit target for close cities.
+    const gap = (30 * 520) / size;
+    for (const group of groups) {
+      const point = group[0]!.point!;
+      const actual = project(point);
+      if (!actual) continue;
+      let [x, y] = actual;
+      for (let i = 0; i < 72 && markers.some((m) => (x - m.x) ** 2 + (y - m.y) ** 2 < gap * gap); i++) {
+        const radius = gap * (1 + Math.floor(i / 12));
+        const theta = (i * Math.PI) / 6;
+        x = Math.max(gap / 2, Math.min(520 - gap / 2, actual[0] + radius * Math.cos(theta)));
+        y = Math.max(gap / 2, Math.min(520 - gap / 2, actual[1] + radius * Math.sin(theta)));
+      }
+      markers.push({ group, key: point.join(), actual, x, y });
+    }
+    return { path: { land: path(land)!, grid: path(grid)! }, markers, project };
+  }, [groups, center, size]);
   const tip = target && project(target);
-  const curve = tip ? `M 38 344 Q ${tip[0] * 0.45} ${Math.min(155, tip[1] - 72)} ${tip[0]} ${tip[1]}` : "";
+  const source = origin && tip && target ? visibleOrigin(origin, target, project) : null;
+  const curve = source && tip ? flightPath(source, tip) : "";
+  const selected = markers.find((m) => m.key === preview && m.key === target?.join());
+  function rotate(next: Point) {
+    show(undefined);
+    turn([next[0], Math.max(-89, Math.min(89, next[1]))]);
+  }
+  function end(e: React.PointerEvent) {
+    if (drag.current?.id !== e.pointerId) return;
+    drag.current = null;
+    spin(false);
+  }
   return (
     <div className="atlas">
-      <svg viewBox="0 0 520 520" aria-hidden="true">
-        <circle cx="260" cy="260" r="246" fill="none" stroke="#889edb" strokeDasharray="1 7" strokeWidth="4" />
-        <circle cx="260" cy="260" r="226" fill="#17254f" stroke="#96b1ff" />
-        <path d={path.land} fill="#6477c2" />
-        <path d={path.grid} fill="none" stroke="#f2f5ff" strokeOpacity=".18" strokeWidth=".65" />
-        {tip && (
-          <>
-            <path d={curve} stroke="#81fff2" strokeWidth="1.6" strokeDasharray="4 4" fill="none" />
-            <path
-              key={active?.id}
-              className="fly"
-              style={{ offsetPath: `path("${curve}")` }}
-              fill="#ffffff"
-              d="M14 0Q12 -2 7 -2H3L-4 -12H-7L-4 -2H-10L-13 -5H-15L-14 0L-15 5H-13L-10 2H-4L-7 12H-4L3 2H7Q12 2 14 0"
-            />
-            <circle cx={tip[0]} cy={tip[1]} r="13" stroke="#81fff2" strokeWidth="1.5" fill="none" />
-          </>
-        )}
-      </svg>
-      {markers.map((group) => {
-        const first = group[0]!;
-        const [x, y] = project(first.point!)!;
-        const next = group[(group.findIndex((r) => r.id === active?.id) + 1) % group.length]!;
-        return (
-          <button
-            key={first.job_id}
-            type="button"
-            className="map-pin"
-            aria-label={first.location + " · " + group.length + " · Show " + next.company}
-            aria-pressed={group.some((row) => row.id === active?.id)}
-            style={{ left: x / 5.2 + "%", top: y / 5.2 + "%" }}
-            onClick={() => select(next.id)}
+      <div
+        className="earth"
+        ref={surface}
+        tabIndex={0}
+        role="group"
+        aria-label="Application globe. Drag or use the arrow keys to rotate. Home recenters."
+        data-spinning={spinning}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            show(undefined);
+            return;
+          }
+          const [x, y] = center;
+          const moves: Record<string, Point> = {
+            ArrowLeft: [x - 15, y],
+            ArrowRight: [x + 15, y],
+            ArrowUp: [x, y + 10],
+            ArrowDown: [x, y - 10],
+            Home: target ?? home,
+          };
+          const next = moves[e.key];
+          if (next) {
+            e.preventDefault();
+            surface.current?.focus({ preventScroll: true });
+            rotate(next);
+          }
+        }}
+        onPointerDown={(e) => {
+          if (!e.isPrimary || e.button !== 0) return;
+          (e.target as Element).setPointerCapture(e.pointerId);
+          drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, center, moved: false };
+        }}
+        onPointerMove={(e) => {
+          const start = drag.current;
+          if (!start || e.pointerId !== start.id) return;
+          const dx = e.clientX - start.x,
+            dy = e.clientY - start.y;
+          if (!start.moved && Math.hypot(dx, dy) < 4) return;
+          if (!start.moved) {
+            start.moved = true;
+            e.currentTarget.setPointerCapture(e.pointerId);
+            spin(true);
+            show(undefined);
+          }
+          const speed = 180 / size;
+          cancelAnimationFrame(frame.current);
+          frame.current = requestAnimationFrame(() =>
+            rotate([start.center[0] - dx * speed, start.center[1] + dy * speed]),
+          );
+        }}
+        onPointerUp={end}
+        onPointerCancel={end}
+        onLostPointerCapture={(e) => {
+          if (e.target === e.currentTarget) end(e);
+        }}
+        onPointerLeave={() => show(undefined)}
+      >
+        <svg viewBox="0 0 520 520" aria-hidden="true">
+          <circle
+            cx="260"
+            cy="260"
+            r="246"
+            fill="none"
+            stroke="#77ada0"
+            strokeDasharray="1 7"
+            strokeWidth="4"
+          />
+          <circle cx="260" cy="260" r="226" fill="#113933" stroke="#86b7a6" />
+          <path d={path.land} fill="#488c75" />
+          <path d={path.grid} fill="none" stroke="#e6f5df" strokeOpacity=".18" strokeWidth=".65" />
+          {markers.map(({ key, x, y, actual: [a, b] }) =>
+            x === a && y === b ? null : (
+              <g key={key} stroke="#ebf2dc">
+                <line x1={a} y1={b} x2={x} y2={y} />
+                <circle cx={a} cy={b} r="2" fill="white" />
+              </g>
+            ),
+          )}
+          {tip && <circle cx={tip[0]} cy={tip[1]} r="13" stroke="#d6fc85" strokeWidth="1.5" fill="none" />}
+          {curve && (
+            <>
+              <path
+                className="flight-line"
+                d={curve}
+                stroke="#d6fc85"
+                strokeWidth="1.8"
+                strokeDasharray="4 4"
+                fill="none"
+              />
+              <path
+                key={target?.join()}
+                className="fly"
+                style={{ offsetPath: `path("${curve}")` }}
+                fill="#fff"
+                d="M14 0Q12 -2 7 -2H3L-4 -12H-7L-4 -2H-10L-13 -5H-15L-14 0L-15 5H-13L-10 2H-4L-7 12H-4L3 2H7Q12 2 14 0"
+              />
+            </>
+          )}
+        </svg>
+        {markers.map(({ group, key, x, y }) => {
+          const first = group[0]!;
+          const next = group[(group.findIndex((r) => r.id === active?.id) + 1) % group.length]!;
+          function reveal() {
+            show(key);
+            if (key !== target?.join()) select(first.id);
+          }
+          return (
+            <button
+              key={key}
+              type="button"
+              className="map-pin"
+              aria-label={first.location + " · " + group.length + " · Show " + next.company}
+              aria-pressed={key === target?.join()}
+              style={{ left: x / 5.2 + "%", top: y / 5.2 + "%" }}
+              onPointerEnter={(e) => {
+                if (e.pointerType === "mouse" && !drag.current && !e.buttons) reveal();
+              }}
+              onPointerLeave={() => show(undefined)}
+              onFocus={(e) => {
+                if (e.currentTarget.matches(":focus-visible") && !drag.current) reveal();
+              }}
+              onBlur={() => show(undefined)}
+              onClick={() => {
+                show(key);
+                select(next.id);
+              }}
+            >
+              <span>{group.length > 1 ? group.length : ""}</span>
+            </button>
+          );
+        })}
+        {selected && (
+          <div
+            aria-hidden="true"
+            className="city-preview"
+            data-below={selected.y < 310}
+            style={{
+              left: `clamp(min(110px,37%),${selected.x / 5.2}%,max(100% - 110px,63%))`,
+              top: (selected.y < 310 ? Math.max(selected.y, 271) : selected.y) / 5.2 + "%",
+            }}
           >
-            <span>{group.length > 1 ? group.length : ""}</span>
-          </button>
-        );
-      })}
+            <strong>{selected.group[0]!.location}</strong>
+            {selected.group.slice(0, 3).map((r) => (
+              <div key={r.id}>
+                <b>{r.company}</b> · {r.title}
+              </div>
+            ))}
+            {selected.group.length > 3 && <div>+{selected.group.length - 3} more below</div>}
+          </div>
+        )}
+      </div>
       <div className="map-turn">
-        <button aria-label="Rotate west" onClick={() => turn({ id: active?.id, angle: lon - 55 })}>
+        <button aria-label="Rotate west" onClick={() => rotate([center[0] - 45, center[1]])}>
           ←
         </button>
-        <button onClick={() => turn(null)}>Recenter</button>
-        <button aria-label="Rotate east" onClick={() => turn({ id: active?.id, angle: lon + 55 })}>
+        <button onClick={() => rotate(target ?? home)}>Recenter</button>
+        <button aria-label="Rotate east" onClick={() => rotate([center[0] + 45, center[1]])}>
           →
         </button>
       </div>
@@ -111,6 +277,26 @@ function Globe({ rows, active, select }: { rows: Entry[]; active?: Entry; select
   );
 }
 
+// Clip a flight that starts on the hidden hemisphere at the globe's horizon.
+function visibleOrigin(from: Point, to: Point, project: (point: Point) => Point | null) {
+  const visible = project(from);
+  if (visible) return visible;
+  const route = geoInterpolate(from, to);
+  let a = 0,
+    b = 1;
+  for (let i = 0; i < 12; i++) {
+    const mid = (a + b) / 2;
+    if (project(route(mid))) b = mid;
+    else a = mid;
+  }
+  return project(route(b));
+}
+function flightPath([x, y]: Point, [u, v]: Point) {
+  const length = Math.hypot(u - x, v - y);
+  if (length < 0.01) return "";
+  const bend = Math.min(90, Math.max(45, length * 0.42)) * (u >= x ? 1 : -1);
+  return `M ${x} ${y} Q ${(x + u) / 2 + ((v - y) * bend) / length} ${(y + v) / 2 - ((u - x) * bend) / length} ${u} ${v}`;
+}
 export default function MapHome() {
   const query = useQuery({ queryKey: ["applications", "map"], queryFn: ({ signal }) => submitted(signal) });
   const [id, select] = useState<number>();
@@ -118,6 +304,9 @@ export default function MapHome() {
   if (!query.data) return <Loading rows={5} />;
   const rows = query.data;
   const active = rows.find((r) => r.id === id) ?? rows.find((r) => r.point) ?? rows[0];
+  const nearby = active?.point
+    ? rows.filter((r) => r.point?.join() === active.point?.join() && r !== active)
+    : [];
   const mapped = rows.filter((r) => r.point).length;
   return (
     <div className="map-home">
@@ -129,8 +318,9 @@ export default function MapHome() {
       </div>
       <div className="itinerary">
         <section className="map-stage" aria-label="Application destinations">
+          <p className="map-help">Drag to spin · Select a city to see roles</p>
           <Globe rows={rows} active={active} select={select} />
-          <div className="arrival">
+          <div className="arrival" aria-live="polite">
             <strong>{active?.company ?? "Your first destination"}</strong>
             <span>
               {active
@@ -139,6 +329,15 @@ export default function MapHome() {
             </span>
             {active && <Link to={"/applications?app=" + active.id}>View application →</Link>}
           </div>
+          {nearby.length > 0 && (
+            <div className="city-links" aria-label="Other applications here" role="group">
+              {nearby.map((r) => (
+                <Link key={r.id} to={"/applications?app=" + r.id}>
+                  {r.company} · {r.title} ↗
+                </Link>
+              ))}
+            </div>
+          )}
         </section>
         <section className="manifest">
           <h2>

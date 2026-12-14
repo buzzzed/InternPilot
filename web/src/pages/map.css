@@ -19,7 +19,7 @@
   font-size: clamp(32px, 4vw, 56px);
   font-weight: 500;
   line-height: 1.1;
-  letter-spacing: -0.06em;
+  letter-spacing: -0.037em;
 }
 .map-title .btn-primary {
   border-radius: 9px;
@@ -32,14 +32,14 @@
   border-radius: 22px;
   overflow: hidden;
   border: 1px solid var(--color-line);
-  background: white;
+  background: var(--color-panel);
 }
 .map-stage {
-  background: radial-gradient(ellipse at 50% 35%, #2b396f, #10152e 68%);
-  color: white;
+  background: radial-gradient(ellipse at 50% 35%, #204d43, #092522 68%);
+  color: #f0f4dd;
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  justify-content: flex-start;
   align-items: center;
   padding: 16px;
 }
@@ -47,7 +47,7 @@
   width: min(100%, 49vh, 540px);
   position: relative;
   aspect-ratio: 1;
-  margin-bottom: 42px;
+  margin-bottom: 48px;
 }
 .atlas svg {
   width: 100%;
@@ -67,16 +67,16 @@
   min-height: 11px;
   border-radius: 50%;
   font: 600 13px/20px var(--font-sans);
-  color: #171c46;
-  background: white;
-  box-shadow: 0 0 0 2px #182246;
+  color: #142821;
+  background: var(--color-panel);
+  box-shadow: 0 0 0 2px #102c26;
 }
 .map-pin span:not(:empty) {
   min-width: 20px;
 }
 .map-pin[aria-pressed="true"] span,
 .map-pin:hover span {
-  background: #81fff2;
+  background: #d6fc85;
 }
 .map-pin:focus-visible,
 .map-stage button:focus-visible,
@@ -93,7 +93,7 @@
   min-height: 38px;
   min-width: 40px;
   padding: 0 10px;
-  color: #d0d9ff;
+  color: #d4e5d4;
   border: 1px solid #ffffff3b;
   border-radius: 24px;
 }
@@ -115,11 +115,11 @@
 }
 .arrival span {
   font-size: 15px;
-  color: #dae0ff;
+  color: #d8e8df;
 }
 .arrival a {
   font-size: 14px;
-  color: #81fff2;
+  color: #d6fc85;
 }
 .manifest {
   padding: clamp(18px, 2.5vw, 40px);
@@ -150,7 +150,7 @@
   padding: 0 10px;
 }
 .manifest-row[data-current="true"] {
-  background: #eff1ff;
+  background: #d5eace;
   box-shadow: inset 3px 0 var(--color-accent);
 }
 .manifest-row button {
@@ -190,11 +190,15 @@
     animation: arrival 1.05s cubic-bezier(0.2, 0.6, 0.4, 1) both;
   }
   @keyframes arrival {
+    80% {
+      opacity: 1;
+    }
     from {
       offset-distance: 0%;
     }
     to {
-      offset-distance: 85%;
+      offset-distance: 100%;
+      opacity: 0;
     }
   }
 }
@@ -211,5 +215,101 @@
   .map-title .btn-primary {
     padding: 10px 14px;
     font-size: 14px;
+  }
+}
+.earth {
+  position: relative;
+  aspect-ratio: 1;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  border-radius: 50%;
+  outline-offset: 2px;
+}
+.earth svg {
+  display: block;
+  pointer-events: none;
+}
+.earth:focus-visible {
+  outline: 2px solid #d6fc85;
+}
+.earth[data-spinning="true"],
+.earth[data-spinning="true"] button {
+  cursor: grabbing;
+}
+.map-pin[aria-pressed="true"] span {
+  box-shadow:
+    0 0 0 2px #102c26,
+    0 0 0 5px #d6fc8566;
+}
+.city-preview {
+  position: absolute;
+  pointer-events: none;
+  z-index: 2;
+  width: min(220px, 74%);
+  padding: 12px 14px;
+  border: 1px solid #62847a;
+  border-radius: 12px;
+  color: #e9f1de;
+  background: #08211fee;
+  box-shadow: 0 10px 24px #071c194a;
+  font-size: 13px;
+  line-height: 1.45;
+  transform: translate(-50%, calc(-100% - 22px));
+}
+.city-preview[data-below="true"] {
+  transform: translate(-50%, 22px);
+}
+.city-preview strong {
+  font: 500 12px/1.3 var(--font-mono);
+  color: #d6fc85;
+}
+.city-preview div {
+  margin-top: 4px;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.city-links {
+  display: grid;
+  max-height: 115px;
+  overflow: auto;
+  width: min(100%, 420px);
+  font-size: 14px;
+}
+.city-links a {
+  padding: 10px 6px;
+  border-top: 1px solid #54766d;
+  overflow-wrap: anywhere;
+}
+.city-links a:hover,
+.arrival a:hover {
+  text-decoration: underline;
+}
+.map-title h1 {
+  font-family: var(--font-display);
+  font-weight: 630;
+  font-stretch: 91%;
+}
+
+.map-help {
+  font-size: 13px;
+  letter-spacing: 0.01em;
+  color: #b7d1c5;
+  margin: 0 0 4px;
+}
+@media (max-width: 500px) {
+  .city-preview {
+    font-size: 12px;
+    line-height: 1.3;
+    padding: 9px;
+    max-height: 44%;
+    overflow: hidden;
+  }
+  .city-preview div {
+    -webkit-line-clamp: 2;
   }
 }

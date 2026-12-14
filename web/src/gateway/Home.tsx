@@ -135,7 +135,17 @@ function Seal({ index }: { index: number }) {
 }
 
 export default function Home({ signedIn = false }: { signedIn?: boolean }) {
+  const [paused, pause] = useState(false);
   const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const arc = root.current?.querySelector<HTMLElement>(".arc");
+    if (!arc || !window.IntersectionObserver) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      arc.dataset.away = String(!entry?.isIntersecting);
+    });
+    observer.observe(arc);
+    return () => observer.disconnect();
+  }, []);
   const [field, choose] = useState(0);
   const [steps, setSteps] = useState([0, 0, 2, 3, 1, 1]);
   const [stage, advance] = useState(0);
@@ -245,37 +255,65 @@ export default function Home({ signedIn = false }: { signedIn?: boolean }) {
       </a>
       <PublicHeader anchors signedIn={signedIn} />
       <main id="main">
-        <section className="poster">
-          <div className="arc" aria-label="Company photography" role="group">
-            {companies.map((name, i) => (
-              <div className="photo-slot" key={name} style={{ "--slot": i - 4.5 } as CSSProperties}>
-                <figure>
-                  <img src={`/assets/campuses/${name.toLowerCase().replace(" ", "-")}.webp`} alt="" />
-                  <figcaption>{name}</figcaption>
-                </figure>
-              </div>
-            ))}
+        <div className="voyage">
+          <div className="sky" aria-hidden="true">
+            <div className="planet">
+              <img src="/assets/brand/earth.webp" width="1280" height="1280" alt="" fetchPriority="high" />
+            </div>
+            <div className="twilight" />
           </div>
-          <div className="intro">
-            <h1>
-              Find your next
-              <br /> engineering internship
-            </h1>
-            <p>Match your skills to open roles. Review each application before it goes out.</p>
-            {cta}
-            <div className="benefits">
-              <a href="#opportunities">
-                Discover<span>Try the board</span>
-              </a>
-              <a href="#how">
-                Prepare<span>See how forms get filled</span>
-              </a>
-              <a href="#features">
-                Track<span>Follow every reply</span>
+          <section className="poster">
+            <div className="arc" data-paused={paused} aria-label="Company photography" role="group">
+              {companies.map((name, i) => (
+                <div className="photo-slot" key={name} style={{ "--slot": i - 4.5 } as CSSProperties}>
+                  <figure>
+                    <img src={`/assets/campuses/${name.toLowerCase().replace(" ", "-")}.webp`} alt="" />
+                    <figcaption>{name}</figcaption>
+                  </figure>
+                </div>
+              ))}
+            </div>
+            <div className="intro">
+              <h1>
+                Find your next
+                <br /> engineering internship
+              </h1>
+              <p>Match your skills to open roles. Review each application before it goes out.</p>
+              <div className="hero-controls">
+                {cta}
+                <button
+                  className="orbit-toggle"
+                  onClick={() => pause(!paused)}
+                  aria-label={paused ? "Play company rotation" : "Pause company rotation"}
+                >
+                  <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
+                    <path d={paused ? "M4 2L14 8 4 14Z" : "M3 2h3v12H3zm7 0h3v12h-3z"} />
+                  </svg>
+                </button>
+              </div>
+              <a className="descend" href="#destinations" aria-label="See the application map overview">
+                ↓
               </a>
             </div>
-          </div>
-        </section>
+          </section>
+          <section className="measure scene destinations" id="destinations">
+            <div>
+              <h2>Where have you applied?</h2>
+              <p>Spin your map to revisit a city. Select a pin to see every internship you applied to there.</p>
+              {signedIn ? <Link to="/">Open your map →</Link> : <a href="#journey">Follow an application ↓</a>}
+            </div>
+          </section>
+          <section className="measure scene closeup" id="journey">
+            <div>
+              <h2>From a match to a reply.</h2>
+              <p>
+                See why a role fits, review what goes into the form and track the response. Try it with a sample
+                profile.
+              </p>
+              <a href="#opportunities">Try the opportunity board ↓</a>
+            </div>
+          </section>
+        </div>
         <section id="opportunities" aria-label="Inside InternPilot" className="measure">
           <div className="board">
             <header>
@@ -341,7 +379,7 @@ export default function Home({ signedIn = false }: { signedIn?: boolean }) {
               style={
                 {
                   "--lift": Math.sin(i * 0.28) * 3,
-                  "--tone": 211 + i * 2.5,
+                  "--tone": 78 + i * 2.85,
                 } as CSSProperties
               }
             >

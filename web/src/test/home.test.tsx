@@ -81,3 +81,13 @@ it("keeps a change local to one board row and separates a simulated send from co
   expect(board.getByText("Example only · No application sent")).toBeVisible();
   expect(board.queryByRole("article")).toBeNull();
 });
+
+it("lets visitors pause and resume the company orbit without losing the photos", () => {
+  render(<MemoryRouter><Home /></MemoryRouter>);
+  const ring=screen.getByRole("group",{name:"Company photography"});
+  fireEvent.click(screen.getByRole("button",{name:"Pause company rotation"}));
+  expect(ring).toHaveAttribute("data-paused","true");
+  expect(ring.querySelectorAll("img")).toHaveLength(10);
+  fireEvent.click(screen.getByRole("button",{name:"Play company rotation"}));
+  expect(ring).toHaveAttribute("data-paused","false");
+});

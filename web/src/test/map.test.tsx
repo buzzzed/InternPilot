@@ -60,3 +60,39 @@ describe("Application destinations", () => {
     expect(screen.getByText("View application →")).toHaveAttribute("href", "/applications?app=1");
   });
 });
+
+it("previews every role at a city and flies from the previously selected city", async () => {
+  openMap([
+    base,
+    { ...base, id: 2, job_id: "b", location: "Chicago, IL", company: "Lakes", title: "Controls Intern" },
+    { ...base, id: 3, job_id: "c", location: "Chicago, IL", company: "Wind", title: "Energy Intern" },
+  ]);
+  const city = await screen.findByRole("button", { name: /^Chicago/ });
+  expect(document.querySelector(".fly")).toBeNull();
+  fireEvent.pointerEnter(city, { pointerType: "mouse" });
+  const preview = document.querySelector(".city-preview");
+  expect(preview).toHaveTextContent("Controls Intern");
+  expect(preview).toHaveTextContent("Energy Intern");
+  const start = document.querySelector(".flight-line")!.getAttribute("d")!.split(" ");
+  const plane = document.querySelector(".fly");
+  fireEvent.click(city);
+  expect(document.querySelector(".fly")).toBe(plane);
+  fireEvent.click(screen.getByRole("button", { name: /^Austin/ }));
+  const end = document.querySelector(".flight-line")!.getAttribute("d")!.split(" ");
+  expect(start.slice(1, 3)).toEqual(end.slice(-2));
+  expect(start.slice(-2)).toEqual(end.slice(1, 3));
+  fireEvent.keyDown(city, { key: "Escape" });
+  expect(document.querySelector(".city-preview")).toBeNull();
+});
+it("rotates with the keyboard and leaves remote applications unpinned", async () => {
+  openMap([base, { ...base, id: 2, job_id: "b", location: "Remote", company: "Away" }]);
+  const globe = await screen.findByRole("group", { name: /Application globe/ });
+  const outline = globe.querySelector("path")!;
+  const initial = outline.getAttribute("d");
+  fireEvent.keyDown(globe, { key: "ArrowRight" });
+  expect(outline.getAttribute("d")).not.toBe(initial);
+  expect(globe.querySelectorAll(".map-pin")).toHaveLength(1);
+  fireEvent.focus(screen.getByRole("button", { name: /^Away/ }));
+  expect(document.querySelector(".fly")).toBeNull();
+  expect(screen.getByText("View application →")).toHaveAttribute("href", "/applications?app=2");
+});

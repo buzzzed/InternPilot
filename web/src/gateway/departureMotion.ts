@@ -13,6 +13,69 @@ export function mount(
   media.add(
     "(prefers-reduced-motion: no-preference)",
     () => {
+      // Let the document move normally. Only the shared Earth backdrop is sticky.
+      const voyage = root.querySelector<HTMLElement>(".voyage")!;
+      const sky = voyage.querySelector<HTMLElement>(".sky")!;
+      const planet = sky.querySelector<HTMLElement>(".planet")!;
+      const horizon = voyage.querySelector<HTMLElement>(".hero-controls")!;
+      const intro = voyage.querySelector<HTMLElement>(".poster")!;
+      const destination = voyage.querySelector<HTMLElement>(".destinations")!;
+      const narrow = () => window.innerWidth <= 760;
+      const start = () =>
+        horizon.getBoundingClientRect().bottom -
+        intro.getBoundingClientRect().top +
+        planet.offsetWidth / 2 +
+        (narrow() ? 35 : 50);
+      const side = () => (narrow() ? 0 : Math.min(350, window.innerWidth * 0.235));
+      const split = gsap.timeline({
+        scrollTrigger: {
+          trigger: intro,
+          start: "top top",
+          endTrigger: destination,
+          end: "center center",
+          scrub: true,
+          invalidateOnRefresh: true,
+        },
+      });
+      split.fromTo(
+        planet,
+        { y: start, x: 0, xPercent: -50, yPercent: -50, scale: 1, rotation: -10 },
+        {
+          y: () => sky.clientHeight * (narrow() ? 0.26 : 0.5),
+          x: side,
+          scale: () =>
+            Math.min(
+              narrow() ? 0.68 : 0.62,
+              (sky.clientHeight * (narrow() ? 0.42 : 0.72)) / planet.offsetWidth,
+            ),
+          rotation: 6,
+          ease: "power1.inOut",
+        },
+      );
+      const zoom = gsap.timeline({
+        scrollTrigger: {
+          trigger: destination,
+          start: "center center",
+          endTrigger: voyage.querySelector(".closeup")!,
+          end: "center center",
+          scrub: true,
+          invalidateOnRefresh: true,
+        },
+      });
+      zoom
+        .to(
+          planet,
+          {
+            y: () => sky.clientHeight * 0.18,
+            x: () => -side() * 0.78,
+            scale: 1.8,
+            rotation: 26,
+            ease: "power1.inOut",
+            immediateRender: false,
+          },
+          0,
+        )
+        .to(sky.querySelector(".twilight"), { opacity: 1 }, 0);
       const wave = root.querySelector(".paper-wave")!;
       gsap.fromTo(
         wave.children,

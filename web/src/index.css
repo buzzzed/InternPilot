@@ -1,53 +1,60 @@
 @import "tailwindcss";
 @import "@fontsource/ibm-plex-mono/latin-500.css";
 @font-face{
-  font-family: "IBM Plex Sans";
-  src:url("@fontsource-variable/ibm-plex-sans/files/ibm-plex-sans-latin-wght-normal.woff2") format("woff2");
+  font-family: "Public Sans";
+  src:url("@fontsource-variable/public-sans/files/public-sans-latin-wght-normal.woff2") format("woff2");
   font-weight:100 700;
   font-display:swap;
 }
+@font-face {
+  font-family:"Mona Sans";
+  src:url("@fontsource-variable/mona-sans/files/mona-sans-latin-standard-normal.woff2") format("woff2");
+  font-weight:200 900;
+  font-stretch:75% 125%;
+  font-display:swap;
+}
 @theme {
-  --font-sans:"IBM Plex Sans",Arial,sans-serif;
-  --font-display:"IBM Plex Sans",Arial,sans-serif;
+  --font-sans:"Public Sans",Arial,sans-serif;
+  --font-display:"Mona Sans",Arial,sans-serif;
   --font-mono:"IBM Plex Mono",monospace;
   /* Existing white-alpha utilities supply ink tints on the new paper surfaces. */
-  --color-white:#19223b;
-  --color-black:#101628;
-  --color-canvas:#f6f8fd;
-  --color-panel:#ffffff;
-  --color-raised:#f9faff;
-  --color-hover:#eaeefa;
-  --color-line:#dce1ef;
-  --color-line-strong:#98a3be;
-  --color-ink:#10162d;
-  --color-ink-2:#404c69;
-  --color-ink-3:#56627c;
-  --color-copper:#514be3;
-  --color-copper-ink:#3d32b2;
-  --color-champagne:#4435c3;
+  --color-white:#122a24;
+  --color-black:#0b211e;
+  --color-canvas:#e5ebe0;
+  --color-panel:#f6f7e9;
+  --color-raised:#edf1e5;
+  --color-hover:#dee8da;
+  --color-line:#c8d2c3;
+  --color-line-strong:#859887;
+  --color-ink:#0e2823;
+  --color-ink-2:#354e45;
+  --color-ink-3:#475f55;
+  --color-copper:#04654c;
+  --color-copper-ink:#124636;
+  --color-champagne:#12503d;
   --color-sage:#236045;
   --color-teal:#245768;
   --color-rose:#902835;
-  --color-ivory:#ffffff;
-  --color-accent:#514be3;
-  --color-accent-ink:#392fb5;
+  --color-ivory:#f6f7e9;
+  --color-accent:#04654c;
+  --color-accent-ink:#07513f;
   --color-good:#236543;
   --color-good-ink:#164e32;
   --color-info:#23566b;
   --color-info-ink:#1b4b5e;
-  --color-warn:#68439a;
-  --color-warn-ink:#563485;
-  --color-serious:#8c2760;
+  --color-warn:#725610;
+  --color-warn-ink:#574006;
+  --color-serious:#952b35;
   --color-bad:#a42536;
   --color-bad-ink:#851b2a;
   /* Chart slots for the diagnostics pages: the validated categorical order, unchanged (colour follows the entity). */
   --color-s1: #4c8dff;
-  --color-s2: #6848ce;
+  --color-s2: #a57806;
   --color-s3: #00a888;
   --color-s4: #1583a6;
   --color-s5: #e24d8b;
   --color-s6: #0aac23;
-  --color-s7: #9887ef;
+  --color-s7: #457d4f;
   --color-s8: #eb6263;
 
   --radius-xs: 4px;
@@ -154,21 +161,21 @@ body {
 }
 .glass-strong { box-shadow:0 8px 24px #10162d12; }
 .btn-primary {
-  color:#ffffff; background:#4741d9; font-weight:600;
+  color:#f6f7e9; background:#075d47; font-weight:600;
   transition:background-color 120ms, transform 100ms var(--ease-out-soft);
 }
-.btn-primary:hover { background:#3029ac }
+.btn-primary:hover { background:#103d32 }
 .btn-primary:active {transform:translateY(1px)}
 /* Secondary emphasis (Apply selected): an outlined signal edge. */
 .btn-copper {
   color: var(--color-ink);
-  background: rgb(110 114 255 / 0.1);
-  box-shadow: inset 0 0 0 1px rgb(110 114 255 / 0.55);
+  background: rgb(145 192 66 / 0.1);
+  box-shadow: inset 0 0 0 1px rgb(145 192 66 / 0.55);
   transition: background 160ms, box-shadow 160ms, transform 160ms;
 }
 .btn-copper:hover {
-  background: rgb(110 114 255 / 0.18);
-  box-shadow: inset 0 0 0 1px rgb(110 114 255 / 0.8);
+  background: rgb(145 192 66 / 0.18);
+  box-shadow: inset 0 0 0 1px rgb(145 192 66 / 0.8);
 }
 .btn-copper:active {
   transform: scale(0.98);
@@ -186,15 +193,15 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Emphasis inside a title: indigo, upright (the name is historical; there is no gradient). */
+/* Emphasis inside a title: evergreen, upright (the name is historical; there is no gradient). */
 .text-gradient {
   color: var(--color-champagne);
   font-style: normal;
 }
 
 ::selection {
-  background: rgb(110 114 255 / 0.38);
-  color: #10162d;
+  background: rgb(145 192 66 / 0.38);
+  color: #0e2823;
 }
 
 /* Quiet sentence-case labels for column headers and section titles. */
@@ -207,7 +214,7 @@ body {
 
 /* Skeleton rows: a warm shimmer instead of a blink. */
 .skeleton {
-  background: linear-gradient(90deg, rgb(32 44 83 / 0.045) 0%, rgb(32 44 83 / 0.1) 45%, rgb(32 44 83 / 0.045) 90%);
+  background: linear-gradient(90deg, rgb(19 55 42 / 0.045) 0%, rgb(19 55 42 / 0.1) 45%, rgb(19 55 42 / 0.045) 90%);
   background-size: 250% 100%;
   animation: var(--animate-shimmer);
 }
@@ -244,11 +251,11 @@ body {
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: rgb(32 44 83 / 0.14) transparent;
+  scrollbar-color: rgb(19 55 42 / 0.14) transparent;
 }
 
 :focus-visible {
-  outline: 2px solid #3029ac;
+  outline: 2px solid #103d32;
   outline-offset: 2px;
 }
 
@@ -261,20 +268,20 @@ input[type="checkbox"] {
   margin: 0;
   vertical-align: middle;
   flex-shrink: 0;
-  border: 1px solid #737fa2;
+  border: 1px solid #67857a;
   border-radius: 5px;
-  background: rgb(32 44 83 / 0.03);
+  background: rgb(19 55 42 / 0.03);
   cursor: pointer;
   transition: background-color 140ms, border-color 140ms, box-shadow 200ms;
 }
 input[type="checkbox"]:hover {
-  border-color: rgb(110 114 255 / 0.6);
+  border-color: rgb(145 192 66 / 0.6);
 }
 input[type="checkbox"]:checked,
 input[type="checkbox"]:indeterminate {
-  background: #d2d6ff;
+  background: #c5e7a1;
   border-color: transparent;
-  box-shadow: 0 0 0 3px rgb(110 114 255 / 0.14);
+  box-shadow: 0 0 0 3px rgb(145 192 66 / 0.14);
   animation: check-pop 220ms var(--ease-out-soft);
 }
 input[type="checkbox"]:checked::after {
@@ -282,7 +289,7 @@ input[type="checkbox"]:checked::after {
   width: 8px;
   height: 5px;
   margin-top: -2px;
-  border: solid #131936;
+  border: solid #132d26;
   border-width: 0 0 1.75px 1.75px;
   transform: rotate(-45deg);
 }
@@ -290,7 +297,7 @@ input[type="checkbox"]:indeterminate::after {
   content: "";
   width: 8px;
   height: 1.75px;
-  background: #131936;
+  background: #132d26;
 }
 input[type="checkbox"]:disabled {
   opacity: 0.4;
@@ -307,8 +314,8 @@ select {
   cursor: pointer;
 }
 select option {
-  background:#ffffff;
-  color:#10162d;
+  background:#f6f7e9;
+  color:#0e2823;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -322,10 +329,10 @@ select option {
 }
 
 .recharts-cartesian-grid line {
-  stroke: rgb(32 44 83 / 0.075);
+  stroke: rgb(19 55 42 / 0.075);
 }
 .recharts-text {
-  fill: #404c69;
+  fill: #354e45;
   font-size: 11px;
 }
 
@@ -361,9 +368,9 @@ button:not(:disabled),summary{cursor:pointer}
  .opportunity-index [data-testid=profile-notice] a{text-decoration:underline}
 }
 
-.workspace-head {background:#fff;border-bottom:1px solid var(--color-line)}
+.workspace-head {background:var(--color-panel);border-bottom:1px solid var(--color-line)}
 .workspace-head nav a[aria-current="page"], nav[aria-label="Sections"] a[aria-current="page"] {
-  background:#eeefff;color:var(--color-accent-ink);text-decoration:none;
+  background:#cce4c9;color:var(--color-accent-ink);text-decoration:none;
 }
 @media(min-width:1024px) and (max-width:1200px){
   .workspace-head {gap:10px;padding-inline:14px}

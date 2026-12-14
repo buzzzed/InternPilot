@@ -2,15 +2,15 @@
 <html lang="en"><meta charset="utf-8"><title>InternPilot / social preview</title>
 <!-- Capture at 1200 × 630 with web dependencies installed. -->
 <style>
-@font-face{font-family:Plex;src:url(../../extension/static/fonts/plex.woff2);font-weight:100 700}
-@font-face{font-family:Display;src:url(../../web/public/assets/brand/instrument-serif.woff2)}
-body{background:#f6f8fd;color:#10162d;margin:52px 62px;font:700 42px Plex;letter-spacing:-2px}
-header{display:flex;gap:12px;align-items:center}h1{font:104px/.97 Display;letter-spacing:-3px;margin:67px 0 50px}
-span{color:#514be3}p{font:500 32px Plex;letter-spacing:-1px}
+@font-face{font-family:Public;src:url(../../extension/static/fonts/public-sans.woff2);font-weight:100 700}
+@font-face{font-family:Display;src:url(../../web/node_modules/@fontsource-variable/mona-sans/files/mona-sans-latin-standard-normal.woff2);font-weight:200 900;font-stretch:75% 125%}
+body{background:#0b2724;color:#f0f4dd;margin:52px 62px;font:700 42px Public;letter-spacing:-2px}
+header{display:flex;gap:12px;align-items:center}h1{font:640 99px/.97 Display;font-stretch:88%;letter-spacing:-3px;margin:67px 0 50px}
+span{color:#d6fc85}p{font:500 32px Public;letter-spacing:-1px}
 .art{position:absolute;right:55px;top:116px}
 </style>
-<header><img width="45" src="mark-color.svg" alt="">InternPilot</header>
+<header><img width="45" src="mark-color.svg" style="filter:brightness(0) invert(1)" alt="">InternPilot</header>
 <h1>Find your next<br>engineering<br>internship<span>.</span></h1>
 <svg class="art" width="414" height="414" viewBox="0 0 32 32">
-<pattern id="dots" width="1" height="1" patternUnits="userSpaceOnUse"><circle cx=".5" cy=".5" r=".4" fill="#514be3"/></pattern>
+<pattern id="dots" width="1" height="1" patternUnits="userSpaceOnUse"><circle cx=".5" cy=".5" r=".4" fill="#d6fc85"/></pattern>
 <path fill="url(#dots)" d="M13 1H31V19L25 25V11L5 31H1V27L21 7H7Z M1 16L8 9H16L1 24Z M8 31L23 16V24L16 31Z"/></svg></html>
