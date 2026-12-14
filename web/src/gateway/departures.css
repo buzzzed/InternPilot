@@ -899,7 +899,7 @@
   background: radial-gradient(ellipse closest-side, #1c1c1f, transparent);
 }
 .airliner { width: 100%; height: auto; }
-.airframe a, .next-step {
+.airframe a {
   display: inline-flex;
   gap: 12px;
   align-items: center;
@@ -917,25 +917,32 @@
   letter-spacing: .08em;
 }
 .dep .logbook h2 {
-  margin: .6em 0 .32em;
-  font-size: clamp(38px, 4.6vw, 76px);
+  margin: .6em 0 .7em;
+  font-size: clamp(35px, 4vw, 60px);
   letter-spacing: -.05em;
+  text-wrap: balance;
 }
-.logbook p {
-  line-height: 1.48;
-  color: #c4c4c4;
-  font-size: clamp(16px, 1.5vw, 21px);
-  min-height: 6em;
+.logbook li { border-top: 1px solid #353535; }
+.logbook li:last-child { border-bottom: 1px solid #353535; }
+.logbook button {
+  display: grid;
+  grid-template-columns: 4rem 1fr auto;
+  align-items: center;
+  text-align: left;
+  width: 100%;
+  padding: 14px 0;
+  font-size: clamp(17px,1.5vw,22px);
+  letter-spacing: -.025em;
+  color: #ddd;
 }
-.segments { display: flex; gap: 5px; margin: 1em 0 .3em; }
-.segments button { flex: 1; height: 44px; }
-.segments button::before { content: ""; display: block; height: 3px; background: #505050; }
-.segments button[aria-current]::before { background: #ffda86; }
-.segments button:hover::before { background: #fff; }
-.next-step:hover { text-decoration: underline; }
+.logbook time { font: var(--mono); color: #aaa; }
+.logbook [data-active=true] :is(button,time), .logbook button:hover { color: #ffda86; }
+.logbook p { margin: 0 0 20px 4rem; line-height: 1.55; font-size: 16px; color: #ccc; max-width: 42ch; }
 .process :focus-visible { outline-color: white; }
 @media (max-width:760px) {
-  .process .measure { display: flex; flex-direction: column; gap: 38px; padding-top: 8px; }
-  .airframe { width: min(100%, 400px); }
+  .process .measure { display: flex; flex-direction: column; gap: 30px; padding-top: 8px; }
+  .airframe { width: min(85%, 350px); }
   .logbook { width: 100%; }
+  .logbook button { grid-template-columns: 3.25rem 1fr auto; }
+  .logbook p { margin-left: 3.25rem; }
 }

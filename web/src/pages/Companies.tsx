@@ -77,7 +77,7 @@ export default function Companies() {
                       <span className="truncate text-[14px] text-ink">{c.name}</span>
                       {c.status === "unsupported"
                         ? <span className="shrink-0 text-[12px] text-ink-3">—</span>
-                        : <span className="num shrink-0 text-[13px] text-ink">{c.open} open</span>}
+                        : <span className="desk-count">{c.open} open</span>}
                     </div>
                     <div className="mt-0.5 truncate text-[12px] text-ink-3">{[c.industry && industryLabel(c.industry), c.platform !== "unknown" && c.platform].filter(Boolean).join(" · ")}</div>
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">

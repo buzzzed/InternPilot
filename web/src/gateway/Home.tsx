@@ -88,7 +88,7 @@ const questions = [
   ],
 ] as const;
 
-const stages = ["Discovery", "Matching", "Preparation", "Human review", "Submission", "Confirmation"] as const;
+
 const statuses = ["Discovered", "Matched", "Preparing", "Needs review", "Sent", "Confirmed"];
 const next = [
   "See why it fits",
@@ -258,6 +258,14 @@ export default function Home({ signedIn = false }: { signedIn?: boolean }) {
       "The fictional employer confirms receipt. Keep the reference and track any replies in your application history.",
       "Example only · No application sent",
     ],
+  ];
+  const log = [
+    ["08:12", "A new opening", `${employer} just posted a ${title} internship in ${location}. InternPilot found it on the company’s careers page and saved it to Explore.`],
+    ["08:13", "Why it caught your eye", `The posting asks for ${subject}. Your ${project} gives you an example to talk about, and your résumé already lists ${tool}.`],
+    ["12:06", "A head start on the form", `You pick the role. InternPilot fills in the details you’ve verified, including your degree in ${field === 3 ? "computer science" : discipline.toLowerCase() + " engineering"}.`],
+    ["12:08", "“Can you start May 17?”", "Your résumé doesn’t say when finals end. InternPilot leaves the question for you. You check your calendar and enter May 24."],
+    ["12:10", "One last read", "You check the answers and résumé, then authorize submission. The portal is still processing the form, so there’s no receipt yet."],
+    ["12:11", "The receipt arrives", `${employer}’s portal confirms it received your application. You can reopen the receipt in Applications and find ${location} on your map.`],
   ];
   const cta = (
     <LinkButton to={signedIn ? "/" : "/waitlist"} size="lg">
@@ -432,20 +440,20 @@ export default function Home({ signedIn = false }: { signedIn?: boolean }) {
               <p>{employer} · {location}</p>
             </div>
             <div className="logbook">
-              <div className="chapter">How it works <span>0{stage + 1} / 06</span></div>
-              <div aria-live="polite">
-                <h2>{["Finding openings", "Checking the fit", "Filling the form", "Your review", "Submitting", "Proof of receipt"][stage]}</h2>
-                <p>{copy[stage]![1]}</p>
-              </div>
-              <div className="segments" role="group" aria-label="Application steps">
-                {stages.map((name, i) => (
-                  <button key={name} aria-label={name} title={name} aria-current={stage === i ? "step" : undefined}
-                    onClick={() => advance(i)} />
+              <div className="chapter">How it works <span>Fictional example</span></div>
+              <h2>Your application to {employer}</h2>
+              <ol>
+                {log.map(([time, title, detail], i) => (
+                  <li key={time} data-active={stage === i}>
+                    <button aria-expanded={stage === i} aria-disabled={stage === i}
+                      aria-controls={`entry-${i}`} onClick={() => advance(i)}>
+                      <time aria-hidden="true">{time}</time>
+                      <span>{title}</span><span aria-hidden="true">{stage === i ? "−" : "+"}</span>
+                    </button>
+                    <p hidden={stage !== i} id={`entry-${i}`}>{detail}</p>
+                  </li>
                 ))}
-              </div>
-              <button className="next-step" onClick={() => advance((stage + 1) % stages.length)}>
-                {stage === 5 ? "Replay" : stages[stage + 1]} <Arrow />
-              </button>
+              </ol>
             </div>
           </div>
         </section>

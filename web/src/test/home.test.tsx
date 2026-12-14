@@ -107,14 +107,16 @@ it("walks through a sample without changing the board's application status", () 
   const guide = within(screen.getByRole("region", { name: "How it works" }));
   const row = screen.getByRole("button", { name: /Helio Works/ });
   const views = new Set([guide.getByRole("img").getAttribute("aria-label")]);
-  for (const name of ["Matching", "Preparation", "Human review", "Submission", "Confirmation"]) {
-    fireEvent.click(guide.getAllByRole("button", { name }).at(-1)!);
+  const entries = guide.getAllByRole("button");
+  expect(entries).toHaveLength(6);
+  for (const entry of entries) {
+    fireEvent.click(entry);
     views.add(guide.getByRole("img").getAttribute("aria-label"));
-    expect(guide.getByRole("button", { name, current: "step" })).toBeVisible();
+    expect(guide.getAllByRole("button", { expanded: true })).toEqual([entry]);
   }
   expect(views.size).toBe(6);
-  expect(guide.getByRole("heading")).toHaveTextContent("Proof of receipt");
-  fireEvent.click(guide.getByText("Replay"));
-  expect(guide.getByRole("heading")).toHaveTextContent("Finding openings");
+  expect(guide.getByText(/portal confirms it received/)).toBeVisible();
+  fireEvent.click(guide.getByRole("button", {name: /May 17/}));
+  expect(guide.getByText(/enter May 24/)).toBeVisible();
   expect(row).toHaveTextContent("Discovered");
 });

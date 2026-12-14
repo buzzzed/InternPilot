@@ -375,3 +375,36 @@ button:not(:disabled),summary{cursor:pointer}
   .workspace-head {gap:10px;padding-inline:14px}
   .workspace-head nav a {padding-inline:7px}
 }
+
+.workspace-title h1 {
+  font-weight: 520;
+  letter-spacing: -.055em;
+  line-height: 1.08;
+  font-size: clamp(32px, 4vw, 54px);
+}
+.workspace-title p { color: var(--color-ink-2); }
+.workspace-head ~ main :is(.surface,.glass,.glass-strong) {
+  border-radius: 8px;
+  box-shadow: none;
+}
+.workspace-head ~ main .label {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: .065em;
+}
+.workspace-head ~ main .surface > :not(:last-child) { border-color: var(--color-line); }
+.workspace-head nav a[aria-current="page"], nav[aria-label="Sections"] a[aria-current="page"] {
+  background: #111;
+  color: #fff;
+}
+.workspace-head ~ main .desk-heading, .desk-count {
+  background: #131313;
+  color: #ffda86;
+  font: 500 12px/1.4 var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  padding: 11px 16px;
+  border-radius: 5px;
+}
+.desk-heading .num { color: white; }
+.desk-count { padding: 4px 7px; white-space: nowrap; }

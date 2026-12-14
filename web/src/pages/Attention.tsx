@@ -25,8 +25,8 @@ const REASON: Record<string, { tag: string; help: string }> = {
 function Section({ title, count, children }: { title: string; count: number; children: ReactNode }) {
   if (!count) return null;
   return (
-    <section className="mb-8 border-l-[3px] border-accent pl-4">
-      <h2 className="mb-3 flex items-baseline gap-2 px-1 font-sans font-semibold text-[19px] leading-none text-ink">{title}<span className="num font-sans text-[12px] text-ink-3">{count}</span></h2>
+    <section className="mb-8">
+      <h2 className="desk-heading mb-3 flex items-baseline gap-2 px-1 font-sans font-semibold text-[19px] leading-none text-ink">{title}<span className="num font-sans text-[12px] text-ink-3">{count}</span></h2>
       <div className="divide-y divide-white/[0.06] overflow-hidden surface">{children}</div>
     </section>
   );
@@ -223,8 +223,8 @@ function RecoveryCard() {
   const parts = [rechecks ? `${rechecks} older application${rechecks === 1 ? "" : "s"} can be re-checked as a dry run` : "",
     tidy ? `${tidy} out-of-date question${tidy === 1 ? "" : "s"} can be closed or answered from your profile` : ""].filter(Boolean);
   return (
-    <section className="mb-8 border-l-[3px] border-accent pl-4">
-      <h2 className="mb-3 flex items-baseline gap-2 px-1 font-sans font-semibold text-[19px] leading-none text-ink">Pick up where it stopped<span className="num font-sans text-[12px] text-ink-3">{steps.length}</span></h2>
+    <section className="mb-8">
+      <h2 className="desk-heading mb-3 flex items-baseline gap-2 px-1 font-sans font-semibold text-[19px] leading-none text-ink">Pick up where it stopped<span className="num font-sans text-[12px] text-ink-3">{steps.length}</span></h2>
       <div className="surface px-4 py-4">
         <div className="text-[15px] leading-relaxed text-ink-2">
           <span className="block text-ink">{parts.join("; ")}.</span>

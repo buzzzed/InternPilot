@@ -587,7 +587,7 @@ export default function MyProfile() {
   };
   return (
     <div className="mx-auto max-w-5xl px-4 pb-24 md:px-8">
-      <PageHeader title="My Profile" sub="Everything the agent knows about you. Upload your resume once, check what it found, and answer only what it doesn't cover." />
+      <PageHeader title="My Profile" sub="Upload your résumé and check the details InternPilot uses on your applications." />
       <Completeness data={data} onGo={go} />
       {!data.encrypted && (
         <p className="mt-3 text-[12px] text-ink-3">Work authorization and self-identification are encrypted as soon as you fill them in.</p>

@@ -16,7 +16,7 @@ import { ago, date, datetime } from "../lib/format";
 import { APPLYABLE, STATUS_GROUPS, statusView } from "../lib/status";
 
 import { SplitFlap } from "../components/SplitFlap";
-import "./explore.css";
+import "../components/departures-table.css";
 
 const LIMIT = 200;
 const ROW = 64;

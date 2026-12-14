@@ -1,3 +1,4 @@
+import { SplitFlap } from "./SplitFlap";
 // Primitives specific to the redesigned app: status dots, popovers, segmented controls, empty states.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { statusView, type Tone } from "../lib/status";
@@ -43,7 +44,7 @@ function StatusGlyph({ g, tone, live, celebrate }: { g: Glyph; tone: Tone; live:
 
 /** Status as a glyph plus words, never colour alone. The check draws itself only when this badge saw the status
  *  change to a confirmed submission, never on page load and never for "filled" or "unconfirmed". */
-export function Status({ s, className }: { s: string | null | undefined; className?: string }) {
+export function Status({ s, className, board }: { board?: boolean; s: string | null | undefined; className?: string }) {
   const v = statusView(s);
   const prev = useRef(s);
   const [celebrate, setCelebrate] = useState(false);
@@ -55,7 +56,7 @@ export function Status({ s, className }: { s: string | null | undefined; classNa
   return (
     <span className={cx("inline-flex items-center gap-1.5 whitespace-nowrap text-[13px]", TEXT[v.tone], className)}>
       <StatusGlyph g={(s && GLYPH[s]) || "dot"} tone={v.tone} live={live} celebrate={celebrate} />
-      <span key={s ?? ""} className="status-in">{v.label}</span>
+      <span key={s ?? ""} className="status-in">{board ? <SplitFlap text={v.label} /> : v.label}</span>
     </span>
   );
 }
@@ -169,7 +170,7 @@ export function Kbd({ children }: { children: ReactNode }) {
 /** A page heading: an editorial serif title over a quiet line of context. */
 export function PageHeader({ title, sub, children }: { title: string; sub?: ReactNode; children?: ReactNode }) {
   return (
-    <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 px-4 pb-5 pt-5 md:px-8 md:pb-6 md:pt-8">
+    <div className="workspace-title flex flex-wrap items-end justify-between gap-x-6 gap-y-3 px-4 pb-5 pt-5 md:px-8 md:pb-6 md:pt-8">
       <div className="min-w-0">
         <h1 className="font-display text-[38px] leading-[1] tracking-[-0.015em] text-ink md:text-[50px]">{title}</h1>
         {sub && <p className="mt-2.5 text-[14px] tracking-[-0.01em] text-ink-2 md:text-[15px]">{sub}</p>}

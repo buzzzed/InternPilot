@@ -28,7 +28,7 @@ function Row({ label, help, children }: { label: string; help?: ReactNode; child
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="mb-6">
-      <h2 className="mb-3 px-1 font-display text-[22px] leading-none text-ink">{title}</h2>
+      <h2 className="desk-heading mb-3 px-1 font-display text-[22px] leading-none text-ink">{title}</h2>
       <div className="divide-y divide-white/[0.06] surface">{children}</div>
     </section>
   );

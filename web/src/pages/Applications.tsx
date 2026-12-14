@@ -1,4 +1,4 @@
-import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useApplication, useApplications, useExplorer } from "../api/queries";
 import type { AppRow, ApplicationView, JobDetail, StopReason } from "../api/types";
@@ -6,6 +6,8 @@ import * as Icon from "../components/icons";
 import { CompanyLogo, useCompanyName } from "../components/CompanyLogo";
 import { ApplicationReceipt } from "../components/ApplicationReceipt";
 import { EmptyState, PageHeader, Score, Status } from "../components/kit";
+import { SplitFlap } from "../components/SplitFlap";
+import "../components/departures-table.css";
 import { EmailRow, KindBadge } from "../components/EmailCard";
 import { cx, Drawer, ErrorState, Loading } from "../components/ui";
 import { ago, datetime, duration } from "../lib/format";
@@ -23,9 +25,9 @@ const FILTERS: Record<Filter, { label: string; jobs: string[] }> = {
   filled: { label: "Filled (dry run)", jobs: ["dry_run_ok"] },
 };
 const APP_STATUS: Record<string, string> = { running: "applying", uncertain: "submit_uncertain" };
-const COLS = "minmax(0,3fr) 125px 75px 196px minmax(115px,1.2fr)";
+const COLS = "minmax(0,3fr) 184px 90px 300px minmax(135px,1.1fr)";
 // The narrow version stacks role, company and status, leaving room for long titles.
-const GRID = "grid-cols-1 sm:[grid-template-columns:minmax(0,1fr)_auto] xl:[grid-template-columns:var(--cols)]";
+const GRID = "grid-cols-1 sm:[grid-template-columns:minmax(0,1fr)_270px] xl:[grid-template-columns:var(--cols)]";
 const WIDE = "hidden xl:flex";
 
 interface Line {
@@ -210,29 +212,38 @@ function CompanyName({ company }: { company: string }) {
   return <>{useCompanyName(company)}</>;
 }
 
-function AppRowView({ l }: { l: Line }) {
+function AppRowView({ l, index }: { l: Line; index: number }) {
   const name = useCompanyName(l.company);
+  const row = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = row.current!;
+    const rect = el.getBoundingClientRect();
+    if (rect.bottom <= 0 || rect.top >= innerHeight || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    el.classList.add("flapping");
+    const timer = setTimeout(() => el.classList.remove("flapping"), 1000);
+    return () => { clearTimeout(timer); el.classList.remove("flapping"); };
+  }, [l.status]);
   return (
-    <div role="row"
+    <div role="row" ref={row} aria-rowindex={index+2}
       className={cx("relative grid min-h-16 items-center gap-x-2 gap-y-1 border-b border-line px-4 py-2 text-[14px] transition-colors duration-150 xl:gap-x-0 md:px-8", GRID, l.appId !== null ? "hover:bg-hover focus-within:bg-hover" : "")}
-      style={{ "--cols": COLS } as CSSProperties}>
+      style={{ "--cols": COLS, "--row": index % 12 } as CSSProperties}>
       <div role="cell" className="flex min-w-0 items-center gap-3 pr-4">
-        <CompanyLogo company={l.company} size={40} />
+        <CompanyLogo company={l.company} size={40} className="bg-panel" />
         <div className="min-w-0">
           <div className="line-clamp-2 font-medium [overflow-wrap:anywhere]" title={l.title}>
             {l.appId === null ? l.title : (
-              <Link to={{ search: `?app=${l.appId}` }} className="after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-accent">
+              <Link to={{ search: `?app=${l.appId}` }} className="after:z-10 after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-amber-200">
                 {l.title}<span className="sr-only"> at {name}</span>
               </Link>
             )}
           </div>
-          <div className="mt-0.5 truncate text-[13px] text-ink-2">{name}</div>
+          <div className="mt-0.5 truncate text-[13px] text-ink-2"><SplitFlap text={name} /></div>
         </div>
       </div>
-      <div role="cell" className={cx("num items-center text-ink-3", WIDE)}>{l.when ? datetime(l.when) : "Queued"}</div>
-      <div role="cell" className={cx("items-center", WIDE)}><Score v={l.score} /></div>
+      <div role="cell" className={cx("num items-center text-ink-3", WIDE)}><SplitFlap text={l.when ? datetime(l.when) : "Queued"} /></div>
+      <div role="cell" className={cx("items-center", WIDE)}><span className="match-flaps"><SplitFlap text={l.score == null ? "—" : String(Math.round(l.score))} /></span></div>
       <div role="cell" className="flex min-w-0 items-center gap-2 pl-[52px] sm:pl-0">
-        <Status s={l.status} />
+        <Status s={l.status} board />
         {l.attempts > 1 && <span className="num text-[11px] text-ink-3">×{l.attempts}</span>}
       </div>
       <div role="cell" className={cx("min-w-0 items-center gap-2", WIDE)} title={l.email?.subject ?? undefined}>
@@ -278,7 +289,7 @@ export default function Applications() {
 
   return (
     <div className="flex h-full flex-col">
-      <PageHeader title="Applications" sub="Review each attempt, its answers and any confirmation from the employer." />
+      <PageHeader title="Applications" sub="Select an application to review answers, attempts and employer confirmations." />
       <div className="shrink-0 px-4 pb-4 md:px-8">
         <select aria-label="Filter applications" value={filter} onChange={(e) => setFilter(e.target.value as Filter)}
           className="h-11 w-full rounded-sm border border-line-strong bg-panel px-2 text-base xl:hidden">
@@ -293,7 +304,7 @@ export default function Applications() {
           ))}
         </div>
       </div>
-      <div role="table" aria-label="Applications" className="flex min-h-0 flex-1 flex-col">
+      <div role="table" aria-label="Applications" className={cx("flex min-h-0 flex-1 flex-col", !loading && !error && lines.length > 0 && "departures-table application-board")}>
         <div role="row" className={cx("hidden h-9 shrink-0 sm:grid items-center gap-x-2 border-b border-line px-4 xl:gap-x-0 md:px-8", GRID)} style={{ "--cols": COLS } as CSSProperties}>
           <div role="columnheader" className="label md:pl-[52px]">Company / Role</div><div role="columnheader" className={cx("label", WIDE)}>Started</div>
           <div role="columnheader" className={cx("label", WIDE)}>Match</div><div role="columnheader" className="label">Status</div>
@@ -304,7 +315,7 @@ export default function Applications() {
             : <EmptyState title="No applications in this view"><button className="underline" onClick={() => setFilter("all")}>View all applications</button></EmptyState>
         ) : (
           <div role="rowgroup" className="min-h-0 flex-1 overflow-y-auto" tabIndex={0} aria-label="Applications list">
-            {lines.map((l) => <AppRowView key={l.key} l={l} />)}
+            {lines.map((l, index) => <AppRowView key={l.key} index={index} l={l} />)}
           </div>
         )}
       </div>
