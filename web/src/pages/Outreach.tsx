@@ -637,9 +637,43 @@ function Sources({ view }: { view: OutreachView }) {
 
 // ------------------------------------------------------------------ page
 
+function People({ group }: { group: CompanyGroup }) {
+  const company = useCompanyName(group.company);
+  return (
+    <section aria-label={company} className="surface overflow-hidden">
+      <h2 className="flex items-center gap-3 bg-black px-4 py-3 text-[19px] font-medium text-ivory">
+        <CompanyLogo company={group.company} size={34} className="bg-panel" />{company}
+      </h2>
+      <ul className="divide-y divide-line">
+        {group.recruiters.map(person => (
+          <li key={person.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <strong className="text-base font-medium">{person.name}</strong>
+                <ConfidenceBadge c={person.confidence} />
+              </div>
+              <p className="text-ink-2">{person.title}</p>
+            </div>
+            {person.linkedin_url ? (
+              <a href={person.linkedin_url} aria-label={`LinkedIn profile for ${person.name}`}
+                 target="_blank" rel="noopener noreferrer"
+                 className="inline-flex min-h-11 items-center gap-2 font-medium underline underline-offset-4">
+                LinkedIn <Icon.ArrowUpRight size={14} />
+              </a>
+            ) : <span className="text-ink-3">No LinkedIn profile on file</span>}
+          </li>
+        ))}
+      </ul>
+      {!group.recruiters.length && <div className="flex flex-wrap items-center justify-between gap-2 p-4 text-ink-2">
+        No profiles found <LinkedInSearches links={group.links} />
+      </div>}
+    </section>
+  );
+}
+
 export default function Outreach() {
   const q = useOutreach();
-  const [tab, setTab] = useState<"send" | "sent" | "presets">("send");
+  const [tab, setTab] = useState<"people" | "send" | "sent" | "presets">("people");
   const [composing, setComposing] = useState(false);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const toggle = (id: number) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -656,13 +690,14 @@ export default function Outreach() {
       || (!g.recruiters.length && !!g.research);
     return [...v.groups.filter(open), ...empty];
   }, [v, run?.results]);
+  const directory = [...(v?.groups ?? []), ...groups.filter(g => !v?.groups.some(c => c.company === g.company))];
   const sentCount = v?.groups.reduce((n, g) => n + g.recruiters.filter((r) => r.message && r.message.status !== "draft").length, 0) ?? 0;
   const toSend = groups.reduce((n, g) => n + g.recruiters.filter((r) => r.message?.status === "draft").length, 0);
   const defaultPreset = v?.presets.find((p) => p.is_default)?.id ?? v?.presets[0]?.id ?? null;
 
   return (
     <div className="pb-16">
-      <PageHeader title="Outreach" sub="Find verified recruiters at companies you pick, write each one a short note, and send it yourself.">
+      <PageHeader title="Outreach" sub="Recruiters by company. Open a profile to check their current role.">
         {v && <span className="num mr-2 text-[13px] text-ink-3" title="Messages opened or sent today">{v.today.sent} of {v.today.cap} today</span>}
         {v && <Sources view={v} />}
         <Button variant="primary" onClick={() => setComposing(true)} disabled={!v || !!run?.active}><Icon.Search size={13} /> Find recruiters</Button>
@@ -670,9 +705,9 @@ export default function Outreach() {
       <div className="px-4 md:px-8">
         {q.isLoading ? <Loading rows={6} /> : q.error ? <ErrorState error={q.error} /> : v && (
           <>
-            <div className="mb-5">
+            <div className="mb-5 overflow-x-auto">
               <Segmented label="Outreach view" value={tab} onChange={setTab} items={[
-                { value: "send", label: "To send", count: toSend }, { value: "sent", label: "History", count: sentCount },
+                { value: "people", label: "People" }, { value: "send", label: "Messages", count: toSend }, { value: "sent", label: "History", count: sentCount },
                 { value: "presets", label: "Presets" }]} />
             </div>
             {run?.active && (
@@ -685,6 +720,14 @@ export default function Outreach() {
                   <span className="text-ink-3"> · searching the web, then checking each person</span>
                 </span>
                 <span className="num ml-auto text-ink-3">{run.done ?? 0} of {run.total ?? 0}</span>
+              </div>
+            )}
+            {tab === "people" && (
+              <div className="grid max-w-4xl gap-5">
+                {directory.map(g => <People key={g.company} group={g} />)}
+                {!directory.length && !run?.active && <EmptyState title="No recruiter profiles yet">
+                  Choose Find recruiters to pick companies from your applications or add a company by name.
+                </EmptyState>}
               </div>
             )}
             {tab === "send" && (groups.length ? (

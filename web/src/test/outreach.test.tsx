@@ -55,7 +55,7 @@ describe("Outreach", () => {
   it("starts empty with one obvious next step", async () => {
     mockApi({ "/api/outreach": () => base, "/api/logos": () => ({ companies: {}, pending: 0 }) });
     wrap(<Outreach />);
-    expect(await screen.findByText("Say hello to the people who hire interns")).toBeInTheDocument();
+    expect(await screen.findByText("No recruiter profiles yet")).toBeInTheDocument();
     expect(screen.getByText("0 of 10 today")).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: /Find recruiters/ }).length).toBeGreaterThan(0);
   });
@@ -83,6 +83,15 @@ describe("Outreach", () => {
     await waitFor(() => expect(starts).toEqual([{ companies: ["Acme", "NVIDIA"] }]));
   });
 
+  it("lists profiles under companies before opening any draft", async () => {
+    mockApi({ "/api/outreach": () => withDraft(), "/api/logos": () => ({ companies: {}, pending: 0 }) });
+    wrap(<Outreach />);
+    const company = await screen.findByRole("region", {name: "Acme"});
+    expect(within(company).getByRole("link", { name: /LinkedIn profile for Jane Doe/ }))
+      .toHaveAttribute("href", "https://www.linkedin.com/in/jane-doe");
+    expect(screen.queryByRole("button", {name:/Copy and open/})).toBeNull();
+  });
+
   it("copies the note and opens the recruiter's profile in a new tab, then asks whether it was sent", async () => {
     let view = withDraft();
     const opens: string[] = [];
@@ -95,6 +104,7 @@ describe("Outreach", () => {
     const tab = { opener: {}, location: { href: "about:blank" }, close: vi.fn() };
     const openSpy = vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window);
     wrap(<Outreach />);
+    await userEvent.click(await screen.findByRole("tab", {name: /Messages/}));
     expect(await screen.findByText("Jane Doe")).toBeInTheDocument();
     expect(screen.getByText(`${body.length} / 300`)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /Copy and open profile/ }));
@@ -117,6 +127,7 @@ describe("Outreach", () => {
     const tab = { opener: {}, location: { href: "about:blank" }, close: vi.fn() };
     vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window);
     wrap(<Outreach />);
+    await userEvent.click(await screen.findByRole("tab", {name: /Messages/}));
     await userEvent.click(await screen.findByRole("button", { name: /Copy and open profile/ }));
     expect(await screen.findByRole("alert")).toHaveTextContent("today's 10 messages");
     expect(tab.close).toHaveBeenCalled();
@@ -150,6 +161,7 @@ describe("Outreach", () => {
       "/api/outreach/draft": (init) => { drafts.push(JSON.parse(String(init!.body))); return { drafted: [9, 10], skipped: [] }; },
     });
     wrap(<Outreach />);
+    await userEvent.click(await screen.findByRole("tab", {name: /Messages/}));
     expect(await screen.findByText("Jane Doe")).toBeInTheDocument();
     expect(screen.getByText("Verified")).toBeInTheDocument();
     expect(screen.getByText("Unconfirmed")).toBeInTheDocument();
