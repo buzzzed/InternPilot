@@ -397,3 +397,11 @@ def test_external_confirmation_map_keeps_private_data_local(c):
     assert save_location(c.db, -rows[0]["id"], "Boston, MA")
     assert destinations(c.db)[0]["location"] == "Boston, MA"
     assert not save_location(c.db, 999, "Boston, MA")
+
+
+def test_external_employer_patterns():
+    from internpilot.mail.destinations import _company
+    sender = {"company": None, "sender_name": "no-reply@xyz.com", "sender_address": "jobs@successfactors.com"}
+    assert _company(sender, "Application for Software Intern") == "XYZ"
+    assert _company(sender, "Thank you for applying to Example, Inc.") == "Example, Inc"
+    assert _company(sender, "Thank you for applying to the Firmware Intern at Example.") == "Example"
