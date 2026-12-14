@@ -452,13 +452,29 @@ class Outreach:
                 groups[rr["company_key"]] = {"company": rr["company"], "applied": applied,
                                              "job": {"id": job.id, "title": job.title} if job else None,
                                              "links": [], "recruiters": []}
+        # Keep the shared group list limited to contacts and research. People also
+        # offers submitted employers without starting a search or drafting a note.
+        suggestions: dict[str, dict[str, Any]] = {}
+        for company, jobs in by.items():
+            job, applied = self._pick_job(jobs)
+            if not applied or job is None:
+                continue
+            key = company_key(company)
+            group = groups.get(key)
+            if group is None:
+                group = suggestions.setdefault(key, {"company": company, "recruiters": [], "research": None,
+                    "links": sources.search_links(company, role_families([j.title for j in jobs]))})
+            group.update(applied=True, job={"id": job.id, "title": job.title})
         for g in groups.values():
+            if not g["links"]:
+                g["links"] = sources.search_links(g["company"], role_families([j.title for j in by.get(g["company"], [])]))
             last = self.store.last_research(g["company"])
             g["research"] = None if last is None else {
                 k: last[k] for k in ("started_at", "seconds", "searches", "cost_usd", "kept", "candidates",
                                      "dropped", "notes")}
         s = self.settings()
-        return {"groups": list(groups.values()), "research": self.store.research_totals(), "presets": self.store.presets(), "settings": s,
+        return {"groups": list(groups.values()), "suggestions": list(suggestions.values()),
+                "research": self.store.research_totals(), "presets": self.store.presets(), "settings": s,
                 "today": {"sent": self.store.sent_today(), "cap": s["daily_cap"]}, "run": run,
                 "channels": {k: {"label": v["label"], "max_chars": v["max_chars"]} for k, v in CHANNELS.items()}}
 

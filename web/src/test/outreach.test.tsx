@@ -52,6 +52,27 @@ const withDraft = (opened: string | null = null): OutreachView => ({
 afterEach(() => vi.restoreAllMocks());
 
 describe("Outreach", () => {
+  it("offers submitted employers without running research and retries empty results on request", async () => {
+    const starts: unknown[] = [];
+    const company = "Acme";
+    const links = [{ label: "University recruiters", url: "https://www.linkedin.com/search/results/people/?keywords=Acme" }];
+    mockApi({
+      "/api/logos": () => ({ companies: {}, pending: 0 }),
+      "/api/outreach": () => ({ ...base,
+        suggestions: [{ company, applied: true, job: { title: "Firmware Intern" }, links, recruiters: [] }],
+        run: { active: false, results: [{ company, notes: ["No matching profiles"], links: [] }] },
+      }),
+      "/api/outreach/start": init => { starts.push(JSON.parse(String(init!.body))); return { active: true }; },
+    });
+    wrap(<Outreach />);
+    expect(await screen.findByText("Firmware Intern")).toBeVisible();
+    expect(screen.getByText("No matching profiles")).toBeVisible();
+    expect(screen.getByRole("link", { name: /University recruiters/ })).toHaveAttribute("href", links[0]!.url);
+    expect(starts).toEqual([]);
+    await userEvent.click(screen.getByRole("button", { name: "Search again" }));
+    await waitFor(() => expect(starts).toEqual([{ companies: ["Acme"], refresh: true }]));
+  });
+
   it("starts empty with one obvious next step", async () => {
     mockApi({ "/api/outreach": () => base, "/api/logos": () => ({ companies: {}, pending: 0 }) });
     wrap(<Outreach />);

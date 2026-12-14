@@ -87,6 +87,7 @@ export interface OutreachSettings {
 }
 export interface OutreachView {
   groups: CompanyGroup[];
+  suggestions?: CompanyGroup[];
   research: { companies: number; usd: number; avg_seconds: number };
   presets: Preset[];
   settings: OutreachSettings;
@@ -142,8 +143,8 @@ export const useDraftMany = () =>
   useOutreachMutation((v: { contact_ids: number[]; preset_id: number }) =>
     post<{ drafted: number[]; skipped: { id: number; why: string }[] }>("/api/outreach/draft", v));
 export const useAddRecruiter = () =>
-  useOutreachMutation((v: { company: string; name: string; title: string; linkedin_url: string | null; preset_id: number | null }) =>
-    post<OutreachMessage>("/api/outreach/recruiters", v));
+  useOutreachMutation((v: { company: string; name: string; title: string; linkedin_url: string | null; preset_id: number | null; draft?: boolean }) =>
+    post<OutreachMessage | { id: number }>("/api/outreach/recruiters", v));
 export const useDismissRecruiter = () => useOutreachMutation((id: number) => post(`/api/outreach/recruiters/${id}/dismiss`));
 export const useDraft = () =>
   useOutreachMutation((v: { id: number; preset_id?: number | null; regenerate?: boolean }) =>

@@ -229,6 +229,9 @@ def test_outreach_end_to_end(oc):
     assert comps[0]["applied"] and comps[0]["job"]["title"] == "Embedded Software Intern"
 
     view = client.get("/api/outreach").json()
+    assert [g["company"] for g in view["suggestions"]] == ["Acme"]
+    assert view["suggestions"][0]["links"][0]["url"].startswith("https://www.linkedin.com/")
+    assert not view["groups"] and not view["run"]["active"]
     assert [p["name"] for p in view["presets"]][:1] == ["Applied, say hello"] and view["presets"][0]["is_default"]
     assert view["settings"]["sources"] == {"hunter": True, "brave": False}
 
@@ -359,3 +362,15 @@ def test_hunter_live_with_the_documented_test_key():
     res = sources.parse_hunter(r.json()["data"]["organization"], r.json())
     assert res.found and all(f.name and f.title and f.source == "hunter" for f in res.found)
     assert all(f.linkedin_url is None or f.linkedin_url.startswith("https://www.linkedin.com/in/") for f in res.found)
+
+
+def test_save_profile_without_drafting(oc):
+    _, client = oc
+    res = client.post("/api/outreach/recruiters", json={"company": "Acme", "name": "Alex Example",
+                      "linkedin_url": "https://www.linkedin.com/in/alex-example", "draft": False})
+    assert res.status_code == 200
+    view = client.get("/api/outreach").json()
+    assert not view["suggestions"]
+    person = view["groups"][0]["recruiters"][0]
+    assert person["id"] == res.json()["id"] and person["message"] is None
+    assert person["linkedin_url"] == "https://www.linkedin.com/in/alex-example"

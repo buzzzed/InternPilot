@@ -264,7 +264,7 @@ function RecruiterRow({ r, presets, defaultPreset, selected, onSelect }: {
   );
 }
 
-function AddRecruiter({ company, presetId, onDone }: { company: string; presetId: number | null; onDone: () => void }) {
+function AddRecruiter({ company, presetId, onDone, saveOnly }: { saveOnly?: boolean; company: string; presetId: number | null; onDone: () => void }) {
   const add = useAddRecruiter();
   const [url, setUrl] = useState("");
   const [name, setName] = useState("");
@@ -275,16 +275,16 @@ function AddRecruiter({ company, presetId, onDone }: { company: string; presetId
     <form className="grid gap-2 border-t border-white/[0.06] px-4 py-3 sm:grid-cols-[1.4fr_1fr_1fr_auto]"
       onSubmit={(e) => {
         e.preventDefault();
-        add.mutate({ company, name, title, linkedin_url: url.trim() || null, preset_id: presetId }, { onSuccess: onDone });
+        add.mutate({ company, name, title, linkedin_url: url.trim() || null, preset_id: presetId, draft: !saveOnly }, { onSuccess: onDone });
       }}>
-      <input aria-label="LinkedIn profile link" placeholder="LinkedIn profile link" value={url} className={field} autoFocus
+      <input aria-label="LinkedIn profile link" required={saveOnly} placeholder="LinkedIn profile link" value={url} className={field} autoFocus
         onChange={(e) => { setUrl(e.target.value); if (!nameTouched.current) setName(nameFromProfile(e.target.value)); }} />
       <input aria-label="Name" placeholder="Full name" value={name} className={field}
         onChange={(e) => { nameTouched.current = true; setName(e.target.value); }} />
       <input aria-label="Title" placeholder="Title, e.g. University Recruiter" value={title} className={field} onChange={(e) => setTitle(e.target.value)} />
       <div className="flex gap-1.5">
         <Button type="submit" variant="accent" size="sm" className="h-8" disabled={add.isPending || name.trim().split(/\s+/).length < 2}>
-          {add.isPending ? "Writing…" : "Add"}
+          {saveOnly ? (add.isPending ? "Saving…" : "Save profile") : add.isPending ? "Writing…" : "Add"}
         </Button>
         <Button variant="ghost" size="sm" className="h-8" onClick={onDone}>Cancel</Button>
       </div>
@@ -637,13 +637,23 @@ function Sources({ view }: { view: OutreachView }) {
 
 // ------------------------------------------------------------------ page
 
-function People({ group }: { group: CompanyGroup }) {
+function People({ group, result, view }: { group: CompanyGroup; result?: RunResult; view: OutreachView }) {
+  const lookup = useStartOutreach();
+  const [adding, setAdding] = useState(false);
+  const available = view.settings.research || Object.values(view.settings.sources).some(Boolean);
+  const active = view.run.active && view.run.companies?.includes(group.company) && !result;
+  const searched = !!(group.research || result);
+  const links = group.links.length ? group.links : result?.links ?? [];
+  const reason = result?.notes?.join(" · ") || group.research?.notes;
+
   const company = useCompanyName(group.company);
   return (
     <section aria-label={company} className="surface overflow-hidden">
-      <h2 className="flex items-center gap-3 bg-black px-4 py-3 text-[19px] font-medium text-ivory">
+      <h2 className="flex items-center gap-3 bg-[#34404b] px-4 py-3 text-[19px] font-medium text-ivory">
         <CompanyLogo company={group.company} size={34} className="bg-panel" />{company}
       </h2>
+      {adding ? <AddRecruiter company={group.company} presetId={null} saveOnly onDone={() => setAdding(false)} />
+        : <button className="mx-4 min-h-11 text-sm font-medium underline underline-offset-4" onClick={() => setAdding(true)}>+ Add LinkedIn profile</button>}
       <ul className="divide-y divide-line">
         {group.recruiters.map(person => (
           <li key={person.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
@@ -664,8 +674,22 @@ function People({ group }: { group: CompanyGroup }) {
           </li>
         ))}
       </ul>
-      {!group.recruiters.length && <div className="flex flex-wrap items-center justify-between gap-2 p-4 text-ink-2">
-        No profiles found <LinkedInSearches links={group.links} />
+      {!group.recruiters.length && <div className="space-y-2 px-4 pb-3 text-sm text-ink-2">
+        {group.job && <p className="font-medium text-ink">{group.job.title}</p>}
+        <p>{active ? "Looking for recruiters…" : searched ? "No saved profiles." : "No recruiters saved yet."}</p>
+        {!active && reason && <p className="break-words text-ink-3">{reason}</p>}
+        {!available && !reason && <p>Automatic search is unavailable. Search LinkedIn directly or check Sources.</p>}
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
+          {available && <Button variant="primary" disabled={view.run.active || lookup.isPending}
+            onClick={() => lookup.mutate({ companies: [group.company], refresh: searched })}>
+            <Icon.Search size={14} /> {searched ? "Search again" : "Find recruiters"}
+          </Button>}
+          {links.map(link => <a key={link.url} href={link.url} target="_blank" rel="noopener noreferrer"
+            className="inline-flex min-h-11 items-center gap-1 underline underline-offset-4">
+            {link.label} on LinkedIn <Icon.ArrowUpRight size={13} />
+          </a>)}
+        </div>
+        {lookup.error && <ErrorState error={errText(lookup.error)} />}
       </div>}
     </section>
   );
@@ -690,7 +714,14 @@ export default function Outreach() {
       || (!g.recruiters.length && !!g.research);
     return [...v.groups.filter(open), ...empty];
   }, [v, run?.results]);
-  const directory = [...(v?.groups ?? []), ...groups.filter(g => !v?.groups.some(c => c.company === g.company))];
+  const directory = useMemo(() => {
+    const companies = new Map<string, CompanyGroup>();
+    for (const g of [...groups, ...(v?.suggestions ?? []), ...(v?.groups ?? [])]) {
+      companies.set(g.company.toLowerCase(), g);
+    }
+    return [...companies.values()].sort((a, b) => Number(!!b.recruiters.length) - Number(!!a.recruiters.length)
+      || Number(results.has(b.company)) - Number(results.has(a.company)));
+  }, [groups, v, results]);
   const sentCount = v?.groups.reduce((n, g) => n + g.recruiters.filter((r) => r.message && r.message.status !== "draft").length, 0) ?? 0;
   const toSend = groups.reduce((n, g) => n + g.recruiters.filter((r) => r.message?.status === "draft").length, 0);
   const defaultPreset = v?.presets.find((p) => p.is_default)?.id ?? v?.presets[0]?.id ?? null;
@@ -724,7 +755,7 @@ export default function Outreach() {
             )}
             {tab === "people" && (
               <div className="grid max-w-4xl gap-5">
-                {directory.map(g => <People key={g.company} group={g} />)}
+                {directory.map(g => <People key={g.company} group={g} result={results.get(g.company)} view={v} />)}
                 {!directory.length && !run?.active && <EmptyState title="No recruiter profiles yet">
                   Choose Find recruiters to pick companies from your applications or add a company by name.
                 </EmptyState>}

@@ -133,6 +133,7 @@ class RecruiterIn(BaseModel):
     linkedin_url: str | None = Field(None, max_length=300)
     email: str | None = Field(None, max_length=200)
     preset_id: int | None = None
+    draft: bool = True
 
 
 class DraftIn(BaseModel):
@@ -1215,10 +1216,10 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
 
     @app.post("/api/outreach/recruiters")
     def outreach_add(body: RecruiterIn):
-        """A recruiter you found yourself (a LinkedIn profile link, name and title): ranked, then drafted."""
+        """A recruiter you found yourself (a LinkedIn profile link, name and title): ranked, optionally drafted."""
         def go():  # noqa: ANN202
             cid = outreach.add(body.company, body.name, body.title, body.linkedin_url, body.email)
-            return outreach.draft(cid, body.preset_id)
+            return outreach.draft(cid, body.preset_id) if body.draft else {"id": cid}
         return oe(go)
 
     @app.post("/api/outreach/recruiters/{cid}/dismiss")

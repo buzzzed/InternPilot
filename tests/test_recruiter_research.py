@@ -223,6 +223,7 @@ def test_find_recruiters_verify_pick_and_draft(rc):
     view = client.get("/api/outreach").json()
     g = {x["company"]: x for x in view["groups"]}
     assert g["Initrode"]["recruiters"] == [] and g["Initrode"]["research"]["searches"] == 3  # shown, nobody verified
+    assert g["Initrode"]["links"][0]["label"] == "University recruiters"
     researched = next(x for x in view["groups"] if x["recruiters"])
     jane = researched["recruiters"][0]
     assert jane["name"] == "Jane Doe" and jane["source"] == "research" and jane["confidence"] == "verified"
