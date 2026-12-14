@@ -1,3 +1,8 @@
+# Dashboard and departure sequence · 059
+- World and MapHome share the local NASA renderer. Signed-in pins use CompanyLogo and submitted records only. Location groups switch logos as the visitor cycles through roles. The signed-out board lists fictional companies.
+- Explore animates visible company, score, date and location tiles on first display and completed discovery. Preserve row virtualization, focus, readable labels and reduced motion.
+- Homepage scroll follows a curved flight across employers, then six particle views and a gradual dawn transition. Clear the track transform when motion preferences change.
+
 # Public flight demo · 058
 - Use “Find your next internship” on the welcome page. Ten wheel logos, six distinct orbiting pins and ten different showcase logos. Company marks illustrate the search, with fictional employers for all demo applications.
 - [Orbit study](https://www.pinterest.com/pin/1090293391090733987/) and [drag study](https://www.pinterest.com/pin/845832373799976947/). World.tsx projects NASA Blue Marble locally on drag or arrow keys. Home recenters when the demo control is focused. FlightDemo.tsx projects the tilted paths and hides far-side traffic. The signed-in map remains separate.

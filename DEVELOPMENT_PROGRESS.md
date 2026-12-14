@@ -1964,3 +1964,13 @@ Older test results moved from STATE.md (2026-12-13, second batch):
 - Released e231573b02a6 with a shorter headline, 26 different local company marks, color globe with pointer rotation and a looping flight, split-flap sample board, and particle aircraft for the six application steps. Details in docs/dev/DESIGN.md. No private map, provider, email, onboarding or backend changes.
 - Clean web export passed typecheck, 82 tests and production build. Offline Linux image passed 12 checks. Chromium and WebKit passed 320/375/768/1024/1440/1920 widths including pause, keyboard rotation and reset, board and walkthrough, and reduced motion. Verified pointer rotation in both engines, touch drag without document movement at 320/375/768 in Chromium, and zero axe violations at 375/1440 in both locally. Actions remains billing blocked. Owner retains manual authenticated smoke.
 - Live index-Bpaxc3E_.js matches healthy release. Verified metadata and indexing, public demo in Chromium and WebKit at 1440 and 375, including touch drag at 375 in Chromium.
+
+### Archived handoff
+- **2026-12-13, Codex: Chart Your Course.** Public flight, interactive student journey, new mark across surfaces.
+  See DESIGN.md. Web 67, extension 19, gateway/metadata/journey 49 passed. Six Playwright widths, axe clean on
+  home/login/join/waitlist. No authenticated production smoke. Next: owner checks above.
+
+### 2026-12-13 · 059 · Dashboard and departures
+- Released 3c9cd4ba90d0, schema unchanged. Shared Earth, employer pins, neutral theme and virtualized Explore flip board. Public company list, scroll path, dawn transition and six aircraft views. Fixed track overflow when switching to reduced motion.
+- Web typecheck/build, 82 tests and 12 offline Linux tests passed. Chromium/WebKit synthetic map and Explore at 1440 and 375, nine submissions, co-location, rotation, simulated discovery completion, job sheet, reduced motion. No real accounts or applications. Two local 1440px Chromium rAF samples improved the departure closeup from 53–54 to 59 fps, p95 frame time 33.3–33.4 to 16.8 ms.
+- Live public board, six views, replay and motion preference switch passed Chromium/WebKit at 1440 and 375. CI 49206883110 blocked by billing.
