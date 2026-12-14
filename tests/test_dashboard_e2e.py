@@ -115,7 +115,9 @@ def test_dashboard_drives_a_dry_run_end_to_end(container):
             page.on("console", lambda m: m.type == "error" and errors.append(m.text))
             page.goto(dash.base + "/")
 
-            # Explore is the home page. Dry run, agent paused, the event stream connected.
+            expect(page.get_by_role("heading", name="Application map")).to_be_visible()
+            nav(page).get_by_role("link", name="Explore").click()
+            # Explore in dry run, agent paused, event stream connected.
             expect(page.get_by_role("table", name="Internships")).to_be_visible()
             expect(page.get_by_role("link", name="Dry run")).to_be_visible()
             expect(page.get_by_test_id("agent-state")).to_have_text("Paused", timeout=15_000)
@@ -142,8 +144,11 @@ def test_dashboard_drives_a_dry_run_end_to_end(container):
             # Server-side search, then the posting with its score explanation.
             search = page.get_by_role("textbox", name="Search")
             search.fill("Acme")
-            wait_for(lambda: len(rows(page).all_inner_texts()) > 1
-                     and all("Acme" in t for t in rows(page).all_inner_texts()[1:]), what="search limited to Acme")
+            # Split-flap tiles can change case visually. Check the accessible company name.
+            results = page.get_by_role("rowgroup").get_by_role("checkbox")
+            expect(results.first).to_have_accessible_name(re.compile("Select Acme"), timeout=10_000)
+            expect(page.get_by_role("rowgroup").get_by_role("checkbox",
+                    name=re.compile(r"^Select (?!Acme)"))).to_have_count(0, timeout=10_000)
             acme.first.get_by_role("cell").nth(2).click()
             expect(page.get_by_role("dialog")).to_be_visible()
             expect(page.get_by_role("dialog").get_by_text("Why it matches")).to_be_visible()
@@ -281,7 +286,7 @@ def test_auto_submit_from_explore_to_submitted_with_evidence(container, submissi
             browser = pw.chromium.launch()
             page = browser.new_page(viewport={"width": 1440, "height": 900}, color_scheme="dark")
             page.on("pageerror", lambda e: errors.append(str(e)))
-            page.goto(dash.base + "/")
+            page.goto(dash.base + "/explore")
             switch = page.get_by_role("switch", name="Auto Submit")
             expect(switch).to_have_attribute("aria-checked", "false", timeout=15_000)
             switch.click()
@@ -298,7 +303,7 @@ def test_auto_submit_from_explore_to_submitted_with_evidence(container, submissi
             shot(page, "09-auto-submit-explore")
 
             nav(page).get_by_role("link", name="Applications").click()
-            page.get_by_role("tablist", name="Filter applications").get_by_role("tab", name="Submitted", exact=True).click()
+            page.get_by_role("group", name="Filter applications").get_by_role("button", name="Submitted", exact=True).click()
             app_row = page.get_by_role("row").filter(has_text="Acme Robotics").first
             expect(app_row).to_be_visible(timeout=15_000)
             app_row.click()

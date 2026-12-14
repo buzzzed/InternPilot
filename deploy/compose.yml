@@ -40,6 +40,7 @@ services:
     depends_on: [app]
     ports: ["80:80", "443:443", "443:443/udp"]
     environment:
+      INTERNPILOT_SHORTCUT: ${INTERNPILOT_SHORTCUT:-(shortcut_disabled)}
       INTERNPILOT_DOMAIN: ${INTERNPILOT_DOMAIN:?set INTERNPILOT_DOMAIN in .env}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro

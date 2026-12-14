@@ -16,3 +16,11 @@
 		flush_interval -1 # the live event stream and the browser view are sent as they happen
 	}
 }
+
+# Optional public shortcut. Leave the disabled default as an unused Caddy snippet.
+# Never serve the app on a second origin or forward request bodies to the gateway.
+{$INTERNPILOT_SHORTCUT:(shortcut_disabled)} {
+	@link method GET HEAD
+	redir @link https://{$INTERNPILOT_DOMAIN}{uri} 302
+	respond 405
+}

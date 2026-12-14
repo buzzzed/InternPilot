@@ -96,7 +96,7 @@ def test_connect_outlook_and_see_matched_emails(settings):
 
             page.goto(f"{dash.base}/attention")
             expect(page.get_by_text("From your email")).to_be_visible()
-            item = page.locator(f'[data-job="{paused.id}"]').filter(has_text="emailed a verification code")
+            item = page.locator(f'[data-job="{paused.id}"]').filter(has=page.get_by_role("button", name="Copy code"))
             expect(item.locator("code")).to_have_text("Xk7pQm2R")
             shot(page, "attention-code")
             browser.close()
