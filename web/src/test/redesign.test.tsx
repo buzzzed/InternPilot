@@ -77,6 +77,24 @@ describe("Needs Attention", () => {
     await waitFor(() => expect(fetchMock.mock.calls.some(([u, init]) => String(u) === "/api/recovery" && init?.method === "POST")).toBe(true));
   });
 
+  it("keeps a failed role and its retry action together and refreshes its status", async () => {
+    let retried = false;
+    const fetchMock = mockApi({
+      "/api/attention": () => retried ? emptyAttention : {
+        ...emptyAttention, counts: { ...emptyAttention.counts, failed: 1 },
+        failed: [{ id: "failed1", company: "Acme", title: "Controls Intern",
+          stop: { why: "The portal timed out.", need: "Retry the form.", next: "Nothing sent." } }],
+      },
+      "/api/jobs/failed1/action": () => { retried = true; return { ok: true }; },
+    });
+    wrap(<Attention />);
+    expect(await screen.findByText("The portal timed out.")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("You're all caught up.")).toBeVisible();
+    const call = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/failed1/action"));
+    expect(JSON.parse(String(call?.[1]?.body))).toEqual({ action: "retry" });
+  });
+
   it("explains a question and saves the answer to the server", async () => {
     const data: AttentionData = {
       ...emptyAttention,

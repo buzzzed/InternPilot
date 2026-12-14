@@ -2,7 +2,7 @@
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { SuccessCheck } from "../components/kit";
-import { cx } from "../components/ui";
+import { cx, Takeoff } from "../components/ui";
 import { type GwConfig, GwError, gw, useMe, useRefreshMe } from "./api";
 import { PublicHeader } from "./PublicChrome";
 
@@ -88,7 +88,7 @@ export function Submit({ busy, children, variant = "primary" }: { busy: boolean;
     <button type="submit" disabled={busy}
       className={cx("flex h-11 w-full items-center justify-center rounded-[8px] text-[14.5px] font-medium transition-[transform,opacity] active:scale-[0.985] disabled:opacity-60",
         variant === "primary" ? "btn-primary" : "border border-bad/50 bg-bad/10 text-bad-ink hover:bg-bad/20")}>
-      {busy ? "One moment…" : children}
+      {busy ? <span className="flex items-center gap-2" role="status"><Takeoff /> One moment…</span> : children}
     </button>
   );
 }

@@ -107,7 +107,7 @@ function useInvalidating<TArgs, TOut>(fn: (a: TArgs) => Promise<TOut>, keys: str
 
 export const useJobAction = () =>
   useInvalidating(({ id, action }: { id: string; action: string }) => post<{ ok: boolean; status: string }>(`/api/jobs/${id}/action`, { action }),
-    [["job"], ["explorer"], ["attention"], ["overview"], ["pipeline"]]);
+    [["job"], ["explorer"], ["attention"], ["overview"], ["pipeline"], ["applications"], ["recovery"]]);
 
 export const useBulk = () =>
   useInvalidating(({ ids, action }: { ids: string[]; action: "approve" | "skip" }) => post<{ changed: number }>("/api/jobs/bulk", { ids, action }),
@@ -120,11 +120,11 @@ export const useRecovery = () => useQuery({ queryKey: ["recovery"], queryFn: () 
 
 export const useRunRecovery = () =>
   useInvalidating(() => post<{ ok: boolean; done: Record<string, number> }>("/api/recovery", {}),
-    [["recovery"], ["attention"], ["overview"], ["job"], ["explorer"]]);
+    [["recovery"], ["attention"], ["overview"], ["job"], ["explorer"], ["applications"]]);
 
 export const useAnswer = () =>
   useInvalidating(({ id, answer }: { id: number; answer: string }) => post<{ ok: boolean; resumed: string[] }>(`/api/questions/${id}`, { answer }),
-    [["attention"], ["overview"], ["profile"], ["job"]]);
+    [["attention"], ["overview"], ["profile"], ["job"], ["applications"], ["explorer"], ["recovery"]]);
 
 export const useControl = () =>
   useInvalidating((action: string) => post<{ mode: string }>("/api/control", { action }), [["overview"], ["monitor"], ["config"]]);

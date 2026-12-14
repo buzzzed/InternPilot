@@ -12,10 +12,16 @@
   font-weight: 400 700;
   font-display: swap;
 }
+@font-face {
+  font-family: "Terminal Zero";
+  src: url("@fontsource/inconsolata/files/inconsolata-latin-400-normal.woff2") format("woff2");
+  unicode-range: U+0030;
+  font-display: swap;
+}
 @theme {
   --font-sans:"Instrument Sans",Arial,sans-serif;
   --font-display:"Schibsted Grotesk",Arial,sans-serif;
-  --font-mono:"IBM Plex Mono",monospace;
+  --font-mono:"Terminal Zero","IBM Plex Mono",monospace;
   /* White-alpha utilities supply ink tints on light surfaces. */
   --color-white:#141414;
   --color-black:#090909;
@@ -189,6 +195,7 @@ body {
 }
 
 .num {
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 
@@ -431,8 +438,46 @@ button:not(:disabled),summary{cursor:pointer}
   box-shadow: inset 0 1px #fff, 0 2px 12px #2236490a;
 }
 .attention-count { background: #b32639; color: white; font-weight: 700; }
-.attention-count::before { content: "! "; }
+
 .workspace-head a:is(:hover,:focus-visible), [aria-label="Filter applications"] button:hover {
   background: #ffffffb8;
   box-shadow: 0 2px 6px #14325312;
+}
+
+.runway {
+  width: min(100%, 180px);
+  display: flex;
+  align-items: center;
+  color: var(--color-ink-2);
+}
+.runway::after { content: ""; flex: 1; border-top: 1px dashed var(--color-line-strong); }
+@media (prefers-reduced-motion: no-preference) {
+  .workspace-page { animation: workspace-in 210ms ease-out; }
+  .takeoff { animation: lift-off 640ms cubic-bezier(.2,.68,.36,1); }
+  .runway .takeoff { animation: taxi 1.65s ease-in-out infinite; }
+  .attention-board [data-job] { transition: background-color 160ms; }
+  .attention-count { animation: count-in 240ms ease-out; }
+  .workspace-head [data-nav], nav[aria-label="Sections"] a {
+    transition: background-color 180ms, border-radius 240ms, transform 180ms, color 180ms;
+  }
+  .workspace-head [data-nav]:active, nav[aria-label="Sections"] a:active {
+    transform: scale(.94); border-radius: 20px;
+  }
+  .workspace-head [data-nav][aria-current="page"], nav[aria-label="Sections"] a[aria-current="page"] {
+    animation: settle 350ms ease-out;
+  }
+}
+@keyframes workspace-in { from { opacity: .6; } }
+@keyframes count-in { from { transform: scale(.76); } }
+@keyframes settle { from { border-radius: 24px; } 55% { border-radius: 4px; } }
+@keyframes lift-off {
+  0% { transform: translateX(-6px); }
+  48% { transform: translate(7px,-6px) rotate(-32deg); opacity: 0; }
+  49% { transform: translate(-8px,4px) rotate(-20deg); opacity: 0; }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes taxi {
+  from { transform: translateX(0); opacity: 0; }
+  18%, 76% { opacity: 1; }
+  to { transform: translateX(142px) rotate(-18deg); opacity: 0; }
 }

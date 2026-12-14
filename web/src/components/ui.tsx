@@ -111,9 +111,16 @@ export function ErrorState({ error }: { error: unknown }) {
   return <div role="alert" className="rounded-md border border-bad/40 bg-bad/10 px-3 py-2 text-[12px] text-bad-ink">{msg}</div>;
 }
 
+export function Takeoff() {
+  return <svg className="takeoff" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    <path d="m2 11 3 1 5-1-4-9 3 1 7 7 4-.2q4 0 4 2.2t-4 2.2l-4-.2-7 7-3 1 4-9-5-1-3 2Z" />
+  </svg>;
+}
+
 export function Loading({ rows = 3 }: { rows?: number }) {
   return (
     <div className="space-y-2" aria-busy="true" aria-label="Loading">
+      <div className="runway" aria-hidden="true"><Takeoff /></div>
       {Array.from({ length: rows }, (_, i) => <div key={i} className="skeleton h-4 rounded-full" style={{ width: `${92 - ((i * 37) % 30)}%`, animationDelay: `${i * 80}ms` }} />)}
     </div>
   );

@@ -1,3 +1,4 @@
+import { SuccessCheck } from "../components/kit";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type WheelEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import * as Icon from "../components/icons";
@@ -132,7 +133,7 @@ export default function Verify() {
           <div className="flex h-full min-h-[320px] flex-col items-center justify-center gap-2 px-6 text-center">
             {state === "ended" ? (
               <>
-                <Icon.Check size={18} className="text-good-ink" />
+                {ended === "submitted" ? <SuccessCheck size={32} /> : <Icon.Window size={18} />}
                 <div className="text-[15px] text-ink">Session finished</div>
                 <div className="max-w-sm text-[13px] text-ink-2">{(ended && ENDED[ended]) || "The agent took it from here. Check Applications for the result."}</div>
                 <div className="mt-2 flex gap-2">

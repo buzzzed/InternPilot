@@ -8,8 +8,11 @@ import * as Icon from "../components/icons";
 import { CompanyLogo, useCompanyName } from "../components/CompanyLogo";
 import { CodeChip, EmailRow } from "../components/EmailCard";
 import { EmptyState, PageHeader } from "../components/kit";
-import { Button, cx, ErrorState, Loading } from "../components/ui";
+import { Button, cx, ErrorState, Loading, Takeoff } from "../components/ui";
 import { attentionCount } from "../lib/status";
+
+import "../components/departures-table.css";
+import "./attention.css";
 
 type Q = QuestionGroup["questions"][number];
 
@@ -25,9 +28,9 @@ const REASON: Record<string, { tag: string; help: string }> = {
 function Section({ title, count, children }: { title: string; count: number; children: ReactNode }) {
   if (!count) return null;
   return (
-    <section className="mb-8">
-      <h2 className="desk-heading mb-3 flex items-baseline gap-2 px-1 font-sans font-semibold text-[19px] leading-none text-ink">{title}<span className="num font-sans text-[12px] text-ink-3">{count}</span></h2>
-      <div className="divide-y divide-white/[0.06] overflow-hidden surface">{children}</div>
+    <section className="attention-board departures-table">
+      <h2 className="flex items-center gap-3">{title}<span className="num font-sans text-[12px] text-ink-3">{count}</span></h2>
+      <div className="divide-y divide-line">{children}</div>
     </section>
   );
 }
@@ -36,8 +39,8 @@ function Section({ title, count, children }: { title: string; count: number; chi
 function Why({ stop, extra }: { stop: StopReason; extra?: ReactNode }) {
   return (
     <span className="block space-y-0.5">
-      <span className="block">{stop.why}</span>
-      {stop.need && <span className="block text-ink">{stop.need}{extra}</span>}
+      <span className="block text-[#ffb5b7]">{stop.why}</span>
+      {(stop.need || extra) && <span className="block font-medium text-ink">{stop.need}{extra}</span>}
       {stop.next && <span className="block text-[12.5px] text-ink-3">{stop.next}</span>}
     </span>
   );
@@ -50,11 +53,11 @@ function Who({ company, title, icon }: { company: string; title: string; icon: R
     <div className="flex min-w-0 items-center gap-3">
       <span className="relative shrink-0">
         <CompanyLogo company={company} size={40} />
-        <span className="absolute -bottom-1 -right-1 flex size-[18px] items-center justify-center rounded-full bg-raised text-ink-2 shadow-[0_0_0_2px_var(--color-canvas)] [&_svg]:size-[11px]">{icon}</span>
+        <span className="absolute -bottom-1 -right-1 flex size-[18px] items-center justify-center rounded-full bg-[#ffafb2] text-[#37232a] [&_svg]:size-[11px]">{icon}</span>
       </span>
       <div className="min-w-0">
-        <div className="truncate text-[13.5px] font-medium tracking-[-0.01em] text-ink">{title}</div>
-        <div className="truncate text-[13px] text-ink-2">{name}</div>
+        <div className="break-words text-[15px] font-medium tracking-[-0.01em] text-ink">{title}</div>
+        <div className="break-words font-mono text-[12px] uppercase text-ink-2">{name}</div>
       </div>
     </div>
   );
@@ -64,15 +67,13 @@ function Item({ id, icon, company, title, help, children, error }: {
   id: string; icon: ReactNode; company: string; title: string; help: ReactNode; children: ReactNode; error?: unknown;
 }) {
   return (
-    <div data-job={id} className="px-4 py-4 transition-colors duration-500">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5">
-        <div className="min-w-0 basis-full sm:basis-auto sm:flex-1"><Who company={company} title={title} icon={icon} /></div>
-        <div className="flex flex-wrap items-center gap-1.5">{children}</div>
-      </div>
-      <div className="min-w-0 sm:pl-[52px]">
-        <div className="mt-2 text-[15px] leading-relaxed text-ink-2">{help}</div>
+    <div data-job={id} className="attention-row">
+      <Who company={company} title={title} icon={icon} />
+      <div className="min-w-0 text-sm leading-relaxed text-ink-2">
+        {help}
         {error ? <div className="mt-2"><ErrorState error={error instanceof ApiError ? error.message : error} /></div> : null}
       </div>
+      <div className="flex flex-wrap items-center gap-2 xl:justify-end">{children}</div>
     </div>
   );
 }
@@ -111,12 +112,12 @@ function JobItem({ j, kind }: { j: AttentionJob; kind: "authentication" | "verif
       {kind === "uncertain" ? (
         <>
           <Button variant="accent" disabled={act.isPending} onClick={() => go("mark_submitted")}>It was submitted</Button>
-          <Button disabled={act.isPending} onClick={() => go("not_submitted")}>It wasn't</Button>
+          <Button disabled={act.isPending} onClick={() => go("not_submitted")}>Not submitted</Button>
         </>
       ) : kind === "failed" ? (
         <>
           <Button variant="accent" disabled={act.isPending} onClick={() => go("retry")}><Icon.Retry size={13} /> Retry</Button>
-          <Button disabled={act.isPending} onClick={() => go("human")}><Icon.Window size={13} /> Browser</Button>
+          <Button disabled={act.isPending} onClick={() => go("human")}><Icon.Window size={13} /> Open browser</Button>
           <Button variant="ghost" disabled={act.isPending} onClick={() => go("skip")}>Skip</Button>
         </>
       ) : (
@@ -133,14 +134,14 @@ function QuestionField({ q }: { q: Q }) {
   const [v, setV] = useState("");
   const answer = useAnswer();
   const r = REASON[q.reason] ?? REASON.unknown!;
-  const submit = () => v.trim() && answer.mutate({ id: q.id, answer: v.trim() });
-  const field = "h-8 min-w-0 flex-1 rounded-[8px] border border-transparent bg-white/[0.06] px-2.5 text-[13px] text-ink outline-none transition-colors placeholder:text-ink-3 hover:bg-white/[0.08] focus:border-champagne/50";
+  const submit = () => !answer.isPending && v.trim() && answer.mutate({ id: q.id, answer: v.trim() });
+  const field = "h-11 min-w-0 flex-1 rounded-md border border-transparent bg-white/[0.06] px-2.5 text-[13px] text-ink outline-none transition-colors placeholder:text-ink-3 hover:bg-white/[0.08] focus:border-champagne/50";
   return (
     <div className="py-3 first:pt-2 last:pb-0">
-      <div className="flex items-start justify-between gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-2">
         <label htmlFor={`q${q.id}`} className="text-[13px] text-ink">{q.question}</label>
         <span className={cx("shrink-0 rounded-[7px] border px-2 text-[10.5px] leading-[18px]",
-          q.sensitive ? "border-warn/40 text-warn" : "border-line-strong text-ink-3")}>{r.tag}</span>
+          q.sensitive ? "border-warn/40 text-warn-ink" : "border-line-strong text-ink-3")}>{r.tag}</span>
       </div>
       <p className="mb-2 mt-0.5 text-[12px] text-ink-3">{r.help}</p>
       <div className="flex gap-2">
@@ -150,10 +151,10 @@ function QuestionField({ q }: { q: Q }) {
             {q.options.map((o) => <option key={o} value={o}>{o}</option>)}
           </select>
         ) : (
-          <input id={`q${q.id}`} aria-label={q.question} value={v} onChange={(e) => setV(e.target.value)} onKeyDown={(e) => e.key === "Enter" && submit()}
+          <input id={`q${q.id}`} aria-label={q.question} value={v} onChange={(e) => setV(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && submit()}
             placeholder="Your answer" className={field} />
         )}
-        <Button variant="accent" disabled={!v.trim() || answer.isPending} onClick={submit}>Save</Button>
+        <Button variant="accent" disabled={!v.trim() || answer.isPending} onClick={submit}>{answer.isPending ? <><Takeoff /> Saving…</> : "Save"}</Button>
       </div>
       {answer.error && <div className="mt-1.5"><ErrorState error={answer.error} /></div>}
     </div>
@@ -162,10 +163,10 @@ function QuestionField({ q }: { q: Q }) {
 
 function QuestionItem({ g }: { g: QuestionGroup }) {
   return (
-    <div data-job={g.job_id} className="px-4 py-4 transition-colors duration-500">
+    <div data-job={g.job_id} className="attention-row">
       <Who company={g.company} title={g.title} icon={<Icon.Message />} />
-      <div className="min-w-0 sm:pl-[52px]">
-        <div className="mt-2 text-[13px] text-ink-2">
+      <div className="min-w-0 xl:col-span-2">
+        <div className="text-sm text-ink-2">
           {g.stop?.why ? <Why stop={g.stop} /> : <>{g.questions.length === 1 ? "One question" : `${g.questions.length} questions`} only you can answer. The application resumes by itself once the last one is saved.</>}
         </div>
         <div className="mt-1 divide-y divide-line">{g.questions.map((q) => <QuestionField key={q.id} q={q} />)}</div>
@@ -252,21 +253,21 @@ export default function Attention() {
   const d = a.data!;
   const total = attentionCount(d.counts);
   const retrying = d.retries ?? [];
-  if (!total) {
+  if (!total && !d.emails?.length) {
     return <><div className="mx-auto max-w-3xl px-4 pt-8 md:px-8"><RecoveryCard /></div><EmptyState title="You're all caught up." icon={<Icon.Check size={20} />}>Nothing needs you right now. Applications keep running in the background.{retrying.length ? ` ${retrying.length} ${retrying.length === 1 ? "is" : "are"} retrying automatically after a temporary portal problem.` : ""}</EmptyState></>;
   }
   return (
-    <div className="mx-auto max-w-3xl pb-10">
-      <PageHeader title="Needs Attention" sub={`${total} item${total === 1 ? "" : "s"} waiting on you. Review each request before continuing.`} />
-      <div className="px-4 md:px-8">
-      <RecoveryCard />
+    <div className="pb-10">
+      <PageHeader title="Needs Attention" sub={`${total} item${total === 1 ? "" : "s"} waiting for you.`} />
+      <div className="mx-4 md:mx-8"><RecoveryCard /></div>
+      <div className="space-y-4">
       <Section title="Unconfirmed submissions" count={d.uncertain.length}>{d.uncertain.map((j) => <JobItem key={j.id} j={j} kind="uncertain" />)}</Section>
       <Section title="From your email" count={d.emails?.length ?? 0}>{(d.emails ?? []).map((e) => <EmailItem key={e.id} e={e} />)}</Section>
-      <Section title="Sign in" count={d.authentication.length}>{d.authentication.map((j) => <JobItem key={j.id} j={j} kind="authentication" />)}</Section>
-      <Section title="Verification" count={d.verification.length}>{d.verification.map((j) => <JobItem key={j.id} j={j} kind="verification" />)}</Section>
-      <Section title="Questions" count={d.questions.length}>{d.questions.map((g) => <QuestionItem key={g.job_id} g={g} />)}</Section>
+      <Section title="Sign in to continue" count={d.authentication.length}>{d.authentication.map((j) => <JobItem key={j.id} j={j} kind="authentication" />)}</Section>
+      <Section title="Complete verification" count={d.verification.length}>{d.verification.map((j) => <JobItem key={j.id} j={j} kind="verification" />)}</Section>
+      <Section title="Answer to continue" count={d.questions.length}>{d.questions.map((g) => <QuestionItem key={g.job_id} g={g} />)}</Section>
 
-      <Section title="Failed" count={d.failed.length}>{d.failed.map((j) => <JobItem key={j.id} j={j} kind="failed" />)}</Section>
+      <Section title="Application failed" count={d.failed.length}>{d.failed.map((j) => <JobItem key={j.id} j={j} kind="failed" />)}</Section>
       <Section title="Retrying automatically" count={retrying.length}>{retrying.map((j) => (
         <div key={j.id} data-job={j.id} className="px-4 py-3">
           <Who company={j.company} title={j.title} icon={<Icon.Retry />} />

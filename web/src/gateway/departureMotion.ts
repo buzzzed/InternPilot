@@ -96,15 +96,33 @@ export function mount(
       const travel = { distance: 0 };
       gsap.to(travel, {
         distance: length, ease: "none",
-        scrollTrigger: { trigger: wave, start: "top 70%", end: "bottom 30%", scrub: true },
+        scrollTrigger: { trigger: wave, start: "top 70%", end: "bottom 30%", scrub: 0.32 },
         onUpdate() {
           const d = travel.distance;
           const pos = line.getPointAtLength(d);
+          const behind = line.getPointAtLength(Math.max(0, d - 2));
           const ahead = line.getPointAtLength(Math.min(length, d + 2));
-          const bank = Math.atan2(ahead.y-pos.y, ahead.x-pos.x) * 180 / Math.PI;
+          const bank = Math.atan2(ahead.y-behind.y, ahead.x-behind.x) * 180 / Math.PI;
           plane.setAttribute("transform", `translate(${pos.x} ${pos.y}) rotate(${bank})`);
           track.style.transform = `translate3d(calc(${20+60*pos.x/1600}vw - ${pos.x/16}%), ${(350-pos.y)/14}%, 0)`;
         },
+      });
+      // Ease the artwork, never the input. Keep text and controls visible during fast jumps.
+      const drift = (selector: string, y: number, scale = 1) => {
+        const el = root.querySelector<HTMLElement>(selector)!;
+        gsap.from(el, {
+          y: () => Math.min(90, innerHeight * y), scale, ease: "power1.out",
+          scrollTrigger: { trigger: el.parentElement, start: "top 100%", end: "top 22%",
+            scrub: 0.28, invalidateOnRefresh: true },
+        });
+      };
+      drift("#opportunities .board", 0.08, 0.975);
+      drift(".process .airframe", 0.105, 0.92);
+      drift(".follow blockquote", 0.065);
+      drift(".closing .measure", 0.055);
+      gsap.from(root.querySelector(".daybreak"), {
+        scaleY: 0.62, transformOrigin: "bottom", ease: "none",
+        scrollTrigger: { trigger: ".daybreak", start: "top bottom", end: "bottom 65%", scrub: 0.35 },
       });
       // Keep native wheel, keyboard and touch. Only explicit in-page jumps glide.
       const lenis = new Lenis({ autoRaf: false, smoothWheel: false, syncTouch: false });

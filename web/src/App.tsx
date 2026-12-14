@@ -202,7 +202,7 @@ function ModeChip() {
 function PageTransition({ children }: { children: React.ReactNode }) {
   const loc = useLocation();
   const key = "/" + (loc.pathname.split("/")[1] ?? "");
-  return <div key={key} className="h-full">{children}</div>;
+  return <div key={key} className="workspace-page h-full">{children}</div>;
 }
 
 /** Beta server only: who is signed in, their account, the admin dashboard, feedback and signing out. */

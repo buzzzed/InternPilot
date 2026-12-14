@@ -1,0 +1,34 @@
+.attention-board h2 {
+  padding: 11px 20px;
+  background: #39424b;
+  color: #ffda86;
+  font: 500 13px var(--font-mono);
+  letter-spacing: .055em;
+  text-transform: uppercase;
+}
+.attention-board h2 .num { color: #f5f4ef; }
+.attention-board [data-job] { overflow-wrap: anywhere; }
+.attention-row {
+  display: grid;
+  align-items: start;
+  gap: 14px;
+  padding: 20px;
+  grid-template-columns: minmax(0,1fr);
+}
+@media (min-width: 1280px) {
+  .attention-row {
+    grid-template-columns: 25% minmax(0,1fr) 320px;
+    gap: 24px;
+    padding: 24px;
+  }
+}
+.attention-board [data-job]:is(:hover,:focus-within) { background-color: #343e48; }
+.attention-board button { min-height: 40px; border-color: #74808b; }
+.attention-board .btn-copper { background: #ffda86; color: #232931; border-color: transparent; }
+.attention-board .btn-copper:hover { background: #ffe6ac; }
+.attention-board :is(input,select) {
+  background: #1e252d;
+  border-color: #81909c;
+  font-size: 16px;
+}
+.attention-board :is(input,select):focus { outline: 2px solid #ffda86; outline-offset: 2px; }

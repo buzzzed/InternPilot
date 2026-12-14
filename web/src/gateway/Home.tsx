@@ -1,3 +1,5 @@
+import { Takeoff } from "../components/ui";
+import { SuccessCheck } from "../components/kit";
 import { SplitFlap } from "../components/SplitFlap";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -407,7 +409,7 @@ export default function Home({ signedIn = false }: { signedIn?: boolean }) {
             </div>
             <div className="actions">
               <button onClick={() => change(field, (current + 1) % 6)}>
-                {next[current]} <Arrow />
+                {next[current]} {current === 4 ? <Takeoff /> : current === 5 ? <SuccessCheck /> : <Arrow />}
               </button>
               {current === 3 && <button onClick={() => change(field, 0)}>Back to discovery</button>}
             </div>
