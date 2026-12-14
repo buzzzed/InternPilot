@@ -1,6 +1,6 @@
 # State, tasks and handoff
 
-Checkpoint: `d2b54c7` (2026-12-13). `scripts/check_records.py` lists every commit after it.
+Checkpoint: `e231573` (2026-12-13). `scripts/check_records.py` lists every commit after it.
 
 ## Where things stand
 | Area | State | Evidence |
@@ -20,8 +20,8 @@ Checkpoint: `d2b54c7` (2026-12-13). `scripts/check_records.py` lists every commi
 | Multi-user beta (invitation gateway, process per user, admin, tenant caps) | deployed 2026-12-12 (`8e2ac06`: discovery/matching upgrade + homepage; catalog on 0012, accounts migrate on next start, tested on a copy); live audit: SpaceX 13/13, NVIDIA 94%, Microsoft 89%, Lockheed 74% recall vs their own boards; owner data migrated; admin enrollment pending confirmation. MFA enforcement, atomic waitlist decisions and shared spend controls deployed at ce322cb | `159a57c`, `0e9a270`, `docs/BETA.md` |
 | Public homepage + access pages | deployed dd26a4e with six-profile demo, paused-access and retry handling. `/` homepage for signed-out visitors, `/login`, `/join` (and `/invite`), `/waitlist` (and `/request-access`), `/forgot`; `/welcome` for signed-in readers | `web/src/gateway/Home.tsx`, `web/src/test/home.test.tsx` |
 | Logos (verified official domain; board, employer site, Wikidata/Commons) | done; sample of 60 eligible companies 9 → 39 with a logo; first full pass is slow (Wikimedia rate limits) | `1b2860d`, `a2349b0`, `tests/test_logos.py` |
-| Operations and isolation (051–053) | deployed 2026-12-13 in the combined release `999185c` (gate 628 passed): Landlock per agent + confined private Xvfb, subreaper launcher, no-follow gateway file ops, fail-closed compose; Admin › Health (12 areas, email alerts); memory-admitted capacity, crash backoff; restore drill and off-server backup scripts | `docs/LAUNCH_READINESS.md`, `internpilot:d2b54c7f0c5a` on the server |
-| Employer orbit and interactive application globe (057) | done for dashboard, public pages, brand marks and the Chrome extension (popup, side panel, icons) | `d2b54c7`, [design](DESIGN.md) |
+| Operations and isolation (051–053) | deployed 2026-12-13 in the combined release `999185c` (gate 628 passed): Landlock per agent + confined private Xvfb, subreaper launcher, no-follow gateway file ops, fail-closed compose; Admin › Health (12 areas, email alerts); memory-admitted capacity, crash backoff; restore drill and off-server backup scripts | `docs/LAUNCH_READINESS.md`, `internpilot:e231573b02a6` on the server |
+| Public flight demo (058), private map (057) | done for dashboard, public pages, brand marks and the Chrome extension (popup, side panel, icons) | `e231573`, [design](DESIGN.md) |
 | Design refinement + link previews + auto-continuation (049) | deployed 2026-12-13 (bd4312e, then the HEAD fix): server-rendered route metadata, preview image, robots/sitemap; status glyphs; OKLCH scales; motion tokens; tablet nav/table fixes; usage-limit resume. Chart Your Course (054) superseded by 055 | `docs/dev/DESIGN.md`, `scripts/autocontinue.py` |
 
 ## Who is working on what (update when you start or finish)
@@ -48,6 +48,8 @@ Checkpoint: `d2b54c7` (2026-12-13). `scripts/check_records.py` lists every commi
    SmartRecruiters dry run on a real posting and obstacle handling on a real portal.
 
 ## Tests (measured)
+- 2026-12-13, live e231573b02a6. Public web only. Clean web 82 passed plus typecheck and build, Linux 12 passed.
+  Chromium and WebKit at six widths. See DEVELOPMENT_PROGRESS.md for interaction checks and CI billing.
 - 2026-12-13, live d2b54c7f0c5a. Gate 78945e7201ea on identical backend and extension, 628 passed, 6 skipped,
   one excluded (passed under Xvfb), extension 19. Final web 81, Linux 12. CI 49200522438 billing blocked.
 - 2026-12-13, live bccdaa6373dc. Clean gate 628 backend passed, 6 skipped, 1 deselected (passed separately with Xvfb).
@@ -128,6 +130,8 @@ Not measured: LLM answer accuracy, latency and cost of model calls, because the 
 ## Handoff log (newest first, keep 5)
 Format: **date, session: objective.** Changes · Files · Tests · Limits · Next.
 
+- **2026-12-13, Codex: Flight demo (058).** Home, World, FlightDemo, Airliner and departures motion.
+  Globe drag, split-flap demo and six-stage plane walkthrough deployed. Public demo only. Next: owner smoke.
 - **2026-12-13, Codex: Globe and orbital homepage (057).** See DESIGN.md and DEVELOPMENT_PROGRESS.md.
   MapHome, Home, motion, styles and brand assets. Synthetic desktop and mobile passed. Released and healthy.
 - **2026-12-13, Codex: Company arc + application map (056).** See DESIGN.md and DEVELOPMENT_PROGRESS.md.
@@ -138,10 +142,3 @@ Format: **date, session: objective.** Changes · Files · Tests · Limits · Nex
 - **2026-12-13, Codex: Chart Your Course.** Public flight, interactive student journey, new mark across surfaces.
   See DESIGN.md. Web 67, extension 19, gateway/metadata/journey 49 passed. Six Playwright widths, axe clean on
   home/login/join/waitlist. No authenticated production smoke. Next: owner checks above.
-- **2026-12-13, Claude Code: design refinement + auto-continuation.** Owner asked for refinement (not redesign),
-  link previews and automatic resume after usage limits. · See 049 and `docs/dev/DESIGN.md`; branch
-  claude/design-refinement (its own worktree beside the main checkout), continuation commit already on
-  main (pushed). · Tests above. · Limits: scheduled backstop needs the owner to create it
-  (`scripts/autocontinue-backstop.md`; the agent's attempt was refused); the watchdog dies with its session process.
-  Merged to main (pushed), deployed; production crawler check passed. 60 fps (p95 16.8 ms) on home and
-  dashboard. · Next: owner creates the backstop task; first real usage-limit resume to be recorded here.

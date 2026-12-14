@@ -96,6 +96,7 @@ re-fetched (content hash) or re-scored; identical prompts are served from `llm_c
 - **044 Public homepage in front of the app, same address.** On the beta server a signed-out visitor at `/` gets
   the homepage (`web/src/gateway/Home.tsx`); a signed-in one gets their app there, and can still read the homepage at
   `/welcome`. Its six-profile walkthrough uses fictional data and calls no API.
+  Public globe and plane demos use local textures, fixed logos and generated geometry, never private map data.
   The app is a lazy chunk, so the homepage doesn't download the dashboard. Request access stays a waitlist (grants
   nothing); a hidden field drops form-filling bots.
 - **045 Beta admission.** Session-bound MFA enrollment rotates the session. Waitlist decisions and redemption share the gateway write transaction boundary.

@@ -1950,3 +1950,17 @@ Older test results moved from STATE.md (2026-12-13, second batch):
 - Clean gate 78945e7201ea covered identical backend and extension (628 passed, 6 skipped, one display exclusion, extension 19). Final web-only follow-up plus records, clean export typecheck, 81 tests and build passed. Final Linux image 12 passed offline, including the excluded simulated assist under Xvfb. Actions billing still blocked on main run 49200522438.
 - Chromium and WebKit locally 320, 375, 768, 1024, 1440 and 1920 widths. axe returned no violations at 375 and 1440 locally. Production CSP blocks inline axe injection as intended. Live index-C2NL104P.js, metadata and OG verified, stationary pointer over moving wheel checked at 375 and 1440. No real account actions. Owner retains manual production smoke.
 - Live Chromium and WebKit at 375 and 1440 passed image loads, wheel playback, pause, resume, scroll transitions, board interaction, overflow and reduced motion.
+
+### Archived handoff
+- **2026-12-13, Claude Code: design refinement + auto-continuation.** Owner asked for refinement (not redesign),
+  link previews and automatic resume after usage limits. · See 049 and `docs/dev/DESIGN.md`; branch
+  claude/design-refinement (its own worktree beside the main checkout), continuation commit already on
+  main (pushed). · Tests above. · Limits: scheduled backstop needs the owner to create it
+  (`scripts/autocontinue-backstop.md`; the agent's attempt was refused); the watchdog dies with its session process.
+  Merged to main (pushed), deployed; production crawler check passed. 60 fps (p95 16.8 ms) on home and
+  dashboard. · Next: owner creates the backstop task; first real usage-limit resume to be recorded here.
+
+### 2026-12-13 · 058 · Public flight demonstration
+- Released e231573b02a6 with a shorter headline, 26 different local company marks, color globe with pointer rotation and a looping flight, split-flap sample board, and particle aircraft for the six application steps. Details in docs/dev/DESIGN.md. No private map, provider, email, onboarding or backend changes.
+- Clean web export passed typecheck, 82 tests and production build. Offline Linux image passed 12 checks. Chromium and WebKit passed 320/375/768/1024/1440/1920 widths including pause, keyboard rotation and reset, board and walkthrough, and reduced motion. Verified pointer rotation in both engines, touch drag without document movement at 320/375/768 in Chromium, and zero axe violations at 375/1440 in both locally. Actions remains billing blocked. Owner retains manual authenticated smoke.
+- Live index-Bpaxc3E_.js matches healthy release. Verified metadata and indexing, public demo in Chromium and WebKit at 1440 and 375, including touch drag at 375 in Chromium.

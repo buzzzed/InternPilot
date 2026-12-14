@@ -1,7 +1,13 @@
+# Public flight demo · 058
+- Use “Find your next internship” on the welcome page. Ten wheel logos, six distinct orbiting pins and ten different showcase logos. Company marks illustrate the search, with fictional employers for all demo applications.
+- [Orbit study](https://www.pinterest.com/pin/1090293391090733987/) and [drag study](https://www.pinterest.com/pin/845832373799976947/). World.tsx projects NASA Blue Marble locally on drag or arrow keys. Home recenters when the demo control is focused. FlightDemo.tsx projects the tilted paths and hides far-side traffic. The signed-in map remains separate.
+- [Departure board](https://www.pinterest.com/pin/47428602326260926/). Both boards read the same sample steps. Accessible status text stays whole while individual tiles flip.
+- [Particle reference](https://www.pinterest.com/pin/418905202857789895/) and [light strokes](https://www.pinterest.com/pin/858709853988929502/). Airliner.tsx assembles a sampled airframe and banks between six steps. No continuous rendering once settled. Respect reduced motion and stop work offscreen.
+
 # Globe interaction and Earth sequence · 057
 - [Scroll study](https://www.pinterest.com/pin/852447035707179841/). One sticky Earth rises into the introduction, moves beside the map explanation and fills the background before the sample board. Normal scrolling drives the transitions. The public Earth is a credited [NASA Suomi NPP composite](https://commons.wikimedia.org/wiki/File:North_America_from_low_orbiting_satellite_Suomi_NPP.jpg) with CSS shading. It never requests account data.
 - Ten local SVG company marks on brand-colored cards share a timed orbit, paused by explicit pause, reduced motion or leaving the viewport. Pointer crossings must never stall rotation. Keep slot positioning independent of the card hover transform.
-- The [OFF+BRAND study](https://www.pinterest.com/pin/244109242302453231/) inspired the second employer sequence. Scroll moves the same marks from depth into the foreground, with a static grid under reduced motion. Only brand cards carry color on the public homepage.
+- The [OFF+BRAND study](https://www.pinterest.com/pin/244109242302453231/) inspired the second employer sequence. Scroll moves a separate group of marks from depth into the foreground, with a static grid under reduced motion.
 - MapHome.tsx projects real submitted-job locations locally. Drag or arrow keys rotate in two axes. Home recenters. Group identical coordinates and offset nearby markers with leader lines. Hover, tap or focus selects a city. All records stay available in the list. The flight connects selections, clips at the horizon and implies no actual itinerary.
 - See [current palette and type](../../design-system/internpilot/MASTER.md). Earlier visual decisions below are historical.
 
