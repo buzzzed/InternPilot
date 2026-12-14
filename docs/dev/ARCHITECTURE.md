@@ -99,6 +99,7 @@ re-fetched (content hash) or re-scored; identical prompts are served from `llm_c
   Public globe and plane demos use local textures, fixed logos and generated geometry, never private map data.
   The app is a lazy chunk, so the homepage doesn't download the dashboard. Request access stays a waitlist (grants
   nothing); a hidden field drops form-filling bots.
+- **Google owner login.** The owner may pair a verified Gmail identity with the pinned password or a revocable browser proof. Normal invitation, MFA and session rules remain in force for other accounts. See docs/BETA.md.
 - **045 Beta admission.** Session-bound MFA enrollment rotates the session. Waitlist decisions and redemption share the gateway write transaction boundary.
 - **046 Beta AI.** Managed cells require complete policy and gateway admission for paid calls. Serialize through usage commit and stop on unknown accounting (docs/BETA.md).
 - **047 Gateway detection.** Only a recognized personal app shell selects local mode. Unexpected responses and outages show a retry screen.

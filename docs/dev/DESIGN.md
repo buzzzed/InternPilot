@@ -1,5 +1,13 @@
-# Airliner and sign-in · 063
-The walkthrough uses six transparent WebP views of one original jet over the quieter ribbon. Regenerate with `scripts/render_airliner.py` using isolated bpy 5.1.2 and Pillow. Keep the fixed aspect ratio and reduced-motion fallback. Sign-in uses the local Google mark and explicit white button color because the theme remaps white.
+# Flight journey · 064
+Use six locally served photographs. Pause when visitors choose a stop or swipe. Respect reduced motion and retain keyboard controls. The Google action leads sign-in. The theme remaps white, so use the explicit button color.
+
+Photos under the [Unsplash License](https://unsplash.com/license) in journey order
+- [David Dwipayana](https://unsplash.com/photos/a-sign-with-yellow-text-lQW31hnR3W0)
+- [E Vos](https://unsplash.com/photos/blue-klm-airplane-parked-at-an-airport-gate-G6lV9jLAJ1A)
+- [Nicolas Nezzo](https://unsplash.com/photos/an-airplane-takes-off-from-an-airport-runway-9AoMSlYFPPE)
+- [Parviz Hajizada](https://unsplash.com/photos/airplane-wing-flying-over-clouds-and-land-U6I9EvulYpA)
+- [Michael Discenza](https://unsplash.com/photos/aerial-view-of-city-during-sunset-2Ef5P6IFfs8)
+- [carmen dominguez](https://unsplash.com/photos/airplane-landing-on-runway-at-dusk-7qEMRr_LDaA)
 
 # Flight walkthrough · 062
 Keep the first scenes through the globe intact. Six named stage controls change the airliner view, ribbon and example text. Keep stage labels readable without gold microtype. The private map identifies external email confirmations and uses only supported city and region pairs.

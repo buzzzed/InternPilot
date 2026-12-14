@@ -1,6 +1,6 @@
 # State, tasks and handoff
 
-Checkpoint: `7d55ee9` (2026-12-14). `scripts/check_records.py` lists every commit after it.
+Checkpoint: `3e4d038` (2026-12-14). `scripts/check_records.py` lists every commit after it.
 
 ## Where things stand
 | Area | State | Evidence |
@@ -16,7 +16,7 @@ Checkpoint: `7d55ee9` (2026-12-14). `scripts/check_records.py` lists every commi
 | Runtime memory (corrections, provenance, poisoning, stale dates, codes) | done 2026-12-10 | `tests/test_memory_reliability.py` |
 | Email (Gmail read-only; Outlook blocked on school admin consent) | done on the real mailbox (Gmail) | `4995fbc` |
 | Outreach (recruiter research + drafts; user sends) | done; verified on 7 real companies; nothing sent | `950804d`, `8bf69e8` |
-| Cloud (one server, Caddy, backups, sign-in + TOTP) | done for one person | `50275ef`, `deploy/README.md` |
+| Cloud (one server, Caddy, backups, sign-in) | Google live, optional owner browser pairing. Legacy recovery preserved | `be61611`, `docs/BETA.md` |
 | Multi-user beta (invitation gateway, process per user, admin, tenant caps) | deployed 2026-12-12 (`8e2ac06`: discovery/matching upgrade + homepage; catalog on 0012, accounts migrate on next start, tested on a copy); live audit: SpaceX 13/13, NVIDIA 94%, Microsoft 89%, Lockheed 74% recall vs their own boards; owner data migrated; admin enrollment pending confirmation. MFA enforcement, atomic waitlist decisions and shared spend controls deployed at ce322cb | `159a57c`, `0e9a270`, `docs/BETA.md` |
 | Public homepage + access pages | deployed dd26a4e with six-profile demo, paused-access and retry handling. `/` homepage for signed-out visitors, `/login`, `/join` (and `/invite`), `/waitlist` (and `/request-access`), `/forgot`; `/welcome` for signed-in readers | `web/src/gateway/Home.tsx`, `web/src/test/home.test.tsx` |
 | Logos (verified official domain; board, employer site, Wikidata/Commons) | done; sample of 60 eligible companies 9 → 39 with a logo; first full pass is slow (Wikimedia rate limits) | `1b2860d`, `a2349b0`, `tests/test_logos.py` |
@@ -48,6 +48,7 @@ Checkpoint: `7d55ee9` (2026-12-14). `scripts/check_records.py` lists every commi
    SmartRecruiters dry run on a real posting and obstacle handling on a real portal.
 
 ## Tests (measured)
+- 2026-12-14, be61611 and 9be23c0. Clean Python 639 passed, 6 skipped. Linux 109 passed, 1 skipped. Web 93 and built browser suites 4 passed. Google redirect, synthetic browser pairing, photo journey and reduced motion checked.
 - 2026-12-14, live 7d55ee9065d7. Linux release 108 passed, 1 opt-in Hunter skipped. Web 93 passed. Synthetic Google first link and repeat sign-in in Chromium and WebKit. GitHub Actions billing still blocked.
 - 2026-12-13, d651a8f. Local web 93, targeted Python 134 passed and one live Hunter skipped. Chromium virtual passkey registration and login, email map editing and six stages in Chromium/WebKit.
 - 2026-12-13, live a72f507253a9. Web 93, Linux 35 passed, one live Hunter test skipped. Synthetic People saved a profile without drafting.
@@ -136,13 +137,13 @@ Not measured: LLM answer accuracy, latency and cost of model calls, because the 
 ## Handoff log (newest first, keep 5)
 Format: **date, session: objective.** Changes · Files · Tests · Limits · Next.
 
+- **2026-12-14, Codex: Google owner pairing and photo journey (064).** See docs/BETA.md and DESIGN.md.
+  Verified Google redirect and signed-in UI. Optional branded shortcut redirects to the canonical host. See docs/BETA.md.
 - **2026-12-14, Codex: Google sign-in and airliner (063).** Live 7d55ee9. See docs/BETA.md and DESIGN.md.
-  Next: configure a dedicated Web OAuth client and verify Google login. Preserve mailbox separation and admin MFA.
+  Web OAuth activation completed in 064.
 - **2026-12-13, Codex: Discovery, receipts, sign-in and walkthrough (062).** See DEVELOPMENT_PROGRESS.md.
   Owner-authorized research and history only. Provider buttons require credentials. Retain recovery until a real passkey works.
 - **2026-12-13, Codex: Inline fixes, motion and recruiter discovery (061).** See DESIGN.md and DEVELOPMENT_PROGRESS.md.
   Attention rows, slashed zeros, motion and People search links. Owner retains signed-in smoke.
 - **2026-12-13, Codex: Application board and recruiter directory (060).** See DESIGN.md and DEVELOPMENT_PROGRESS.md.
   Updated signed-in surfaces and public walkthrough. Synthetic checks only for private pages. Owner retains signed-in smoke.
-- **2026-12-13, Codex: Dashboard and flight sequence (059).** See DESIGN.md and DEVELOPMENT_PROGRESS.md.
-  Shared Earth renderer, employer pins, Explore flap refresh and curved public route. Owner retains signed-in smoke.

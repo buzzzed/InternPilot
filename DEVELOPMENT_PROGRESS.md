@@ -2009,3 +2009,11 @@ Release 9031062fea04 healthy. Linux image 107 passed, one opt-in live Hunter ski
 ## 063 · 2026-12-14 · Google sign-in and airliner
 7c72ff2 and 7d55ee9 released after Linux image checks. Six locally rendered WebP views replace the dot canvas. Google uses signed issuer/subject bindings, single-use confirmation, exact current password on first link and a second factor on protected accounts. Tested synthetic signed tokens, replay, wrong credentials, issuer, audience, nonce, account restrictions, unlinking and autofill. Server lacks dedicated login credentials. No mailbox changes or real Google sign-in. See docs/BETA.md for activation.
 Public release passed six distinct loaded aircraft views and keyboard selection without horizontal overflow in Chromium and WebKit at 375 and 1440 pixels.
+
+- **2026-12-13, Codex: Dashboard and flight sequence (059).** See DESIGN.md and DEVELOPMENT_PROGRESS.md.
+  Shared Earth renderer, employer pins, Explore flap refresh and curved public route. Owner retains signed-in smoke.
+
+## 064 · 2026-12-14 · Google pairing and flight trip
+Dedicated OAuth web client. Production redirect reached Google’s HTTPS login page with openid and email only. Chromium and WebKit verified public Google-first UI and synthetic owner link, logout, remembered sign-in and admin access. No live account login by agent. Owner password reset invalidates the opt-in. Revoking sessions clears browser trust. Linux 109 passed with one opt-in Hunter skip on be61611. Clean web build and 93 tests passed. Six licensed photographs follow the walkthrough. Normal and reduced-motion swipe behavior verified in Chromium.
+
+Public 9be23c0 passed desktop and phone checks in Chromium and WebKit. Clean suite 639 passed and 6 skipped. Ran dashboard and mail browser tests separately with built assets. Updated navigation to start on the map, use accessible checkbox names for split-flap search, select the Submitted button, and locate the verification control by job. All four passed on synthetic portals and mocked mail. Live signed-in navigation checked eight dashboard sections plus admin. Branded HTTPS redirect validated including deep links and POST refusal. App image remains 9be23c0.
