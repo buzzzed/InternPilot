@@ -1942,3 +1942,7 @@ Older test results moved from STATE.md (2026-12-13, second batch):
 - Production bccdaa6373dc after encrypted backup, healthy, schema 0012_discovery_quality, previous 180f0a64b2d2. Main 1415bf0 adds only handoff and runner changes. GitHub Actions 49195848252 blocked before jobs by billing.
 - Clean bccdaa6373dc archive with the corrected runner: 628 backend passed, 6 skipped, one display test deselected. Simulated assist test passed separately (11.6 s) in the same Linux image under xvfb-run, Docker --init and networking disabled. Linux targeted suite 86 passed. Web 78, extension 19, build, types and lint passed.
 - Live index-CnSjmtJH.js matched deployed bundle. All ten photos, credits, social image bytes, canonical, robots, sitemap, privacy indexing and HEAD verified. Chromium and WebKit board jump, status flip, stages, reduced motion and zoom checks passed. Signed-in checks synthetic only. Owner retains manual production smoke test.
+
+-
+### 2026-12-13 · 057 · globe and orbital homepage
+18b36fbb29c5 on codex/globe-orbit. Tests and source checkpointed. See docs/dev/DESIGN.md. Local work/spin stores browser verification and recording scripts. Synthetic login with nine submissions including two co-located jobs. Chromium and WebKit 1440 and 375 passed drag, focus, city list, flight path, tap, rotation and reduced motion. Chromium touch drag 375 and 768 passed without page movement. No real account actions.

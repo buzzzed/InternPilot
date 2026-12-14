@@ -1,6 +1,6 @@
 # State, tasks and handoff
 
-Checkpoint: `1415bf0` (2026-12-13). `scripts/check_records.py` lists every commit after it.
+Checkpoint: `18b36fb` (2026-12-13). `scripts/check_records.py` lists every commit after it.
 
 ## Where things stand
 | Area | State | Evidence |
@@ -32,6 +32,7 @@ Checkpoint: `1415bf0` (2026-12-13). `scripts/check_records.py` lists every commi
 - Memory and reliability (2026-12-10): `db.py` KB methods, `agents/resolver.py` memory, records in `docs/dev/`.
 
 ## Next step
+- 057 pending release. Check /tmp/orbit-gate and /tmp/orbit-linux for 18b36fbb29c5, release built image after validation.
 0. Branches app-reliability and launch-readiness merged into main 2026-12-13 (`docs/LAUNCH_READINESS.md`); combined
    release `999185c` verified live (restore drill and isolation 20/20, below). Left: `scripts/pull_backups.sh` on the
    Mac, confirm Admin › Health. Owner: AI key, SMTP, admin MFA, backup key.
@@ -126,6 +127,8 @@ Not measured: LLM answer accuracy, latency and cost of model calls, because the 
 ## Handoff log (newest first, keep 5)
 Format: **date, session: objective.** Changes · Files · Tests · Limits · Next.
 
+- **2026-12-13, Codex: Globe and orbital homepage (057).** See DESIGN.md and DEVELOPMENT_PROGRESS.md.
+  MapHome, Home, motion, styles and brand assets. Synthetic desktop and mobile passed. Release pending.
 - **2026-12-13, Codex: Company arc + application map (056).** See DESIGN.md and DEVELOPMENT_PROGRESS.md.
   Web 78, extension 19, Linux image 86 passed. Fixed test teardown race. Deployed and verified.
 - **2026-12-13, Codex: Departures / 27.** UI and identity, opportunity index and performance, ticket, responsive
@@ -141,12 +144,3 @@ Format: **date, session: objective.** Changes · Files · Tests · Limits · Nex
   (`scripts/autocontinue-backstop.md`; the agent's attempt was refused); the watchdog dies with its session process.
   Merged to main (pushed), deployed; production crawler check passed. 60 fps (p95 16.8 ms) on home and
   dashboard. · Next: owner creates the backstop task; first real usage-limit resume to be recorded here.
-- **2026-12-13, Claude Code: application reliability.** Measure and fix the application agent across engineering
-  disciplines and portals with less needless intervention. · Shadow-DOM and heading-aware scan, review steps,
-  submit-like buttons never clicked as Next, degree/enrollment/employment/decline rules, per-block saved answers,
-  server stop reasons, safe recovery path (050) with a dashboard card and `internpilot recover`. Security review
-  (submit gates) found 7 items; all fixed or noted (Apply all can authorize recovered jobs: a deliberate click). ·
-  `agents/{application,profile,resolver,recovery_review}.py`, `ats/forms.py`, `dashboard/{stops,queries,app}.py`,
-  `sim_portal/scenarios.py`, `scripts/benchmark_applications.py`, Attention/Applications pages · Tests above. ·
-  Limits: no real-portal run; recovery not run on the real database; AI-dependent paths untested (KNOWN_ISSUES). ·
-  Next: merge, then the owner runs recovery.
