@@ -1,0 +1,225 @@
+"""Optional bound sign-in methods. Never register or grant access based on provider email."""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import os
+import re
+import secrets
+import time
+from threading import Lock
+from urllib.parse import urlencode, urlsplit
+
+import httpx
+import jwt
+from fastapi import Request
+from fastapi.responses import JSONResponse, RedirectResponse
+from sqlalchemy import delete, insert, update
+from webauthn import (
+    generate_authentication_options,
+    generate_registration_options,
+    options_to_json,
+    verify_authentication_response,
+    verify_registration_response,
+)
+from webauthn.helpers.structs import AuthenticatorSelectionCriteria, ResidentKeyRequirement, UserVerificationRequirement
+
+from . import crypto
+from .accounts import AuthError
+from .store import kv
+
+MS = "https://login.microsoftonline.com"
+LI = "https://www.linkedin.com"
+PROVIDERS = {
+    "google": ("https://accounts.google.com/o/oauth2/v2/auth", "https://oauth2.googleapis.com/token",
+               "https://www.googleapis.com/oauth2/v3/certs", "https://accounts.google.com"),
+    "microsoft": (MS + "/common/oauth2/v2.0/authorize", MS + "/common/oauth2/v2.0/token",
+                  MS + "/common/discovery/v2.0/keys", MS + "/{tenant}/v2.0"),
+    "linkedin": (LI + "/oauth/v2/authorization", LI + "/oauth/v2/accessToken",
+                 LI + "/oauth/openid/jwks", LI + "/oauth"),
+}
+
+
+def _identity(provider, code, flow, redirect):
+    _, token, jwks, issuer = PROVIDERS[provider]
+    prefix = "INTERNPILOT_LOGIN_" + provider.upper()
+    client = os.environ[prefix + "_ID"]
+    res = httpx.post(token, data={"client_id": client, "client_secret": os.environ[prefix + "_SECRET"],
+                     "grant_type": "authorization_code", "redirect_uri": redirect, "code": code,
+                     "code_verifier": flow["verifier"]}, timeout=10)
+    res.raise_for_status()
+    raw = res.json()["id_token"]
+    key = jwt.PyJWKClient(jwks, timeout=8).get_signing_key_from_jwt(raw)
+    if provider == "microsoft":
+        tenant = jwt.decode(raw, options={"verify_signature": False})["tid"]
+        if not re.fullmatch(r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}", tenant):
+            raise ValueError
+        issuer = issuer.format(tenant=tenant)
+    claims = jwt.decode(raw, key.key, algorithms=["RS256"], issuer=issuer, audience=client,
+                        options={"require": ["exp", "iat", "sub", "nonce"]})
+    if claims["nonce"] != flow["nonce"] or claims.get("azp", client) != client or not claims["sub"]:
+        raise ValueError
+    return crypto.token_hash(json.dumps([issuer, claims["sub"]]))
+
+
+def install(app, origin, accounts, current, ip_of, set_session, err):
+    store = accounts.store
+    rp = urlsplit(origin).hostname
+    enabled = origin.startswith("https://") and bool(rp)
+    providers = [p for p in PROVIDERS if enabled and all(
+        os.getenv(f"INTERNPILOT_LOGIN_{p.upper()}_{k}") for k in ("ID", "SECRET"))]
+    pending: dict[str, tuple[float, str, object]] = {}
+    lock = Lock()
+    cookie = "__Host-ip_flow"
+
+    def begin(request, kind, data, payload):
+        handle = secrets.token_urlsafe(32)
+        with lock:
+            now = time.monotonic()
+            for key in [k for k, v in pending.items() if v[0] <= now]:
+                pending.pop(key)
+            if len(pending) >= 1024:
+                return JSONResponse({"detail": "Try again shortly."}, 429)
+            pending[handle] = (now + 300, kind, data)
+        response = JSONResponse(payload)
+        response.set_cookie(cookie, handle, secure=True, httponly=True, samesite="lax", max_age=300, path="/")
+        return response
+
+    def consume(request, kind):
+        with lock:
+            expires, action, data = pending.pop(request.cookies.get(cookie), (0, "", {}))
+        if expires <= time.monotonic() or kind != action:
+            raise ValueError
+        return data
+
+    def authenticated(request, password):
+        session = current(request)
+        if not session or session.user["status"] != "active":
+            raise AuthError("Sign in first.", 401)
+        accounts._limit("enroll", ip_of(request), session.user["id"])
+        if not crypto.verify_password(password, session.user["password_hash"]):
+            raise AuthError("Enter your current InternPilot password.", 401)
+        return session
+
+    def finish(request, uid, mfa, response):
+        user = store.user(uid)
+        if not user or user["status"] != "active" or not user["email_verified"]:
+            raise ValueError
+        if not mfa and (user["role"] == "admin" or user["totp_enabled"]):
+            raise ValueError
+        token = accounts._new_session(uid, ip_of(request), request.headers.get("user-agent", ""), mfa=mfa)
+        store.update_user(uid, last_login_at=int(time.time()))
+        store.audit(uid, "session.signed_in", uid, {"method": "passkey" if mfa else "provider"}, ip_of(request))
+        set_session(response, token)
+        return response
+
+    @app.get("/gw/signin/options")
+    def options(request: Request):
+        s = current(request)
+        return {"passkey": enabled, "providers": providers,
+                "registered": bool(s and store.get_kv("passkey:" + s.user["id"]))}
+
+    @app.post("/gw/signin/passkey/begin")
+    def challenge(request: Request, body: dict):
+        if not enabled:
+            return JSONResponse({"detail": "Passkeys require HTTPS."}, 400)
+        try:
+            uv = UserVerificationRequirement.REQUIRED
+            if body.get("register"):
+                s = authenticated(request, body.get("password", ""))
+                opts = generate_registration_options(rp_id=rp, rp_name="InternPilot", user_id=s.user["id"].encode(),
+                    user_name=s.user["email"], authenticator_selection=AuthenticatorSelectionCriteria(
+                        resident_key=ResidentKeyRequirement.REQUIRED, user_verification=uv))
+                return begin(request, "register", (s.id, opts.challenge), json.loads(options_to_json(opts)))
+            accounts._limit("verify", ip_of(request))
+            auth = generate_authentication_options(rp_id=rp, user_verification=uv)
+            return begin(request, "login", auth.challenge, json.loads(options_to_json(auth)))
+        except AuthError as e:
+            return err(e)
+
+    @app.post("/gw/signin/passkey/finish")
+    def complete(request: Request, body: dict):
+        try:
+            credential = body["credential"]
+            if body.get("register"):
+                sid, challenge = consume(request, "register")
+                s = current(request)
+                if not s or sid != s.id:
+                    raise ValueError
+                reg = verify_registration_response(credential=credential, expected_challenge=challenge,
+                    expected_rp_id=rp, expected_origin=origin, require_user_verification=True)
+                uid = s.user["id"]
+                store.set_kv("passkey:" + uid, json.dumps([reg.credential_id.hex(),
+                             reg.credential_public_key.hex(), reg.sign_count]))
+                store.audit(uid, "passkey.registered", uid, {}, ip_of(request))
+                return {"ok": True}
+            challenge = consume(request, "login")
+            from webauthn.helpers import base64url_to_bytes
+            uid = base64url_to_bytes(credential["response"]["userHandle"]).decode()
+            key = "passkey:" + uid
+            original = store.get_kv(key)
+            cid, pub, counter = json.loads(original or "[]")
+            auth = verify_authentication_response(credential=credential, expected_challenge=challenge,
+                expected_rp_id=rp, expected_origin=origin, credential_public_key=bytes.fromhex(pub),
+                credential_current_sign_count=counter, require_user_verification=True)
+            if auth.credential_id.hex() != cid or not store.run(update(kv).where(
+                    kv.c.key == key, kv.c.value == original).values(value=json.dumps([cid, pub, auth.new_sign_count]))):
+                raise ValueError
+            return finish(request, uid, True, JSONResponse({"ok": True}))
+        except Exception:
+            return JSONResponse({"detail": "Passkey verification failed. Try again or sign in with email."}, 401)
+
+    @app.post("/gw/signin/{provider}/start")
+    def start(provider: str, request: Request, body: dict):
+        if provider not in providers:
+            return JSONResponse({"detail": "Sign-in option unavailable."}, 404)
+        try:
+            accounts._limit("verify", ip_of(request))
+            s = authenticated(request, body.get("password", "")) if body.get("link") else None
+            if s and (s.user["role"] == "admin" or s.user["totp_enabled"]):
+                raise AuthError("Use a passkey for protected accounts.", 403)
+        except AuthError as e:
+            return err(e)
+        nonce, state, verifier = [secrets.token_urlsafe(48) for _ in range(3)]
+        params = dict(client_id=os.environ[f"INTERNPILOT_LOGIN_{provider.upper()}_ID"],
+                      redirect_uri=f"{origin}/gw/signin/{provider}/callback", response_type="code",
+                      scope="openid profile email", state=state, nonce=nonce, code_challenge_method="S256",
+                      code_challenge=base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("="))
+        return begin(request, provider, dict(sid=s.id if s else None, state=state, nonce=nonce, verifier=verifier),
+                     {"url": PROVIDERS[provider][0] + "?" + urlencode(params)})
+
+    @app.get("/gw/signin/{provider}/callback")
+    def callback(provider: str, request: Request, state: str = "", code: str = ""):
+        try:
+            if provider not in providers or not code:
+                raise ValueError
+            flow = consume(request, provider)
+            if state != flow["state"]:
+                raise ValueError
+            subject = _identity(provider, code, flow, f"{origin}/gw/signin/{provider}/callback")
+            key = "identity:" + provider + ":" + subject
+            if flow["sid"]:
+                s = current(request)
+                if not s or s.id != flow["sid"]:
+                    raise ValueError
+                store.run(insert(kv).values(key=key, value=s.user["id"]))
+                store.audit(s.user["id"], "identity.linked", provider, {}, ip_of(request))
+                return RedirectResponse("/account?linked=1", 303)
+            return finish(request, store.get_kv(key), False, RedirectResponse("/", 303))
+        except Exception:
+            return RedirectResponse("/login?identity=failed", 303)
+
+    @app.post("/gw/signin/remove")
+    def remove(request: Request, body: dict):
+        try:
+            s = authenticated(request, body.get("password", ""))
+        except AuthError as e:
+            return err(e)
+        uid = s.user["id"]
+        if body.get("passkey"):
+            store.set_kv("passkey:" + uid, None)
+        else:
+            store.run(delete(kv).where(kv.c.key.like("identity:%"), kv.c.value == uid))
+        store.audit(uid, "identity.removed", uid, {}, ip_of(request))
+        return {"ok": True}

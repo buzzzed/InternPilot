@@ -265,3 +265,18 @@ def test_on_the_server_google_returns_to_the_website(c, g):
     assert c.first_sync_done.wait(10)
     assert c.mail.status()["connected"] and not c.mail.status()["sign_in"]
     assert c.mail.tokens.get() == "GRT" and g.token_forms[0]["redirect_uri"] == q["redirect_uri"]
+
+
+def test_receipt_import_is_read_only_and_does_not_move_sync_cursor(c, g):
+    from internpilot.mail.destinations import destinations
+    c.mail.tokens.value = "GRT"
+    g.add("abc", "Example Careers <noreply@example.com>", "Thank you for applying to Example",
+          "We received your application for the Engineering Intern position. Location: Austin, TX.")
+    g.add("def", "Other <hr@other.com>", "Your application update",
+          "Unfortunately we will not move forward with your application for the Finance Intern position.")
+    c.mail.import_receipts()
+    c.mail.import_receipts()
+    rows = destinations(c.db)
+    assert len(rows) == 1 and rows[0]["company"] == "Example"
+    assert rows[0]["location"] == "Austin, TX"
+    assert not c.db.get_state("mail_watermark") and not c.notes and not c.db.list_jobs()

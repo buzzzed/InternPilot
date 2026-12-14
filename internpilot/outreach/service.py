@@ -2,8 +2,7 @@
 
 Finding recruiters is web research (see research.py): Claude searches the open web, then plain code verifies every
 person against the search results before they are shown, with a confidence label and the evidence. Hunter.io and
-Brave Search stay optional extra sources. Research spend has its own daily allowance (`research_budget`, USD), so it
-never uses up the budget that applications depend on.
+Brave Search stay optional extra sources. Research counts against both the daily research allowance and the shared AI budget.
 
 The agent never sends anything. "Copy and open" hands the user the message and opens the recruiter's LinkedIn
 profile (or a LinkedIn people search, or a pre-filled email) in their own browser, where they send it themselves;
@@ -13,6 +12,7 @@ profile (or a LinkedIn people search, or a pre-filled email) in their own browse
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -68,6 +68,7 @@ class Outreach:
         for k, cap in tenant.caps().items():  # beta limits (multi-user gateway)
             if k.startswith("outreach.") and k[9:] in out and isinstance(out[k[9:]], int):
                 out[k[9:]] = min(out[k[9:]], int(cap))
+        out["automatic"] = self.automatic()
         out["sources"] = {name: bool(self.keys(name)) for name in KEYS}
         out["research"] = self.researcher.available()
         return out
@@ -83,8 +84,51 @@ class Outreach:
                 if not isinstance(v, int) or not lo <= v <= hi:
                     raise OutreachError(422, f"{k} must be a whole number from {lo} to {hi}")
                 cur[k] = v
+        if "automatic" in patch:
+            self.db.set_state("auto_recruiters", "1" if patch["automatic"] is True else "0")
         self.db.set_state("outreach_settings", json.dumps(cur))
         return self.settings()
+
+    def automatic(self) -> bool:
+        default = "1" if os.getenv("INTERNPILOT_AUTO_RESEARCH") == "1" else "0"
+        return self.db.get_state("auto_recruiters", default) == "1"
+
+    def discover_submitted(self) -> None:
+        """One employer per pass. Do not invoke optional paid sources, drafting or messaging."""
+        if not self.automatic() or not self.researcher.available() or self.run_state().get("active"):
+            return
+        from .research import PURPOSE
+
+        limit = self.settings()["research_budget"]
+        if not (self.db.cost_today(PURPOSE) < limit
+                and self.db.cost_today() < self.researcher.llm.cfg.daily_budget_usd):
+            return
+        known = {r["company_key"] for r in self.store.contacts() if r["linkedin_url"]}
+        recent = {r["company_key"]: r["at"] for r in self.store.recent_research(REUSE_DAYS)}
+        for job in self.db.list_jobs(status=JobStatus.SUBMITTED.value, limit=5000):
+            key = company_key(job.company)
+            if not key or key in known or len(job.company) > 120:
+                continue
+            if key in recent and (_age_days(recent[key]) < 1 or self.store.last_research(job.company)):
+                continue
+            with self._lock:
+                if self.run_state().get("active") or not self.automatic():
+                    return
+                state = {"active": True, "automatic": True, "companies": [job.company], "done": 0,
+                         "total": 1, "current": job.company, "results": [], "started": time.time()}
+                self.db.set_state("outreach_run", json.dumps(state))
+            try:
+                self.researcher.allowance = float(limit)
+                result = self.researcher.run(job.company, [job.title], True)
+                summary = self.save_research(job.company, result)
+                state["results"] = [{"company": job.company, "found": len(result.candidates),
+                                     "kept": len(result.candidates), "research": summary,
+                                     "notes": [result.notes] if result.notes else [],
+                                     "links": sources.search_links(job.company, role_families([job.title]))}]
+            finally:
+                state.update(active=False, current=None, done=1, finished=time.time())
+                self.db.set_state("outreach_run", json.dumps(state))
+            return
 
     # ------------------------------------------------------------------ companies
     def _jobs_by_company(self) -> dict[str, list[Job]]:

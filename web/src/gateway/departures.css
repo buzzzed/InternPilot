@@ -879,7 +879,7 @@
 .world:active { cursor: grabbing; }
 .destinations { pointer-events: none; }
 .destinations > div { pointer-events: auto; }
-.process {
+.process { overflow:clip;
   min-height: 100svh;
   display: flex;
   align-items: center;
@@ -887,62 +887,36 @@
   color: #fafafa;
   scroll-margin-top: 0;
 }
-.process .measure {
-  display: grid;
-  grid-template-columns: 55% 39%;
-  align-items: center;
-  gap: 6%;
-  padding-block: clamp(55px, 8vw, 140px);
+.process .measure { padding-block: clamp(48px,7vw,100px); }
+.logbook header, .logbook header a { display:flex; align-items:center; gap:14px; }
+.logbook header { justify-content:space-between; border-bottom:1px solid #444; padding-bottom:20px; }
+.dep .logbook h2 { font-size:clamp(34px,4vw,64px); letter-spacing:-.055em; }
+.logbook header a { flex-shrink:1; font-size:clamp(16px,1.45vw,22px); color:#c9d2d9; }
+.flight-story { display:grid; grid-template-columns: 40% 56%; align-items:center; gap:4%; padding:4vw 0; }
+.airframe { position:relative; isolation:isolate; grid-column:2; grid-row:1; }
+.airliner { width:100%; height:auto; position:relative; filter:drop-shadow(0 8px 10px #020507); }
+.wind-tunnel { position:absolute; inset:0 -14% 0 0; display:flex; align-items:center; perspective:880px;
+  mask-image:linear-gradient(90deg,transparent,#000 24% 88%,transparent); }
+.wind-tunnel i { flex:0 0 3.8%; margin-right:-1.95%; height:42%; border-radius:7%; box-shadow: inset 1px 1px #def8ff99,-5px 6px 10px #05080d66; }
+.flight-copy { grid-row:1; grid-column:1; }
+.flight-copy h3 { font-size:clamp(40px,4.8vw,84px); font-weight:500; letter-spacing:-.06em; line-height:1.01; text-wrap:balance; }
+.flight-copy p { margin-top:24px; max-width:38ch; color:#c0c9ce; font-size:clamp(18px,1.45vw,24px); line-height:1.45; }
+.flight-stops { display:grid; grid-template-columns:repeat(6,1fr); gap:6px; }
+.flight-stops button { border-top:3px solid #41474b; min-height:60px; text-align:left; font-size:clamp(17px,1.55vw,26px); color:#a8b3bc; }
+.flight-stops button:is([aria-expanded=true],:hover) { border-color:#a5ebff; color:#fff; }
+.process :focus-visible { outline:2px solid white; }
+@media (prefers-reduced-motion:no-preference) {
+  .wind-tunnel i { transition:transform 650ms cubic-bezier(.22,.65,.3,1); }
+  .flight-copy > div:not([hidden]) { animation: chapter-in 320ms ease-out; }
+  @keyframes chapter-in { from { transform:translateY(10px); opacity:.3; } }
 }
-.airframe {
-  text-align: center;
-  background: radial-gradient(ellipse closest-side, #1c1c1f, transparent);
-}
-.airliner { width: 100%; height: auto; }
-.airframe a {
-  display: inline-flex;
-  gap: 12px;
-  align-items: center;
-  min-height: 44px;
-  font-weight: 550;
-  font-size: 18px;
-}
-.airframe p { color: #aaa; }
-.chapter {
-  font: var(--mono);
-  display: flex;
-  justify-content: space-between;
-  text-transform: uppercase;
-  color: #ffda86;
-  letter-spacing: .08em;
-}
-.dep .logbook h2 {
-  margin: .6em 0 .7em;
-  font-size: clamp(35px, 4vw, 60px);
-  letter-spacing: -.05em;
-  text-wrap: balance;
-}
-.logbook li { border-top: 1px solid #353535; }
-.logbook li:last-child { border-bottom: 1px solid #353535; }
-.logbook button {
-  display: grid;
-  grid-template-columns: 4rem 1fr auto;
-  align-items: center;
-  text-align: left;
-  width: 100%;
-  padding: 14px 0;
-  font-size: clamp(17px,1.5vw,22px);
-  letter-spacing: -.025em;
-  color: #ddd;
-}
-.logbook time { font: var(--mono); color: #aaa; }
-.logbook [data-active=true] :is(button,time), .logbook button:hover { color: #ffda86; }
-.logbook p { margin: 0 0 20px 4rem; line-height: 1.55; font-size: 16px; color: #ccc; max-width: 42ch; }
-.process :focus-visible { outline-color: white; }
 @media (max-width:760px) {
-  .process .measure { display: flex; flex-direction: column; gap: 30px; padding-top: 8px; }
-  .airframe { width: min(85%, 350px); }
-  .logbook { width: 100%; }
-  .logbook button { grid-template-columns: 3.25rem 1fr auto; }
-  .logbook p { margin-left: 3.25rem; }
+  .process { min-height:0; }
+  .logbook header { flex-wrap:wrap; gap:6px; }
+  .flight-story { display:flex; flex-direction:column; padding:20px 0 26px; gap:14px; align-items:stretch; }
+  .airframe { width:min(96%,380px); margin:auto; }
+  .flight-copy h3 { font-size:clamp(34px,9vw,48px); }
+  .flight-copy p { margin-top:14px; }
+  .flight-stops { grid-template-columns:repeat(3,1fr); }
+  .flight-stops button { min-height:48px; }
 }

@@ -44,6 +44,10 @@ FALLBACK = """<!doctype html><meta charset="utf-8"><title>InternPilot</title>
 <pre>cd web &amp;&amp; npm ci &amp;&amp; npm run build</pre><p>The JSON API is available under <code>/api</code>.</p>"""
 
 
+class ReceiptLocationIn(BaseModel):
+    city: str = Field(max_length=100)
+
+
 class AnswerIn(BaseModel):
     answer: str = Field(min_length=1, max_length=5000)
 
@@ -158,6 +162,7 @@ class PresetIn(BaseModel):
 
 
 class OutreachSettingsIn(BaseModel):
+    automatic: bool | None = None
     daily_cap: int | None = None
     per_company: int | None = None
     research_budget: int | None = None
@@ -248,12 +253,36 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
         except manage.ConfigError as e:
             return JSONResponse({"detail": e.detail}, status_code=e.status)
 
+    async def recruiter_loop():
+        while True:
+            try:
+                await asyncio.to_thread(outreach.discover_submitted)
+            except Exception as exc:  # temporary storage or provider failure
+                with contextlib.suppress(Exception):
+                    db.log(f"Automatic recruiter lookup paused ({type(exc).__name__})", "outreach", "warn")
+            if os.getenv("INTERNPILOT_IMPORT_RECEIPTS") == "1":
+                try:
+                    await asyncio.to_thread(mail.import_receipts)
+                except Exception as exc:
+                    with contextlib.suppress(Exception):
+                        db.log(f"Receipt import paused ({type(exc).__name__})", "mail", "warn")
+            await asyncio.sleep(60)
+
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         await dispatcher.start()
+        # Runs belong to this dashboard process. A restarted cell has no surviving search threads.
+        state = outreach.run_state()
+        if state.get("active"):
+            state.update(active=False, current=None, researching=[])
+            db.set_state("outreach_run", json.dumps(state))
+        research = asyncio.create_task(recruiter_loop())
         try:
             yield
         finally:
+            research.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await research
             await dispatcher.stop()
 
     app = FastAPI(title="InternPilot", docs_url="/api/docs", openapi_url="/api/openapi.json", lifespan=lifespan)
@@ -1371,6 +1400,18 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
     @app.post("/api/mail/sync")
     def mail_sync():
         return me(lambda: {"result": mail.sync(), "status": mail.status()})
+
+    @app.get("/api/mail/destinations")
+    def mail_destinations():
+        from ..mail.destinations import destinations
+        return destinations(db)
+
+    @app.post("/api/mail/destinations/{eid}")
+    def save_receipt_location(eid: int, body: ReceiptLocationIn):
+        from ..mail.destinations import save_location
+        if not save_location(db, eid, body.city):
+            raise HTTPException(404)
+        return {"ok": True}
 
     @app.get("/api/mail/emails")
     def mail_emails(limit: int = Query(100, ge=1, le=500)):

@@ -647,3 +647,51 @@ def test_admin_enrollment_rotates_sessions_and_ignores_legacy_mfa_switch(tmp_pat
         def redeem(_):
             return client(app).post("/gw/login", json={**login, "code": codes[0]}).status_code
         assert sorted(pool.map(redeem, range(2))) == [200, 401]
+
+
+def test_passkey_challenge_bound_to_signed_in_session(gw):
+    owner, _ = make_admin(gw)
+    path = "/gw/signin/passkey"
+    assert client(gw).post(path + "/begin", json={"register": True, "password": PW}).status_code == 401
+    assert owner.post(path + "/begin", json={"register": True, "password": "wrong"}).status_code == 401
+    challenge = owner.post(path + "/begin", json={"register": True, "password": PW}).json()
+    assert challenge["authenticatorSelection"]["userVerification"] == "required"
+    assert challenge["rp"]["id"] == "testserver"
+    assert owner.post(path + "/finish", json={"register": True, "credential": {}}).status_code == 401
+    assert not owner.get("/gw/signin/options").json()["registered"]
+
+
+def test_provider_login_requires_explicit_binding_and_one_time_state(tmp_path, monkeypatch):
+    from urllib.parse import parse_qs, urlsplit
+
+    from internpilot.gateway import signin
+
+    monkeypatch.setenv("INTERNPILOT_LOGIN_GOOGLE_ID", "app")
+    monkeypatch.setenv("INTERNPILOT_LOGIN_GOOGLE_SECRET", "secret")
+    monkeypatch.setattr(signin, "_identity", lambda *a: "synthetic-subject")
+    app = create_app(tmp_path, KEY, "https://testserver", start_background=False)
+    admin, _ = make_admin(app)
+    member = register(app, invite(admin)["token"], "member@example.org")
+    store = app.state.store
+    uid = store.user_by_email("member@example.org")["id"]
+    store.update_user(uid, status="active", email_verified=1)
+
+    def start(c, link=False):
+        url = c.post("/gw/signin/google/start", json={"link": link, "password": PW}).json()["url"]
+        args = parse_qs(urlsplit(url).query)
+        assert args["code_challenge_method"] == ["S256"]
+        return "/gw/signin/google/callback?code=fake&state=" + args["state"][0]
+
+    stranger = client(app)
+    stranger.get(start(stranger), follow_redirects=False)
+    assert not stranger.get("/gw/me").json()["user"]
+    member.get(start(member, True), follow_redirects=False)
+    url = start(stranger)
+    stranger.get(url, follow_redirects=False)
+    assert stranger.get("/gw/me").json()["user"]["id"] == uid
+    stranger.post("/gw/logout")
+    stranger.get(url, follow_redirects=False)
+    assert not stranger.get("/gw/me").json()["user"]
+    store.update_user(uid, status="suspended")
+    stranger.get(start(stranger), follow_redirects=False)
+    assert not stranger.get("/gw/me").json()["user"]

@@ -374,3 +374,26 @@ def test_rematch_applies_fixed_rules_to_stored_emails(c, ms):
     row = c.mail.recent()[0]
     assert (row["kind"], row["job_id"]) == ("rejection", job.id)
     assert c.db.get_job(job.id).status == JobStatus.SUBMITTED
+
+
+def test_external_confirmation_map_keeps_private_data_local(c):
+    from sqlalchemy import insert
+
+    from internpilot.mail.destinations import destinations
+    from internpilot.schema import emails
+    for i, (sender, subject, kind) in enumerate([
+        ("Example", "Thank You for Applying to the Software Engineering Intern at Example.", "confirmation"),
+        ("Other", "Application for AI Engineer Intern, Summer 2027 Ref: 123", "confirmation"),
+        ("Marketing", "Apply to the new job", "other"),
+    ]):
+        c.db._exec(insert(emails), dict(message_id=str(i), received_at="2026-12-13", sender_name=sender,
+            sender_address="noreply@" + sender.lower() + ".com", kind=kind, subject=subject,
+            snippet="Location: Austin, TX. Private data", classified_by="rules", match="none", web_link="https://evil.invalid"))
+    rows = destinations(c.db)
+    assert {r["company"] for r in rows} == {"Example", "Other"}
+    assert all(r["location"] == "Austin, TX" and r["id"] < 0 and not r["receipt"] for r in rows)
+    assert "Private data" not in str(rows)
+    from internpilot.mail.destinations import save_location
+    assert save_location(c.db, -rows[0]["id"], "Boston, MA")
+    assert destinations(c.db)[0]["location"] == "Boston, MA"
+    assert not save_location(c.db, 999, "Boston, MA")

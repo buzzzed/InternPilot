@@ -82,7 +82,7 @@ export interface RunState {
   finished?: number;
 }
 export interface OutreachSettings {
-  daily_cap: number; per_company: number; research_budget: number; research: boolean;
+  automatic?: boolean; daily_cap: number; per_company: number; research_budget: number; research: boolean;
   sources: Record<"hunter" | "brave", boolean>;
 }
 export interface OutreachView {
@@ -123,7 +123,7 @@ export const useOutreach = () =>
   useQuery({
     queryKey: ["outreach"],
     queryFn: () => api<OutreachView>("/api/outreach"),
-    refetchInterval: (q) => (q.state.data?.run.active ? 1500 : false),
+    refetchInterval: (q) => (q.state.data?.run.active ? 1500 : q.state.data?.settings.automatic ? 15000 : false),
   });
 
 export const useOutreachCompanies = (enabled: boolean) =>
@@ -159,7 +159,7 @@ export const useSavePreset = () =>
     v.id ? put<Preset>(`/api/outreach/presets/${v.id}`, v) : post<Preset>("/api/outreach/presets", v));
 export const useDeletePreset = () => useOutreachMutation((id: number) => del(`/api/outreach/presets/${id}`));
 export const useOutreachSettings = () =>
-  useOutreachMutation((v: { daily_cap?: number; per_company?: number; research_budget?: number }) => put<OutreachSettings>("/api/outreach/settings", v));
+  useOutreachMutation((v: { automatic?: boolean; daily_cap?: number; per_company?: number; research_budget?: number }) => put<OutreachSettings>("/api/outreach/settings", v));
 export const useSourceKey = () =>
   useOutreachMutation((v: { name: "hunter" | "brave"; key: string }) => put<OutreachSettings>(`/api/outreach/keys/${v.name}`, { key: v.key }));
 

@@ -425,6 +425,46 @@ class Mail:
         finally:
             self._lock.release()
 
+    def import_receipts(self) -> None:
+        """One authorized Gmail history pass, isolated from sync, notifications and job transitions."""
+        marker = "map_history_v1"
+        if not self.gmail or self.db.get_state(marker) or not self.connected():
+            return
+        if float(self.db.get_state("mail_backoff_until") or 0) > time.time():
+            return
+        if not self._lock.acquire(blocking=False):
+            return
+        try:
+            token = self._token()
+            client = self.client()
+            since = utcnow() - timedelta(days=365)
+            candidates = client.list_messages(token, since, 200, skip=self.seen, receipts=True)
+            matcher = Matcher(self.candidates())
+            count = 0
+            for meta in candidates:
+                sender = meta["from"]["emailAddress"]
+                addr, name = sender["address"], sender["name"]
+                subject, preview = meta["subject"][:500], meta["bodyPreview"][:1000]
+                if (meta["isDraft"] or not addr or addr.lower() == (self.db.get_state("mail_account") or "").lower()
+                        or not APP_RX.search(subject + " " + preview)):
+                    continue
+                text, _ = sanitize_untrusted(client.message_text(token, meta["id"]) or preview, 20_000)
+                kind, code = classify(subject, text, addr, is_ats(addr))
+                if kind != "confirmation" or code or self.seen(meta["id"]):
+                    continue
+                m = matcher.match(name, addr, subject, text)
+                self.db._exec(insert(E), dict(message_id=meta["id"], received_at=meta["receivedDateTime"],
+                    sender_name=name[:200], sender_address=addr[:200], subject=subject, snippet=" ".join(text.split())[:SNIPPET],
+                    kind=kind, classified_by="rules", company=m.company, job_id=m.job_id, application_id=m.application_id,
+                    match=m.kind, web_link=meta["webLink"], created_at=_iso(utcnow())))
+                count += 1
+            self.db.set_state(marker, str(count))
+        except GraphError as exc:
+            self.db.set_state("mail_backoff_until", str(time.time() + (exc.retry_after or 300)))
+            raise
+        finally:
+            self._lock.release()
+
     def _sync(self) -> dict[str, Any]:
         self.purge_codes()
         token = self._token()

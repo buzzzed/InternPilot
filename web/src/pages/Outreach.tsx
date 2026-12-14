@@ -676,7 +676,7 @@ function People({ group, result, view }: { group: CompanyGroup; result?: RunResu
       </ul>
       {!group.recruiters.length && <div className="space-y-2 px-4 pb-3 text-sm text-ink-2">
         {group.job && <p className="font-medium text-ink">{group.job.title}</p>}
-        <p>{active ? "Looking for recruiters…" : searched ? "No saved profiles." : "No recruiters saved yet."}</p>
+        <p>{active ? "Looking for recruiters…" : searched ? "No profiles verified." : view.settings.automatic && view.settings.research ? "Waiting for automatic research." : "No recruiters saved yet."}</p>
         {!active && reason && <p className="break-words text-ink-3">{reason}</p>}
         {!available && !reason && <p>Automatic search is unavailable. Search LinkedIn directly or check Sources.</p>}
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
@@ -684,7 +684,7 @@ function People({ group, result, view }: { group: CompanyGroup; result?: RunResu
             onClick={() => lookup.mutate({ companies: [group.company], refresh: searched })}>
             <Icon.Search size={14} /> {searched ? "Search again" : "Find recruiters"}
           </Button>}
-          {links.map(link => <a key={link.url} href={link.url} target="_blank" rel="noopener noreferrer"
+          {!view.settings.automatic && links.map(link => <a key={link.url} href={link.url} target="_blank" rel="noopener noreferrer"
             className="inline-flex min-h-11 items-center gap-1 underline underline-offset-4">
             {link.label} on LinkedIn <Icon.ArrowUpRight size={13} />
           </a>)}
@@ -697,6 +697,7 @@ function People({ group, result, view }: { group: CompanyGroup; result?: RunResu
 
 export default function Outreach() {
   const q = useOutreach();
+  const settings = useOutreachSettings();
   const [tab, setTab] = useState<"people" | "send" | "sent" | "presets">("people");
   const [composing, setComposing] = useState(false);
   const [selected, setSelected] = useState<Set<number>>(new Set());
@@ -755,6 +756,15 @@ export default function Outreach() {
             )}
             {tab === "people" && (
               <div className="grid max-w-4xl gap-5">
+                <div className="text-sm">
+                  <label className="inline-flex min-h-10 items-center gap-2 font-medium">
+                    <input type="checkbox" checked={!!v.settings.automatic} disabled={settings.isPending || (!v.settings.research && !v.settings.automatic)}
+                      onChange={e => settings.mutate({ automatic: e.target.checked })} />
+                    Automatically find recruiters for submitted applications
+                  </label>
+                  <p className="text-ink-2">Uses your existing research and AI budgets. No messages are drafted or sent.</p>
+                  {settings.error && <ErrorState error={errText(settings.error)} />}
+                </div>
                 {directory.map(g => <People key={g.company} group={g} result={results.get(g.company)} view={v} />)}
                 {!directory.length && !run?.active && <EmptyState title="No recruiter profiles yet">
                   Choose Find recruiters to pick companies from your applications or add a company by name.

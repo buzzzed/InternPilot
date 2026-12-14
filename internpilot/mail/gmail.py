@@ -183,10 +183,14 @@ class GmailClient:
         return body
 
     def list_messages(self, token: str, since: datetime, limit: int,
-                      skip: Callable[[str], bool] = lambda _id: False) -> list[dict[str, Any]]:
+                      skip: Callable[[str], bool] = lambda _id: False, *, receipts: bool = False) -> list[dict[str, Any]]:
         """Metadata (no bodies) of messages received after `since`, oldest first; sent mail, drafts and chats excluded.
         Messages `skip` says were already seen are not fetched."""
         q = f"after:{int(since.timestamp())} -in:sent -in:drafts -in:chats"
+        if receipts:
+            q += (' {"application received" "thank you for applying" "thank you for your application"'
+                  ' "application confirmation" "received your application" "successfully applied"}'
+                  ' {intern internship internships co-op}')
         ids: list[str] = []
         page: str | None = None
         while len(ids) < LIST_CAP:

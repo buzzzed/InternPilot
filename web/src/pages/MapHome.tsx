@@ -1,11 +1,11 @@
 import { useEffect, useRef, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { geoOrthographic, geoPath, geoInterpolate, geoGraticule10, geoDistance } from "d3-geo";
 import { feature } from "topojson-client";
 import type { Topology, GeometryCollection } from "topojson-specification";
 import atlas from "world-atlas/land-110m.json";
-import { api } from "../api/client";
+import { api, post } from "../api/client";
 import type { AppRow, Page } from "../api/types";
 import { ErrorState, Loading } from "../components/ui";
 import { locate, type Point } from "../lib/places";
@@ -17,7 +17,39 @@ const world = atlas as unknown as Topology<{ land: GeometryCollection }>;
 const land = feature(world, world.objects.land);
 const grid = geoGraticule10();
 const home: Point = [-98, 38];
-type Entry = AppRow & { point: Point | null };
+type Destination = Pick<AppRow, "id" | "title" | "company" | "location" | "remote"> & Partial<Pick<AppRow, "dry_run" | "status">> & {
+  external?: boolean; receipt?: string | null;
+};
+type Entry = Destination & { point: Point | null };
+
+function recordLink(row: Entry) {
+  return row.external ? row.receipt || "/settings/email" : "/applications?app=" + row.id;
+}
+
+function ReceiptLocation({ row, onSaved }: { row: Entry; onSaved: () => void }) {
+  const [editing, edit] = useState(false);
+  const [city, setCity] = useState("");
+  const save = useMutation({
+    mutationFn: (city: string) => post("/api/mail/destinations/" + -row.id, { city }),
+    onSuccess: () => { onSaved(); edit(false); setCity(""); },
+  });
+  if (!editing) return <button className="min-h-10 text-sm underline" onClick={() => edit(true)}>
+    {row.point ? "Edit map location" : "Add city to map"}
+  </button>;
+  const valid = !!locate(city);
+  return <form className="flex flex-wrap items-center gap-3 pb-3 text-sm" onSubmit={e => {
+    e.preventDefault();
+    if (valid && !save.isPending) save.mutate(city.trim());
+  }}>
+    <input autoFocus className="h-10 min-w-0 flex-1 rounded border px-2 text-base" aria-label="City and state or country"
+      placeholder="Austin, TX" maxLength={100} value={city} onChange={e => setCity(e.target.value)} />
+    <button disabled={!valid || save.isPending} className="min-h-10 disabled:opacity-50">Save</button>
+    <button type="button" onClick={() => edit(false)}>Cancel</button>
+    {row.point && <button type="button" disabled={save.isPending} onClick={() => save.mutate("")}>Reset</button>}
+    {city && !valid && <span>Enter a city and state or country from the map.</span>}
+    {save.error && <span role="alert">Couldn’t save the location.</span>}
+  </form>;
+}
 
 export async function submitted(signal: AbortSignal) {
   const rows = new Map<string, Entry>();
@@ -328,10 +360,13 @@ function flightPath([x, y]: Point, [u, v]: Point) {
 }
 export default function MapHome() {
   const query = useQuery({ queryKey: ["applications", "map"], queryFn: ({ signal }) => submitted(signal) });
+  const mail = useQuery({ queryKey: ["mail", "destinations"],
+    queryFn: () => api<Destination[]>("/api/mail/destinations"), refetchInterval: 60000 });
   const [id, select] = useState<number>();
   if (query.error) return <ErrorState error={query.error} />;
   if (!query.data) return <Loading rows={5} />;
-  const rows = query.data;
+  const rows = [...query.data, ...(Array.isArray(mail.data) ? mail.data : []).map(r =>
+    ({ ...r, point: locate(r.location, r.remote) }))];
   const active = rows.find((r) => r.id === id) ?? rows.find((r) => r.point) ?? rows[0];
   const nearby = active?.point
     ? rows.filter((r) => r.point?.join() === active.point?.join() && r !== active)
@@ -356,12 +391,12 @@ export default function MapHome() {
                 ? [active.location || "Location unavailable", active.title].join(" · ")
                 : "Submitted applications will appear here."}
             </span>
-            {active && <Link to={"/applications?app=" + active.id}>View application →</Link>}
+            {active && <Link to={recordLink(active)}>{active.external ? (active.receipt ? "View confirmation email →" : "Email settings →") : "View application →"}</Link>}
           </div>
           {nearby.length > 0 && (
             <div className="city-links" aria-label="Other applications here" role="group">
               {nearby.map((r) => (
-                <Link key={r.id} to={"/applications?app=" + r.id}>
+                <Link key={r.id} to={recordLink(r)}>
                   {r.company} · {r.title} ↗
                 </Link>
               ))}
@@ -379,6 +414,7 @@ export default function MapHome() {
           ) : (
             <p>No submissions yet. Browse internships to find a match, or check your drafts in Applications.</p>
           )}
+          {mail.error && <p role="status">Could not load email confirmations.</p>}
           <div className="manifest-list">
             {rows.map((row) => (
               <div
@@ -403,16 +439,17 @@ export default function MapHome() {
                   <span>{row.title}</span>
                   <small>
                     {row.location || "Location unavailable"}
-                    {row.dry_run || row.status !== "submitted" ? " · Marked submitted" : ""}
+                    {row.external ? " · Email confirmation" : row.dry_run || row.status !== "submitted" ? " · Marked submitted" : ""}
                   </small>
                 </button>
-                <Link aria-label={"View application at " + row.company} to={"/applications?app=" + row.id}>
+                <Link aria-label={(row.external ? "View email confirmation for " : "View application at ") + row.company} to={recordLink(row)}>
                   ↗
                 </Link>
               </div>
             ))}
           </div>
-          <Link to="/applications">All applications and drafts →</Link>
+          {active?.external && <ReceiptLocation key={active.id} row={active} onSaved={() => void mail.refetch()} />}
+          <Link className="block" to="/applications">All applications and drafts →</Link>
         </section>
       </div>
       <p className="map-credit">

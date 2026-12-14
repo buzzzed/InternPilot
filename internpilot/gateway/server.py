@@ -286,6 +286,9 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
                            f"beta account:\n\n{link('/verify-email?token=' + token)}\n\nThe link works for 48 hours. If you "
                            "didn't create an account, ignore this email.\n")
 
+    from . import signin
+    signin.install(app, origin, accounts, current, ip_of, set_session, err)
+
     # ------------------------------------------------------------ public
     @app.get("/gw/health")
     def liveness():
@@ -561,6 +564,9 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
                 conn.execute(update(feedback).where(feedback.c.user_id == uid).values(user_id=None, context=None))
                 conn.execute(delete(users).where(users.c.id == uid))
             store.set_kv(f"usage_seen:{uid}", None)
+        from .store import kv
+        store.set_kv(f"passkey:{uid}", None)
+        store.run(delete(kv).where(kv.c.key.like("identity:%"), kv.c.value == uid))
         store.set_kv(f"pending_totp:{uid}", None)
         store.audit(actor, "account.deleted", uid, {}, ip)
 

@@ -1,3 +1,4 @@
+import { SignInMethods } from "./SignInMethods";
 // The signed-in person's account: password, authenticator app, devices, agent permission, export and deletion.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useRef, useState } from "react";
@@ -186,9 +187,10 @@ export default function Account() {
           <a href="/gw/account/export" className="inline-flex h-[34px] items-center rounded-[7px] bg-white/[0.08] px-4 text-[13.5px] font-medium text-ink hover:bg-white/[0.13]">Download everything (.zip)</a>
         </Section>
         <Section title="Password"><PasswordForm /></Section>
+        <Section title="Sign-in methods"><SignInMethods account protectedAccount={u.role === "admin" || u.mfa} /></Section>
         <Section title="Authenticator app" sub="A code from your phone at sign-in, so a stolen password isn't enough.">
           {u.mfa ? (
-            u.role === "admin" ? <p className="text-[13.5px] text-good-ink">On. Administrators always use one.</p> : (
+            u.role === "admin" ? <p className="text-[13.5px] text-good-ink">On for email sign-in. Use a passkey to sign in without an app code.</p> : (
               <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); disable.mutate(); }}>
                 <span className="mr-2 text-[13.5px] text-good-ink">On</span>
                 <Input type="password" placeholder="Password to turn off" value={pw} onChange={(e) => setPw(e.target.value)} className="h-[34px] w-56" />

@@ -262,12 +262,12 @@ export default function Home({ signedIn = false }: { signedIn?: boolean }) {
     ],
   ];
   const log = [
-    ["08:12", "A new opening", `${employer} just posted a ${title} internship in ${location}. InternPilot found it on the company’s careers page and saved it to Explore.`],
-    ["08:13", "Why it caught your eye", `The posting asks for ${subject}. Your ${project} gives you an example to talk about, and your résumé already lists ${tool}.`],
-    ["12:06", "A head start on the form", `You pick the role. InternPilot fills in the details you’ve verified, including your degree in ${field === 3 ? "computer science" : discipline.toLowerCase() + " engineering"}.`],
-    ["12:08", "“Can you start May 17?”", "Your résumé doesn’t say when finals end. InternPilot leaves the question for you. You check your calendar and enter May 24."],
-    ["12:10", "One last read", "You check the answers and résumé, then authorize submission. The portal is still processing the form, so there’s no receipt yet."],
-    ["12:11", "The receipt arrives", `${employer}’s portal confirms it received your application. You can reopen the receipt in Applications and find ${location} on your map.`],
+    ["Discover", `${employer} is hiring.`, `A new ${title} internship in ${location} just appeared on the company’s careers page. It’s in Explore.`],
+    ["Match", "You’ve done this before.", `They want ${subject}. Your ${project} and experience with ${tool} put this role near the top of your list.`],
+    ["Fill", "Skip the repeat questions.", `Pick the role and InternPilot fills in the details you’ve verified, including your degree in ${field === 3 ? "computer science" : discipline.toLowerCase() + " engineering"}.`],
+    ["Answer", "“Can you start May 17?”", "Your résumé doesn’t say when finals end. The form pauses so you can check your calendar and enter May 24."],
+    ["Review", "You decide when to send.", "Read the answers, check the résumé and authorize submission. While the portal processes it, the role stays locked against a second submission."],
+    ["Track", "They got it.", `${employer}’s portal confirms it received your application. Open the receipt in Applications or find ${location} on your map.`],
   ];
   const cta = (
     <LinkButton to={signedIn ? "/" : "/waitlist"} size="lg">
@@ -432,30 +432,42 @@ export default function Home({ signedIn = false }: { signedIn?: boolean }) {
           </div>
         </div>
         <section id="how" className="process" aria-label="How it works">
-          <div className="measure">
-            <div className="airframe">
-              <Airliner stage={stage} />
-              <a href="#opportunities" aria-label={"Sample match · " + title + " Intern"}
-                 onClick={() => change(field, 1)}>
-                {title} Intern <Arrow />
+          <div className="measure logbook">
+            <header>
+              <h2>How it works</h2>
+              <a href="#opportunities" aria-label={"Sample match · " + title + " Intern"} onClick={() => change(field, 1)}>
+                Example · {title} Intern <Arrow />
               </a>
-              <p>{employer} · {location}</p>
-            </div>
-            <div className="logbook">
-              <div className="chapter">How it works <span>Fictional example</span></div>
-              <h2>Your application to {employer}</h2>
-              <ol>
-                {log.map(([time, title, detail], i) => (
-                  <li key={time} data-active={stage === i}>
-                    <button aria-expanded={stage === i} aria-disabled={stage === i}
-                      aria-controls={`entry-${i}`} onClick={() => advance(i)}>
-                      <time aria-hidden="true">{time}</time>
-                      <span>{title}</span><span aria-hidden="true">{stage === i ? "−" : "+"}</span>
-                    </button>
-                    <p hidden={stage !== i} id={`entry-${i}`}>{detail}</p>
-                  </li>
+            </header>
+            <div className="flight-story">
+              <div className="airframe">
+                <div className="wind-tunnel" aria-hidden="true">
+                  {Array.from({ length: 54 }, (_, i) => {
+                    const phase = i / 53 * Math.PI * 2;
+                    const turn = phase + stage * .83;
+                    return <i key={i} style={{
+                      transform: `translateY(${Math.cos(turn) * 28}%) rotateZ(${Math.sin(turn) * 26}deg) rotateY(${Math.cos(turn) * 49}deg)`,
+                      background: `linear-gradient(155deg, hsl(${192 + 14*Math.cos(phase)} 65% ${70+20*Math.sin(turn)}%), #284458 48%, #101a21 69%, #99bace)`,
+                    }} />;
+                  })}
+                </div>
+                <Airliner stage={stage} />
+              </div>
+              <div className="flight-copy" aria-live="polite">
+                {log.map(([label, heading, detail], i) => (
+                  <div key={label} hidden={stage !== i} id={`entry-${i}`}>
+                    <h3>{heading}</h3>
+                    <p>{detail}</p>
+                  </div>
                 ))}
-              </ol>
+              </div>
+            </div>
+            <div className="flight-stops" role="group" aria-label="Follow the example application">
+              {log.map(([label], i) => (
+                <button key={label} aria-label={i === 3 ? label + " · " + log[i]![1] : label} aria-expanded={stage === i} aria-controls={`entry-${i}`} onClick={() => advance(i)}>
+                  {label}
+                </button>
+              ))}
             </div>
           </div>
         </section>

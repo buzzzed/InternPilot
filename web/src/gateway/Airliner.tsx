@@ -139,7 +139,7 @@ export function Airliner({ stage }: { stage: number }) {
         const px = p.x + ((prev?.x ?? (i*97)%1100) - p.x)*(1-mix);
         const py = p.y + ((prev?.y ?? (i*73)%820) - p.y)*(1-mix);
         const size = (p.gold ? 4 : 2.5) + (to.length < 3000 ? 1.5 : 0) + (i%5)*.2;
-        ctx.fillStyle = p.gold ? "#ffd376" : "#eef5ff";
+        ctx.fillStyle = p.gold ? "#87e2fd" : "#eef5ff";
         ctx.globalAlpha = opacity * Math.max(.2, Math.min(1, .61 + p.z*.32 + (i%7)*.024));
         ctx.fillRect(px, py, size, size);
       }

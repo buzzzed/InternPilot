@@ -71,7 +71,6 @@ CURRENT_JOB: contextvars.ContextVar[str | None] = contextvars.ContextVar("intern
 _NO_SERVER_FALLBACK = ("claude-haiku",)  # models the server-side fallback beta does not cover
 # Purposes with their own daily allowance, so they never use up the budget applications depend on.
 _PAID_CALL = threading.Lock()
-OWN_ALLOWANCE = ("recruiter_research",)
 # Input-token budget per task (prompt plus system prompt), from measured use: the p95 of real calls in llm_usage plus
 # headroom (docs/dev/STATE.md, "Measurements"). Discovery sends nothing to a model. A prompt over its budget is still
 # sent, because the answer matters more than the tokens, but it is logged once per purpose so growth is seen, not paid
@@ -134,20 +133,24 @@ class LLM:
             log.debug("could not record provider health", exc_info=True)
 
     def available(self) -> bool:
-        exclude = () if tenant.is_tenant() else OWN_ALLOWANCE
-        return self._client is not None and self.db.cost_today(exclude=exclude) < self.cfg.daily_budget_usd
+        return self._client is not None and self.db.cost_today() < self.cfg.daily_budget_usd
 
     @contextmanager
-    def _permit(self, model: str, prompt: str, max_tokens: int, searches: int = 0) -> Iterator[None]:
+    def _permit(self, model: str, prompt: str, max_tokens: int, searches: int = 0,
+                allowance: float | None = None, purpose: str = "") -> Iterator[None]:
         """One in-flight beta request across the host, including the usage commit."""
-        if not tenant.is_tenant():
-            yield
-            return
         pin, pout = self.price(model)
         # Conservative input estimate with room for schema and retrieved context. Actual billing may differ.
         cost = ((len(prompt.encode()) + 4096 + searches * 4096) * pin + max_tokens * pout) / 1e6
         cost += searches * self.cfg.web_search_per_k / 1000
         with _PAID_CALL:
+            if allowance is not None and not self.db.cost_today(purpose) + cost <= allowance:
+                raise LLMUnavailable("Research budget too low for another search today")
+            if not tenant.is_tenant():
+                if not self.db.cost_today() + cost <= self.cfg.daily_budget_usd:
+                    raise LLMUnavailable("Shared daily budget reached")
+                yield
+                return
             limit = min(self.cfg.daily_budget_usd, tenant.caps().get("llm.daily_budget_usd", 0))
             if tenant.policy().get("hold") or not self.db.cost_today() + cost <= limit:
                 raise LLMUnavailable("Shared daily budget reached")
@@ -302,7 +305,7 @@ class LLM:
         """One request that may use server tools (web search) and client tools; the caller runs the loop.
 
         Not cached (search results change). Cost = tokens plus web searches, recorded under `purpose`. With
-        `allowance`, that purpose's spend today is checked against it instead of the shared daily budget.
+        `allowance`, that purpose's spend today is checked against it in addition to the shared daily budget.
         Returns the raw response; raises LLMUnavailable."""
         if self._client is None:
             raise LLMUnavailable("LLM disabled")
@@ -312,7 +315,8 @@ class LLM:
         elif not self.available():
             raise LLMUnavailable("LLM disabled or daily budget reached")
         model = self.model_for(purpose)
-        with self._permit(model, system + str(messages) + str(tools), max_tokens, sum(t.get("max_uses", 0) for t in tools)):
+        with self._permit(model, system + str(messages) + str(tools), max_tokens,
+                          sum(t.get("max_uses", 0) for t in tools), allowance, purpose):
             a = self._anthropic
             try:
                 resp = self._client.beta.messages.create(

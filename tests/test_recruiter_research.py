@@ -304,3 +304,28 @@ def test_side_panel_runs_the_same_workflow_with_only_the_extension_token(rc):
         assert ext.request(method, path, json={}).status_code in (401, 403), path
     other = ext.get("/api/ext/outreach", headers={"Origin": "https://evil.example"})
     assert other.status_code in (401, 403)
+
+
+def test_auto_discovery_targets_submitted_and_never_drafts(rc):
+    c, client, llm = rc
+    service = client.app.state.outreach
+    llm.cfg.daily_budget_usd = 3
+    llm.turns = acme_turns()
+    service.discover_submitted()
+    assert not llm.requests
+    assert client.put("/api/outreach/settings", json={"automatic": True}).json()["automatic"]
+    service.discover_submitted()
+    person = service.view()["groups"][0]["recruiters"][0]
+    assert person["linkedin_url"] and person["message"] is None
+    count = len(llm.requests)
+    service.discover_submitted()
+    assert len(llm.requests) == count > 0
+
+
+def test_auto_discovery_obeys_total_budget(rc):
+    c, client, llm = rc
+    llm.cfg.daily_budget_usd = 3
+    c.db.record_usage("response", "model", 10, 1, 3)
+    client.put("/api/outreach/settings", json={"automatic": True})
+    client.app.state.outreach.discover_submitted()
+    assert not llm.requests

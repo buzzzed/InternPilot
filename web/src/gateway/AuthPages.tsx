@@ -1,3 +1,4 @@
+import { SignInMethods } from "./SignInMethods";
 // Sign-in, invitation sign-up, password recovery, email confirmation, waitlist and first-time setup.
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -136,6 +137,8 @@ export function Login() {
   useEffect(() => { if (s.error?.code === "mfa_required") setNeedCode(true); }, [s.error]);
   return (
     <AuthShell title="Welcome back" sub="Sign in to your InternPilot beta account.">
+      {params.get("identity") === "failed" && <Notice>Use email or your passkey. Link a provider in Account before using it to sign in.</Notice>}
+      <SignInMethods />
       <form onSubmit={s.submit} className="space-y-4" noValidate>
         {s.error && s.error.code !== "mfa_required" && <Notice>{s.error.message}</Notice>}
         <Field label="Email"><TextInput type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} autoFocus /></Field>

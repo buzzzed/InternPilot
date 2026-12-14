@@ -250,6 +250,10 @@ class CellManager:
             "INTERNPILOT_MODEL_CACHE": str(self.root / "models"),
             "TMPDIR": str(d / "tmp"),
         })
+        if user["role"] == "admin" and os.getenv("INTERNPILOT_RESEARCH_OWNER") == user["id"]:
+            env["INTERNPILOT_AUTO_RESEARCH"] = "1"
+        if user["role"] == "admin" and os.getenv("INTERNPILOT_RECEIPT_OWNER") == user["id"]:
+            env["INTERNPILOT_IMPORT_RECEIPTS"] = "1"
         self._pythonpath(env)
         if self.public_url:
             env["INTERNPILOT_PUBLIC_URL"] = self.public_url
