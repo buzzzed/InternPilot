@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import json
+import threading
 import time
 from datetime import timedelta
 from urllib.parse import parse_qs, urlparse
@@ -94,6 +95,18 @@ def c(settings, g, monkeypatch):
     c.notes = []
     c.mail = Mail(settings, c.db, None, http=httpx.Client(transport=httpx.MockTransport(g.handler)),
                   tokens=DictTokens(), notifier=lambda t, m: c.notes.append((t, m)), sleep=lambda s: None)
+    # The connected flag is published before the worker even starts. Await the
+    # actual first sync in successful sign-in tests before disposing SQLite.
+    first_sync = c.mail._safe_sync
+    c.first_sync_done = threading.Event()
+
+    def track_sync():
+        try:
+            first_sync()
+        finally:
+            c.first_sync_done.set()
+
+    monkeypatch.setattr(c.mail, "_safe_sync", track_sync)
     yield c
     c.mail.cancel_sign_in()
     c.db.close()
@@ -122,7 +135,8 @@ def test_google_sign_in_asks_only_for_read_access_and_keeps_the_refresh_token(c,
 
     ok = httpx.get(q["redirect_uri"], params={"code": "CODE", "state": q["state"]})
     assert ok.status_code == 200 and "close this tab" in ok.text
-    wait_for(lambda: c.mail.status()["connected"] and not c.mail.status()["sign_in"])
+    assert c.first_sync_done.wait(10)
+    assert c.mail.status()["connected"] and not c.mail.status()["sign_in"]
     assert c.mail.tokens.get() == "GRT"
     assert c.mail.status()["account"] == ME
     form = g.token_forms[0]
@@ -248,5 +262,6 @@ def test_on_the_server_google_returns_to_the_website(c, g):
     assert c.mail.tokens.get() is None
     ok = client.get("/api/mail/gmail/callback", params={"code": "CODE", "state": q["state"]})
     assert ok.status_code == 200 and "Gmail connected" in ok.text
-    wait_for(lambda: c.mail.status()["connected"] and not c.mail.status()["sign_in"])
+    assert c.first_sync_done.wait(10)
+    assert c.mail.status()["connected"] and not c.mail.status()["sign_in"]
     assert c.mail.tokens.get() == "GRT" and g.token_forms[0]["redirect_uri"] == q["redirect_uri"]
