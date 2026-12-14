@@ -895,7 +895,7 @@
 .flight-story { display:grid; grid-template-columns: 40% 56%; align-items:center; gap:4%; padding:4vw 0; }
 .airframe { position:relative; isolation:isolate; grid-column:2; grid-row:1; }
 .airliner { width:100%; height:auto; position:relative; filter:drop-shadow(0 8px 10px #020507); }
-.wind-tunnel { position:absolute; inset:0 -14% 0 0; display:flex; align-items:center; perspective:880px;
+.wind-tunnel { opacity:.48; position:absolute; inset:0 -14% 0 0; display:flex; align-items:center; perspective:880px;
   mask-image:linear-gradient(90deg,transparent,#000 24% 88%,transparent); }
 .wind-tunnel i { flex:0 0 3.8%; margin-right:-1.95%; height:42%; border-radius:7%; box-shadow: inset 1px 1px #def8ff99,-5px 6px 10px #05080d66; }
 .flight-copy { grid-row:1; grid-column:1; }
@@ -906,6 +906,8 @@
 .flight-stops button:is([aria-expanded=true],:hover) { border-color:#a5ebff; color:#fff; }
 .process :focus-visible { outline:2px solid white; }
 @media (prefers-reduced-motion:no-preference) {
+  .airliner { animation: approach 420ms cubic-bezier(.2,.65,.3,1); }
+  @keyframes approach { from { transform:translate(-3%,2%) scale(.94); opacity:.25; } }
   .wind-tunnel i { transition:transform 650ms cubic-bezier(.22,.65,.3,1); }
   .flight-copy > div:not([hidden]) { animation: chapter-in 320ms ease-out; }
   @keyframes chapter-in { from { transform:translateY(10px); opacity:.3; } }
