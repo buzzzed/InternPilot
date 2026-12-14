@@ -1,3 +1,4 @@
+import { boardLocation } from "../lib/boardLocation";
 import {useShortlist, type Saved} from "../lib/Shortlist";
 import { useQueryClient } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
@@ -278,7 +279,7 @@ const Row = memo(function Row({ r, checked, onCheck, onOpen, onApply, pending, c
   r: JobRow; checked: boolean; current: boolean; saved: boolean; index: number;
 }) {
   const name = useCompanyName(r.company);
-  const location = r.location || (r.remote ? "Remote" : "—");
+  const location = boardLocation(r.location, r.remote);
   const when = posted(r.posted_at);
   return (
     <div role="row" aria-rowindex={index + 2} onClick={() => onOpen(r.id)}
