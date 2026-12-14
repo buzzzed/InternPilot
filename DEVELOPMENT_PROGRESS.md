@@ -1974,3 +1974,11 @@ Older test results moved from STATE.md (2026-12-13, second batch):
 - Released 3c9cd4ba90d0, schema unchanged. Shared Earth, employer pins, neutral theme and virtualized Explore flip board. Public company list, scroll path, dawn transition and six aircraft views. Fixed track overflow when switching to reduced motion.
 - Web typecheck/build, 82 tests and 12 offline Linux tests passed. Chromium/WebKit synthetic map and Explore at 1440 and 375, nine submissions, co-location, rotation, simulated discovery completion, job sheet, reduced motion. No real accounts or applications. Two local 1440px Chromium rAF samples improved the departure closeup from 53–54 to 59 fps, p95 frame time 33.3–33.4 to 16.8 ms.
 - Live public board, six views, replay and motion preference switch passed Chromium/WebKit at 1440 and 375. CI 49206883110 blocked by billing.
+
+- **2026-12-13, Codex: Departures / 27.** UI and identity, opportunity index and performance, ticket, responsive
+  and keyboard checks. Web 74, extension 19, metadata + beta journey 10 passed. Safari driver disabled, tested
+  Playwright WebKit. See DEPARTURES.md and DEVELOPMENT_PROGRESS.md. No production submissions.
+
+## 060 · Application board and recruiter directory · 2026-12-13
+fed889ce6447. Applications shares Explore's flaps and company marks. Explore shortens displayed locations. Outreach opens on People, with no research on load. Six selectable flight log entries replace the homepage slideshow. Verified the production web build, typecheck, 91 web tests and synthetic desktop/mobile navigation, filters, refresh, globe and recruiter links. No live contact or submission.
+Released healthy. All 12 targeted Linux tests passed. Public flight log passed Chromium and WebKit at 375 and 1440px with six distinct keyboard-selected views. GitHub Actions still blocked by billing.

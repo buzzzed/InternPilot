@@ -1,3 +1,8 @@
+# Flight log and workspace · 060
+- Use the shared slate board for Applications and Explore. Keep glass on navigation, red for action or failure, text and glyphs alongside color. Retain raw location in details and filters.
+- Outreach opens with companies and recruiter profiles. Keep messages, history and presets accessible. Never infer profile URLs.
+- Public aircraft views follow keyboard-accessible flight log entries. Keep example data separate from signed-in records.
+
 # Dashboard and departure sequence · 059
 - World and MapHome share the local NASA renderer. Signed-in pins use CompanyLogo and submitted records only. Location groups switch logos as the visitor cycles through roles. The signed-out board lists fictional companies.
 - Explore animates visible company, score, date and location tiles on first display and completed discovery. Preserve row virtualization, focus, readable labels and reduced motion.
