@@ -107,7 +107,8 @@ it("walks through a sample without changing the board's application status", () 
   const guide = within(screen.getByRole("region", { name: "How it works" }));
   const row = screen.getByRole("button", { name: /Helio Works/ });
   const views = new Set([guide.getByRole("img").getAttribute("aria-label")]);
-  const entries = guide.getAllByRole("button");
+  const stops = within(guide.getByRole("group", { name: "Follow the example application" }));
+  const entries = stops.getAllByRole("button");
   expect(entries).toHaveLength(6);
   for (const entry of entries) {
     fireEvent.click(entry);
@@ -115,6 +116,8 @@ it("walks through a sample without changing the board's application status", () 
     expect(guide.getAllByRole("button", { expanded: true })).toEqual([entry]);
   }
   expect(views.size).toBe(6);
+  expect(guide.getByRole("img")).toHaveAttribute("src", expect.stringContaining("trip-landing"));
+  expect(guide.getByRole("button", { name: "Play journey" })).toBeVisible();
   expect(guide.getByText(/portal confirms it received/)).toBeVisible();
   fireEvent.click(guide.getByRole("button", {name: /May 17/}));
   expect(guide.getByText(/enter May 24/)).toBeVisible();

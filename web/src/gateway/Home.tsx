@@ -4,7 +4,7 @@ import { SplitFlap } from "../components/SplitFlap";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { World } from "./World";
-import { Airliner } from "./Airliner";
+import { Journey } from "./Journey";
 import { Arrow, LinkButton, PublicFooter, PublicHeader } from "./PublicChrome";
 import { FlightDemo } from "./FlightDemo";
 import "./departures.css";
@@ -439,36 +439,7 @@ export default function Home({ signedIn = false }: { signedIn?: boolean }) {
                 Example · {title} Intern <Arrow />
               </a>
             </header>
-            <div className="flight-story">
-              <div className="airframe">
-                <div className="wind-tunnel" aria-hidden="true">
-                  {Array.from({ length: 54 }, (_, i) => {
-                    const phase = i / 53 * Math.PI * 2;
-                    const turn = phase + stage * .83;
-                    return <i key={i} style={{
-                      transform: `translateY(${Math.cos(turn) * 28}%) rotateZ(${Math.sin(turn) * 26}deg) rotateY(${Math.cos(turn) * 49}deg)`,
-                      background: `linear-gradient(155deg, hsl(${192 + 14*Math.cos(phase)} 65% ${70+20*Math.sin(turn)}%), #284458 48%, #101a21 69%, #99bace)`,
-                    }} />;
-                  })}
-                </div>
-                <Airliner stage={stage} />
-              </div>
-              <div className="flight-copy" aria-live="polite">
-                {log.map(([label, heading, detail], i) => (
-                  <div key={label} hidden={stage !== i} id={`entry-${i}`}>
-                    <h3>{heading}</h3>
-                    <p>{detail}</p>
-                  </div>
-                ))}
-              </div>
-            </div>
-            <div className="flight-stops" role="group" aria-label="Follow the example application">
-              {log.map(([label], i) => (
-                <button key={label} aria-label={i === 3 ? label + " · " + log[i]![1] : label} aria-expanded={stage === i} aria-controls={`entry-${i}`} onClick={() => advance(i)}>
-                  {label}
-                </button>
-              ))}
-            </div>
+            <Journey log={log} stage={stage} advance={advance} />
           </div>
         </section>
         <div className="daybreak" aria-hidden="true" />
