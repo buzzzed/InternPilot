@@ -25,7 +25,7 @@ for the person only when a fact or a human check is genuinely theirs. Invitation
 | Accurate recruiter discovery and personalized outreach | done; code verifies every person the model proposes; the user sends | `internpilot/outreach/` |
 | Invitation-only registration, admin controls, strict multi-user security | built and deployed 2026-12-11; no invitations sent yet | `internpilot/gateway/`, `internpilot/tenant.py` |
 | Cloud-hosted execution | done; multi-user beta deployed 2026-12-11 | `deploy/` |
-| Departures / 27: paper, ink, directional mark, interactive fictional board and verified receipts | done (dashboard, public pages, brand marks, Chrome extension) | `web/src/index.css`, `web/src/gateway/departures.css`, `docs/brand/`, `extension/static/panel.css` |
+| Company photo arc, application map, Explore, interactive fictional board and verified receipts | done (dashboard, public pages, brand marks, Chrome extension) | `web/src/index.css`, `web/src/gateway/departures.css`, `docs/brand/`, `extension/static/panel.css` |
 
 ## Public experience brief (2026-12-12)
 - Audience and search intent. [Handshake](https://joinhandshake.com/network-trends/handshake-internships-index-2025/)
@@ -36,7 +36,7 @@ for the person only when a fact or a human check is genuinely theirs. Invitation
   Show a student why a specific project matters and where automation stops. Use plain language and labeled fictional data.
 - Map. Home → field-specific demo → tracking, email and outreach → FAQ/privacy → request access.
   Returning users get direct sign-in and invite routes. Requests never create accounts. Keep accepted users’ app at /.
-- Current direction (2026-12-13, 055). See [Departures / 27](DEPARTURES.md). Retain application safeguards, keyboard navigation and reduced motion.
+- Current direction (2026-12-13, 056). See [design](DESIGN.md). Retain application safeguards, keyboard navigation and reduced motion.
 - Previous direction (superseded). Pick a dawn flight and one interactive narrative over a dashboard collage. The folded brand mark
   traces a short route. Preserve keyboard controls, reduced motion, readable mobile typography and no autoplay carousel.
   References: [Linear](https://linear.app/) product storytelling, [Raycast](https://www.raycast.com/) concise copy,

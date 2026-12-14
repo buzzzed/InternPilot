@@ -13,15 +13,32 @@ export function mount(
   media.add(
     "(prefers-reduced-motion: no-preference)",
     () => {
-      const matrix = root.querySelector(".matrix")!;
-      if (matrix.getBoundingClientRect().bottom > 0) {
-        gsap.from(matrix.querySelectorAll("g path"), {
-          opacity: 0.09,
-          duration: 0.21,
-          stagger: 0.026,
-          ease: "power2.out",
-        });
-      }
+      const wave = root.querySelector(".paper-wave")!;
+      gsap.fromTo(
+        wave.children,
+        {
+          rotationY: -65,
+          rotationZ: -24,
+          yPercent: 42,
+        },
+        {
+          rotationY: 40,
+          rotationZ: 18,
+          yPercent: -32,
+          stagger: 0.048,
+          duration: 0.8,
+          ease: "sine.inOut",
+          scrollTrigger: { trigger: wave, start: "top bottom", end: "bottom top", scrub: true },
+        },
+      );
+      const preview = root.querySelector(".specimen article")!;
+      gsap.from(preview, {
+        rotationX: 44,
+        rotationZ: -12,
+        transformPerspective: 850,
+        scale: 0.88,
+        scrollTrigger: { trigger: preview, start: "top bottom", end: "top 60%", scrub: true },
+      });
       const rows = root.querySelectorAll<HTMLElement>("[data-stage]");
       for (const [i, row] of Array.from(rows).entries()) {
         ScrollTrigger.create({

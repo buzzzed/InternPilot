@@ -1,4 +1,10 @@
-# Departures / 27 · current standards
+# Company photography and application map · 056
+[System](../../design-system/internpilot/MASTER.md) and [workspace](../../design-system/internpilot/pages/workspace.md) supersede previous visual studies. The [photo fan](https://www.pinterest.com/pin/583568064248232042/) informed the arc and headline. The [motion study](https://www.pinterest.com/pin/893331276103132840/) informed the scroll-driven card wave and review sheet. See [motion preferences](https://www.w3.org/WAI/WCAG22/Understanding/animation-from-interactions.html) and [animation performance](https://web.dev/articles/animations-guide).
+- Ten credited images under web/public/assets/campuses, six shown at narrow widths. Position the slot independently of the animated photo. Keep real companies separate from the fictional board.
+- Signed-in / maps submitted jobs including manual resolutions, distinguished from verified receipts. Never fabricate a location. Remote or unresolved jobs stay in the list. Keyboard focus and touch select the same details as hover. Flight path is decorative.
+- web/src/lib/cities.csv and states.json derive from [GeoNames](https://www.geonames.org/) via geonamescache 3.0.2 under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). cities15000 US records and international cities ≥400,000, lowercase city and state/country code, longitude and latitude rounded to three decimals. Duplicate keys excluded. Only explicitly supported region formats resolve. Natural Earth land via world-atlas. No external user-location requests.
+
+# Previous studies · 055 and earlier
 See [decision and evidence](DEPARTURES.md), [master](../../design-system/internpilot/MASTER.md) and [workspace overrides](../../design-system/internpilot/pages/workspace.md). Decisions 048, 049 and 054 below are retained for history. Verified-only success, legibility, motion preferences and indexing rules still apply.
 
 # Design standards (flight deck, decision 048)

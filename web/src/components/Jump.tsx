@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 const destinations = [
-  ["/", "Explore internships"],
+  ["/", "Application map"],
+  ["/explore", "Explore internships"],
   ["/companies", "Companies"],
   ["/attention", "Needs Attention"],
   ["/applications", "Applications and queue"],

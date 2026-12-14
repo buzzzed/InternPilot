@@ -494,7 +494,8 @@ def applications_page(db, status: list[str] | None = None, offset: int = 0, limi
     Attention, Submission Uncertain…) and returns only each job's latest attempt."""
     A, J = applications.c, jobs.c
     q = select(A.id, A.job_id, A.status, A.started_at, A.finished_at, A.attempt, A.ats, A.error, A.dry_run,
-               A.checkpoint, A.confirmation, J.company, J.title, J.lifecycle, J.score, J.status.label("job_status")
+               A.checkpoint, A.confirmation, J.company, J.title, J.location, J.remote, J.workplace,
+               J.lifecycle, J.score, J.status.label("job_status")
                ).select_from(applications.outerjoin(jobs, J.id == A.job_id))
     cq = select(func.count().label("n")).select_from(applications.outerjoin(jobs, J.id == A.job_id))
     if status:

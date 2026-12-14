@@ -13,7 +13,7 @@ const hrefs = (name: RegExp) => screen.getAllByRole("link", { name }).map((a) =>
 describe("public homepage", () => {
   it("offers the three ways in, all to real pages, and never open sign-up", () => {
     render(<MemoryRouter><Home /></MemoryRouter>);
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/your next.*move/i);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/your next.*engineering internship/i);
     expect(hrefs(/request access/i).every((h) => h === "/waitlist")).toBe(true);
     expect(hrefs(/invitation/i).every((h) => h === "/join")).toBe(true);
     expect(hrefs(/^sign in$/i).every((h) => h === "/login")).toBe(true);
@@ -28,7 +28,7 @@ describe("public homepage", () => {
 
   it("every link on the page goes to a route the gateway serves or an anchor on it", () => {
     render(<MemoryRouter><Home /></MemoryRouter>);
-    const known = new Set(["/", "/login", "/join", "/waitlist", "/forgot", "/terms", "/privacy"]);
+    const known = new Set(["/", "/login", "/join", "/waitlist", "/forgot", "/terms", "/privacy", "/assets/campuses/credits.html"]);
     for (const a of screen.getAllByRole("link")) {
       const h = a.getAttribute("href") ?? "";
       if (h.startsWith("#")) expect(document.getElementById(h.slice(1))).not.toBeNull();

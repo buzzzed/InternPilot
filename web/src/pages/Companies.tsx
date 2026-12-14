@@ -69,8 +69,8 @@ export default function Companies() {
               <li key={c.name}>
                 <div className={cx("glass flex h-full items-start gap-3 rounded-[18px] p-3.5", canOpen && "cursor-pointer hover:bg-white/[0.06]")}
                   role={canOpen ? "link" : undefined} tabIndex={canOpen ? 0 : undefined}
-                  onClick={() => canOpen && nav(`/?company=${encodeURIComponent(c.name)}`)}
-                  onKeyDown={(e) => { if (canOpen && e.key === "Enter") nav(`/?company=${encodeURIComponent(c.name)}`); }}>
+                  onClick={() => canOpen && nav(`/explore?company=${encodeURIComponent(c.name)}`)}
+                  onKeyDown={(e) => { if (canOpen && e.key === "Enter") nav(`/explore?company=${encodeURIComponent(c.name)}`); }}>
                   <CompanyLogo company={c.name} size={36} />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-baseline justify-between gap-2">

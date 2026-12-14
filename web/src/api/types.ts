@@ -259,6 +259,9 @@ export interface PipelineData {
 }
 
 export interface AppRow {
+  workplace?: string | null;
+  location?: string | null;
+  remote?: number | boolean | null;
   id: number;
   job_id: string;
   status: string;

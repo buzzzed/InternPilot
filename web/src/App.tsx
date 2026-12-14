@@ -1,7 +1,7 @@
 import {ShortlistProvider} from "./lib/Shortlist";
 import {Jump} from "./components/Jump";
 import { lazy, Suspense, useState } from "react";
-import { Link, NavLink, Route, Routes, useLocation } from "react-router-dom";
+import { Link, Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { useAttention, useBatch, useControl, useOverview } from "./api/queries";
 import type { Batch } from "./api/types";
 import * as Icon from "./components/icons";
@@ -15,6 +15,7 @@ import { signOut } from "./gateway/api";
 import { FeedbackDrawer } from "./gateway/Feedback";
 import { useGateway } from "./gateway/Gate";
 
+const MapHome = lazy(() => import("./pages/MapHome"));
 const Explore = lazy(() => import("./pages/Explore"));
 const Companies = lazy(() => import("./pages/Companies"));
 const Attention = lazy(() => import("./pages/Attention"));
@@ -42,7 +43,8 @@ function NavItem({ to, label, count }: { to: string; label: string; count?: numb
 function MainNav({ attention }: { attention: number }) {
   return (
     <nav aria-label="Main" className="hidden items-center lg:flex">
-      <NavItem to="/" label="Explore" />
+      <NavItem to="/" label="Map" />
+      <NavItem to="/explore" label="Explore" />
       <NavItem to="/companies" label="Companies" />
       <NavItem to="/attention" label="Needs Attention" count={attention} />
       <NavItem to="/applications" label="Applications" />
@@ -237,6 +239,7 @@ function AccountMenu() {
 }
 
 export function App() {
+  const { search } = useLocation();
   const gateway = useGateway();
   const a = useAttention();
   const attention = attentionCount(a.data?.counts);
@@ -262,7 +265,8 @@ export function App() {
           <Suspense fallback={<div className="p-6"><Loading rows={6} /></div>}>
             <PageTransition>
               <Routes>
-                <Route path="/" element={<Explore />} />
+                <Route path="/" element={new URLSearchParams(search).has("company") ? <Navigate replace to={"/explore" + search} /> : <MapHome />} />
+                <Route path="/explore" element={<Explore />} />
                 <Route path="/companies" element={<Companies />} />
                 <Route path="/attention" element={<Attention />} />
                 <Route path="/applications" element={<Applications />} />
@@ -296,7 +300,8 @@ function MobileNav({ attention }: { attention: number }) {
   );
   return (
     <nav aria-label="Sections" className="fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-panel pb-[env(safe-area-inset-bottom)] lg:hidden">
-      {tab("/", "Explore")}
+      {tab("/", "Map")}
+      {tab("/explore", "Explore")}
       {tab("/attention", "Attention", attention)}
       {tab("/applications", "Applied")}
       {tab("/outreach", "Outreach")}

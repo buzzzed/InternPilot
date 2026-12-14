@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 SITE = "InternPilot"
 OG_IMAGE = "/og.jpg"  # 1200x630, web/public/og.jpg (source: docs/brand/og-image.html)
-OG_ALT = "InternPilot — Your next move. Engineering internships that fit your projects. A vermilion arrow points up and right."
+OG_ALT = "InternPilot — Find your next engineering internship. A blue arrow points up and right."
 START, END = "<!-- meta:start -->", "<!-- meta:end -->"
 
 

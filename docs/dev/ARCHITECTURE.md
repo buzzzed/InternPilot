@@ -126,3 +126,4 @@ re-fetched (content hash) or re-scored; identical prompts are served from `llm_c
   background runs give way, stopping agents count until they exit, repeated crashes pause background runs.
 - **054 Chart Your Course.** Public motion only. One decorative aircraft, one synthetic profile and explicit stage controls. See DESIGN.md.
 - **055 Departures / 27.** Split public page and optional motion from account entry. Native workspace scroll, per-account memory shortlist, verified attempt receipts. See DEPARTURES.md.
+- **056 Application map.** Signed-in / loads the latest submitted jobs from tenant history. Resolve cities locally, with no external geocoder. /explore retains the dashboard. Public photographs are static examples only.

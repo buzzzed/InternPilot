@@ -1,6 +1,6 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Mark, direction } from "../components/Logo";
+import { Mark } from "../components/Logo";
 import { Arrow, LinkButton, PublicFooter, PublicHeader } from "./PublicChrome";
 import "./departures.css";
 // Each example follows one fictional student and one opening. No API, forms or real employers.
@@ -25,7 +25,16 @@ const examples = [
     "stormwater model",
     "89",
   ],
-  ["Electrical", "Power Electronics", "Kite Grid", "Austin, TX", "circuit design", "KiCad", "solar inverter", "94"],
+  [
+    "Electrical",
+    "Power Electronics",
+    "Kite Grid",
+    "Austin, TX",
+    "circuit design",
+    "KiCad",
+    "solar inverter",
+    "94",
+  ],
   [
     "Software",
     "Platform Engineering",
@@ -87,31 +96,19 @@ const next = [
   "Back to discovery",
 ];
 
-// Ordered dither adapted from React Bits PixelTransition. Batch the dots into 20
-// print passes so the animation never has hundreds of individual tweens.
-const bayer = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
-const passes = Array<string>(20).fill("");
-for (let y = 0; y < 32; y++)
-  for (let x = 0; x < 32; x++) {
-    const band = Math.floor((31 + x - y + bayer[(y % 4) * 4 + (x % 4)]!) / 4);
-    passes[band] += "M" + (x + 0.5) + " " + (y + 0.1) + "a.4 .4 0 1 0 0 .8a.4 .4 0 1 0 0-.8";
-  }
-const Matrix = memo(function Matrix() {
-  return (
-    <svg className="matrix" viewBox="0 0 32 32" aria-hidden>
-      <defs>
-        <clipPath id="cut">
-          <path d={direction} />
-        </clipPath>
-      </defs>
-      <g clipPath="url(#cut)" fill="currentColor">
-        {passes.map((d, i) => (
-          <path key={i} d={d} />
-        ))}
-      </g>
-    </svg>
-  );
-});
+const companies = [
+  "Intel",
+  "Adobe",
+  "Microsoft",
+  "Apple",
+  "Rocket Lab",
+  "Amazon",
+  "Google",
+  "NVIDIA",
+  "Salesforce",
+  "Tesla",
+];
+
 const marks = [
   "M12 0v24M0 12h24M3 3l18 18M3 21L21 3",
   "M1 5q6-5 11 0t11 0M1 12q6-5 11 0t11 0M1 19q6-5 11 0t11 0",
@@ -248,25 +245,33 @@ export default function Home({ signedIn = false }: { signedIn?: boolean }) {
       </a>
       <PublicHeader anchors signedIn={signedIn} />
       <main id="main">
-        <section className="poster measure">
-          <div className="edition">
-            Internship season <b>/ 27</b>
+        <section className="poster">
+          <div className="arc" aria-label="Company photography" role="group">
+            {companies.map((name, i) => (
+              <div className="photo-slot" key={name} style={{ "--slot": i - 4.5 } as CSSProperties}>
+                <figure>
+                  <img src={`/assets/campuses/${name.toLowerCase().replace(" ", "-")}.webp`} alt="" />
+                  <figcaption>{name}</figcaption>
+                </figure>
+              </div>
+            ))}
           </div>
-          <h1>
-            Your next
-            <br />
-            move<span>.</span>
-          </h1>
-          <Matrix />
           <div className="intro">
-            <p>
-              Find engineering internships that fit your skills. InternPilot prepares each application for your
-              review.
-            </p>
-            <div>
-              {cta}
+            <h1>
+              Find your next
+              <br /> engineering internship
+            </h1>
+            <p>Match your skills to open roles. Review each application before it goes out.</p>
+            {cta}
+            <div className="benefits">
               <a href="#opportunities">
-                Try the board <span aria-hidden>↓</span>
+                Discover<span>Try the board</span>
+              </a>
+              <a href="#how">
+                Prepare<span>See how forms get filled</span>
+              </a>
+              <a href="#features">
+                Track<span>Follow every reply</span>
               </a>
             </div>
           </div>
@@ -329,6 +334,21 @@ export default function Home({ signedIn = false }: { signedIn?: boolean }) {
             </div>
           </div>
         </section>
+        <div className="paper-wave" aria-hidden>
+          {Array.from({ length: 34 }, (_, i) => (
+            <i
+              key={i}
+              style={
+                {
+                  "--lift": Math.sin(i * 0.28) * 3,
+                  "--tone": 211 + i * 2.5,
+                } as CSSProperties
+              }
+            >
+              <Mark size={16} mono />
+            </i>
+          ))}
+        </div>
         <section id="how" className="measure process">
           <div className="specimen">
             <span className="edition">
@@ -373,8 +393,8 @@ export default function Home({ signedIn = false }: { signedIn?: boolean }) {
           <h2>After you apply</h2>
           <div>
             <p>
-              Track applications and see what needs a reply. Connect Gmail in read-only mode to bring updates into
-              the same view.
+              Track applications and see what needs a reply. Connect Gmail in read-only mode to bring updates
+              into the same view.
             </p>
             <blockquote>“We’d love to hear about your {project}. Are you free next Thursday?”</blockquote>
             <span>Example reply from {employer}</span>
@@ -384,6 +404,8 @@ export default function Home({ signedIn = false }: { signedIn?: boolean }) {
           <div>
             <h2>Before you join</h2>
             <Link to="/privacy">Read the privacy guide ↗</Link>
+            <br />
+            <a href="/assets/campuses/credits.html">Photo credits ↗</a>
           </div>
           <div>
             {questions.map(([q, a]) => (

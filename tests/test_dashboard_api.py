@@ -396,3 +396,21 @@ def test_apply_batch_runs_to_completion_in_dry_run(scored, submissions):
     app = c.db.list_applications(target[0])[0]
     assert app.answer_sources and set(app.answer_sources) == set(app.answers)  # every entered value has a source
     assert set(app.answer_sources.values()) <= {"profile", "kb", "rule", "llm"}
+
+
+def test_map_locations_follow_latest_submitted_job(db):
+    from internpilot.dashboard import queries
+    from internpilot.models import Application, AppStatus, Job
+
+    for i in range(2):
+        j = Job(source="t", external_id=f"map{i}", company="Example", title="Intern",
+                location="Austin, TX", workplace="remote", apply_url=f"https://example.invalid/{i}")
+        db.save_job(j)
+        db.save_application(Application(job_id=j.id, status=AppStatus.FAILED))
+        db.save_application(Application(job_id=j.id, status=AppStatus.SUBMITTED, dry_run=False))
+        if i == 0:
+            db._exec("UPDATE jobs SET status=:s WHERE id=:i", {"s": "submitted", "i": j.id})
+    result = queries.applications_page(db, job_status=["submitted"])
+    assert result["total"] == 1
+    row = result["items"][0]
+    assert (row["location"], row["workplace"], row["status"]) == ("Austin, TX", "remote", "submitted")
