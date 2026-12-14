@@ -1,0 +1,7 @@
+release gate for bccdaa6373dc (2026-12-14T00:41:49Z)
+records    PASS  0s  records OK (Alembic head 0012_discovery_quality)
+ruff       PASS  0s  All checks passed!
+mypy       PASS  11s  Success: no issues found in 109 source files
+backend    PASS  1120s  628 passed, 6 skipped, 1 deselected in 1115.15s (0:18:35)
+web        PASS  12s  ✓ built in 369ms
+extension  PASS  0s  ℹ duration_ms 74.284292
