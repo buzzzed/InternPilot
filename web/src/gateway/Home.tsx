@@ -1,7 +1,9 @@
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Mark } from "../components/Logo";
+import { World } from "./World";
+import { Airliner } from "./Airliner";
 import { Arrow, LinkButton, PublicFooter, PublicHeader } from "./PublicChrome";
+import { FlightDemo } from "./FlightDemo";
 import "./departures.css";
 // Each example follows one fictional student and one opening. No API, forms or real employers.
 const examples = [
@@ -73,7 +75,7 @@ const questions = [
   ],
   [
     "Will it submit an application for me?",
-    "The beta starts in dry run. Nothing is submitted without authorization. You can opt in to live submission only if the beta administrator enables it. Sign-ins, verification codes and human checks stay with you.",
+    "The beta starts in practice mode. Nothing is submitted without authorization. You can opt in to live submission only if the beta administrator enables it. Sign-ins, verification codes and human checks stay with you.",
   ],
   [
     "Do I need to connect my email?",
@@ -109,6 +111,19 @@ const companies = [
   ["Amazon", "#232f3e", "55%"],
 ] as const;
 
+const showcase = [
+  ["Boeing", "#193e96", "58%"],
+  ["AMD", "#101010", "46%"],
+  ["Cisco", "#007eaf", "67%"],
+  ["IBM", "#0f62fe", "63%"],
+  ["Atlassian", "#0052cc", "46%"],
+  ["Cloudflare", "#ffab46", "62%"],
+  ["Discord", "#5865f2", "49%"],
+  ["Ford", "#003478", "66%"],
+  ["Honda", "#c50018", "49%"],
+  ["Uber", "#111111", "54%"],
+] as const;
+
 const marks = [
   "M12 0v24M0 12h24M3 3l18 18M3 21L21 3",
   "M1 5q6-5 11 0t11 0M1 12q6-5 11 0t11 0M1 19q6-5 11 0t11 0",
@@ -131,6 +146,17 @@ function Seal({ index }: { index: number }) {
     >
       <path d={marks[index]} />
     </svg>
+  );
+}
+
+function SplitFlap({ text, size }: { text: string; size: number }) {
+  return (
+    <span className="tiles">
+      <span className="sr-only">{text}</span>
+      {Array.from(text.padEnd(size), (letter, i) => (
+        <span className="tile" key={i} aria-hidden="true">{letter}</span>
+      ))}
+    </span>
   );
 }
 
@@ -170,7 +196,7 @@ export default function Home({ signedIn = false }: { signedIn?: boolean }) {
       void import("./departureMotion")
         .then(({ mount }) => {
           if (request !== generation || closed || preference.matches || !node.isConnected) return;
-          dispose = mount(node, advance, flip);
+          dispose = mount(node, flip);
         })
         .catch(() => {
           /* All steps and anchor links also work without the motion chunk. */
@@ -208,7 +234,7 @@ export default function Home({ signedIn = false }: { signedIn?: boolean }) {
   const copy = [
     [
       "New on the careers page",
-      "InternPilot checks supported career sites, groups duplicate listings and filters by your preferred term.",
+      "InternPilot found this opening on " + employer + "’s careers page and checked it against your preferred term. Duplicate listings appear once.",
       location,
     ],
     [
@@ -258,7 +284,11 @@ export default function Home({ signedIn = false }: { signedIn?: boolean }) {
         <div className="voyage">
           <div className="sky" aria-hidden="true">
             <div className="planet">
-              <img src="/assets/brand/earth.webp" width="1280" height="1280" alt="" fetchPriority="high" />
+              <div className="sphere">
+                <img src="/assets/brand/earth.webp" width="1280" height="1280" alt="" fetchPriority="high" />
+                <World />
+              </div>
+              <FlightDemo paused={paused} />
             </div>
             <div className="twilight" />
           </div>
@@ -275,7 +305,7 @@ export default function Home({ signedIn = false }: { signedIn?: boolean }) {
             <div className="intro">
               <h1>
                 Find your next
-                <br /> engineering internship
+                <br /> internship
               </h1>
               <p>Match your skills to open roles. Review each application before it goes out.</p>
               <div className="hero-controls">
@@ -297,17 +327,28 @@ export default function Home({ signedIn = false }: { signedIn?: boolean }) {
           </section>
           <section className="measure scene destinations" id="destinations">
             <div>
-              <h2>Where have you applied?</h2>
-              <p>Spin your map to revisit a city. Select a pin to see every internship you applied to there.</p>
+              <h2>Your applications, mapped.</h2>
+              <p><span className="drag-hint">Drag the globe to explore. </span>On your personal map, each city pin opens the internships you’ve applied for there.</p>
+              <button className="flight-control" aria-description="Use arrow keys to rotate the globe and Home to recenter." onClick={() => pause(!paused)}>
+                {paused ? "Play demo" : "Pause demo"}
+              </button>
               {signedIn ? <Link to="/">Open your map →</Link> : <a href="#journey">Follow an application ↓</a>}
             </div>
           </section>
           <section className="measure scene closeup" id="journey">
+            <div className="terminal" aria-hidden="true">
+              <strong>Departures</strong>
+              {examples.map(([, , company, city], i) => (
+                <div key={company} className={field === i ? "current" : ""}>
+                  <SplitFlap text={city.split(",")[0]!} size={9} />
+                  <SplitFlap text={statuses[steps[i]!]!} size={12} />
+                </div>
+              ))}
+            </div>
             <div>
-              <h2>From a match to a reply.</h2>
+              <h2>Track each application</h2>
               <p>
-                See why a role fits, review what goes into the form and track the response. Try it with a sample
-                profile.
+                Pick a sample profile below. See why a role fits, review the form and follow it through to a receipt.
               </p>
               <a href="#opportunities">Try the opportunity board ↓</a>
             </div>
@@ -316,7 +357,9 @@ export default function Home({ signedIn = false }: { signedIn?: boolean }) {
         <section id="opportunities" aria-label="Inside InternPilot" className="measure">
           <div className="board">
             <header>
-              <h2>Opportunity board</h2>
+              <h2><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M2 20h20v2H2zm1-8 2-1 3 2 4-2-6-7 2-1 9 6 3-1q4-1 2 2L7 17z" />
+              </svg>Opportunity board</h2>
               <span>Fictional demo</span>
             </header>
             <div className="board-line legend" aria-hidden>
@@ -332,14 +375,14 @@ export default function Home({ signedIn = false }: { signedIn?: boolean }) {
                   {name}
                 </span>
                 <span>{position} Intern</span>
-                <span>{city}</span>
+                <span><SplitFlap text={city} size={12} /></span>
                 <span
                   className="flap"
                   ref={(node) => {
                     nodes.current[i] = node;
                   }}
                 >
-                  {statuses[steps[i]!]}
+                  <SplitFlap text={statuses[steps[i]!]!} size={12} />
                 </span>
               </button>
             ))}
@@ -372,54 +415,42 @@ export default function Home({ signedIn = false }: { signedIn?: boolean }) {
           </div>
         </section>
         <div className="paper-wave" aria-hidden>
-          {companies.map(([name, backgroundColor, width]) => (
+          {showcase.map(([name, backgroundColor, width]) => (
             <i key={name} style={{ backgroundColor }}>
               <img src={`/assets/companies/${name.toLowerCase()}.svg`} alt="" style={{ width }} />
             </i>
           ))}
         </div>
-        <section id="how" className="measure process">
-          <div className="specimen">
-            <span className="edition">
-              How it works <b>/ 0{stage + 1}</b>
-            </span>
-            <h2>
-              One role.
-              <br />
-              Start to finish.
-            </h2>
-            <article>
-              <Mark size={26} />
-              <span>Example · Summer 2027</span>
-              <a
-                href="#opportunities"
-                aria-label={"Sample match · " + title + " Intern"}
-                onClick={() => change(field, 1)}
-              >
-                {title} Intern
+        <section id="how" className="process" aria-label="How it works">
+          <div className="measure">
+            <div className="airframe">
+              <Airliner stage={stage} />
+              <a href="#opportunities" aria-label={"Sample match · " + title + " Intern"}
+                 onClick={() => change(field, 1)}>
+                {title} Intern <Arrow />
               </a>
-              <p>
-                {employer} · {location}
-              </p>
-              <div>
-                {statuses[stage]} <span>0{stage + 1} / 06</span>
+              <p>{employer} · {location}</p>
+            </div>
+            <div className="logbook">
+              <div className="chapter">How it works <span>0{stage + 1} / 06</span></div>
+              <div aria-live="polite">
+                <h2>{["Finding openings", "Checking the fit", "Filling the form", "Your review", "Submitting", "Proof of receipt"][stage]}</h2>
+                <p>{copy[stage]![1]}</p>
               </div>
-            </article>
+              <div className="segments" role="group" aria-label="Application steps">
+                {stages.map((name, i) => (
+                  <button key={name} aria-label={name} title={name} aria-current={stage === i ? "step" : undefined}
+                    onClick={() => advance(i)} />
+                ))}
+              </div>
+              <button className="next-step" onClick={() => advance((stage + 1) % stages.length)}>
+                {stage === 5 ? "Replay" : stages[stage + 1]} <Arrow />
+              </button>
+            </div>
           </div>
-          <ol>
-            {stages.map((name, i) => (
-              <li key={name} data-stage={i} aria-current={stage === i ? "step" : undefined}>
-                <button onClick={() => advance(i)}>
-                  <span>0{i + 1}</span>
-                  {name}
-                </button>
-                <p>{copy[i]![1]}</p>
-              </li>
-            ))}
-          </ol>
         </section>
         <section className="measure follow" id="features">
-          <h2>After you apply</h2>
+          <h2>Employer replies</h2>
           <div>
             <p>
               Track applications and see what needs a reply. Connect Gmail in read-only mode to bring updates
@@ -431,7 +462,7 @@ export default function Home({ signedIn = false }: { signedIn?: boolean }) {
         </section>
         <section className="measure answers" id="trust">
           <div>
-            <h2>Before you join</h2>
+            <h2>Questions</h2>
             <Link to="/privacy">Read the privacy guide ↗</Link>
             <br />
             <a href="/assets/campuses/credits.html">Image credits ↗</a>

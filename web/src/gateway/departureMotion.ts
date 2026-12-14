@@ -6,7 +6,6 @@ import type { RefObject } from "react";
 gsap.registerPlugin(ScrollTrigger);
 export function mount(
   root: HTMLElement,
-  advance: (i: number) => void,
   flip: RefObject<((el: Element) => void) | null>,
 ) {
   const media = gsap.matchMedia();
@@ -45,13 +44,17 @@ export function mount(
           x: side,
           scale: () =>
             Math.min(
-              narrow() ? 0.68 : 0.62,
-              (sky.clientHeight * (narrow() ? 0.42 : 0.72)) / planet.offsetWidth,
+              narrow() ? 0.49 : 0.47,
+              (sky.clientHeight * (narrow() ? 0.38 : 0.61)) / planet.offsetWidth,
             ),
           rotation: 6,
           ease: "power1.inOut",
         },
       );
+      const flights = planet.querySelector(".demo-orbits")!;
+      split.fromTo(flights, { opacity: 0 }, { opacity: 1, duration: 0.16 }, 0.34);
+      const world = planet.querySelector(".world")!;
+      split.fromTo(world, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.12 }, 0.38);
       const zoom = gsap.timeline({
         scrollTrigger: {
           trigger: destination,
@@ -75,7 +78,14 @@ export function mount(
           },
           0,
         )
+        .to(world, { autoAlpha: 0, duration: 0.12, immediateRender: false }, 0)
+        .to(flights, { opacity: 0, duration: 0.12, immediateRender: false }, 0)
         .to(sky.querySelector(".twilight"), { opacity: 1 }, 0);
+      const terminal = root.querySelector(".terminal")!;
+      gsap.from(terminal.querySelectorAll(".tile"), {
+        rotationX: -90, opacity: 0, duration: 0.32, stagger: { each: 0.006, from: "start" },
+        scrollTrigger: { trigger: terminal, start: "top 92%", toggleActions: "play none none reset" },
+      });
       const wave = root.querySelector(".paper-wave")!;
       // A winding trail of company marks approaches the viewer as the section passes.
       const trail = gsap.timeline({
@@ -91,24 +101,6 @@ export function mount(
           i * 0.094,
         ).to(card, { opacity: 1, duration: 0.14 }, i * 0.094);
       });
-      const preview = root.querySelector(".specimen article")!;
-      gsap.from(preview, {
-        rotationX: 44,
-        rotationZ: -12,
-        transformPerspective: 850,
-        scale: 0.88,
-        scrollTrigger: { trigger: preview, start: "top bottom", end: "top 60%", scrub: true },
-      });
-      const rows = root.querySelectorAll<HTMLElement>("[data-stage]");
-      for (const [i, row] of Array.from(rows).entries()) {
-        ScrollTrigger.create({
-          trigger: row,
-          start: "top 53%",
-          end: "bottom 53%",
-          onEnter: () => advance(i),
-          onEnterBack: () => advance(i),
-        });
-      }
       // Keep native wheel, keyboard and touch. Only explicit in-page jumps glide.
       const lenis = new Lenis({ autoRaf: false, smoothWheel: false, syncTouch: false });
       let deadline = 0;
@@ -141,12 +133,13 @@ export function mount(
       window.addEventListener("keydown", cancel);
       flip.current = (el) => {
         gsap.fromTo(
-          el,
+          el.querySelectorAll(".tile"),
           { rotationX: -80, opacity: 0.3 },
           {
             rotationX: 0,
             opacity: 1,
             duration: 0.26,
+            stagger: 0.018,
             ease: "power3.out",
             overwrite: true,
             clearProps: "opacity,transform",

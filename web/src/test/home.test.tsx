@@ -13,7 +13,7 @@ const hrefs = (name: RegExp) => screen.getAllByRole("link", { name }).map((a) =>
 describe("public homepage", () => {
   it("offers the three ways in, all to real pages, and never open sign-up", () => {
     render(<MemoryRouter><Home /></MemoryRouter>);
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/your next.*engineering internship/i);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/^Find your next internship$/i);
     expect(hrefs(/request access/i).every((h) => h === "/waitlist")).toBe(true);
     expect(hrefs(/invitation/i).every((h) => h === "/join")).toBe(true);
     expect(hrefs(/^sign in$/i).every((h) => h === "/login")).toBe(true);
@@ -90,11 +90,28 @@ it("lets visitors pause and resume the company orbit without losing the company 
   const logos = Array.from(ring.querySelectorAll("img"));
   expect(new Set(logos.map(img => img.alt)).size).toBe(10);
   const trail = Array.from(document.querySelectorAll<HTMLImageElement>(".paper-wave img"));
-  expect(trail.map(img => img.src)).toEqual(logos.map(img => img.src));
+  const pins = Array.from(document.querySelectorAll(".demo-orbits image"), el => el.getAttribute("href"));
+  const assets = [...logos, ...trail].map(img => img.getAttribute("src"));
+  expect(new Set([...assets, ...pins]).size).toBe(26);
+  expect(screen.getByRole("button", {name:"Play demo"})).toBeVisible();
   for (const img of logos) {
     expect(img.getAttribute("src")).toBe(`/assets/companies/${img.alt.toLowerCase()}.svg`);
     expect(img.closest("figure")?.style.backgroundColor).toBeTruthy();
   }
   fireEvent.click(screen.getByRole("button",{name:"Play company rotation"}));
   expect(ring).toHaveAttribute("data-paused","false");
+});
+
+it("walks through a sample without changing the board's application status", () => {
+  render(<MemoryRouter><Home /></MemoryRouter>);
+  const guide = within(screen.getByRole("region", { name: "How it works" }));
+  const row = screen.getByRole("button", { name: /Helio Works/ });
+  for (const name of ["Matching", "Preparation", "Human review", "Submission", "Confirmation"]) {
+    fireEvent.click(guide.getAllByRole("button", { name }).at(-1)!);
+    expect(guide.getByRole("button", { name, current: "step" })).toBeVisible();
+  }
+  expect(guide.getByRole("heading")).toHaveTextContent("Proof of receipt");
+  fireEvent.click(guide.getByText("Replay"));
+  expect(guide.getByRole("heading")).toHaveTextContent("Finding openings");
+  expect(row).toHaveTextContent("Discovered");
 });
