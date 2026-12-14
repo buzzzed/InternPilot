@@ -99,15 +99,15 @@ export function Notice({ tone = "bad", children }: { tone?: "bad" | "good" | "in
   return <div role={tone === "bad" ? "alert" : "status"} className={cx("rounded-[12px] border px-3.5 py-2.5 text-[13px] leading-snug", t)}>{children}</div>;
 }
 
-function useSubmit<T>(fn: () => Promise<T>, onDone: (r: T) => void) {
+function useSubmit<T>(fn: (form: HTMLFormElement) => Promise<T>, onDone: (r: T) => void) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<GwError | null>(null);
-  const submit = async (e: FormEvent) => {
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      onDone(await fn());
+      onDone(await fn(e.currentTarget));
     } catch (err) {
       setError(err instanceof GwError ? err : new GwError(0, "Can't reach InternPilot. Check your connection."));
     } finally {
@@ -122,6 +122,28 @@ function safeNext(raw: string | null): string {
 }
 
 // ------------------------------------------------------------------ sign in
+function GoogleConfirm({ step }: { step: string }) {
+  const linking = step !== "verify";
+  const s = useSubmit(form => gw("/gw/signin/google/confirm", {step, ...Object.fromEntries(new FormData(form))}),
+    () => window.location.replace("/"));
+  return <AuthShell title={linking ? "Link Google to InternPilot" : "Verify your sign-in"}
+    sub={linking ? "Enter your InternPilot password once to connect this Google account. Never enter your Google password here."
+      : "Your Google account is verified. Complete your usual security check."}>
+    <form onSubmit={s.submit} className="space-y-4">
+      {s.error ? <Notice>{s.error.message}</Notice> : <>
+        {linking && <Field label="InternPilot password">
+          <TextInput type="password" autoComplete="current-password" required autoFocus name="password" />
+        </Field>}
+        {step !== "link" && <Field label="Authenticator or recovery code">
+          <TextInput autoComplete="one-time-code" required autoFocus={!linking} name="code" />
+        </Field>}
+        <Submit busy={s.busy}>{linking ? "Link and sign in" : "Sign in"}</Submit>
+      </>}
+      <a className="block text-center text-sm underline" href="/login">Back to sign in</a>
+    </form>
+  </AuthShell>;
+}
+
 export function Login() {
   const [params] = useSearchParams();
   const refresh = useRefreshMe();
@@ -135,9 +157,11 @@ export function Login() {
     nav(safeNext(params.get("next")), { replace: true });
   });
   useEffect(() => { if (s.error?.code === "mfa_required") setNeedCode(true); }, [s.error]);
+  const step = params.get("google");
+  if (step && ["link", "link-mfa", "verify"].includes(step)) return <GoogleConfirm step={step} />;
   return (
     <AuthShell title="Welcome back" sub="Sign in to your InternPilot beta account.">
-      {params.get("identity") === "failed" && <Notice>Use email or your passkey. Link a provider in Account before using it to sign in.</Notice>}
+      {params.get("identity") === "failed" && <Notice>Sign-in didn’t finish. Choose the Google account that matches your active beta email, or sign in another way.</Notice>}
       <SignInMethods />
       <form onSubmit={s.submit} className="space-y-4" noValidate>
         {s.error && s.error.code !== "mfa_required" && <Notice>{s.error.message}</Notice>}

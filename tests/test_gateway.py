@@ -616,6 +616,8 @@ def test_admin_authenticator_required_by_default(gw):
 
 def test_admin_enrollment_rotates_sessions_and_ignores_legacy_mfa_switch(tmp_path, monkeypatch):
     monkeypatch.setenv("INTERNPILOT_ADMIN_MFA", "off")
+    monkeypatch.setenv("INTERNPILOT_LOGIN_GOOGLE_ID", "app")
+    monkeypatch.setenv("INTERNPILOT_LOGIN_GOOGLE_SECRET", "secret")
     app = create_app(tmp_path, KEY, "https://testserver", start_background=False)
     app.state.store.set_kv("setup_token_hash", crypto.token_hash("setup-tok"))
     c, other = client(app), client(app)
@@ -623,6 +625,7 @@ def test_admin_enrollment_rotates_sessions_and_ignores_legacy_mfa_switch(tmp_pat
     assert c.post("/gw/setup", json={"token": "setup-tok", **login}).status_code == 200
     assert c.get("/gw/config").json()["admin_mfa_required"] is True
     assert c.get("/gw/admin/overview").status_code == 403
+    assert c.post("/gw/signin/google/start", json={**login, "link": True}).status_code == 403
     assert other.post("/gw/login", json=login).status_code == 200
     begin, enable = "/gw/account/mfa/begin", "/gw/account/mfa/enable"
     assert c.post(begin, json={"password": PW}).status_code == 401
@@ -668,7 +671,7 @@ def test_provider_login_requires_explicit_binding_and_one_time_state(tmp_path, m
 
     monkeypatch.setenv("INTERNPILOT_LOGIN_GOOGLE_ID", "app")
     monkeypatch.setenv("INTERNPILOT_LOGIN_GOOGLE_SECRET", "secret")
-    monkeypatch.setattr(signin, "_identity", lambda *a: "synthetic-subject")
+    monkeypatch.setattr(signin, "_identity", lambda *a: ("synthetic-subject", None))
     app = create_app(tmp_path, KEY, "https://testserver", start_background=False)
     admin, _ = make_admin(app)
     member = register(app, invite(admin)["token"], "member@example.org")
@@ -695,3 +698,81 @@ def test_provider_login_requires_explicit_binding_and_one_time_state(tmp_path, m
     store.update_user(uid, status="suspended")
     stranger.get(start(stranger), follow_redirects=False)
     assert not stranger.get("/gw/me").json()["user"]
+
+
+def test_google_first_link_and_protected_sign_in(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from urllib.parse import parse_qs, urlsplit
+
+    import httpx
+    import jwt
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    monkeypatch.setenv("INTERNPILOT_LOGIN_GOOGLE_ID", "app")
+    monkeypatch.setenv("INTERNPILOT_LOGIN_GOOGLE_SECRET", "secret")
+    app = create_app(tmp_path, KEY, "https://testserver", start_background=False)
+    admin, secret = make_admin(app)
+    store = app.state.store
+    register(app, invite(admin)["token"], "member@example.org")
+    uid = store.user_by_email("member@example.org")["id"]
+    store.update_user(uid, status="active", email_verified=1)
+    private = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    monkeypatch.setattr(jwt.PyJWKClient, "get_signing_key_from_jwt",
+                        lambda *_: SimpleNamespace(key=private.public_key()))
+    c = client(app)
+    assert c.get("/gw/signin/options").json()["providers"] == ["google"]
+
+    def google(**overrides):
+        url = c.post("/gw/signin/google/start", json={}).json()["url"]
+        args = parse_qs(urlsplit(url).query)
+        assert args["scope"] == ["openid email"]
+        callback = "https://testserver/gw/signin/google/callback"
+        assert args["redirect_uri"] == [callback]
+        claims = dict(sub="member", iss="https://accounts.google.com", aud="app", nonce=args["nonce"][0],
+                      exp=int(time.time()) + 90, iat=int(time.time()), email="member@example.org", email_verified=True)
+        claims.update(overrides)
+
+        def exchange(url, data, timeout):
+            assert data["redirect_uri"] == callback and data["code_verifier"]
+            token = jwt.encode(claims, private, algorithm="RS256")
+            return httpx.Response(200, json={"id_token": token}, request=httpx.Request("POST", url))
+
+        monkeypatch.setattr(httpx, "post", exchange)
+        result = c.get(callback, params={"code": "test", "state": args["state"][0]}, follow_redirects=False)
+        return result.headers["location"]
+
+    confirm = "/gw/signin/google/confirm"
+    for bad in ({"nonce": "wrong"}, {"aud": "other"}, {"iss": "other"}, {"exp": 1},
+                {"email_verified": False}, {"email": "unknown@example.org"}):
+        assert google(**bad) == "/login?identity=failed"
+    assert google() == "/login?google=link"
+    assert not c.get("/gw/me").json()["user"]
+    assert c.post(confirm, json={"step": "link", "password": "wrong"}).status_code == 401
+    payload = {"step": "link", "password": PW}
+    assert c.post(confirm, json=payload).status_code == 401
+    assert google() == "/login?google=link"
+    assert client(app).post(confirm, json=payload).status_code == 401
+    assert c.post(confirm, json=payload).status_code == 200
+    c.post("/gw/logout")
+    assert google(email="changed@example.org") == "/"
+    assert c.get("/gw/me").json()["user"]["id"] == uid
+    c.post("/gw/logout")
+    assert google(sub="different") == "/login?google=link"
+    assert not c.get("/gw/me").json()["user"]
+    owner = dict(sub="owner", email="owner@example.org")
+    owner_id = store.user_by_email(owner["email"])["id"]
+    assert google(**owner) == "/login?google=link-mfa"
+    assert c.post(confirm, json={**payload, "step": "link-mfa"}).status_code == 401
+    for step in ("link-mfa", "verify"):
+        assert google(**owner) == "/login?google=" + step
+        assert not c.get("/gw/me").json()["user"]
+        store.update_user(owner_id, totp_last_step=0)
+        body = {"step": step, "code": totp_code(secret, int(time.time()) // 30)}
+        if step == "link-mfa":
+            body["password"] = PW
+        assert c.post(confirm, json=body).status_code == 200
+        assert c.get("/gw/me").json()["user"]["mfa_session"]
+        c.post("/gw/logout")
+    assert google(**owner) == "/login?google=verify"
+    admin.post("/gw/signin/remove", json={"password": PW})
+    assert c.post(confirm, json=body).status_code == 401

@@ -60,7 +60,8 @@ def _identity(provider, code, flow, redirect):
                         options={"require": ["exp", "iat", "sub", "nonce"]})
     if claims["nonce"] != flow["nonce"] or claims.get("azp", client) != client or not claims["sub"]:
         raise ValueError
-    return crypto.token_hash(json.dumps([issuer, claims["sub"]]))
+    email = claims.get("email") if provider == "google" and claims.get("email_verified") is True else None
+    return crypto.token_hash(json.dumps([issuer, claims["sub"]])), email
 
 
 def install(app, origin, accounts, current, ip_of, set_session, err):
@@ -82,7 +83,7 @@ def install(app, origin, accounts, current, ip_of, set_session, err):
             if len(pending) >= 1024:
                 return JSONResponse({"detail": "Try again shortly."}, 429)
             pending[handle] = (now + 300, kind, data)
-        response = JSONResponse(payload)
+        response = payload if isinstance(payload, RedirectResponse) else JSONResponse(payload)
         response.set_cookie(cookie, handle, secure=True, httponly=True, samesite="lax", max_age=300, path="/")
         return response
 
@@ -102,7 +103,7 @@ def install(app, origin, accounts, current, ip_of, set_session, err):
             raise AuthError("Enter your current InternPilot password.", 401)
         return session
 
-    def finish(request, uid, mfa, response):
+    def finish(request, uid, mfa, response, method="provider"):
         user = store.user(uid)
         if not user or user["status"] != "active" or not user["email_verified"]:
             raise ValueError
@@ -110,7 +111,7 @@ def install(app, origin, accounts, current, ip_of, set_session, err):
             raise ValueError
         token = accounts._new_session(uid, ip_of(request), request.headers.get("user-agent", ""), mfa=mfa)
         store.update_user(uid, last_login_at=int(time.time()))
-        store.audit(uid, "session.signed_in", uid, {"method": "passkey" if mfa else "provider"}, ip_of(request))
+        store.audit(uid, "session.signed_in", uid, {"method": method}, ip_of(request))
         set_session(response, token)
         return response
 
@@ -166,9 +167,13 @@ def install(app, origin, accounts, current, ip_of, set_session, err):
             if auth.credential_id.hex() != cid or not store.run(update(kv).where(
                     kv.c.key == key, kv.c.value == original).values(value=json.dumps([cid, pub, auth.new_sign_count]))):
                 raise ValueError
-            return finish(request, uid, True, JSONResponse({"ok": True}))
+            return finish(request, uid, True, JSONResponse({"ok": True}), "passkey")
         except Exception:
             return JSONResponse({"detail": "Passkey verification failed. Try again or sign in with email."}, 401)
+
+    def can_link(session):
+        return (session.user["status"] == "active" and session.user["email_verified"]
+                and (session.user["role"] != "admin" or (session.mfa and session.user["totp_enabled"])))
 
     @app.post("/gw/signin/{provider}/start")
     def start(provider: str, request: Request, body: dict):
@@ -177,7 +182,9 @@ def install(app, origin, accounts, current, ip_of, set_session, err):
         try:
             accounts._limit("verify", ip_of(request))
             s = authenticated(request, body.get("password", "")) if body.get("link") else None
-            if s and (s.user["role"] == "admin" or s.user["totp_enabled"]):
+            if s and not can_link(s):
+                raise AuthError("Finish account verification before linking a provider.", 403)
+            if s and provider != "google" and (s.user["role"] == "admin" or s.user["totp_enabled"]):
                 raise AuthError("Use a passkey for protected accounts.", 403)
         except AuthError as e:
             return err(e)
@@ -186,6 +193,8 @@ def install(app, origin, accounts, current, ip_of, set_session, err):
                       redirect_uri=f"{origin}/gw/signin/{provider}/callback", response_type="code",
                       scope="openid profile email", state=state, nonce=nonce, code_challenge_method="S256",
                       code_challenge=base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("="))
+        if provider == "google":
+            params.update(scope="openid email", prompt="select_account")
         return begin(request, provider, dict(sid=s.id if s else None, state=state, nonce=nonce, verifier=verifier),
                      {"url": PROVIDERS[provider][0] + "?" + urlencode(params)})
 
@@ -197,18 +206,61 @@ def install(app, origin, accounts, current, ip_of, set_session, err):
             flow = consume(request, provider)
             if state != flow["state"]:
                 raise ValueError
-            subject = _identity(provider, code, flow, f"{origin}/gw/signin/{provider}/callback")
+            subject, email = _identity(provider, code, flow, f"{origin}/gw/signin/{provider}/callback")
             key = "identity:" + provider + ":" + subject
             if flow["sid"]:
                 s = current(request)
-                if not s or s.id != flow["sid"]:
+                if not s or s.id != flow["sid"] or not can_link(s):
                     raise ValueError
                 store.run(insert(kv).values(key=key, value=s.user["id"]))
                 store.audit(s.user["id"], "identity.linked", provider, {}, ip_of(request))
                 return RedirectResponse("/account?linked=1", 303)
-            return finish(request, store.get_kv(key), False, RedirectResponse("/", 303))
+            uid = store.get_kv(key)
+            if provider == "google":
+                # Email can suggest an account to link, never authorize it. Only the
+                # signed issuer + subject can identify a returning Google user.
+                user = store.user(uid) if uid else store.user_by_email(email) if email else None
+                if not user or user["status"] != "active" or not user["email_verified"]:
+                    raise ValueError
+                if user["role"] == "admin" and not user["totp_enabled"]:
+                    raise ValueError
+                if not uid or user["totp_enabled"]:
+                    step = "verify" if uid else "link-mfa" if user["totp_enabled"] else "link"
+                    return begin(request, "google-confirm", (user["id"], key, step, user["password_hash"]),
+                                 RedirectResponse("/login?google=" + step, 303))
+            return finish(request, uid, False, RedirectResponse("/", 303), provider)
         except Exception:
             return RedirectResponse("/login?identity=failed", 303)
+
+    @app.post("/gw/signin/google/confirm")
+    def confirm_google(request: Request, body: dict):
+        try:
+            uid, key, step, password_hash = consume(request, "google-confirm")
+            user = store.user(uid)
+            if (not user or user["status"] != "active" or not user["email_verified"]
+                    or user["password_hash"] != password_hash or body.get("step") != step
+                    or bool(user["totp_enabled"]) != (step != "link")
+                    or (user["role"] == "admin" and not user["totp_enabled"])):
+                raise ValueError
+            linking = step != "verify"
+            if linking:
+                accounts._limit("login", ip_of(request), user["email"])
+                if not crypto.verify_password(body.get("password", ""), password_hash):
+                    raise ValueError
+            elif store.get_kv(key) != uid:
+                raise ValueError
+            if user["totp_enabled"]:
+                accounts._check_second_factor(user, body.get("code", ""), ip_of(request))
+            if linking:
+                store.run(insert(kv).values(key=key, value=uid))
+                store.audit(uid, "identity.linked", "google", {}, ip_of(request))
+            return finish(request, uid, bool(user["totp_enabled"]), JSONResponse({"ok": True}), "google")
+        except AuthError as e:
+            if e.status == 429:
+                return err(e)
+        except Exception:
+            pass
+        return JSONResponse({"detail": "Verification failed or expired. Start again with Google."}, 401)
 
     @app.post("/gw/signin/remove")
     def remove(request: Request, body: dict):

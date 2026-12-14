@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Button, Input } from "../components/ui";
 import { gw } from "./api";
@@ -20,9 +20,12 @@ export function SignInMethods({ account = false, protectedAccount = false }: {
   account?: boolean; protectedAccount?: boolean;
 }) {
   const options = useQuery({queryKey: ["gw", "signin", account], queryFn: () => gw<Options>("/gw/signin/options"), retry: false});
-  const [password, setPassword] = useState("");
+  const box = useRef<HTMLDivElement>(null);
   const action = useMutation({
     mutationFn: async (method: string) => {
+      const input = box.current?.querySelector("input");
+      const password = input?.value ?? "";
+      if (account && !password) throw new Error("Enter your InternPilot password first.");
       if (method === "passkey") await passkey(account, password);
       else if (method.startsWith("remove")) await gw("/gw/signin/remove", {password, passkey: method === "remove-passkey"});
       else {
@@ -31,29 +34,33 @@ export function SignInMethods({ account = false, protectedAccount = false }: {
         return;
       }
       if (!account) window.location.replace("/");
-      else { setPassword(""); await options.refetch(); }
+      else { if (input) input.value = ""; await options.refetch(); }
     },
   });
   const available = options.data;
   if (!available) return null;
   const supported = available.passkey && typeof PublicKeyCredential !== "undefined" &&
     typeof PublicKeyCredential.parseRequestOptionsFromJSON === "function";
-  const social = protectedAccount ? [] : available.providers;
+  const social = available.providers.filter(id => !protectedAccount || id === "google");
   if (!supported && !social.length) return null;
   const button = (id: string, text: string) => (
-    <Button key={id} disabled={action.isPending || (account && !password)}
-      className="min-h-11 w-full !border-line-strong" onClick={() => action.mutate(id)}>{text}</Button>
+    <Button key={id} disabled={action.isPending}
+      className={id === "google" ? "min-h-11 w-full !bg-[#ffffff] !border-[#747775] !text-[#1f1f1f] hover:!bg-[#f5f5f5]" : "min-h-11 w-full !border-line-strong"}
+      onClick={() => action.mutate(id)}>
+      {id === "google" && <img src="/assets/companies/google.svg" width="20" height="20" alt="" />}
+      {text}
+    </Button>
   );
-  return <div className="mb-5 grid gap-2">
+  return <div ref={box} className="mb-5 grid gap-2">
     {account && <>
       <p>Verify your password to change sign-in methods. A passkey lets you use your device’s fingerprint, face recognition or PIN.</p>
       <Input type="password" autoComplete="current-password" aria-label="Current password for sign-in methods"
-        placeholder="Current InternPilot password" value={password} onChange={e => setPassword(e.target.value)} />
+        placeholder="Current InternPilot password" />
     </>}
+    {social.map(id => button(id, (account ? "Link " : "Continue with ") + providers[id]))}
     {supported && (account && available.registered
       ? button("remove-passkey", "Remove passkey")
       : button("passkey", account ? "Create a passkey" : "Sign in with a passkey"))}
-    {social.map(id => button(id, (account ? "Link " : "Continue with ") + providers[id]))}
     {account && social.length > 0 && button("remove-providers", "Unlink social accounts")}
     {action.error && <p role="alert">{action.error instanceof DOMException ? "Passkey canceled or unavailable. Try again or use email." : action.error.message}</p>}
     {account && action.isSuccess && <p role="status">Sign-in settings updated.</p>}
