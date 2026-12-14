@@ -152,6 +152,7 @@ export function mount(
         );
       };
       return () => {
+        track.style.removeProperty("transform");
         flip.current = null;
         gsap.killTweensOf(root.querySelectorAll(".flap"));
         root.removeEventListener("click", jump);
