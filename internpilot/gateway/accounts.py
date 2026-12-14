@@ -340,7 +340,7 @@ class Accounts:
         if not s:
             return
         if everywhere:
-            self.store.run(delete(sessions).where(sessions.c.user_id == s.user["id"]))
+            self.revoke_all(s.user["id"])
         else:
             self.store.run(delete(sessions).where(sessions.c.id == s.id))
 
@@ -350,16 +350,22 @@ class Accounts:
                  "agent": r["agent"], "current": r["id"] == current} for r in rows]
 
     def revoke_session(self, user_id: str, short_id: str) -> bool:
-        if len(short_id) != 16:
+        if len(short_id) != 16 or any(ch not in "0123456789abcdef" for ch in short_id):
             return False
-        return self.store.run(delete(sessions).where(sessions.c.user_id == user_id,
-                                                     sessions.c.id.like(short_id + "%"))) > 0
+        with self.store.tx() as conn:
+            removed = conn.execute(delete(sessions).where(sessions.c.user_id == user_id,
+                                   sessions.c.id.like(short_id + "%"))).rowcount
+            if removed:
+                conn.execute(delete(kv).where(kv.c.key == "google-device:" + user_id))
+            return bool(removed)
 
     def revoke_all(self, user_id: str, keep: str | None = None) -> int:
         stmt = delete(sessions).where(sessions.c.user_id == user_id)
         if keep:
             stmt = stmt.where(sessions.c.id != keep)
-        return self.store.run(stmt)
+        with self.store.tx() as conn:
+            conn.execute(delete(kv).where(kv.c.key == "google-device:" + user_id))
+            return conn.execute(stmt).rowcount
 
     # ------------------------------------------------------------ password
     def change_password(self, user_id: str, current: str, new: str, keep_session: str | None, ip: str) -> None:

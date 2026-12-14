@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, useEffect } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Button, Input } from "../components/ui";
 import { gw } from "./api";
@@ -16,8 +16,8 @@ async function passkey(register: boolean, password: string) {
   await gw("/gw/signin/passkey/finish", {register, credential: credential.toJSON()});
 }
 
-export function SignInMethods({ account = false, protectedAccount = false }: {
-  account?: boolean; protectedAccount?: boolean;
+export function SignInMethods({ account = false, protectedAccount = false, onGoogle }: {
+  account?: boolean; protectedAccount?: boolean; onGoogle?: (enabled: boolean) => void;
 }) {
   const options = useQuery({queryKey: ["gw", "signin", account], queryFn: () => gw<Options>("/gw/signin/options"), retry: false});
   const box = useRef<HTMLDivElement>(null);
@@ -38,6 +38,9 @@ export function SignInMethods({ account = false, protectedAccount = false }: {
     },
   });
   const available = options.data;
+  useEffect(() => {
+    if (available) onGoogle?.(available.providers.includes("google"));
+  }, [available, onGoogle]);
   if (!available) return null;
   const supported = available.passkey && typeof PublicKeyCredential !== "undefined" &&
     typeof PublicKeyCredential.parseRequestOptionsFromJSON === "function";
@@ -64,6 +67,6 @@ export function SignInMethods({ account = false, protectedAccount = false }: {
     {account && social.length > 0 && button("remove-providers", "Unlink social accounts")}
     {action.error && <p role="alert">{action.error instanceof DOMException ? "Passkey canceled or unavailable. Try again or use email." : action.error.message}</p>}
     {account && action.isSuccess && <p role="status">Sign-in settings updated.</p>}
-    {!account && <p className="mt-3 text-center text-sm text-ink-2">or use email</p>}
+    {!account && !available.providers.includes("google") && <p className="mt-3 text-center text-sm text-ink-2">or use email</p>}
   </div>;
 }

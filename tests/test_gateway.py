@@ -776,3 +776,53 @@ def test_google_first_link_and_protected_sign_in(tmp_path, monkeypatch):
     assert google(**owner) == "/login?google=verify"
     admin.post("/gw/signin/remove", json={"password": PW})
     assert c.post(confirm, json=body).status_code == 401
+
+
+def test_owner_google_pairing_without_app_codes(tmp_path, monkeypatch):
+    from urllib.parse import parse_qs, urlsplit
+
+    from internpilot.gateway import signin
+
+    monkeypatch.setenv("INTERNPILOT_LOGIN_GOOGLE_ID", "app")
+    monkeypatch.setenv("INTERNPILOT_LOGIN_GOOGLE_SECRET", "secret")
+    app = create_app(tmp_path, KEY, "https://testserver", start_background=False)
+    email = "internpilot-synthetic-test@gmail.com"
+    admin, _ = make_admin(app, email)
+    store = app.state.store
+    user = store.user_by_email(email)
+    uid = user["id"]
+    pin = crypto.token_hash("|".join((uid, email, user["password_hash"])))
+    monkeypatch.setenv("INTERNPILOT_GOOGLE_OWNER_PIN", pin)
+    c = client(app)
+
+    def google(browser, address=email, sub="test"):
+        monkeypatch.setattr(signin, "_identity", lambda *a: (sub, address))
+        url = browser.post("/gw/signin/google/start", json={}).json()["url"]
+        state = parse_qs(urlsplit(url).query)["state"][0]
+        response = browser.get("/gw/signin/google/callback", params={"code": "test", "state": state},
+                               follow_redirects=False)
+        return response.headers["location"]
+
+    confirm = "/gw/signin/google/confirm"
+    assert google(c, None) == "/login?identity=failed"
+    assert google(c) == "/login?google=connect"
+    assert c.post(confirm, json={"step": "connect", "password": "wrong"}).status_code == 401
+    assert not c.get("/gw/me").json()["user"]
+    assert google(c) == "/login?google=connect"
+    res = c.post(confirm, json={"step": "connect", "password": PW, "remember": "on"})
+    assert res.status_code == 200
+    cookie = next(h for h in res.headers.get_list("set-cookie") if "__Host-ip_google_device" in h)
+    assert "Secure" in cookie and "HttpOnly" in cookie
+    assert c.get("/gw/admin/overview").status_code == 200
+    c.post("/gw/logout")
+    assert google(client(app)) == "/login?google=device"
+    assert google(c, sub="different") == "/login?google=connect"
+    assert google(c) == "/"
+    assert c.get("/gw/admin/overview").status_code == 200
+    c.post("/gw/logout")
+    app.state.accounts.revoke_all(uid)
+    assert google(c) == "/login?google=device"
+    store.update_user(uid, password_hash=crypto.hash_password(PW))
+    assert c.post(confirm, json={"step": "device", "password": PW}).status_code == 401
+    assert google(c) == "/login?google=verify"
+    assert not c.get("/gw/me").json()["user"]

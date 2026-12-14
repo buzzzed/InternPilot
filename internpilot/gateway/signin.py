@@ -73,6 +73,26 @@ def install(app, origin, accounts, current, ip_of, set_session, err):
     pending: dict[str, tuple[float, str, object]] = {}
     lock = Lock()
     cookie = "__Host-ip_flow"
+    device_cookie = "__Host-ip_google_device"
+    device_lifetime = 30 * 86400
+
+    def owner_pair(user, email):
+        # Deployment opt-in tied to one verified Gmail address and its *current*
+        # password. A mailbox password reset must not unlock this sign-in path.
+        if (user["role"] != "admin" or not user["totp_enabled"] or not isinstance(email, str)
+                or email.lower() != user["email"] or not email.lower().endswith("@gmail.com")):
+            return False
+        pin = crypto.token_hash("|".join((user["id"], user["email"], user["password_hash"])))
+        return secrets.compare_digest(pin, os.getenv("INTERNPILOT_GOOGLE_OWNER_PIN", ""))
+
+    def paired(request, user, key):
+        value = store.get_kv("google-device:" + user["id"])
+        token = request.cookies.get(device_cookie)
+        if not value or not token:
+            return False
+        expires, digest = json.loads(value)
+        return expires > time.time() and secrets.compare_digest(digest, crypto.token_hash(key + token))
+
 
     def begin(request, kind, data, payload):
         handle = secrets.token_urlsafe(32)
@@ -224,9 +244,15 @@ def install(app, origin, accounts, current, ip_of, set_session, err):
                     raise ValueError
                 if user["role"] == "admin" and not user["totp_enabled"]:
                     raise ValueError
+                if owner_pair(user, email):
+                    if uid and paired(request, user, key):
+                        return finish(request, uid, True, RedirectResponse("/", 303), "google-device")
+                    step = "device" if uid else "connect"
+                    return begin(request, "google-confirm", (user["id"], key, step, user["password_hash"], email),
+                                 RedirectResponse("/login?google=" + step, 303))
                 if not uid or user["totp_enabled"]:
                     step = "verify" if uid else "link-mfa" if user["totp_enabled"] else "link"
-                    return begin(request, "google-confirm", (user["id"], key, step, user["password_hash"]),
+                    return begin(request, "google-confirm", (user["id"], key, step, user["password_hash"], email),
                                  RedirectResponse("/login?google=" + step, 303))
             return finish(request, uid, False, RedirectResponse("/", 303), provider)
         except Exception:
@@ -235,26 +261,37 @@ def install(app, origin, accounts, current, ip_of, set_session, err):
     @app.post("/gw/signin/google/confirm")
     def confirm_google(request: Request, body: dict):
         try:
-            uid, key, step, password_hash = consume(request, "google-confirm")
+            uid, key, step, password_hash, email = consume(request, "google-confirm")
             user = store.user(uid)
             if (not user or user["status"] != "active" or not user["email_verified"]
                     or user["password_hash"] != password_hash or body.get("step") != step
                     or bool(user["totp_enabled"]) != (step != "link")
                     or (user["role"] == "admin" and not user["totp_enabled"])):
                 raise ValueError
-            linking = step != "verify"
-            if linking:
+            owner = step in ("connect", "device")
+            if owner and not owner_pair(user, email):
+                raise ValueError
+            linking = step in ("link", "link-mfa", "connect")
+            if linking or owner:
                 accounts._limit("login", ip_of(request), user["email"])
                 if not crypto.verify_password(body.get("password", ""), password_hash):
                     raise ValueError
-            elif store.get_kv(key) != uid:
+            if not linking and store.get_kv(key) != uid:
                 raise ValueError
-            if user["totp_enabled"]:
+            if user["totp_enabled"] and not owner:
                 accounts._check_second_factor(user, body.get("code", ""), ip_of(request))
             if linking:
                 store.run(insert(kv).values(key=key, value=uid))
                 store.audit(uid, "identity.linked", "google", {}, ip_of(request))
-            return finish(request, uid, bool(user["totp_enabled"]), JSONResponse({"ok": True}), "google")
+            response = finish(request, uid, bool(user["totp_enabled"]), JSONResponse({"ok": True}),
+                              "google-password" if owner else "google")
+            if owner and body.get("remember") == "on":
+                token = secrets.token_urlsafe(32)
+                store.set_kv("google-device:" + uid, json.dumps(
+                    [int(time.time()) + device_lifetime, crypto.token_hash(key + token)]))
+                response.set_cookie(device_cookie, token, max_age=device_lifetime, secure=True,
+                                    httponly=True, samesite="lax", path="/")
+            return response
         except AuthError as e:
             if e.status == 429:
                 return err(e)
@@ -272,6 +309,7 @@ def install(app, origin, accounts, current, ip_of, set_session, err):
         if body.get("passkey"):
             store.set_kv("passkey:" + uid, None)
         else:
+            store.set_kv("google-device:" + uid, None)
             store.run(delete(kv).where(kv.c.key.like("identity:%"), kv.c.value == uid))
         store.audit(uid, "identity.removed", uid, {}, ip_of(request))
         return {"ok": True}

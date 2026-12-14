@@ -123,18 +123,23 @@ function safeNext(raw: string | null): string {
 
 // ------------------------------------------------------------------ sign in
 function GoogleConfirm({ step }: { step: string }) {
-  const linking = step !== "verify";
+  const owner = step === "device" || step === "connect";
+  const linking = step !== "verify" && step !== "device";
   const s = useSubmit(form => gw("/gw/signin/google/confirm", {step, ...Object.fromEntries(new FormData(form))}),
     () => window.location.replace("/"));
   return <AuthShell title={linking ? "Link Google to InternPilot" : "Verify your sign-in"}
-    sub={linking ? "Enter your InternPilot password once to connect this Google account. Never enter your Google password here."
+    sub={owner ? "Confirm your InternPilot password to use Google on this device. Never enter your Google password here."
+      : linking ? "Enter your InternPilot password once to connect this Google account. Never enter your Google password here."
       : "Your Google account is verified. Complete your usual security check."}>
     <form onSubmit={s.submit} className="space-y-4">
       {s.error ? <Notice>{s.error.message}</Notice> : <>
-        {linking && <Field label="InternPilot password">
+        {(linking || owner) && <Field label="InternPilot password">
           <TextInput type="password" autoComplete="current-password" required autoFocus name="password" />
         </Field>}
-        {step !== "link" && <Field label="Authenticator or recovery code">
+        {owner && <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" name="remember" /> Use Google alone on this browser for 30 days
+        </label>}
+        {!owner && step !== "link" && <Field label="Authenticator or recovery code">
           <TextInput autoComplete="one-time-code" required autoFocus={!linking} name="code" />
         </Field>}
         <Submit busy={s.busy}>{linking ? "Link and sign in" : "Sign in"}</Submit>
@@ -151,6 +156,8 @@ export function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
+  const [google, setGoogle] = useState(false);
+  const [showEmail, setShowEmail] = useState(false);
   const [needCode, setNeedCode] = useState(false);
   const s = useSubmit(() => gw("/gw/login", { email, password, code }), async () => {
     await refresh();
@@ -158,14 +165,16 @@ export function Login() {
   });
   useEffect(() => { if (s.error?.code === "mfa_required") setNeedCode(true); }, [s.error]);
   const step = params.get("google");
-  if (step && ["link", "link-mfa", "verify"].includes(step)) return <GoogleConfirm step={step} />;
+  if (step && ["link", "link-mfa", "verify", "connect", "device"].includes(step)) return <GoogleConfirm step={step} />;
   return (
     <AuthShell title="Welcome back" sub="Sign in to your InternPilot beta account.">
       {params.get("identity") === "failed" && <Notice>Sign-in didn’t finish. Choose the Google account that matches your active beta email, or sign in another way.</Notice>}
-      <SignInMethods />
-      <form onSubmit={s.submit} className="space-y-4" noValidate>
+      <SignInMethods onGoogle={setGoogle} />
+      {google && <button className="mb-3 w-full text-sm underline" aria-expanded={showEmail || !!email}
+        onClick={() => setShowEmail(true)}>Use email and password instead</button>}
+      <form hidden={google && !showEmail && !email} onSubmit={s.submit} className="space-y-4" noValidate>
         {s.error && s.error.code !== "mfa_required" && <Notice>{s.error.message}</Notice>}
-        <Field label="Email"><TextInput type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} autoFocus /></Field>
+        <Field label="Email"><TextInput type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
         <Field label="Password"><TextInput type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
         {needCode && (
           <Field label="Authenticator code" hint="The 6-digit code from your authenticator app, or one of your recovery codes.">

@@ -132,8 +132,9 @@ function Sessions() {
         </div>
       ))}
       <div className="flex flex-wrap gap-2 pt-1">
-        <Button onClick={() => all.mutate()} disabled={all.isPending || (q.data?.length ?? 0) < 2}>Sign out of all other devices</Button>
+        <Button onClick={() => all.mutate()} disabled={all.isPending}>Sign out other devices and forget trusted browsers</Button>
         <Button variant="ghost" onClick={() => void signOut()}>Sign out here</Button>
+        {all.isSuccess && <p role="status">Other sessions and trusted browsers cleared.</p>}
       </div>
     </div>
   );
