@@ -49,7 +49,8 @@ trap 'rm -rf "$TMP"' EXIT
 OUT="$ROOT/backups/$TS-$LABEL.tar.gpg"
 
 # Every account's database (and the gateway's) as a consistent online copy, each integrity-checked. The shared
-# listing catalog is left out: it is public data the crawler rebuilds.
+# listing catalog and per-user runtime caches are rebuildable. Mesa shader caches also use
+# the .db suffix but are not SQLite. Keep the find and archive exclusions in sync.
 mkdir -p "$TMP/db"
 while IFS= read -r -d '' db; do
   rel=${db#"$ROOT/"}
@@ -62,9 +63,9 @@ while IFS= read -r -d '' db; do
     trap - ERR
     exit 1
   fi
-done < <(find "$ROOT/data" -path "$ROOT/data/catalog" -prune -o -name '*.db' -type f -print0)
+done < <(find "$ROOT/data" -path "$ROOT/data/catalog" -prune -o -path "$ROOT/data/users/*/.cache" -type d -prune -o -name '*.db' -type f -print0)
 tar -C "$ROOT" --exclude='*.db' --exclude='*.db-wal' --exclude='*.db-shm' --exclude='data/logs' \
-    --exclude='data/catalog' --exclude='data/models' --exclude='*/agent.log*' \
+    --exclude='data/users/*/.cache' --exclude='data/catalog' --exclude='data/models' --exclude='*/agent.log*' \
     -czf "$TMP/files.tgz" data $( [ -f "$ROOT/config.yaml" ] && echo config.yaml )
 ( cd "$TMP" && { sha256sum files.tgz; find db -type f -print0 | xargs -0 -r sha256sum; } >SHA256SUMS )
 tar -C "$TMP" -cf - . | gpg --batch --yes --quiet --pinentry-mode loopback --passphrase-file "$ROOT/.backup_key" \
