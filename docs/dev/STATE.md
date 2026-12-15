@@ -1,6 +1,6 @@
 # State, tasks and handoff
 
-Checkpoint: `4bfb65c` (2026-12-14). `scripts/check_records.py` lists every commit after it.
+Checkpoint: `7e85b68` (2026-12-15). `scripts/check_records.py` lists every commit after it.
 
 ## Where things stand
 | Area | State | Evidence |
@@ -11,7 +11,7 @@ Checkpoint: `4bfb65c` (2026-12-14). `scripts/check_records.py` lists every commi
 | Applying (dry run) | done on Greenhouse, Lever, Ashby, SmartRecruiters (shadow-DOM wizard, simulated; no real SR run yet); Workday untested past bot check. Benchmark: 8 synthetic engineering candidates × 4 portals, entered values audited | `tests/test_portals.py`, `tests/test_application_reliability.py`, `scripts/benchmark_applications.py` |
 | Auto Submit | Applications separates fill-only from authorized work and lets users hide or restore completed dry runs. Rescoring respects newer queue actions (c04046b). Built; 1 confirmed real submission (Greenhouse, guided window). `dry_run: true` locally | `ccdb4f3`, `6d9d1c3` |
 | Obstacles (CAPTCHA, emailed code, refusals) | parked for the person, never bypassed; simulated only | `6010d16` |
-| Stop reasons + recovery of old stops | Needs Attention/Applications say why it stopped, what you need to do, what happens next; "Pick up where it stopped" re-checks old failures as dry runs (050). Not yet run on the real database | `104de21` |
+| Stop reasons + recovery of old stops | Lazy dropdown choices, shared same-employer inputs and editable project evidence (b119779). Needs Attention/Applications say why it stopped, what you need to do, what happens next; "Pick up where it stopped" re-checks old failures as dry runs (050). Not yet run on the real database | `104de21` |
 | My Profile, résumé versions, saved answers | done; self-ID and work authorization in an encrypted store | `366fe1f` |
 | Runtime memory (corrections, provenance, poisoning, stale dates, codes) | done 2026-12-10 | `tests/test_memory_reliability.py` |
 | Email (Gmail read-only; Outlook blocked on school admin consent) | done on the real mailbox (Gmail) | `4995fbc` |
@@ -32,6 +32,7 @@ Checkpoint: `4bfb65c` (2026-12-14). `scripts/check_records.py` lists every commi
 - Memory and reliability (2026-12-10): `db.py` KB methods, `agents/resolver.py` memory, records in `docs/dev/`.
 
 ## Next step
+- Owner smoke test: returning Google login goes to the workspace, Account and Admin separately require step-up. Follow up on new portal stops without replaying verification or uncertain submissions.
 - Use https://internpilot.dev for owner sign-in and smoke testing. Re-enroll any old-domain passkeys after sign-in.
 - Check any previously displaced Apply requests in Explore. Never automatically replay them.
 0. Branches app-reliability and launch-readiness merged into main 2026-12-13 (`docs/LAUNCH_READINESS.md`); combined
@@ -50,6 +51,7 @@ Checkpoint: `4bfb65c` (2026-12-14). `scripts/check_records.py` lists every commi
    SmartRecruiters dry run on a real posting and obstacle handling on a real portal.
 
 ## Tests (measured)
+- 2026-12-15, live 7e85b68. Split Python runs 400 + 25 + 57 + 174 passed (overlapping browser coverage), 6 skipped. Web 96 passed. Release container 178 passed, 1 skipped. Chromium and WebKit synthetic Google workspace login and restricted admin verified. Encrypted restore drill passed in 14s.
 - 2026-12-14, production domain. HTTPS, canonical homepage, health, legacy redirects, www at origin and Google OAuth start verified. Owner sign-in pending.
 - 2026-12-14, live c04046b. Split Python regression 642 passed, 6 skipped. Headed assist covered on Linux (113 passed, 1 skipped). Built browser 4 and web 93 passed. Health and deployed draft controls verified.
 - 2026-12-14, be61611 and 9be23c0. Clean Python 639 passed, 6 skipped. Linux 109 passed, 1 skipped. Web 93 and built browser suites 4 passed. Google redirect, synthetic browser pairing, photo journey and reduced motion checked.
@@ -141,6 +143,8 @@ Not measured: LLM answer accuracy, latency and cost of model calls, because the 
 ## Handoff log (newest first, keep 5)
 Format: **date, session: objective.** Changes · Files · Tests · Limits · Next.
 
+- **2026-12-15, Codex: Google workspace, application recovery and HQ estimates (067).** See docs/BETA.md.
+  No automated challenge solving. Review repository access before sharing links. Map estimates never feed application answers.
 - **2026-12-14, Codex: Production domain (066).** https://internpilot.dev on the existing release. See docs/BETA.md.
   Preserved old Google callback. New hostname requires fresh sign-in. No mailbox changes.
 - **2026-12-14, Codex: Reversible drafts and queue protection (065).** c04046b. See decision 065.
@@ -149,5 +153,3 @@ Format: **date, session: objective.** Changes · Files · Tests · Limits · Nex
   Verified Google redirect and signed-in UI. Optional branded shortcut redirects to the canonical host. See docs/BETA.md.
 - **2026-12-14, Codex: Google sign-in and airliner (063).** Live 7d55ee9. See docs/BETA.md and DESIGN.md.
   Web OAuth activation completed in 064.
-- **2026-12-13, Codex: Discovery, receipts, sign-in and walkthrough (062).** See DEVELOPMENT_PROGRESS.md.
-  Owner-authorized research and history only. Provider buttons require credentials. Retain recovery until a real passkey works.

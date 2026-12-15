@@ -130,3 +130,4 @@ re-fetched (content hash) or re-scored; identical prompts are served from `llm_c
 - **055 Departures / 27.** Split public page and optional motion from account entry. Native workspace scroll, per-account memory shortlist, verified attempt receipts. See DEPARTURES.md.
 - **056 Application map.** Signed-in / loads the latest submitted jobs from tenant history. Resolve cities locally, with no external geocoder. /explore retains the dashboard. Public photographs are static examples only.
 - **065 Clear drafts.** Store exact eligible dry-run attempt IDs in tenant state after a snapshot check. Only the Applications board filters them. Preserve all evidence, queue state and permissions.
+- **067 Google workspace.** A linked, pinned owner gets a restricted session tracked in gateway owner_sessions. Admin and account settings require rotating to an elevated session. HQ estimates are display-only.

@@ -2023,3 +2023,6 @@ Public 9be23c0 passed desktop and phone checks in Chromium and WebKit. Clean sui
 
 - **2026-12-13, Codex: Inline fixes, motion and recruiter discovery (061).** See DESIGN.md and DEVELOPMENT_PROGRESS.md.
   Attention rows, slashed zeros, motion and People search links. Owner retains signed-in smoke.
+
+- **2026-12-13, Codex: Discovery, receipts, sign-in and walkthrough (062).** See DEVELOPMENT_PROGRESS.md.
+  Owner-authorized research and history only. Provider buttons require credentials. Retain recovery until a real passkey works.
