@@ -893,6 +893,10 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
         sub, replay, hello = await dispatcher.subscribe(request.headers.get("last-event-id") or last_event_id)
 
         async def gen():
+            views = c.application.remote_views if request.query_params.get("verification") == "1" else None
+            if views:
+                views.dashboard(True)
+            previous = object()
             try:
                 yield "retry: 3000\n\n"
                 yield sse(hello)
@@ -900,6 +904,10 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
                     yield f
                 while True:
                     try:
+                        # Current tab only. Never replay a stale prompt from the event history.
+                        if views and (prompt := views.prompt()) != previous:
+                            previous = prompt
+                            yield f"event: verification\ndata: {json.dumps(prompt)}\n\n"
                         frame = await asyncio.wait_for(sub.queue.get(), timeout=15)
                     except TimeoutError:
                         if await request.is_disconnected():
@@ -910,6 +918,8 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
                         return
                     yield frame
             finally:
+                if views:
+                    views.dashboard(False)
                 dispatcher.unsubscribe(sub)
 
         return StreamingResponse(gen(), media_type="text/event-stream",

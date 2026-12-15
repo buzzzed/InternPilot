@@ -1033,7 +1033,14 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
                         elif m.get("text") is not None:
                             await up.send(m["text"])
 
-                tasks = [asyncio.create_task(down()), asyncio.create_task(upward())]
+                async def watch_session() -> None:
+                    while True:
+                        await asyncio.sleep(5)
+                        current = await asyncio.to_thread(accounts.session, websocket.cookies.get(cookie))
+                        if not current or current.id != s.id or can_use_agent(current):
+                            return
+
+                tasks = [asyncio.create_task(down()), asyncio.create_task(upward()), asyncio.create_task(watch_session())]
                 try:
                     await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
                 finally:

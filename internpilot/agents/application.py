@@ -293,10 +293,12 @@ class ApplicationAgent:
                             self.db.resolve_submit(app.id, "uncertain")
                             return self._finish(job, app, AppStatus.UNCERTAIN,
                                                 f"error after Submit was clicked; outcome unknown: {type(e).__name__}")
-                        if human and "has been closed" in str(e):
+                        if "has been closed" in str(e) and (human or (self.remote_views and self.remote_views.get(job.id))):
                             # The person closed the assist window before Submit: keep it in their queue.
                             return self._finish(job, app, AppStatus.NEEDS_HUMAN,
                                                 "assist window closed before submitting")
+                        if self.remote_views and self.remote_views.get(job.id) and not human:
+                            return self._finish(job, app, AppStatus.NEEDS_HUMAN, "Verification interrupted. Review the form.")
                         transient = classify(e) is TransientError
                         if attempt == 1 and transient and not human and not self.halted():
                             # A crashed tab, a dropped connection, a page that navigated mid-action: nothing was
@@ -322,10 +324,20 @@ class ApplicationAgent:
         finally:
             CURRENT_JOB.reset(ctx_token)
             self.inflight.discard(job.id)
-            if human and self.remote_views is not None:
+            if self.remote_views is not None:
                 await self.remote_views.detach(job.id)
 
     # ------------------------------------------------------------ flow
+    def _dashboard_allowed(self, job: Job, app: Application) -> bool:
+        return not (app.dry_run or not self.remote_views or self.halted() or self.s.forced.get("dry_run")
+                    or not self.db.authorization(job.id) or self.db.get_state("human_session")
+                    or self.db.get_state("human_request"))
+
+    async def _dashboard_check(self, page, job: Job, app: Application) -> bool:
+        if not self._dashboard_allowed(job, app):
+            return False
+        return await self.remote_views.offer(job.id, app.id, job.company, page)
+
     async def _run(self, page, job: Job, app: Application, do_submit: bool, human: bool, gate) -> None:
         url = application_url(job)
         resp = await with_retries_async(lambda: self._goto(page, url), attempts=3,
@@ -370,13 +382,22 @@ class ApplicationAgent:
                 # form entirely: that is a job for the person, not "no application form".
                 if await self.verifier.challenge_page(page):
                     host = urlparse(page.url).hostname or "the portal"
-                    if not human:
+                    if not human and not await self._dashboard_check(page, job, app):
                         raise Outcome(AppStatus.NEEDS_HUMAN, f"security check on {host}: open the browser and "
                                                              "complete it; the application continues by itself")
                     self.db.log(f"Waiting for you to complete the security check on {host}", "application",
                                 job_id=job.id)
-                    if not await self._wait_for_person(page, lambda: self._no_captcha(page)):
+                    async def cleared() -> bool:
+                        if not human:
+                            self._check_authorized(job)
+                            if self.remote_views.get(job.id).abandoned():
+                                raise Outcome(AppStatus.NEEDS_HUMAN, "Dashboard disconnected during verification.")
+                        return await self._no_captcha(page)
+
+                    if not await self._wait_for_person(page, cleared):
                         raise Outcome(AppStatus.NEEDS_HUMAN, f"security check on {host} was not completed in time")
+                    if not human:
+                        await self.remote_views.detach(job.id)
                     steps -= 1  # the challenge was not a form step
                     continue
                 body = await self._body(page)
@@ -457,7 +478,17 @@ class ApplicationAgent:
                 posting = await self._posting(page, job, posting)
                 await self._presubmit(page, job, app, posting, human)
                 if not human:
-                    self._park_if_verification_expected(page, job, app, challenge)
+                    host = urlparse(page.url).hostname or ""
+                    if challenge and self.remote_views and self.remote_views.available():
+                        await self._hand_form_to_person(page, job, app, challenge, submit_btn)
+                        posting = await self._posting(page, job, None)
+                        await self._presubmit(page, job, app, posting, human=False)
+                    elif challenge or not (self.expected_challenge(host) and self._dashboard_allowed(job, app)
+                                           and self.remote_views.reserve(job.id, app.id, job.company)):
+                        # A site that answered a recent Submit with a check is clicked unattended only with the
+                        # dashboard slot already held for it. The form is shown only if a check follows the click,
+                        # so the person never holds a second Submit button while the agent waits to click.
+                        self._park_if_verification_expected(page, job, app, challenge)
             await self._submit(page, job, app, submit_btn, do_submit, human, gate)
             return
         raise Outcome(AppStatus.FAILED, "too many form steps")
@@ -476,6 +507,75 @@ class ApplicationAgent:
                 continue
             if SUCCESS_RX.search(text) and CONF_RX.search(text):
                 return
+
+    async def _hand_form_to_person(self, page, job: Job, app: Application, challenge: str, submit_btn: dict) -> None:
+        """Show the filled form on the dashboard while the person completes the check on it. The person can reach
+        the portal's own Submit from there, so every way out of this that is not provably "nothing sent" is
+        recorded as an uncertain submission (never retried, never offered for a second Submit)."""
+        original_url = page.url
+        button = await page.locator(sel(submit_btn["id"])).element_handle()
+        if button is None:
+            raise Outcome(AppStatus.NEEDS_HUMAN, f"{challenge} on the form: everything is filled and nothing was sent")
+        # Any submit event, or a click on the Submit button (portals that send with fetch fire no submit event).
+        await button.evaluate("""b => {
+            window.__ipSubmitted = false;
+            document.addEventListener('submit', () => { window.__ipSubmitted = true; }, true);
+            document.addEventListener('click', e => { if (b.contains(e.target)) window.__ipSubmitted = true; }, true);
+        }""")
+        if not await self._dashboard_check(page, job, app):
+            self._park_if_verification_expected(page, job, app, challenge)
+        self._record_challenge(page, app, challenge, "on_form")
+
+        async def untouched() -> bool:
+            try:
+                return page.url == original_url and bool(await button.evaluate(
+                    "b => b.isConnected && window.__ipSubmitted === false"))
+            except Exception:  # noqa: BLE001 - navigated away or closed: cannot prove nothing was sent
+                return False
+
+        try:
+            await self._wait_on_form(page, job, app)
+        except Outcome as o:
+            if o.status is AppStatus.SUBMITTED or await untouched():
+                raise
+            self._uncertain_handoff(job, app)
+            raise Outcome(AppStatus.UNCERTAIN, f"{o.detail} The form may have been sent from the dashboard: "
+                                               "check the portal first.") from None
+        except Exception:
+            self._uncertain_handoff(job, app)
+            raise Outcome(AppStatus.UNCERTAIN, "The page changed during verification. Check the portal first.") from None
+        finally:
+            await self.remote_views.detach(job.id)
+        if not await untouched():
+            self._uncertain_handoff(job, app)
+            raise Outcome(AppStatus.UNCERTAIN, "Form changed during verification. Check the portal first.")
+
+    def _uncertain_handoff(self, job: Job, app: Application) -> None:
+        """The person may have submitted the form themselves: block any later Submit for this role."""
+        if self.db.begin_submit(app, job):
+            self.db.resolve_submit(app.id, "uncertain")
+
+    async def _wait_on_form(self, page, job: Job, app: Application) -> None:
+        """The person completes the widget. Only continue on the same, still unsubmitted form."""
+        deadline = time.monotonic() + self.s.application.human_wait_minutes * 60
+        clear = 0
+        while time.monotonic() < deadline:
+            self._check_halt()
+            self._check_authorized(job)
+            if self.remote_views.get(job.id).abandoned():
+                raise Outcome(AppStatus.NEEDS_HUMAN, "Dashboard disconnected during verification.")
+            present = bool(await self._fields(page))
+            verdict = await self.verifier.check(page, form_still_present=present)
+            if verdict.outcome == "success":
+                return await self._success(page, app, verdict)
+            # A filled answer token counts only after the person used the viewer: some widgets fill it themselves.
+            done = not await self.verifier.challenge(page) or (
+                self.remote_views.get(job.id).touched and await self.verifier.widget_solved(page))
+            clear = clear + 1 if present and done else 0
+            if clear >= 3:
+                return
+            await page.wait_for_timeout(1500)
+        raise Outcome(AppStatus.NEEDS_HUMAN, "Verification was not completed in time.")
 
     async def _click_submit(self, page, job: Job, app: Application, btn: dict, gate) -> None:
         """The only place a live Submit is clicked: gate, write-ahead intent, click."""
@@ -515,6 +615,14 @@ class ApplicationAgent:
         v = await self.verifier.check(page, form_still_present=bool(await self._fields(page)))
         if v.outcome == "success":
             return await self._success(page, app, v)
+        if v.outcome == "captcha" and await self._dashboard_check(page, job, app):
+            kind = v.kinds[0] if v.kinds else "human verification"
+            self._record_challenge(page, app, kind, "after_submit")
+            await self._await_verification(page, job, app, observe_only=True)
+            # A lost confirmation after the person's interaction must never trigger a replay.
+            self.db.resolve_submit(app.id, "uncertain")
+            await self._uncertain_evidence(page, app)
+            raise Outcome(AppStatus.UNCERTAIN, "Verification ended without confirmation. Check the portal first.")
         if v.outcome in {"captcha", "expired", "validation_error"}:
             # The portal refused the form (or demands verification first): nothing was accepted.
             self.db.resolve_submit(app.id, "not_submitted")
@@ -556,7 +664,7 @@ class ApplicationAgent:
                                         "url": (url or "")[:500], "receipt": txt, "screenshot": png,
                                         "at": utcnow().isoformat()}
 
-    async def _await_verification(self, page, job: Job, app: Application) -> None:
+    async def _await_verification(self, page, job: Job, app: Application, observe_only: bool = False) -> None:
         """Guided session after Submit: wait while the person completes the check, and submit again once it is done
         if the portal needs a second click (an image CAPTCHA that cleared, an emailed code typed into its box).
         Returns when the wait window ends; a confirmation ends the attempt as SUBMITTED."""
@@ -569,11 +677,20 @@ class ApplicationAgent:
                 v = await self.verifier.check(page, form_still_present=True)
                 if v.outcome == "success":
                     return await self._success(page, app, v)
+                if observe_only:
+                    # The first click is outstanding. A disappearing widget is not proof of rejection.
+                    if (self.remote_views.get(job.id).abandoned() or not self.db.authorization(job.id)
+                            or self.s.forced.get("dry_run") or v.outcome in {"expired", "validation_error"}):
+                        return
+                    await page.wait_for_timeout(1000)
+                    continue
                 kind = await self.verifier.challenge(page)
                 code = (await page.evaluate(CODE_INPUT_JS)).strip() if kind == "emailed security code" else ""
             except Outcome:
                 raise
             except Exception:  # noqa: BLE001 - mid-navigation
+                if page.is_closed():
+                    return
                 await page.wait_for_timeout(1500)
                 continue
             now = time.time()
@@ -601,6 +718,9 @@ class ApplicationAgent:
                     latest = await self.verifier.check(page, form_still_present=True)
                     if latest.outcome == "success":
                         return await self._success(page, app, latest)
+                    if latest.outcome == "captcha" and not code:
+                        cleared_at = None
+                        continue
                     if latest.outcome in {"expired", "validation_error"}:
                         return
                     if self.halted() or not self.db.authorization(job.id):
@@ -905,6 +1025,8 @@ class ApplicationAgent:
             try:
                 if await done():
                     return True
+            except Outcome:
+                raise
             except Exception:  # noqa: BLE001 - mid-navigation
                 pass
             await page.wait_for_timeout(2000)

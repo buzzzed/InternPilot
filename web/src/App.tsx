@@ -1,6 +1,6 @@
 import {ShortlistProvider} from "./lib/Shortlist";
 import {Jump} from "./components/Jump";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Link, Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { useAttention, useBatch, useControl, useOverview } from "./api/queries";
 import type { Batch } from "./api/types";
@@ -238,6 +238,45 @@ function AccountMenu() {
   );
 }
 
+/** Only a live, already authorized form can trigger this viewer. Minimizing hides the dialog but keeps the
+ * viewer connected, so the agent keeps waiting on the same form. */
+function DashboardVerification() {
+  const prompt = useLive(s => s.verification);
+  const { pathname } = useLocation();
+  const [hidden, setHidden] = useState<number | null>(null);
+  const panel = useRef<HTMLDialogElement>(null);
+  const current = pathname.startsWith("/verify/") ? null : prompt;
+  const open = !!current && current.attempt !== hidden;
+  useEffect(() => {
+    const el = panel.current;
+    if (!el) return;
+    if (open && !el.open) el.showModal();
+    if (!open && el.open) el.close();
+  }, [open, current?.attempt]);
+  if (!current) return null;
+  return (
+    <>
+      {!open && <button className="fixed bottom-24 left-1/2 z-40 max-w-[95vw] -translate-x-1/2 rounded-lg bg-ink px-4 py-3 text-sm text-panel shadow-lg lg:bottom-6"
+        onClick={() => setHidden(null)}>Continue verification · {current.company}</button>}
+      <dialog ref={panel} aria-labelledby="check-title" onCancel={e => { e.preventDefault(); setHidden(current.attempt); }}
+        className="surface fixed inset-0 m-auto h-[94dvh] max-h-none w-[min(96vw,70rem)] max-w-none rounded-xl p-0 text-ink shadow-xl backdrop:bg-black/60">
+        <div className="flex h-full flex-col">
+          <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
+            <div className="min-w-0">
+              <h2 id="check-title" className="truncate font-semibold">Verify with {current.company}</h2>
+              <p className="text-sm text-ink-2">Complete the check here. InternPilot finishes the application once the portal accepts it.</p>
+            </div>
+            <button className="rounded-lg border border-line px-3 py-2 text-sm" onClick={() => setHidden(current.attempt)}>Minimize</button>
+          </div>
+          <div className="min-h-0 flex-1 overflow-auto">
+            <Suspense fallback={<Loading rows={5} />}><Verify key={current.attempt} embeddedJob={current.job} /></Suspense>
+          </div>
+        </div>
+      </dialog>
+    </>
+  );
+}
+
 export function App() {
   const { search } = useLocation();
   const gateway = useGateway();
@@ -246,6 +285,7 @@ export function App() {
   return (
     <>
       <ShortlistProvider key={gateway?.user.id ?? "personal"}>
+      <DashboardVerification />
       <div className="relative z-10 flex h-full flex-col">
         <header className="workspace-head relative z-30 flex h-14 shrink-0 items-center gap-4 whitespace-nowrap px-4 md:h-[72px] md:px-6 lg:grid lg:grid-cols-[auto_1fr_auto] lg:gap-6 xl:grid-cols-[1fr_auto_1fr]">
           <Link to="/" className="shrink-0 justify-self-start rounded-[6px]"><Wordmark /></Link>

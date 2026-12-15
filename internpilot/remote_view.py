@@ -49,6 +49,8 @@ class Session:
         self.frame: Frame | None = None
         self.url = ""
         self.closed = False
+        self._last_viewer = time.monotonic()
+        self.touched = False  # the person sent at least one input through the viewer
         self._subs: set[tuple[asyncio.AbstractEventLoop, asyncio.Queue]] = set()
         self._lock = threading.Lock()
 
@@ -60,6 +62,7 @@ class Session:
                 await self.cdp.send("Page.stopScreencast")
                 await self.cdp.detach()
         self.page = page
+        self.url = page.url
         self.cdp = await self.ctx.new_cdp_session(page)
         self.cdp.on("Page.screencastFrame", self._on_frame)
         page.on("framenavigated", lambda f: self._navigated(f))
@@ -101,6 +104,11 @@ class Session:
     def unsubscribe(self, q: asyncio.Queue) -> None:
         with self._lock:
             self._subs = {s for s in self._subs if s[1] is not q}
+            self._last_viewer = time.monotonic()
+
+    def abandoned(self) -> bool:
+        with self._lock:
+            return not self._subs and time.monotonic() - self._last_viewer > 45
 
     def _publish(self) -> None:
         item = None if self.closed else self.frame
@@ -115,6 +123,8 @@ class Session:
         """Run one input event on the tab; returns when it was delivered."""
         if self.closed or self.page is None:
             return
+        if msg.get("type") in ("click", "key", "text"):
+            self.touched = True
         fut = asyncio.run_coroutine_threadsafe(self._act(msg), self.loop)
         await asyncio.wrap_future(fut)
 
@@ -160,15 +170,67 @@ class RemoteViews:
 
     def __init__(self) -> None:
         self._sessions: dict[str, Session] = {}
+        self._dashboards = 0
+        self._prompt: dict[str, Any] | None = None
         self._lock = threading.Lock()
+
+    def dashboard(self, connected: bool) -> None:
+        with self._lock:
+            self._dashboards += 1 if connected else -1
+
+    def available(self) -> bool:
+        with self._lock:
+            return self._dashboards > 0 and not self._sessions and self._prompt is None
+
+    def prompt(self) -> dict[str, Any] | None:
+        with self._lock:
+            if self._prompt and self._prompt["job"] in self._sessions:
+                return self._prompt
+            return None
+
+    def reserve(self, job_id: str, attempt: int, company: str) -> bool:
+        """Hold the single prompt slot for this attempt without showing anything yet (nothing is attached, so the
+        dashboard shows no dialog and the person cannot reach the form). `offer` later shows it; `detach` frees it."""
+        with self._lock:
+            if not self._dashboards or self._sessions or self._prompt:
+                return False
+            self._prompt = {"job": job_id, "attempt": attempt, "company": company}
+            return True
+
+    async def offer(self, job_id: str, attempt: int, company: str, page: Any) -> bool:
+        """Offer only the current tab. Never enqueue work or open a second browser."""
+        with self._lock:
+            if self._prompt and self._prompt["job"] == job_id:
+                if self._prompt["attempt"] != attempt:
+                    return False
+                active = self._sessions.get(job_id)
+                if active is not None:
+                    return active.page is page
+                if not self._dashboards:  # reserved earlier, but the dashboard has since closed
+                    return False
+                # Reserved earlier for this attempt: show it now.
+            elif not self._dashboards or self._sessions or self._prompt:
+                return False
+            else:
+                self._prompt = {"job": job_id, "attempt": attempt, "company": company}
+        session = await self.attach(job_id, page.context, page)
+        if session.cdp is None:
+            await self.detach(job_id)
+            return False
+        return True
 
     async def attach(self, job_id: str, ctx: Any, page: Any) -> Session:
         s = Session(job_id, asyncio.get_running_loop(), ctx)
         try:
             await s.show(page)
         except Exception as e:  # noqa: BLE001 - the assist session still works; only the view is missing
+            s.cdp = None
             log.warning("remote view unavailable for %s: %s", job_id, e)
-        ctx.on("page", lambda p: asyncio.ensure_future(self._follow(s, p)))
+        def follow(p: Any) -> None:
+            if not s.closed:
+                asyncio.ensure_future(self._follow(s, p))
+
+        ctx.on("page", follow)
         with self._lock:
             self._sessions[job_id] = s
         return s
@@ -177,17 +239,21 @@ class RemoteViews:
         """A portal opened a new tab or pop-up (a sign-in window, a verification step): show that one."""
         with contextlib.suppress(Exception):
             await page.wait_for_load_state("domcontentloaded", timeout=10_000)
+            if s.closed:
+                return
             await s.show(page)
             page.on("close", lambda _p: asyncio.ensure_future(self._back_to_first(s)))
 
     async def _back_to_first(self, s: Session) -> None:
         with contextlib.suppress(Exception):
             open_pages = [p for p in s.ctx.pages if not p.is_closed()]
-            if open_pages:
+            if open_pages and not s.closed:
                 await s.show(open_pages[0])
 
     async def detach(self, job_id: str) -> None:
         with self._lock:
+            if self._prompt and self._prompt["job"] == job_id:
+                self._prompt = None
             s = self._sessions.pop(job_id, None)
         if s is not None:
             await s.stop()

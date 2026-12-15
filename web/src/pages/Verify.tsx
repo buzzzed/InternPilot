@@ -22,12 +22,14 @@ const ENDED: Record<string, string> = {
   needs_input: "The form has questions only you can answer. They're in Needs Attention.",
 };
 
-export default function Verify() {
-  const { jobId = "" } = useParams();
+export default function Verify({ embeddedJob }: { embeddedJob?: string }) {
+  const { jobId: routeJob } = useParams();
+  const jobId = embeddedJob ?? routeJob ?? "";
   const [state, setState] = useState<State>("connecting");
   const [src, setSrc] = useState<string | null>(null);
   const [url, setUrl] = useState("");
   const [ended, setEnded] = useState<string | null>(null);
+  const [zoom, setZoom] = useState(false);
   const [text, setText] = useState("");
   const action = useJobAction();
   const [connection, reconnect] = useState(0);
@@ -130,31 +132,34 @@ export default function Verify() {
   return (
     <div className="mx-auto flex h-full max-w-6xl flex-col px-3 py-3 sm:px-6 sm:py-5">
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <Link to="/attention" className="flex h-8 items-center gap-1 rounded-[8px] px-2 text-[13.5px] text-ink-2 hover:bg-white/[0.08] hover:text-ink">
+        {!embeddedJob && <Link to="/attention" className="flex h-8 items-center gap-1 rounded-[8px] px-2 text-[13.5px] text-ink-2 hover:bg-white/[0.08] hover:text-ink">
           <Icon.ChevronLeft size={14} /> Needs Attention
-        </Link>
+        </Link>}
         {live && <>
           <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-[8px] bg-white/[0.04] px-3 text-[12.5px] text-ink-2">
             <Icon.Shield size={12} className="shrink-0 text-ink-3" />
             <span className="truncate">{host}</span>
           </div>
-          <Button size="sm" variant="ghost" onClick={() => send({ type: "back" })} title="Back">Back</Button>
-          <Button size="sm" variant="ghost" onClick={() => send({ type: "reload" })} title="Reload"><Icon.Retry size={13} /></Button>
-          <Button size="sm" onClick={() => window.confirm("Close the window? The application stays in Needs Attention.") && send({ type: "close" })}>
+          <Button size="sm" variant="ghost" aria-pressed={zoom} onClick={() => setZoom(z => !z)}>{zoom ? "Fit" : "Zoom"}</Button>
+          {!embeddedJob && <Button size="sm" variant="ghost" onClick={() => send({ type: "back" })} title="Back">Back</Button>}
+          {!embeddedJob && <Button size="sm" variant="ghost" onClick={() => send({ type: "reload" })} title="Reload"><Icon.Retry size={13} /></Button>}
+          {!embeddedJob && <Button size="sm" onClick={() => window.confirm("Close this window and check Applications for the result?") && send({ type: "close" })}>
             Close window
-          </Button>
+          </Button>}
         </>}
       </div>
 
       <div tabIndex={live ? 0 : undefined} onKeyDown={live ? onKeyDown : undefined} onPaste={live ? onPaste : undefined} aria-label="Application browser"
-        className="relative min-h-[320px] flex-1 overflow-hidden surface outline-none ring-white/20 focus:ring-1">
+        className={cx("relative min-h-[320px] flex-1 surface outline-none ring-white/20 focus:ring-1", zoom ? "overflow-auto" : "overflow-hidden")}>
         {src && state !== "ended" ? (
           <img src={src} alt="The application page" draggable={false}
-            onPointerUp={onPointerUp} onWheel={onWheel} onTouchStart={onTouchStart} onTouchMove={onTouchMove}
-            className={cx("mx-auto block max-h-full w-auto max-w-full cursor-pointer select-none touch-none", !live && "opacity-50")} />
+            onPointerUp={onPointerUp} onWheel={zoom ? undefined : onWheel} onTouchStart={onTouchStart} onTouchMove={zoom ? undefined : onTouchMove}
+            className={cx("mx-auto block w-auto cursor-pointer select-none", zoom ? "max-w-none" : "max-h-full max-w-full touch-none", !live && "opacity-50")} />
         ) : (
           <div aria-live="polite" className="flex h-full min-h-[320px] flex-col items-center justify-center gap-2 px-6 text-center">
-            {state === "ended" ? (
+            {embeddedJob && state === "unavailable" ? (
+              <p>This session is no longer open. Check Applications for the result.</p>
+            ) : state === "ended" ? (
               <>
                 {ended === "submitted" ? <SuccessCheck size={32} /> : <Icon.Window size={18} />}
                 <div className="text-[15px] text-ink">Session finished</div>
@@ -173,10 +178,10 @@ export default function Verify() {
                 {action.error && <p role="alert">{action.error.message}</p>}
                 <Button variant="primary" disabled={action.isPending} onClick={() => {
                   retries.current = 0;
-                  if (state === "closed") reconnect(n => n + 1);
+                  if (embeddedJob || state === "closed") reconnect(n => n + 1);
                   else action.mutate({ id: jobId, action: "human" }, { onSuccess: () => reconnect(n => n + 1) });
                 }}>{state === "closed" ? "Reconnect" : action.isPending ? "Opening…" : "Open browser"}</Button>
-                <Link to="/applications" className="mt-1 text-sm underline underline-offset-4">Check Applications</Link>
+                {!embeddedJob && <Link to="/applications" className="mt-1 text-sm underline underline-offset-4">Check Applications</Link>}
               </>
             ) : (
               <>
@@ -200,7 +205,7 @@ export default function Verify() {
           ))}
         </div>
         <p className="mt-2 text-[12px] text-ink-3">
-          Select a field on the form to type. Once you sign in or complete the check, InternPilot continues automatically.
+          {zoom ? "Drag to move around the form. Choose Fit to scroll the page." : "Select a field on the form to type. InternPilot continues after verification."}
         </p>
       </>}
     </div>

@@ -384,3 +384,131 @@ def test_a_browser_hiccup_before_submit_is_recovered_in_a_fresh_tab(container, s
     app = live_apply(c, mkjob(c, base, "/gh/30", company="Hiccup Co"))
     assert app.status == AppStatus.SUBMITTED, app.error
     assert calls["n"] == 2 and app.evidence["recovered"][0]["error"].startswith("TransientError")
+
+
+def test_dashboard_verification_on_the_form_finishes_the_same_authorized_application(container, submissions):
+    """With the dashboard open, an authorized application waits on its filled form while the person completes the
+    checkbox there. The widget stays visible once done; its answer token is what says so. Then one Submit."""
+    c = container
+    views = c.application.remote_views
+    base = c.settings.discovery.fixture_url.rsplit("/api", 1)[0]
+    before = len(submissions())
+    offers: list[bool] = []
+    real_offer = views.offer
+
+    async def offer(*a):
+        offers.append(await real_offer(*a))
+        if offers[-1]:
+            views.get(a[0]).touched = True  # stands in for the person's click on the widget in the dialog
+        return offers[-1]
+
+    views.offer = offer
+    views.dashboard(True)
+    try:
+        app = live_apply(c, mkjob(c, base, "/fixtures/checkbox/92?solve_ms=6000", company="Widget Co"))
+        dry = c.application.apply(mkjob(c, base, "/fixtures/checkbox/93?solve_ms=1000", company="Widget Dry"), submit=False)
+    finally:
+        views.dashboard(False)
+        del views.offer
+    assert app.status == AppStatus.SUBMITTED, app.error
+    assert offers == [True], offers  # offered once, for the authorized application only
+    assert app.evidence["challenge"]["stage"] == "on_form"
+    assert c.db.intent_state(app.id) == "confirmed" and len(c.db.list_applications(app.job_id)) == 1
+    assert dry.status == AppStatus.DRY_RUN_OK, dry.error
+    assert len(submissions()) == before + 1
+    assert views.prompt() is None and not views.active()
+
+
+def _dashboard_open(c, touch: bool):
+    """A visible dashboard tab; with touch, the person uses the viewer as soon as the check is offered."""
+    views = c.application.remote_views
+    real_offer = views.offer
+
+    async def offer(*a):
+        ok = await real_offer(*a)
+        if ok and touch:
+            views.get(a[0]).touched = True
+        return ok
+
+    views.offer = offer
+    views.dashboard(True)
+
+    def close():
+        views.dashboard(False)
+        del views.offer
+    return close
+
+
+def test_a_form_the_person_sends_from_the_dashboard_is_recorded_once_and_never_sent_again(container, submissions):
+    c = container
+    base = c.settings.discovery.fixture_url.rsplit("/api", 1)[0]
+    before = len(submissions())
+    close = _dashboard_open(c, touch=True)
+    try:
+        app = live_apply(c, mkjob(c, base, "/fixtures/checkbox/94?send_ms=4000", company="Self Send Co"))
+    finally:
+        close()
+    assert app.status == AppStatus.SUBMITTED, app.error
+    assert len(submissions()) == before + 1
+
+
+def test_a_token_the_widget_fills_by_itself_is_not_taken_as_the_persons_answer(container, submissions):
+    c = container
+    base = c.settings.discovery.fixture_url.rsplit("/api", 1)[0]
+    before = len(submissions())
+    c.settings.application.human_wait_minutes = 0.15
+    close = _dashboard_open(c, touch=False)
+    try:
+        app = live_apply(c, mkjob(c, base, "/fixtures/checkbox/95?solve_ms=500", company="Auto Token Co"))
+    finally:
+        close()
+    assert app.status == AppStatus.NEEDS_HUMAN and "not completed in time" in app.error, app.error
+    assert c.db.intent_state(app.id) is None and len(submissions()) == before
+
+
+def test_a_site_known_to_challenge_is_clicked_only_with_the_dashboard_slot_held(container, submissions):
+    """The slot is held before the click, but the form is not shown unless a check follows it: the person never
+    holds a second Submit button while the agent waits for its turn to click."""
+    c = container
+    views = c.application.remote_views
+    base = c.settings.discovery.fixture_url.rsplit("/api", 1)[0]
+    first = live_apply(c, mkjob(c, base, "/fixtures/gate/96"))  # the sim host now "answers Submit with a CAPTCHA"
+    assert first.status == AppStatus.NEEDS_HUMAN, first.error
+    before = len(submissions())
+    reserved, attached = [], []
+    real_reserve, real_attach = views.reserve, views.attach
+
+    def reserve(*a):
+        reserved.append(real_reserve(*a))
+        return reserved[-1]
+
+    async def attach(*a):
+        attached.append(a[0])
+        return await real_attach(*a)
+
+    views.reserve, views.attach = reserve, attach
+    views.dashboard(True)
+    try:
+        app = live_apply(c, mkjob(c, base, "/gh/97", company="Watched Co"))
+    finally:
+        views.dashboard(False)
+        del views.reserve, views.attach
+    assert app.status == AppStatus.SUBMITTED, app.error
+    assert reserved == [True] and attached == []
+    assert len(submissions()) == before + 1 and views.prompt() is None and views.available() is False
+
+
+def test_the_dashboard_prompt_slot_is_single_and_hidden_until_shown():
+    from internpilot.remote_view import RemoteViews
+
+    v = RemoteViews()
+    assert not v.reserve("j1", 1, "A")  # no dashboard open
+    v.dashboard(True)
+    assert v.available() and v.reserve("j1", 1, "A")
+    assert v.prompt() is None and not v.available() and not v.reserve("j2", 2, "B")
+    v.dashboard(False)
+    import asyncio
+    assert asyncio.run(v.offer("j1", 1, "A", page=None)) is False  # reserved, but the dashboard closed
+    asyncio.run(v.detach("j1"))
+    v.dashboard(True)
+    assert v.available()

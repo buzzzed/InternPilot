@@ -13,6 +13,7 @@ export interface LiveState {
   logs: LogEvent[]; // newest last, bounded
   transitions: TransitionEvent[]; // newest last, bounded
   metrics: MetricsEvent | null;
+  verification: { job: string; company: string; attempt: number } | null;
 }
 
 export interface StreamHandlers {
@@ -39,7 +40,7 @@ const CLOSED = 2;
 export class LiveStore {
   private state: LiveState = {
     status: "connecting", cursor: null, lastEventAt: null, connectedAt: null, reconnects: 0, logs: [],
-    transitions: [], metrics: null,
+    transitions: [], metrics: null, verification: null,
   };
   private listeners = new Set<() => void>();
   private es: EventSourceLike | null = null;
@@ -50,7 +51,7 @@ export class LiveStore {
   private stopped = false;
 
   constructor(
-    private readonly url: string,
+    private url: string,
     private readonly handlers: StreamHandlers = {},
     private readonly factory: EventSourceFactory = (u) => new EventSource(u) as unknown as EventSourceLike,
     private readonly now: () => number = () => Date.now(),
@@ -68,6 +69,13 @@ export class LiveStore {
     this.listeners.forEach((fn) => fn());
   }
 
+  setStream(url: string): void {
+    if (url === this.url) return;
+    this.stop();
+    this.url = url;
+    this.start();
+  }
+
   start(): void {
     this.stopped = false;
     this.open();
@@ -83,7 +91,7 @@ export class LiveStore {
   }
 
   private open(): void {
-    const url = this.state.cursor ? `${this.url}?lastEventId=${encodeURIComponent(this.state.cursor)}` : this.url;
+    const url = this.state.cursor ? `${this.url}${this.url.includes("?") ? "&" : "?"}lastEventId=${encodeURIComponent(this.state.cursor)}` : this.url;
     const es = this.factory(url);
     this.es = es;
     es.onopen = () => {
@@ -103,6 +111,9 @@ export class LiveStore {
     es.addEventListener("hello", (m) => this.onHello(JSON.parse(m.data) as HelloEvent, m.lastEventId));
     es.addEventListener("log", (m) => this.onLog(JSON.parse(m.data) as LogEvent, m.lastEventId));
     es.addEventListener("transition", (m) => this.onTransition(JSON.parse(m.data) as TransitionEvent, m.lastEventId));
+    es.addEventListener("verification", m => {
+      if (es === this.es) this.set({ verification: JSON.parse(m.data) as LiveState["verification"] });
+    });
     es.addEventListener("metrics", (m) => this.set({ metrics: JSON.parse(m.data) as MetricsEvent, lastEventAt: this.now(), status: "live" }));
   }
 

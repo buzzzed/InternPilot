@@ -29,8 +29,14 @@ export function LiveProvider({ children, url = "/api/stream" }: { children: Reac
   }
   useEffect(() => {
     const s = ref.current!;
+    const visibility = () => s.setStream(document.hidden ? url : url + "?verification=1");
     s.start();
-    return () => s.stop();
+    visibility();
+    document.addEventListener("visibilitychange", visibility);
+    return () => {
+      document.removeEventListener("visibilitychange", visibility);
+      s.stop();
+    };
   }, []);
   return <Ctx.Provider value={ref.current}>{children}</Ctx.Provider>;
 }

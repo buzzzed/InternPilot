@@ -56,6 +56,21 @@ CAPTCHA_JS = r"""
 }
 """
 
+# A checkbox widget (reCAPTCHA, hCaptcha, Turnstile) stays on the page after the person completes it. The widget
+# writes its answer token into the form when it is done, so read that instead of waiting for the widget to vanish.
+# An image challenge still open means the person is not finished.
+SOLVED_JS = r"""
+() => {
+  const open = [...document.querySelectorAll('iframe[src*="recaptcha/api2/bframe"], iframe[src*="recaptcha/enterprise/bframe"]')]
+    .some(el => { const r = el.getBoundingClientRect(), st = getComputedStyle(el);
+                  return r.width > 30 && r.height > 30 && st.visibility !== 'hidden' && st.display !== 'none'; });
+  if (open) return false;
+  const tokens = document.querySelectorAll('textarea[name="g-recaptcha-response"], textarea[name="h-captcha-response"],'
+                                           + 'input[name="cf-turnstile-response"]');
+  return [...tokens].some(t => (t.value || '').length >= 20);
+}
+"""
+
 
 @dataclass
 class Verdict:
@@ -85,6 +100,14 @@ class VerificationAgent:
         if EMAILED_CODE_RX.search(text):
             return "emailed security code"
         return "human verification" if CAPTCHA_TEXT_RX.search(text) else None
+
+    @staticmethod
+    async def widget_solved(page) -> bool:
+        """The person completed the verification widget on this form (its answer token is filled in)."""
+        try:
+            return bool(await page.evaluate(SOLVED_JS))
+        except Exception:  # noqa: BLE001 - mid-navigation
+            return False
 
     @classmethod
     async def has_captcha(cls, page) -> bool:

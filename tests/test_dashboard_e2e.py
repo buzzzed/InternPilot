@@ -335,3 +335,53 @@ def test_auto_submit_from_explore_to_submitted_with_evidence(container, submissi
         c.supervisor._wake.set()
         agent.join(30)
         dash.stop()
+
+
+def test_verification_popup_continues_same_application(container, submissions):
+    """Only the synthetic portal has this test button. The viewer must never launch an Apply action."""
+    from conftest import live_apply
+    from test_portals import mkjob
+
+    c = container
+    views = c.application.remote_views
+    base = c.settings.discovery.fixture_url.rsplit("/api", 1)[0]
+    job = mkjob(c, base, "/fixtures/gate/950")
+    before = len(submissions())
+    dash = LiveDashboard(c)
+    results = []
+    worker = threading.Thread(target=lambda: results.append(live_apply(c, job)), daemon=True)
+    c.settings.application.human_wait_minutes = 1
+    try:
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            page = browser.new_page(viewport={"width": 1280, "height": 850})
+            page.goto(dash.base + "/")
+            wait_for(views.available, timeout=15, what="dashboard subscription")
+            worker.start()
+            popup = page.get_by_role("dialog", name="Verify with Acme Robotics")
+            image = popup.get_by_alt_text("The application page")
+            expect(image).to_be_visible(timeout=30000)
+            shot(page, "verification-desktop")
+            popup.get_by_role("button", name="Minimize").click()
+            page.set_viewport_size({"width": 375, "height": 812})
+            page.get_by_role("button", name="Continue verification", exact=False).click()
+            expect(image).to_be_visible(timeout=10000)
+            popup.get_by_role("button", name="Zoom").click()
+            shot(page, "verification-phone")
+            assert not c.db.get_state("human_request") and len(submissions()) == before
+            frame = views.get(job.id).frame
+            box = image.bounding_box()
+            # Local fixture's own Confirm synthetic test button, at (240,70) CSS pixels.
+            image.click(position={"x": 240 * box["width"] / frame.width, "y": 70 * box["height"] / frame.height})
+            expect(popup).not_to_be_visible(timeout=35000)
+            worker.join(10)
+            assert results[0].status.value == "submitted", results[0].error
+            assert len(c.db.list_applications(job.id)) == 1 and len(submissions()) == before + 1
+            assert c.db.intent_state(results[0].id) == "confirmed"
+            assert page.url == dash.base + "/"
+            browser.close()
+    finally:
+        if worker.is_alive():
+            c.application.halted = lambda: True
+            worker.join(12)
+        dash.stop()

@@ -486,6 +486,22 @@ def slow(jid: str, after_ms: int = 12000):
             f"</script></body></html>")
 
 
+@app.get("/fixtures/checkbox/{jid}", response_class=HTMLResponse)
+def checkbox(jid: str, solve_ms: int = 0, send_ms: int = 0):
+    """A complete form with an "I'm not a robot" checkbox. With solve_ms a "person" completes it after that long:
+    the widget stays on the page and only its hidden answer token fills in, as on real portals. With send_ms the
+    "person" also presses the portal's own Submit that long after loading."""
+    widget = ("<iframe title='reCAPTCHA' src='/fake-captcha?api2/anchor' width='304' height='78'></iframe>"
+              "<textarea name='g-recaptcha-response' style='display:none'></textarea>")
+    solve = (f"<script>setTimeout(() => {{ document.querySelector('[name=g-recaptcha-response]').value = "
+             f"'synthetic-test-token-' + 'x'.repeat(40); }}, {solve_ms});</script>") if solve_ms else ""
+    if send_ms:
+        solve += f"<script>setTimeout(() => document.querySelector('form').requestSubmit(), {send_ms});</script>"
+    html = _gh_form(jid, f"/gh/{jid}/submit", f"Job {jid}", f"/fixtures/checkbox/{jid}")
+    i = html.rindex("<button")
+    return html[:i] + widget + html[i:].replace("</body>", solve + "</body>")
+
+
 @app.get("/fixtures/gate/{jid}", response_class=HTMLResponse)
 def gate(jid: str, solve_ms: int = 0):
     """Ashby-style: Submit opens a reCAPTCHA image challenge instead of sending. With solve_ms the challenge goes
@@ -499,6 +515,14 @@ document.querySelector('form').addEventListener('submit', e => {{
   const d = document.createElement('div'); d.id = 'rc';
   d.style = 'position:fixed;top:40px;left:40px;background:#fff';
   d.innerHTML = "<iframe title='recaptcha challenge expires in two minutes' src='/fake-captcha?k=recaptcha/api2/bframe' width='400' height='580'></iframe>";
+  const mock = document.createElement('button');
+  mock.textContent = 'Confirm synthetic test';
+  mock.style = 'display:block;width:400px;height:60px';
+  mock.onclick = () => {{
+    d.remove(); solved = true;
+    document.querySelector('form').requestSubmit();
+  }};
+  d.prepend(mock);
   document.body.appendChild(d); {solve}
 }});</script>"""
     return _gh_form(jid, f"/gh/{jid}/submit", f"Job {jid}", f"/fixtures/gate/{jid}").replace("</body>",
