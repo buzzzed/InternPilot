@@ -50,10 +50,9 @@ def stop_reason(status: str, app: dict[str, Any] | None = None, *, ats: str | No
     if status == "needs_input":
         n = questions or 1
         return out("questions", "Waiting for your answers",
-                   f"The form asks {'a question' if n == 1 else f'{n} questions'} your profile and saved answers "
-                   "don't cover, so InternPilot won't guess.",
-                   "Answer below. Each answer is saved and reused for the same question on other applications.",
-                   "The application resumes by itself after your last answer.")
+                   "One answer needs your review." if n == 1 else f"{n} answers need your review.",
+                   "Check the details below. Employer-specific answers stay with that employer.",
+                   "The form resumes after you save the last answer.")
     if status == "needs_login":
         return out("sign_in", "Sign-in needed",
                    f"{portal} asks you to sign in to an account before you can apply.",

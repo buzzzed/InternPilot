@@ -113,6 +113,8 @@ def scope_for(category: str, company: str, answer: str = "", question: str = "")
     a "Yes" names someone at one employer, so it stays with that employer. A question that names the employer
     is about that employer."""
     nc = norm_company(company) if company else ""
+    if TODAY_DATE_Q.search(question):
+        return f"company:{nc}"
     if category in {"relatives", "referral"}:
         # Decided by the answer, even when the question names the employer ("relatives employed by X?"). With no
         # answer yet (grouping open questions) assume the general case; a "Yes" is re-scoped when it is saved.
@@ -321,8 +323,17 @@ class QuestionResolver:
 
     def memory(self, q: Question, company: str) -> tuple[Answer, dict] | None:
         rows = self._memory_rows()
-        if not rows or TODAY_DATE_Q.search(q.clean):
-            return None  # a saved "Date" is the day it was saved, not today
+        if not rows:
+            return None
+        if TODAY_DATE_Q.search(q.clean):
+            # An explicit date the person just entered can complete the same employer's form today.
+            # Old dates and dates from unrelated applications must never fill a new signature.
+            for row in rows:
+                if (company and row["scope"] == f"company:{norm_company(company)}"
+                        and qkey(row["question"]) == qkey(q.clean)
+                        and _parse_date(row["answer"]) == date.today().timetuple()[:3]):
+                    return Answer(row["answer"], "kb"), row
+            return None
         cscope = f"company:{norm_company(company)}" if company else ""
         key = qkey(q.clean)
         usable = [r for r in rows if r["scope"] == "general" and r.get("reusable", 1) or r["scope"] == cscope]

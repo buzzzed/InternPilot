@@ -10,6 +10,7 @@ import asyncio
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 
 from ..agents.evidence import project_response
@@ -421,6 +422,16 @@ class FormFiller:
         if mem and not (legal and self.attest != "use_kb"):
             self._mark("memory", q, f"verified answer: {mem[1]['question'][:120]}")
             return mem[0], None
+
+        # Never reuse a stale date or ask a model to infer the clock. A bare Date may be a birth,
+        # employment or education date and is only automatic in an explicit signing context.
+        if kind in {"text", "date"} and not sec and (
+            re.fullmatch(r"\W*(today[’']?s|current) date\W*", lab)
+            or (re.fullmatch(r"\W*date\W*", lab) and any(
+                re.fullmatch(r"\W*(electronic |applicant )?signature\W*", other, re.I) for other in q.context))
+        ):
+            self._mark("rule", q, "current date")
+            return Answer(date.today().strftime("%Y-%m-%d" if kind == "date" else "%m/%d/%Y"), "rule"), None
 
         if req and kind == "textarea" and "git" in lab and project_response(self.pa, label, preview=True):
             # Listing a repository in a profile doesn't prove a recruiter has permission to view it.

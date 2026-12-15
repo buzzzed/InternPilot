@@ -584,3 +584,16 @@ def test_retry_refreshes_choices_in_existing_question(db):
     q.options = ["Spring", "Summer"]
     assert db.add_question(q).id == first.id
     assert [r.options for r in db.list_questions()] == [q.options]
+
+
+def test_clock_is_used_only_when_today_is_explicit_or_next_to_signature(pa, db):
+    from datetime import date
+
+    for label, ctx in [("Today's date *", []), ("Date", ["Signature *"])]:
+        ans, pending, _ = decide(pa, db, {"label": label}, context=ctx)
+        assert pending is None and ans.source == "rule" and ans.value == date.today().strftime("%m/%d/%Y")
+    assert decide(pa, db, {"label": "Date"}, context=["Employment"])[0] is None
+    q = Question("Date", "text")
+    db.kb_put("Date", date.today().isoformat(), scope=scope_for("other", "Example", question="Date"))
+    assert resolver(pa, db).memory(q, "Example")
+    assert resolver(pa, db).memory(q, "Other") is None
