@@ -89,7 +89,8 @@ class ResponseAgent:
             return kb
         if self.pa.p.writing.max_words:
             max_words = min(max_words, self.pa.p.writing.max_words)
-        if NO_AI_POLICY.search(job.description or "") or NO_AI_POLICY.search(question or ""):
+        if (NO_AI_POLICY.search(job.description or "") or NO_AI_POLICY.search(question or "")
+                or re.search(r"\bin your own words\b", question, re.I)):
             self.db.log(f"{job.company} asks applicants not to use AI-generated content; leaving this for you",
                         "responses", "info", job.id)
             return None

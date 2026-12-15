@@ -6,6 +6,8 @@ has an account are the same either way (sign-in, password reset, waitlist).
 from __future__ import annotations
 
 import json
+import os
+import secrets
 import threading
 import time
 from collections import deque
@@ -16,7 +18,7 @@ from sqlalchemy import delete, func, insert, select, update
 
 from ..dashboard.auth import otpauth_uri, qr_svg_data_uri, totp_match, totp_secret
 from . import crypto
-from .store import Store, invitations, kv, new_id, redemptions, sessions, tokens, users, waitlist
+from .store import Store, invitations, kv, new_id, owner_sessions, redemptions, sessions, tokens, users, waitlist
 
 SESSION_DAYS, IDLE_DAYS = 30, 14
 # The disciplines the request-access form offers (the homepage lists the same ones).
@@ -66,6 +68,20 @@ class Session:
     id: str
     user: dict[str, Any]
     mfa: bool
+    google_workspace: bool = False
+
+
+def pinned_owner(user: dict[str, Any], email: str | None) -> bool:
+    if (user["role"] != "admin" or user["status"] != "active" or not user["email_verified"]
+            or not user["totp_enabled"] or not isinstance(email, str) or email.lower() != user["email"]
+            or not email.lower().endswith("@gmail.com")):
+        return False
+    pin = crypto.token_hash("|".join((user["id"], user["email"], user["password_hash"])))
+    return secrets.compare_digest(pin, os.getenv("INTERNPILOT_GOOGLE_OWNER_PIN", ""))
+
+
+def owner_login_enabled() -> bool:
+    return os.getenv("INTERNPILOT_GOOGLE_OWNER_LOGIN") == "on"
 
 
 def _email(raw: str) -> str:
@@ -309,13 +325,26 @@ class Accounts:
         self.store.security("mfa_failed", ip, u["id"], {})
         raise AuthError("That code didn't work. Use the newest code from your app.", 401, "mfa_invalid")
 
-    def _new_session(self, user_id: str, ip: str, agent: str, mfa: bool) -> str:
+    def _new_session(self, user_id: str, ip: str, agent: str, mfa: bool, *,
+                     workspace_key: str | None = None, step_up: Session | None = None) -> str:
         """A fresh random token every sign-in (no session fixation); only its hash is stored."""
         token = crypto.new_token()
         now = int(time.time())
-        self.store.run(insert(sessions).values(id=crypto.token_hash(token), user_id=user_id, created_at=now,
-                                               seen_at=now, expires_at=now + SESSION_DAYS * 86400, ip=ip[:64],
-                                               agent=(agent or "")[:160], mfa=int(mfa)))
+        sid = crypto.token_hash(token)
+        with self.store.tx() as conn:
+            if step_up:
+                # Consume the less-privileged session in the same write as its replacement.
+                # Concurrent logout, unlink or password changes must invalidate the upgrade.
+                u = conn.execute(select(users).where(users.c.id == user_id)).mappings().first()
+                if (not mfa or not step_up.google_workspace or not u or not pinned_owner(dict(u), u["email"])
+                        or u["password_hash"] != step_up.user["password_hash"]
+                        or not conn.execute(delete(sessions).where(sessions.c.id == step_up.id,
+                                                                   sessions.c.user_id == user_id)).rowcount):
+                    raise ValueError
+            conn.execute(insert(sessions).values(id=sid, user_id=user_id, created_at=now, seen_at=now,
+                         expires_at=now + SESSION_DAYS * 86400, ip=ip[:64], agent=(agent or "")[:160], mfa=int(mfa)))
+            if workspace_key:
+                conn.execute(insert(owner_sessions).values(session_id=sid, identity_key=workspace_key))
         return token
 
     def session(self, token: str | None) -> Session | None:
@@ -329,11 +358,22 @@ class Accounts:
                 self.store.run(delete(sessions).where(sessions.c.id == sid))
             return None
         u = self.store.user(row["user_id"])
-        if not u or u["status"] == "suspended" or (u["totp_enabled"] and not row["mfa"]):
+        if not u or u["status"] == "suspended":
             return None
+        workspace = False
+        if not row["mfa"]:
+            link = self.store.one(select(owner_sessions).where(owner_sessions.c.session_id == sid))
+            if link:
+                key = link["identity_key"]
+                if not (owner_login_enabled() and pinned_owner(u, u["email"])
+                        and key.startswith("identity:google:") and self.store.get_kv(key) == u["id"]):
+                    return None
+                workspace = True
+            elif u["totp_enabled"]:
+                return None
         if now - row["seen_at"] > 300:
             self.store.run(update(sessions).where(sessions.c.id == sid).values(seen_at=now))
-        return Session(sid, u, bool(row["mfa"]))
+        return Session(sid, u, bool(row["mfa"]), workspace)
 
     def sign_out(self, token: str | None, everywhere: bool = False) -> None:
         s = self.session(token)

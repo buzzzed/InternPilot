@@ -55,6 +55,7 @@ def resolve_open_questions(db, profile) -> dict[str, int]:  # noqa: ANN001
     calls a model or writes free text. A paused application whose last question this answers goes back into the
     queue, the same as answering it on the Needs Attention page."""
     from .agents.profile import choose_option
+    from .agents.resolver import NEVER_LLM, categorize
 
     answered, resumed = 0, 0
     touched: set[str] = set()
@@ -62,6 +63,8 @@ def resolve_open_questions(db, profile) -> dict[str, int]:  # noqa: ANN001
         job = db.get_job(q.job_id)
         if job is None or job.status != JobStatus.NEEDS_INPUT or q.reason in ("attestation", "upload"):
             continue  # an attestation is always the user's to make
+        if q.field_type == "textarea" or q.reason == "sensitive" or categorize(q.question) in NEVER_LLM:
+            continue  # A keyword in a written response or disclosure does not establish its answer.
         try:
             ans = profile.answer(q.question, q.field_type or "text", job.company or "")
         except Exception:  # noqa: BLE001 - one odd label never stops the rest

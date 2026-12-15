@@ -407,10 +407,16 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
         return {"ok": True, "message": "Thanks. You're on the list; we'll email you if a place opens."}
 
     # ------------------------------------------------------------ the signed-in person's account
+    def account_session(request: Request) -> Session:
+        s = need_user(request)
+        if s.google_workspace:
+            raise AuthError("Unlock account settings first.", 403, "step_up")
+        return s
+
     @app.get("/gw/account/sessions")
     def my_sessions(request: Request):
         try:
-            s = need_user(request)
+            s = account_session(request)
         except AuthError as e:
             return err(e)
         return accounts.list_sessions(s.user["id"], s.id)
@@ -418,7 +424,7 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
     @app.delete("/gw/account/sessions/{short_id}")
     def revoke_my_session(short_id: str, request: Request):
         try:
-            s = need_user(request)
+            s = account_session(request)
         except AuthError as e:
             return err(e)
         ok = accounts.revoke_session(s.user["id"], short_id)
@@ -428,7 +434,7 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
     @app.post("/gw/logout-all")
     def logout_all(request: Request):
         try:
-            s = need_user(request)
+            s = account_session(request)
         except AuthError as e:
             return err(e)
         n = accounts.revoke_all(s.user["id"], keep=s.id)
@@ -438,7 +444,7 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
     @app.post("/gw/account/password")
     def change_password(body: PasswordIn, request: Request):
         try:
-            s = need_user(request)
+            s = account_session(request)
             accounts.change_password(s.user["id"], body.current, body.new, s.id, ip_of(request))
         except AuthError as e:
             return err(e)
@@ -447,7 +453,7 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
     @app.post("/gw/account/mfa/begin")
     def mfa_begin(body: PasswordOnlyIn, request: Request):
         try:
-            s = need_user(request)  # the password too: a stolen session cookie must not enrol its own authenticator
+            s = account_session(request)  # the password too: a stolen session cookie must not enrol its own authenticator
             return accounts.mfa_begin(s, body.password, ip_of(request))
         except AuthError as e:
             return err(e)
@@ -455,7 +461,7 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
     @app.post("/gw/account/mfa/enable")
     def mfa_enable(body: CodeIn, request: Request):
         try:
-            s = need_user(request)
+            s = account_session(request)
             codes, token = accounts.mfa_enable(s, body.code, ip_of(request))
         except AuthError as e:
             return err(e)
@@ -466,7 +472,7 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
     @app.post("/gw/account/mfa/disable")
     def mfa_disable(body: ConfirmIn, request: Request):
         try:
-            s = need_user(request)
+            s = account_session(request)
             accounts.mfa_disable(s.user["id"], body.password, ip_of(request))
         except AuthError as e:
             return err(e)
@@ -476,7 +482,7 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
     def agent_authorization(body: AgentIn, request: Request):
         """Revoke (or restore) the agent's permission to act for this person: a revoked agent stays paused."""
         try:
-            s = need_user(request)
+            s = account_session(request)
         except AuthError as e:
             return err(e)
         store.update_user(s.user["id"], agent_authorized=int(body.authorized))
@@ -489,7 +495,7 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
     @app.get("/gw/account/export")
     async def export(request: Request):
         try:
-            s = need_user(request)
+            s = account_session(request)
         except AuthError as e:
             return err(e)
         u = s.user
@@ -525,7 +531,7 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
     @app.post("/gw/account/delete")
     def delete_account(body: ConfirmIn, request: Request):
         try:
-            s = need_user(request)
+            s = account_session(request)
         except AuthError as e:
             return err(e)
         u = s.user
@@ -926,8 +932,8 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
     # ------------------------------------------------------------ the person's own agent
     def can_use_agent(s: Session) -> AuthError | None:
         u = s.user
-        if u["role"] == "admin":  # the owner's agent has no beta limits: password plus authenticator, as before
-            if not u["totp_enabled"] or not s.mfa:
+        if u["role"] == "admin":
+            if not u["totp_enabled"] or not (s.mfa or s.google_workspace):
                 return AuthError("Set up your authenticator app and sign in with it to open your agent.", 403,
                                  "admin_mfa")
             return None

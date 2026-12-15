@@ -651,6 +651,10 @@ class Database:
                 pending_questions.c.status == "open")).first()
             if existing:
                 pq.id = existing.id
+                if pq.options:
+                    conn.execute(update(pending_questions).where(pending_questions.c.id == existing.id)
+                                 .values(options=json.dumps(pq.options), field_type=pq.field_type,
+                                         reason=pq.reason, application_id=pq.application_id))
                 return pq
             pq.id = conn.execute(pending_questions.insert(), dict(
                 job_id=pq.job_id, application_id=pq.application_id, question=pq.question, field_type=pq.field_type,
@@ -677,13 +681,20 @@ class Database:
         if not rows:
             return None
         question = rows[0]["question"]
+        if category is None:
+            # Direct CLI answers must use the same scope as the dashboard.
+            from .agents.resolver import categorize, scope_for
+
+            job = self.get_job(rows[0]["job_id"])
+            category = categorize(question)
+            scope = scope_for(category, job.company if job else "", answer, question)
+            reusable = scope == "general"
         with self._tx() as conn:
-            conn.execute(update(pending_questions).where(pending_questions.c.id == qid)
-                         .values(answer=answer, status="answered"))
-            # Same question open on other jobs? answer them too.
-            conn.execute(update(pending_questions)
-                         .where(pending_questions.c.status == "open", pending_questions.c.question == question)
-                         .values(answer=answer, status="answered"))
+            changed = conn.execute(update(pending_questions).where(pending_questions.c.id == qid,
+                                   pending_questions.c.status == "open").values(answer=answer, status="answered"))
+            if not changed.rowcount:
+                return None
+            # Only QuestionResolver.remember may propagate across postings after checking scope and options.
         # Every answer a human gives becomes verified knowledge (reusable where its category allows).
         self.kb_put(question, answer, source="user", category=category, scope=scope, reusable=reusable)
         rows = self._all(select(pending_questions).where(pending_questions.c.id == qid))

@@ -563,7 +563,8 @@ class ApplicationAgent:
         deadline = time.time() + self.s.application.human_wait_minutes * 60
         clicks, seen, cleared_at, typed, typed_at = 0, None, None, "", 0.0
         while time.time() < deadline:
-            self._check_halt()
+            if self.halted():
+                return  # A Submit click is already outstanding. The caller marks it uncertain.
             try:
                 v = await self.verifier.check(page, form_still_present=True)
                 if v.outcome == "success":
@@ -588,11 +589,22 @@ class ApplicationAgent:
                     typed, typed_at = code, now
                 elif now - typed_at >= 3:
                     again = True  # the person typed the emailed code and stopped: submit it for them
-            if again and clicks < 3:
+            if again and clicks == 0:
                 buttons = await page.evaluate(BUTTONS_JS)
                 btn = self._pick(buttons, SUBMIT_RX, prefer_submit_type=True) or \
                     self._pick(buttons, re.compile(r"^(verify|confirm|continue)$", re.I))
                 if btn and await self._fields(page):
+                    # A human handoff can take minutes. Never act on stale consent or an old page verdict.
+                    if (self.s.forced.get("dry_run") or not self.db.authorization(job.id)
+                            or self.db.intent_state(app.id) != "pending"):
+                        return  # caller records an uncertain outcome, never an automatic retry
+                    latest = await self.verifier.check(page, form_still_present=True)
+                    if latest.outcome == "success":
+                        return await self._success(page, app, latest)
+                    if latest.outcome in {"expired", "validation_error"}:
+                        return
+                    if self.halted() or not self.db.authorization(job.id):
+                        return
                     clicks += 1
                     self.db.log(f"Verification done on {job.company}; submitting", "application", job_id=job.id)
                     try:  # a button the portal disabled while it submits by itself is left alone

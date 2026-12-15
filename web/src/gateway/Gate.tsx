@@ -4,7 +4,7 @@ import { createContext, lazy, Suspense, useContext, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { Mark } from "../components/Logo";
-import { Button } from "../components/ui";
+import { Button, Input } from "../components/ui";
 import { LiveProvider } from "../lib/LiveProvider";
 import { detectGateway, type GwConfig, type GwMe, gw, signOut, useMe, useRefreshMe } from "./api";
 import { AuthShell, Forgot, Join, Login, Notice, Reset, Setup, VerifyEmail, Waitlist } from "./AuthPages";
@@ -88,7 +88,11 @@ function GatewayRoot({ config }: { config: GwConfig }) {
   const u = me.data.user;
   if (PUBLIC_ONLY.includes(loc.pathname)) return <Navigate to="/" replace />;
   let gate: React.ReactNode = null;
+  const area = loc.pathname.toLowerCase().replace(/\/+$/, "");
   if (u.role === "admin" && !u.mfa) gate = <AdminMfa email={u.email} />;
+  else if (u.role === "admin" && !u.mfa_session && (area === "/admin" || area === "/account")) {
+    gate = <AdminUnlock area={area} />;
+  }
   else if (u.role !== "admin" && u.status === "pending") gate = <Pending />;
   else if (u.role !== "admin" && !u.email_verified) gate = <ConfirmEmail email={u.email} emailConfigured={config.email_configured} />;
   return (
@@ -109,6 +113,34 @@ const PUBLIC_ONLY = ["/login", "/join", "/invite", "/setup", "/forgot", "/waitli
 
 function SignOutLink() {
   return <button type="button" onClick={() => void signOut()} className="text-[13px] text-ink-2 hover:text-ink">Sign out</button>;
+}
+
+function AdminUnlock({ area }: { area: "/account" | "/admin" }) {
+  const section = area === "/account" ? "account settings" : "beta admin";
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  return <AuthShell title={`Unlock ${section}`} sub="Your dashboard is already open. Confirm your InternPilot password to access account and administrator controls.">
+    <form className="space-y-4" onSubmit={async event => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const password = new FormData(form).get("password");
+      form.reset();
+      setBusy(true);
+      try {
+        await gw("/gw/signin/google/admin", { password });
+        window.location.replace(area);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Could not unlock settings.");
+        setBusy(false);
+      }
+    }}>
+      {error && <Notice>{error}</Notice>}
+      <Input type="password" autoComplete="current-password" required aria-label="InternPilot password"
+        placeholder="InternPilot password" name="password" />
+      <Button type="submit" disabled={busy}>Unlock {section}</Button>
+      <a className="block text-sm underline" href="/">Back to dashboard</a>
+    </form>
+  </AuthShell>;
 }
 
 function AdminMfa({ email }: { email: string }) {

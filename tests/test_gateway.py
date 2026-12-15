@@ -826,3 +826,75 @@ def test_owner_google_pairing_without_app_codes(tmp_path, monkeypatch):
     assert c.post(confirm, json={"step": "device", "password": PW}).status_code == 401
     assert google(c) == "/login?google=verify"
     assert not c.get("/gw/me").json()["user"]
+
+
+def test_linked_owner_google_workspace_requires_admin_step_up(tmp_path, monkeypatch):
+    from urllib.parse import parse_qs, urlsplit
+
+    from internpilot.gateway import signin
+
+    monkeypatch.setenv("INTERNPILOT_LOGIN_GOOGLE_ID", "app")
+    monkeypatch.setenv("INTERNPILOT_LOGIN_GOOGLE_SECRET", "secret")
+    monkeypatch.setenv("INTERNPILOT_GOOGLE_OWNER_LOGIN", "on")
+    app = create_app(tmp_path, KEY, "https://testserver", start_background=False)
+    email = "internpilot-synthetic-test@gmail.com"
+    admin, _ = make_admin(app, email)
+    store = app.state.store
+    u = store.user_by_email(email)
+    uid = u["id"]
+    pin = crypto.token_hash("|".join((uid, email, u["password_hash"])))
+    monkeypatch.setenv("INTERNPILOT_GOOGLE_OWNER_PIN", pin)
+    monkeypatch.setattr(app.state.cells, "get", lambda user: None)  # 503 = passed the workspace gate
+    c = client(app)
+
+    def login(address=email, sub="test"):
+        monkeypatch.setattr(signin, "_identity", lambda *a: (sub, address))
+        url = c.post("/gw/signin/google/start", json={}).json()["url"]
+        state = parse_qs(urlsplit(url).query)["state"][0]
+        response = c.get("/gw/signin/google/callback", params={"code": "test", "state": state},
+                         follow_redirects=False)
+        return response.headers["location"]
+
+    assert login() == "/login?google=connect"
+    assert not c.get("/gw/me").json()["user"]
+    store.set_kv("identity:google:test", uid)
+    assert login(None) == "/login?google=verify"
+    assert login("other@gmail.com") == "/login?google=verify"
+    assert login(sub="different") == "/login?google=connect"
+    assert not c.get("/gw/me").json()["user"]
+    assert login() == "/"
+    assert c.get("/gw/me").json()["user"]["mfa_session"] is False
+    assert c.get("/api/status").status_code == 503
+    assert c.get("/gw/admin/overview").status_code == 403
+    assert c.get("/gw/account/export").status_code == 403
+    for route, data in [
+        ("account/password", {"current": PW, "new": PW + "!"}),
+        ("account/mfa/disable", {"password": PW}),
+        ("account/mfa/begin", {"password": PW}),
+        ("account/agent", {"authorized": True}),
+        ("signin/remove", {"password": PW}),
+        ("signin/passkey/begin", {"register": True, "password": PW}),
+    ]:
+        blocked = c.post("/gw/" + route, json=data)
+        assert blocked.status_code == 403 and blocked.json()["code"] == "step_up"
+    old = client(app)
+    old.cookies.update(c.cookies)
+    unlock = "/gw/signin/google/admin"
+    assert c.post(unlock, json={"password": "wrong"}).status_code == 401
+    assert c.get("/gw/admin/overview").status_code == 403
+    assert c.post(unlock, json={"password": PW}).status_code == 200
+    assert not old.get("/gw/me").json()["user"]
+    assert c.get("/gw/account/sessions").status_code == 200
+    assert c.get("/gw/admin/overview").status_code == 200
+    c.post("/gw/logout")
+    assert login() == "/"
+    assert admin.post("/gw/signin/remove", json={"password": PW}).is_success
+    store.set_kv("identity:google:test", uid)
+    assert not c.get("/gw/me").json()["user"]
+    assert login() == "/"
+    app.state.accounts.revoke_all(uid)
+    assert not c.get("/gw/me").json()["user"]
+    assert login() == "/"
+    store.update_user(uid, password_hash=crypto.hash_password(PW))
+    assert not c.get("/gw/me").json()["user"]
+    assert login() == "/login?google=verify"

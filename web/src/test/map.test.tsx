@@ -100,3 +100,30 @@ it("rotates with the keyboard and leaves remote applications unpinned", async ()
   expect(document.querySelector(".fly")).toBeNull();
   expect(screen.getByText("View application →")).toHaveAttribute("href", "/applications?app=2");
 });
+
+it("uses a local HQ estimate only for unmapped, non-remote submissions", async () => {
+  const jobs = [null, "Chicago, IL", "Remote", "United States", "United States"].map((location, id) =>
+    ({ ...base, company: "NVIDIA Corporation", job_id: String(id), id, location,
+      workplace: id === 3 ? "remote" : "onsite" }));
+  request.mockResolvedValueOnce({ items: jobs, total: jobs.length });
+  const rows = await submitted(new AbortController().signal);
+  expect(rows[0]).toMatchObject({ location: null, hq: "Santa Clara, CA", point: locate("Santa Clara, CA") });
+  expect(rows[1]?.point).toEqual(locate("Chicago, IL"));
+  expect(rows[1]?.hq).toBeUndefined();
+  expect(rows[2]?.point).toBeNull();
+  expect(rows[3]?.point).toBeNull();
+  expect(rows[4]).toMatchObject({ location: "United States", hq: "Santa Clara, CA" });
+});
+
+it("labels email-based HQ estimates and lets users enter an actual city", async () => {
+  request.mockImplementation(async (path) => path === "/api/mail/destinations"
+    ? [{ id: -42, company: "Tesla, Inc.", external: true, title: "Intern", location: null }]
+    : path === "/api/logos" ? { companies: {}, pending: 0 } : { items: [], total: 0 });
+  render(<MemoryRouter><QueryClientProvider client={new QueryClient()}><MapHome /></QueryClientProvider></MemoryRouter>);
+  const pin = await screen.findByRole("button", { name: /HQ estimate · Austin, TX · 1 · Show Tesla/ });
+  expect(pin).toHaveAttribute("data-estimate", "HQ");
+  expect(screen.getByText(/HQ estimate · Austin, TX · Email confirmation/)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Edit map location" }));
+  expect(screen.getByRole("textbox", { name: /City and state/ })).toHaveValue("");
+  expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
+});

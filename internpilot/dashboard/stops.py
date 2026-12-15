@@ -79,6 +79,11 @@ def stop_reason(status: str, app: dict[str, Any] | None = None, *, ats: str | No
                    "Review what was entered. To send it, turn Auto Submit on and press Apply.")
     if status == "needs_human":
         kind = str(ch.get("kind") or "")
+        if ch.get("stage") == "after_submit" or "challenge after submit" in low:
+            return out("verify", "Verification appeared after Submit",
+                       "The employer asked for another check after the Submit click. No confirmation was recorded.",
+                       "Check your inbox or employer portal before continuing. If already received, do not retry.",
+                       "If the employer still needs verification, open the browser and complete it yourself.")
         if kind == "emailed security code" or "emailed security code" in low or "verification code" in low:
             return out("verify", "Verification code needed",
                        "The portal emailed you a code to confirm you're a person before it accepts the "

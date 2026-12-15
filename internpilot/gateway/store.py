@@ -16,6 +16,7 @@ from typing import Any
 
 from sqlalchemy import (
     Column,
+    ForeignKey,
     Integer,
     MetaData,
     Table,
@@ -53,6 +54,13 @@ sessions = Table(
     Column("user_id", Text, nullable=False, index=True),
     Column("created_at", Integer), Column("seen_at", Integer), Column("expires_at", Integer),
     Column("ip", Text), Column("agent", Text), Column("mfa", Integer, server_default=text("0")),
+)
+# A Google-only owner session can open its own workspace, never the administration API.
+# Bind it to the linked subject and remove it with its session on logout, revocation or expiry.
+owner_sessions = Table(
+    "owner_sessions", metadata,
+    Column("session_id", Text, ForeignKey("sessions.id", ondelete="CASCADE"), primary_key=True),
+    Column("identity_key", Text, nullable=False),
 )
 invitations = Table(
     "invitations", metadata,

@@ -9,6 +9,7 @@ import { api, post } from "../api/client";
 import type { AppRow, Page } from "../api/types";
 import { ErrorState, Loading } from "../components/ui";
 import { locate, type Point } from "../lib/places";
+import { headquarters } from "../lib/headquarters";
 import { earthRenderer } from "../lib/earth";
 import { CompanyLogo } from "../components/CompanyLogo";
 import "./map.css";
@@ -20,7 +21,20 @@ const home: Point = [-98, 38];
 type Destination = Pick<AppRow, "id" | "title" | "company" | "location" | "remote"> & Partial<Pick<AppRow, "dry_run" | "status">> & {
   external?: boolean; receipt?: string | null;
 };
-type Entry = Destination & { point: Point | null };
+type Entry = Destination & { point: Point | null; hq?: string };
+
+function destination(row: Destination & { workplace?: string | null }): Entry {
+  const remote = row.remote || row.workplace === "remote" || /\bremote\b/i.test(row.location ?? "");
+  const point = locate(row.location, remote);
+  if (point || remote) return { ...row, point };
+  const hq = headquarters(row.company);
+  return { ...row, hq, point: locate(hq) };
+}
+
+function locationLabel(row: Entry) {
+  if (!row.hq) return row.location || "Location unavailable";
+  return [row.location, "HQ estimate · " + row.hq].filter(Boolean).join(" · ");
+}
 
 function recordLink(row: Entry) {
   return row.external ? row.receipt || "/settings/email" : "/applications?app=" + row.id;
@@ -45,7 +59,7 @@ function ReceiptLocation({ row, onSaved }: { row: Entry; onSaved: () => void }) 
       placeholder="Austin, TX" maxLength={100} value={city} onChange={e => setCity(e.target.value)} />
     <button disabled={!valid || save.isPending} className="min-h-10 disabled:opacity-50">Save</button>
     <button type="button" onClick={() => edit(false)}>Cancel</button>
-    {row.point && <button type="button" disabled={save.isPending} onClick={() => save.mutate("")}>Reset</button>}
+    {row.point && !row.hq && <button type="button" disabled={save.isPending} onClick={() => save.mutate("")}>Reset</button>}
     {city && !valid && <span>Enter a city and state or country from the map.</span>}
     {save.error && <span role="alert">Couldn’t save the location.</span>}
   </form>;
@@ -64,7 +78,7 @@ export async function submitted(signal: AbortSignal) {
     if (!page.items.length) break;
     for (const row of page.items) {
       if (row.job_status === "submitted")
-        rows.set(row.job_id, { ...row, point: locate(row.location, row.remote || row.workplace === "remote") });
+        rows.set(row.job_id, destination(row));
     }
     offset += page.items.length;
   }
@@ -284,7 +298,8 @@ function Globe({ rows, active, select }: { rows: Entry[]; active?: Entry; select
               key={key}
               type="button"
               className="map-pin"
-              aria-label={first.location + " · " + group.length + " · Show " + next.company}
+              data-estimate={displayed.hq ? "HQ" : undefined}
+              aria-label={locationLabel(next) + " · " + group.length + " · Show " + next.company}
               aria-pressed={key === target?.join()}
               style={{ left: x / 5.2 + "%", top: y / 5.2 + "%" }}
               onPointerEnter={(e) => {
@@ -315,10 +330,10 @@ function Globe({ rows, active, select }: { rows: Entry[]; active?: Entry; select
               top: (selected.y < 310 ? Math.max(selected.y, 271) : selected.y) / 5.2 + "%",
             }}
           >
-            <strong>{selected.group[0]!.location}</strong>
+            <strong>{selected.group[0]!.hq ?? selected.group[0]!.location}</strong>
             {selected.group.slice(0, 3).map((r) => (
               <div key={r.id}>
-                <b>{r.company}</b> · {r.title}
+                <b>{r.company}</b>{r.hq && " · HQ estimate"} · {r.title}
               </div>
             ))}
             {selected.group.length > 3 && <div>+{selected.group.length - 3} more below</div>}
@@ -365,8 +380,7 @@ export default function MapHome() {
   const [id, select] = useState<number>();
   if (query.error) return <ErrorState error={query.error} />;
   if (!query.data) return <Loading rows={5} />;
-  const rows = [...query.data, ...(Array.isArray(mail.data) ? mail.data : []).map(r =>
-    ({ ...r, point: locate(r.location, r.remote) }))];
+  const rows = [...query.data, ...(Array.isArray(mail.data) ? mail.data : []).map(destination)];
   const active = rows.find((r) => r.id === id) ?? rows.find((r) => r.point) ?? rows[0];
   const nearby = active?.point
     ? rows.filter((r) => r.point?.join() === active.point?.join() && r !== active)
@@ -388,7 +402,7 @@ export default function MapHome() {
             <strong>{active?.company ?? "Your first destination"}</strong>
             <span>
               {active
-                ? [active.location || "Location unavailable", active.title].join(" · ")
+                ? [locationLabel(active), active.title].join(" · ")
                 : "Submitted applications will appear here."}
             </span>
             {active && <Link to={recordLink(active)}>{active.external ? (active.receipt ? "View confirmation email →" : "Email settings →") : "View application →"}</Link>}
@@ -438,7 +452,7 @@ export default function MapHome() {
                   <strong>{row.company || "Employer unavailable"}</strong>
                   <span>{row.title}</span>
                   <small>
-                    {row.location || "Location unavailable"}
+                    {locationLabel(row)}
                     {row.external ? " · Email confirmation" : row.dry_run || row.status !== "submitted" ? " · Marked submitted" : ""}
                   </small>
                 </button>

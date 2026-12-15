@@ -12,9 +12,10 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ..agents.evidence import project_response
 from ..agents.profile import ALL_US_LOCATIONS, NON_US_LOCATION, Answer, ProfileAgent, choose_option
 from ..agents.resolver import CHOICE_KINDS, NEVER_LLM, Question, QuestionResolver, _real_options
-from ..agents.responses import ResponseAgent
+from ..agents.responses import NO_AI_POLICY, ResponseAgent
 from ..db import qkey
 from ..models import Job
 
@@ -388,6 +389,12 @@ class FormFiller:
         cls = self.ra.classify(label)
         legal = cls == "attestation" or q.category in {"legal_attestation", "privacy_ack"}
 
+        # Some portals render choices only when opened. Capture them before early stops, including notices.
+        if (req and kind == "combobox" and (legal or cls == "sensitive" or q.category in NEVER_LLM)
+                and not _real_options(q.options) and peek is not None):
+            q.options = await peek()
+            peek = None
+
         if kind == "checkbox":  # single checkbox
             mem = res.memory(q, job.company)
             if legal:
@@ -414,6 +421,15 @@ class FormFiller:
         if mem and not (legal and self.attest != "use_kb"):
             self._mark("memory", q, f"verified answer: {mem[1]['question'][:120]}")
             return mem[0], None
+
+        if req and kind == "textarea" and "git" in lab and project_response(self.pa, label, preview=True):
+            # Listing a repository in a profile doesn't prove a recruiter has permission to view it.
+            self._mark("human", q, "confirm project visibility")
+            return None, Pending(label, kind, q.options, "unknown")
+
+        if q.category == "employer_disclosure":
+            self._mark("human" if req else "blank", q, "employer disclosure")
+            return None, (Pending(label, kind, q.options, "sensitive") if req else None)
 
         # 3. profile rules, only when the answer is plausible for this field
         # (long open-ended prompts must not be hijacked by a keyword rule either)
@@ -461,6 +477,11 @@ class FormFiller:
             if re.search(r"cover letter", lab) and not req:
                 return None, None
             max_words, max_chars, bullets = _limits(label, f.get("maxlength"))
+            if not NO_AI_POLICY.search(job.description or ""):
+                evidence = project_response(self.pa, label, job.title + " " + (job.description or ""))
+                if evidence and len(evidence.split()) <= max_words and (not max_chars or len(evidence) <= max_chars):
+                    self._mark("profile", q, "project accomplishments")
+                    return Answer(evidence, "profile"), None
             txt = await asyncio.to_thread(self.ra.answer_open, label, job, max_words, max_chars, bullets)
             if txt:
                 self._mark("llm", q, "written answer")
@@ -506,6 +527,8 @@ class FormFiller:
                 rep.errors.append(f"{label}: {e}")
                 continue
             if pend:
+                if f["kind"] == "combobox" and not _real_options(pend.options):
+                    pend.options = _real_options(await peek())
                 rep.pending.append(pend)
                 self._trace(rep, f, "pending")
                 continue
@@ -523,7 +546,7 @@ class FormFiller:
                         entered, ans = fixed
                 if entered is None:
                     if f.get("required"):
-                        rep.pending.append(Pending(label, f["kind"], f.get("options", []), "no_matching_option"))
+                        rep.pending.append(Pending(label, f["kind"], await peek(), "no_matching_option"))
                         self._mark("human", Question(label, f["kind"]), self._last.get("detail", "no option fits"))
                         self._trace(rep, f, "pending")
                     else:

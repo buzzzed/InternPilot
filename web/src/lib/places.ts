@@ -8,6 +8,10 @@ for (const line of raw.split("\n")) {
   const [city, code, x, y] = line.split(",");
   places.set(city + "," + code, [Number(x), Number(y)]);
 }
+// Smaller municipalities missing from cities15000, rounded to city centers.
+// https://en.wikipedia.org/wiki/Lincolnshire,_Illinois and https://en.wikipedia.org/wiki/Starbase,_Texas
+places.set("us:lincolnshire,il", [-87.918, 42.196]);
+places.set("us:starbase,tx", [-97.184, 25.991]);
 const regions: Record<string, string> = states;
 const countries = new Map(
   Object.entries({

@@ -51,8 +51,8 @@ CATEGORY_RULES: list[tuple[str, re.Pattern[str]]] = [(c, re.compile(p, re.I)) fo
                           r"i (hereby )?(certify|attest|affirm)|accurate (and|&) complete|truthful"),
     ("privacy_ack", r"privacy (notice|policy|statement)|\bgdpr\b|data (protection|privacy)|personal data|"
                     r"confidentiality acknowledg|consent to (the )?(processing|collection)|applicant data"),
-    ("relatives", r"relatives?|family members?|related to (anyone|an employee|a current)|spouse|"
-                  r"conflicts? of interest"),
+    ("employer_disclosure", r"conflicts? of interest|history with |(?:client|partner).{0,40}competitor"),
+    ("relatives", r"relatives?|family members?|related to (anyone|an employee|a current)|spouse"),
     # Criminal history is its own category: consent to a background check must never answer it.
     ("criminal", r"criminal|convicted|conviction|felony|misdemeanor|pleaded (guilty|no contest)"),
     ("background", r"background (check|screen|investigation)|drug (test|screen)"),
@@ -75,7 +75,7 @@ CATEGORY_RULES: list[tuple[str, re.Pattern[str]]] = [(c, re.compile(p, re.I)) fo
                      r"\bfall\b|winter|hours per week|\bweeks?\b|immediately|which (internship|term|position)"),
     ("location", r"relocat|on-?site|in[- ]person|\boffice|location|commute|hybrid|remote|\bbased in\b|"
                  r"work (out of|from)"),
-    ("motivation", r"\bwhy\b|interest(ed|s)? (you|in)|excit|motivat|goals?|want to get out|what (kind|type) of "
+    ("motivation", r"in your own words|\bwhy\b|interest(ed|s)? (you|in)|excit|motivat|goals?|want to get out|what (kind|type) of "
                    r"(company|work)|didn'?t exist|passion"),
     ("personal", r"fail(ed|ure)|proud|not on your resume|activities|hobbies|about yourself|outside of (work|school)|"
                  r"exceptional|accomplish|challenge|working (with|on|in) a team|teamwork|strong candidate"),
@@ -88,12 +88,12 @@ CATEGORY_RULES: list[tuple[str, re.Pattern[str]]] = [(c, re.compile(p, re.I)) fo
 ]]
 
 # Categories whose answers apply to any employer vs. only to the employer that asked.
-COMPANY_SCOPED = {"legal_attestation", "privacy_ack", "motivation", "location", "referral", "heard_about"}
+COMPANY_SCOPED = {"employer_disclosure", "legal_attestation", "privacy_ack", "motivation", "location", "referral", "heard_about"}
 # Categories that are effectively one question however they are worded: any verified answer in the category is
 # the answer (subject to options fitting). Others need a close semantic match.
 SINGLE_TOPIC = {"compensation", "relatives", "background", "offers", "languages", "marketing"}
 # Never answered by the model: verified memory or the person.
-NEVER_LLM = {"compensation", "relatives", "legal_attestation", "privacy_ack", "background", "criminal", "offers",
+NEVER_LLM = {"employer_disclosure", "compensation", "relatives", "legal_attestation", "privacy_ack", "background", "criminal", "offers",
              "referral", "accommodation", "eeo"}
 # Work-authorization facts reach the model only for these questions, and only after the local rules failed.
 SENSITIVE_LLM = {"work_auth", "clearance"}
@@ -326,11 +326,13 @@ class QuestionResolver:
         cscope = f"company:{norm_company(company)}" if company else ""
         key = qkey(q.clean)
         usable = [r for r in rows if r["scope"] == "general" and r.get("reusable", 1) or r["scope"] == cscope]
+        if q.category in {"employer_disclosure", "legal_attestation", "privacy_ack"}:
+            usable = [r for r in usable if cscope and r["scope"] == cscope]
         for r in usable:  # exact
             if qkey(r["question"]) == key and self._fits(q, r["answer"]):
                 return Answer(r["answer"], "kb"), r
         cat = q.category
-        if cat in {"other", "contact", "eeo"} or re.match(r"(education|employment): ", q.clean, re.I):
+        if cat in {"other", "contact", "eeo", "employer_disclosure", "legal_attestation", "privacy_ack"} or re.match(r"(education|employment): ", q.clean, re.I):
             return None  # too varied to match loosely (or one history block's entry): exact matches only
         best, best_s = None, -1.0
         for r in usable:
@@ -604,7 +606,7 @@ class QuestionResolver:
             return False
         if qkey(a.clean) == qkey(b.clean):
             return True
-        if a.category in {"other", "contact", "eeo"}:
+        if a.category in {"other", "contact", "eeo", "employer_disclosure", "legal_attestation", "privacy_ack"}:
             return False
         if a.asks_yes_no() != b.asks_yes_no():
             return False

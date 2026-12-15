@@ -258,3 +258,52 @@ def test_an_employment_answer_never_fills_the_education_block(container):
     st = form_state(base, "t-gh-sections")["state"]
     assert st["emp_sm"] == "January"
     assert st["edu_sm"] == "August"   # the profile's education start, not the employment answer
+
+
+def test_missing_choices_refresh_once_and_only_never_authorized_dry_runs(container):
+    from internpilot.agents.recovery_review import refresh_missing_choices
+
+    db = container.db
+    for name in ["active", "authorized", "past-live", "choices", "challenge"]:
+        j = _old(container, name, JobStatus.NEEDS_INPUT)
+        db.save_application(Application(job_id=j.id, status=AppStatus.NEEDS_INPUT, dry_run=True))
+        _ask(container, j, "Pick a schedule", "combobox", ["A", "B"] if name == "choices" else [])
+        if name == "authorized":
+            db.authorize([j.id], "example", "dashboard")
+        if name == "past-live":
+            db.save_application(Application(job_id=j.id, status=AppStatus.NEEDS_INPUT, dry_run=False))
+        if name == "challenge":
+            db.save_application(Application(job_id=j.id, status=AppStatus.NEEDS_HUMAN, dry_run=True))
+    db.set_state("mode", "paused")
+    assert not refresh_missing_choices(db, apply=True)
+    db.set_state("mode", "running")
+    assert refresh_missing_choices(db) == refresh_missing_choices(db, apply=True) == 1
+    queued = db.list_jobs(status="queued_auto")
+    assert [j.company for j in queued] == ["active"]
+    assert not db.authorization(queued[0].id)
+    assert len(db.list_questions()) == 5
+    db.set_job_status(queued[0].id, JobStatus.APPLYING)
+    db.set_job_status(queued[0].id, JobStatus.NEEDS_INPUT)
+    assert refresh_missing_choices(db, apply=True) == 0
+
+
+def test_stop_after_guided_submit_never_requeues(container, monkeypatch):
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    from internpilot.agents.application import Outcome
+
+    c = container
+    job = _old(c, "Example", JobStatus.APPLYING)
+    app = c.db.save_application(Application(job_id=job.id, status=AppStatus.RUNNING, dry_run=False))
+    assert c.db.begin_submit(app, job)
+    agent = c.application
+    monkeypatch.setattr(agent, "_click_submit", AsyncMock())
+    monkeypatch.setattr(agent, "_uncertain_evidence", AsyncMock())
+    monkeypatch.setattr(agent, "halted", lambda: True)
+    with pytest.raises(Outcome) as exc:
+        asyncio.run(agent._submit(AsyncMock(), job, app, {}, True, True, None))
+    assert exc.value.status == AppStatus.UNCERTAIN
+    assert c.db.intent_state(app.id) == "uncertain"
+    stop = stop_reason("needs_human", {"error": "verification challenge after submit"})
+    assert "No confirmation" in stop["why"]

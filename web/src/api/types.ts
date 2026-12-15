@@ -313,7 +313,7 @@ export interface QuestionGroup {
   company: string;
   title: string;
   status: JobStatus;
-  questions: Array<{ id: number; question: string; field_type: string; options: string[]; reason: string; sensitive: boolean }>;
+  questions: Array<{ id: number; question: string; field_type: string; options: string[]; reason: string; sensitive: boolean; suggestion?: string }>;
   stop?: StopReason;
 }
 

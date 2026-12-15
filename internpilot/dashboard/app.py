@@ -711,7 +711,20 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
     # ------------------------------------------------------------ human action center
     def attention_view() -> dict[str, Any]:
         """Needs Attention: the applications waiting on you, plus employer emails that ask something of you."""
+        from ..agents.evidence import project_response
+        from ..agents.responses import NO_AI_POLICY
+
         out = queries.attention(db)
+        for group in out["questions"]:
+            job = db.get_job(group["job_id"])
+            if not job or NO_AI_POLICY.search(job.description or ""):
+                continue
+            for q in group["questions"]:
+                if q["field_type"] == "textarea" and q["reason"] == "unknown" and not q["options"]:
+                    suggestion = project_response(c.profile, q["question"], job.title + " " + (job.description or ""),
+                                                  preview=True)
+                    if suggestion:
+                        q["suggestion"] = suggestion
         found = mail.attention()
         # A job paused on an emailed code points at the email that carries it; that code is shown there, once.
         paused = {j["id"] for j in out["verification"]}
@@ -770,21 +783,17 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
             raise HTTPException(400, "empty answer")
         orig = next((q for q in db.list_questions("open") if q.id == qid), None)
         if orig is None:
-            pq = db.answer_question(qid, text)
-            if pq is None:
-                raise HTTPException(404)
-            touched = {pq.job_id}
+            raise HTTPException(409, "This question has already been handled. Refresh the list.")
         else:
             # Stored with the scope its category allows, then reused for every equivalent open question
             # (same meaning, any wording) so you are asked once.
             j0 = db.get_job(orig.job_id)
             touched = set(c.application.resolver.remember(qid, text, j0.company if j0 else "", orig.question,
                                                           orig.field_type, orig.options))
-            pq = orig
         c.profile.invalidate_kb()
         resumed = []
         # Every job whose last open question this answered goes straight back into the queue.
-        for jid in touched | {q.job_id for q in db.list_questions("answered") if q.question == pq.question}:
+        for jid in touched:
             j = db.get_job(jid)
             if j and j.status == JobStatus.NEEDS_INPUT and db.open_question_count(jid) == 0:
                 set_status(jid, JobStatus.QUEUED_AUTO, "all questions answered")

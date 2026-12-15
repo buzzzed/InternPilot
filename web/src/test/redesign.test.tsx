@@ -95,6 +95,23 @@ describe("Needs Attention", () => {
     expect(JSON.parse(String(call?.[1]?.body))).toEqual({ action: "retry" });
   });
 
+  it("groups identical prompts by employer and offers editable evidence without saving it", async () => {
+    const groups = ["Example", "Example", "Second"].map((company, i) => ({
+      job_id: String(i), company, title: "Role " + i, status: "needs_input",
+      questions: [{ id: i, question: "Two projects", field_type: "textarea", options: [], reason: "unknown",
+        sensitive: false, suggestion: "First project" }],
+    }));
+    const requests = mockApi({ "/api/attention": () => ({ ...emptyAttention, questions: groups, counts: { questions: 3 } }) });
+    wrap(<Attention />);
+    expect(await screen.findByText(/One answer covers all 2 roles/)).toBeVisible();
+    const fields = screen.getAllByRole("textbox");
+    expect(fields).toHaveLength(2);
+    await userEvent.click(screen.getAllByText("Use project details")[0]!);
+    expect(fields[0]).toHaveValue("First project");
+    expect(fields[1]).toHaveValue("");
+    expect(requests.mock.calls.some(([u]) => String(u).startsWith("/api/questions/"))).toBe(false);
+  });
+
   it("explains a question and saves the answer to the server", async () => {
     const data: AttentionData = {
       ...emptyAttention,

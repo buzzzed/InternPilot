@@ -15,7 +15,7 @@ import httpx
 import jwt
 from fastapi import Request
 from fastapi.responses import JSONResponse, RedirectResponse
-from sqlalchemy import delete, insert, update
+from sqlalchemy import delete, insert, select, update
 from webauthn import (
     generate_authentication_options,
     generate_registration_options,
@@ -26,8 +26,8 @@ from webauthn import (
 from webauthn.helpers.structs import AuthenticatorSelectionCriteria, ResidentKeyRequirement, UserVerificationRequirement
 
 from . import crypto
-from .accounts import AuthError
-from .store import kv
+from .accounts import AuthError, owner_login_enabled, pinned_owner
+from .store import kv, owner_sessions, sessions
 
 MS = "https://login.microsoftonline.com"
 LI = "https://www.linkedin.com"
@@ -76,15 +76,6 @@ def install(app, origin, accounts, current, ip_of, set_session, err):
     device_cookie = "__Host-ip_google_device"
     device_lifetime = 30 * 86400
 
-    def owner_pair(user, email):
-        # Deployment opt-in tied to one verified Gmail address and its *current*
-        # password. A mailbox password reset must not unlock this sign-in path.
-        if (user["role"] != "admin" or not user["totp_enabled"] or not isinstance(email, str)
-                or email.lower() != user["email"] or not email.lower().endswith("@gmail.com")):
-            return False
-        pin = crypto.token_hash("|".join((user["id"], user["email"], user["password_hash"])))
-        return secrets.compare_digest(pin, os.getenv("INTERNPILOT_GOOGLE_OWNER_PIN", ""))
-
     def paired(request, user, key):
         value = store.get_kv("google-device:" + user["id"])
         token = request.cookies.get(device_cookie)
@@ -114,22 +105,29 @@ def install(app, origin, accounts, current, ip_of, set_session, err):
             raise ValueError
         return data
 
-    def authenticated(request, password):
+    def authenticated(request, password, *, step_up=False):
         session = current(request)
         if not session or session.user["status"] != "active":
             raise AuthError("Sign in first.", 401)
+        if session.google_workspace != step_up:
+            raise AuthError("Unlock account settings first.", 403, "step_up")
         accounts._limit("enroll", ip_of(request), session.user["id"])
         if not crypto.verify_password(password, session.user["password_hash"]):
             raise AuthError("Enter your current InternPilot password.", 401)
         return session
 
-    def finish(request, uid, mfa, response, method="provider"):
+    def finish(request, uid, mfa, response, method="provider", *, workspace_key=None, step_up=None):
         user = store.user(uid)
         if not user or user["status"] != "active" or not user["email_verified"]:
             raise ValueError
-        if not mfa and (user["role"] == "admin" or user["totp_enabled"]):
+        if workspace_key:
+            if (mfa or not owner_login_enabled() or not pinned_owner(user, user["email"])
+                    or not workspace_key.startswith("identity:google:") or store.get_kv(workspace_key) != uid):
+                raise ValueError
+        elif not mfa and (user["role"] == "admin" or user["totp_enabled"]):
             raise ValueError
-        token = accounts._new_session(uid, ip_of(request), request.headers.get("user-agent", ""), mfa=mfa)
+        token = accounts._new_session(uid, ip_of(request), request.headers.get("user-agent", ""), mfa=mfa,
+                                      workspace_key=workspace_key, step_up=step_up)
         store.update_user(uid, last_login_at=int(time.time()))
         store.audit(uid, "session.signed_in", uid, {"method": method}, ip_of(request))
         set_session(response, token)
@@ -244,7 +242,10 @@ def install(app, origin, accounts, current, ip_of, set_session, err):
                     raise ValueError
                 if user["role"] == "admin" and not user["totp_enabled"]:
                     raise ValueError
-                if owner_pair(user, email):
+                if pinned_owner(user, email):
+                    if uid and owner_login_enabled():
+                        return finish(request, uid, False, RedirectResponse("/", 303), "google-workspace",
+                                      workspace_key=key)
                     if uid and paired(request, user, key):
                         return finish(request, uid, True, RedirectResponse("/", 303), "google-device")
                     step = "device" if uid else "connect"
@@ -269,7 +270,7 @@ def install(app, origin, accounts, current, ip_of, set_session, err):
                     or (user["role"] == "admin" and not user["totp_enabled"])):
                 raise ValueError
             owner = step in ("connect", "device")
-            if owner and not owner_pair(user, email):
+            if owner and not pinned_owner(user, email):
                 raise ValueError
             linking = step in ("link", "link-mfa", "connect")
             if linking or owner:
@@ -299,6 +300,17 @@ def install(app, origin, accounts, current, ip_of, set_session, err):
             pass
         return JSONResponse({"detail": "Verification failed or expired. Start again with Google."}, 401)
 
+    @app.post("/gw/signin/google/admin")
+    def admin_step_up(request: Request, body: dict):
+        # Require the same second proof as the owner pairing flow, only at the admin boundary.
+        try:
+            s = authenticated(request, body.get("password", ""), step_up=True)
+            return finish(request, s.user["id"], True, JSONResponse({"ok": True}), "google-password", step_up=s)
+        except AuthError as e:
+            return err(e)
+        except ValueError:
+            return JSONResponse({"detail": "Please sign in again with Google."}, 403)
+
     @app.post("/gw/signin/remove")
     def remove(request: Request, body: dict):
         try:
@@ -309,7 +321,10 @@ def install(app, origin, accounts, current, ip_of, set_session, err):
         if body.get("passkey"):
             store.set_kv("passkey:" + uid, None)
         else:
-            store.set_kv("google-device:" + uid, None)
-            store.run(delete(kv).where(kv.c.key.like("identity:%"), kv.c.value == uid))
+            with store.tx() as conn:
+                conn.execute(delete(sessions).where(sessions.c.user_id == uid,
+                             sessions.c.id.in_(select(owner_sessions.c.session_id))))
+                conn.execute(delete(kv).where(kv.c.key == "google-device:" + uid))
+                conn.execute(delete(kv).where(kv.c.key.like("identity:%"), kv.c.value == uid))
         store.audit(uid, "identity.removed", uid, {}, ip_of(request))
         return {"ok": True}

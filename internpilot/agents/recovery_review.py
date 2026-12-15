@@ -66,6 +66,8 @@ def answerable_now(c, question: str, field_type: str, options: list[str], compan
     cls = c.responses.classify(question)
     if q.category in NEVER_LLM or cls in {"sensitive", "attestation"} or reason in {"sensitive", "attestation"}:
         return None  # only a saved answer the person gave settles these
+    if field_type == "textarea" and cls == "open":
+        return None  # A link keyword cannot settle an essay.
     ans = pa.answer(question, field_type, company, use_kb=False)
     if ans is not None and ans.value not in ("", None) and res.plausible(q, ans):
         return "profile"
@@ -208,3 +210,34 @@ def execute(c, steps: list[Step]) -> dict[str, int]:  # noqa: ANN001
                    data={"at": now.isoformat()})
         out[s.action] += 1
     return out
+
+
+def refresh_missing_choices(db, *, apply: bool = False) -> int:  # noqa: ANN001
+    """Operator-requested, one-time refresh of incomplete dry runs. Leave open questions intact until re-read."""
+    from ..schema import state_transitions
+
+    if db.get_state("mode") != "running":
+        return 0
+    reason = "refresh missing dropdown choices"
+    j, p, a, t = jobs.c, pending_questions.c, applications.c, state_transitions.c
+    candidates = select(j.id).where(
+        j.status == "needs_input", j.closed_at.is_(None),
+        j.id.in_(select(p.job_id).where(p.status == "open", p.field_type == "combobox", p.options == "[]")),
+        j.id.in_(select(a.job_id).where(a.dry_run == 1, a.status == "needs_input")),
+        ~select(a.id).where(a.job_id == j.id, (a.dry_run != 1) | a.status.in_(
+            ("running", "uncertain", "submitted", "needs_human", "needs_login"))).exists(),
+        ~select(t.id).where(t.job_id == j.id, t.reason == reason).exists(),
+        ~select(submit_intents.c.job_id).where(submit_intents.c.job_id == j.id).exists(),
+        ~select(submit_authorizations.c.job_id).where(submit_authorizations.c.job_id == j.id).exists())
+    count = 0
+    for row in db._all(candidates):
+        job = db.get_job(row["id"])
+        if not job:
+            continue
+        with db._tx() as conn:
+            if not conn.execute(candidates.where(j.id == job.id)).first() or db.already_submitted(job, conn=conn):
+                continue
+            if not apply or db._move(conn, job.id, JobStatus.QUEUED_AUTO, "recovery", reason,
+                                     where_status=("needs_input",)):
+                count += 1
+    return count

@@ -96,6 +96,18 @@
   transform: rotate(45deg);
 }
 .map-pin > * { pointer-events: none; }
+.map-pin[data-estimate]::after {
+  content: attr(data-estimate);
+  position: absolute;
+  bottom: -6px;
+  left: -5px;
+  padding: 0 3px;
+  background: #163856;
+  color: white;
+  border-radius: 3px;
+  font: 700 10px/14px var(--font-sans);
+  outline: 1px solid white;
+}
 .map-pin small {
   position: absolute;
   top: -7px;

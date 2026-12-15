@@ -130,10 +130,13 @@ function JobItem({ j, kind }: { j: AttentionJob; kind: "authentication" | "verif
   );
 }
 
-function QuestionField({ q }: { q: Q }) {
+function QuestionField({ q, count }: { q: Q; count: number }) {
   const [v, setV] = useState("");
   const answer = useAnswer();
-  const r = REASON[q.reason] ?? REASON.unknown!;
+  const r = q.suggestion ? { tag: "Profile match", help: q.suggestion.includes("https://")
+    ? "Check that both repositories are public before saving." : "Review these project details from your profile." }
+    : /in your own words/i.test(q.question) ? { tag: "Personal response", help: "This employer asks for your own words." }
+    : REASON[q.reason] ?? REASON.unknown!;
   const submit = () => !answer.isPending && v.trim() && answer.mutate({ id: q.id, answer: v.trim() });
   const field = "h-11 min-w-0 flex-1 rounded-md border border-transparent bg-white/[0.06] px-2.5 text-[13px] text-ink outline-none transition-colors placeholder:text-ink-3 hover:bg-white/[0.08] focus:border-champagne/50";
   return (
@@ -144,12 +147,18 @@ function QuestionField({ q }: { q: Q }) {
           q.sensitive ? "border-warn/40 text-warn-ink" : "border-line-strong text-ink-3")}>{r.tag}</span>
       </div>
       <p className="mb-2 mt-0.5 text-[12px] text-ink-3">{r.help}</p>
-      <div className="flex gap-2">
+      {count > 1 && <p className="mb-2 text-xs text-ink-2">One answer covers all {count} roles listed here.</p>}
+      {q.suggestion && !v && <button type="button" className="mb-2 text-left text-sm text-ink underline underline-offset-4"
+        onClick={() => setV(q.suggestion!)}>Use project details</button>}
+      <div className="flex items-start gap-2">
         {q.options.length ? (
           <select id={`q${q.id}`} aria-label={q.question} value={v} onChange={(e) => setV(e.target.value)} className={field}>
             <option value="">Choose…</option>
             {q.options.map((o) => <option key={o} value={o}>{o}</option>)}
           </select>
+        ) : q.field_type === "textarea" ? (
+          <textarea id={`q${q.id}`} aria-label={q.question} value={v} onChange={(e) => setV(e.target.value)}
+            placeholder="Your answer" rows={4} className={cx(field, "min-h-28 resize-y py-2")} />
         ) : (
           <input id={`q${q.id}`} aria-label={q.question} value={v} onChange={(e) => setV(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && submit()}
             placeholder="Your answer" className={field} />
@@ -161,15 +170,31 @@ function QuestionField({ q }: { q: Q }) {
   );
 }
 
-function QuestionItem({ g }: { g: QuestionGroup }) {
+// Collapse identical sets only within the same employer. Keep each role visible and linkable.
+function groupedQuestions(groups: QuestionGroup[]) {
+  const sets = new Map<string, QuestionGroup[]>();
+  for (const group of groups) {
+    const key = JSON.stringify([group.company || group.job_id, group.questions.map(q =>
+      [q.question, q.field_type, q.options, q.reason, q.suggestion])]);
+    const list = sets.get(key) ?? [];
+    list.push(group);
+    sets.set(key, list);
+  }
+  return Array.from(sets.values());
+}
+
+function QuestionItem({ group }: { group: QuestionGroup[] }) {
+  const g = group[0]!;
   return (
     <div data-job={g.job_id} className="attention-row">
-      <Who company={g.company} title={g.title} icon={<Icon.Message />} />
+      <div>{group.map(role => <div key={role.job_id} data-job={role.job_id} className="mb-2">
+        <Who company={role.company} title={role.title} icon={<Icon.Message />} />
+      </div>)}</div>
       <div className="min-w-0 xl:col-span-2">
         <div className="text-sm text-ink-2">
           {g.stop?.why ? <Why stop={g.stop} /> : <>{g.questions.length === 1 ? "One question" : `${g.questions.length} questions`} only you can answer. The application resumes by itself once the last one is saved.</>}
         </div>
-        <div className="mt-1 divide-y divide-line">{g.questions.map((q) => <QuestionField key={q.id} q={q} />)}</div>
+        <div className="mt-1 divide-y divide-line">{g.questions.map((q) => <QuestionField key={q.id} q={q} count={group.length} />)}</div>
       </div>
     </div>
   );
@@ -265,7 +290,7 @@ export default function Attention() {
       <Section title="From your email" count={d.emails?.length ?? 0}>{(d.emails ?? []).map((e) => <EmailItem key={e.id} e={e} />)}</Section>
       <Section title="Sign in to continue" count={d.authentication.length}>{d.authentication.map((j) => <JobItem key={j.id} j={j} kind="authentication" />)}</Section>
       <Section title="Complete verification" count={d.verification.length}>{d.verification.map((j) => <JobItem key={j.id} j={j} kind="verification" />)}</Section>
-      <Section title="Answer to continue" count={d.questions.length}>{d.questions.map((g) => <QuestionItem key={g.job_id} g={g} />)}</Section>
+      <Section title="Answer to continue" count={d.questions.length}>{groupedQuestions(d.questions).map(group => <QuestionItem key={group[0]!.job_id} group={group} />)}</Section>
 
       <Section title="Application failed" count={d.failed.length}>{d.failed.map((j) => <JobItem key={j.id} j={j} kind="failed" />)}</Section>
       <Section title="Retrying automatically" count={retrying.length}>{retrying.map((j) => (

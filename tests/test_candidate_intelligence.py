@@ -301,7 +301,7 @@ def test_reasoned_answers_are_cached_and_reused(pa, db):
     # Questions about an employer relationship are cached per employer.
     llm2 = StubLLM(lambda p: {"decision": "answer", "answer": "No", "fact_ids": [fid(pa, "experience.current")]})
     r2 = resolver(pa, db, llm2)
-    emp = Question("Are you currently employed by a client, partner, or competitor of ours? *", "select",
+    emp = Question("Have you worked for this employer before? *", "select",
                    ["Yes", "No"], True)
     assert r2.reason(emp, job())[0].value == "No"
     assert r2.reason(emp, job())[0].value == "No"
@@ -531,3 +531,56 @@ def test_a_signature_date_may_be_today(pa, db):
     bad = StubLLM(lambda p: {"decision": "answer", "answer": "01/02/2026", "fact_ids": [fid(pa, "identity.name")]})
     assert resolver(pa, db, bad).reason(q, job())[0] is None  # any other date is an invented number
     assert resolver(pa, db, llm).reason(q, job())[0].value == today
+
+
+def test_pending_disclosure_captures_lazy_choices_without_guessing(pa, db):
+    async def choices():
+        return ["Yes", "No"]
+
+    llm = StubLLM(lambda _: pytest.fail("Disclosure must not ask the model"))
+    ff = FormFiller(pa, ResponseAgent(pa, db, llm), "resume.pdf")
+    for label in ["Are you employed by a client, partner, or competitor?", "Conflict of interest",
+                  "Applicant data privacy notice"]:
+        a, p = asyncio.run(ff.decide({"kind": "combobox", "label": label, "required": True}, job(), [], choices))
+        assert not a and p.options == ["Yes", "No"] and p.reason in {"sensitive", "attestation"}
+
+
+def test_reuse_scopes_identical_questions_before_closing_them(pa, db):
+    r = resolver(pa, db)
+    label = "Job applicant data privacy notice"
+    ids = []
+    for company, title in [("Example", "A"), ("Example", "B"), ("Different", "C"), ("Example", "D")]:
+        j = job(company, title)
+        j.status = JobStatus.NEEDS_INPUT
+        db.save_job(j)
+        opts = ["Agree"] if title != "D" else ["Decline"]
+        ids.append(db.add_question(PendingQuestion(job_id=j.id, question=label, field_type="combobox",
+                                                   options=opts, reason="attestation")).id)
+    assert len(r.remember(ids[0], "Agree", "Example", label, "combobox", ["Agree"])) == 2
+    assert {q.id for q in db.list_questions()} == set(ids[2:])
+    assert r.memory(Question(label, "combobox", ["Agree"]), "Different") is None
+
+
+def test_project_evidence_is_copied_without_model_and_links_require_review(pa, db):
+    from internpilot.agents.evidence import project_response
+    from internpilot.agents.profile import Project
+
+    pa.p.projects = [Project(name=n, bullets=[f"Built {n} software for testing."], url=f"https://github.com/sample/{n}")
+                     for n in ("Alpha", "Beta")]
+    pa = ProfileAgent(pa.p, db)
+    label = "Please provide 2-3 bullet points showcasing exceptional ability."
+    a, p, _ = decide(pa, db, {"label": label, "kind": "textarea"},
+                     llm=StubLLM(lambda _: pytest.fail("No model needed")))
+    assert not p and a.source == "profile" and "Built Alpha" in a.value and "Built Beta" in a.value
+    label = "Do you have at least 2 examples of past software development projects in a Git repository?"
+    assert project_response(pa, label) is None
+    assert project_response(pa, label, preview=True).count("https://github.com/") == 2
+    assert project_response(pa, "Please list 2 bullet points demonstrating technical achievements and your SSN") is None
+
+
+def test_retry_refreshes_choices_in_existing_question(db):
+    q = PendingQuestion(job_id="example", question="Select a schedule", field_type="combobox")
+    first = db.add_question(q)
+    q.options = ["Spring", "Summer"]
+    assert db.add_question(q).id == first.id
+    assert [r.options for r in db.list_questions()] == [q.options]
