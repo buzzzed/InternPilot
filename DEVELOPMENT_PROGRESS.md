@@ -2029,3 +2029,12 @@ Public 9be23c0 passed desktop and phone checks in Chromium and WebKit. Clean sui
 
 - **2026-12-14, Codex: Google sign-in and airliner (063).** Live 7d55ee9. See docs/BETA.md and DESIGN.md.
   Web OAuth activation completed in 064.
+
+## 069 · 2026-12-15 · Verification on the dashboard
+
+Moved from STATE.md:
+
+- **2026-12-14, Codex: Google owner pairing and photo journey (064).** See docs/BETA.md and DESIGN.md.
+  Verified Google redirect and signed-in UI. Optional branded shortcut redirects to the canonical host. See docs/BETA.md.
+
+Codex built the dialog, screencast offer and observe-only after-Submit wait (uncommitted at its usage limit). Claude Code finished it: a solved checkbox stays visible, so a filled answer token (after the person clicked or typed in the viewer) counts as done; every exit from the on-form handoff that is not provably unsent records an uncertain intent (security review finding 1, a possible duplicate submission); hosts known to answer Submit with a check hold the prompt slot before the click but show the form only after it (findings 2 and its follow-up); the minimized dialog keeps the viewer connected (it used to drop after 45 s). Full backend 662 passed, 4 skipped.

@@ -60,6 +60,10 @@ month. A "lesson" goes here only once it was verified (a test, a measured run), 
 - **Agents share `/dev/shm`, the catalog `-shm` index and the network** (residual isolation risks, `docs/BETA.md`).
   A hostile agent could disrupt catalog reads or squat display numbers; nothing private is readable.
 
+- **Dashboard verification is untested on a real portal** (2026-12-15, decision 069). Synthetic fixtures only (checkbox
+  token, Ashby-style image challenge). A portal that needs a second Submit after a post-Submit check ends UNCERTAIN by
+  design (check the portal); dry-run applications never offer the dialog and still park in Needs Attention.
+
 ## Fixed (keep about a month)
 - ~~Application reliability, 2026-12-12 (`scripts/benchmark_applications.py`)~~: SmartRecruiters fields in shadow
   roots unseen ("no application form"); Greenhouse Employment "Company name"/"Title" asked though on the résumé; a

@@ -1,6 +1,6 @@
 # State, tasks and handoff
 
-Checkpoint: `79beccf` (2026-12-15). `scripts/check_records.py` lists every commit after it.
+Checkpoint: `1f2b4c4` (2026-12-15). `scripts/check_records.py` lists every commit after it.
 
 ## Where things stand
 | Area | State | Evidence |
@@ -10,7 +10,7 @@ Checkpoint: `79beccf` (2026-12-15). `scripts/check_records.py` lists every commi
 | Companies page, admin › Discovery | done: monitored / no internships now / unavailable / being added / not monitored / third-party only; catalog health metrics | `internpilot/dashboard/companies.py`, `internpilot/discovery_metrics.py` |
 | Applying (dry run) | done on Greenhouse, Lever, Ashby, SmartRecruiters (shadow-DOM wizard, simulated; no real SR run yet); Workday untested past bot check. Benchmark: 8 synthetic engineering candidates × 4 portals, entered values audited | `tests/test_portals.py`, `tests/test_application_reliability.py`, `scripts/benchmark_applications.py` |
 | Auto Submit | Applications separates fill-only from authorized work and lets users hide or restore completed dry runs. Rescoring respects newer queue actions (c04046b). Built; 1 confirmed real submission (Greenhouse, guided window). `dry_run: true` locally | `ccdb4f3`, `6d9d1c3` |
-| Obstacles (CAPTCHA, emailed code, refusals) | Guided browser reconnects to the same form. Personal verification stays manual. Profile → Saved answers groups waiting questions. | `fd1e8fd` |
+| Obstacles (CAPTCHA, emailed code, refusals) | Guided browser reconnects to the same form. An authorized application with the dashboard open shows the check in a dashboard dialog; the person completes it and the same application finishes (069). Dry runs and closed dashboards still park in Needs Attention. Profile → Saved answers groups waiting questions. | `fd1e8fd`, `tests/test_dashboard_e2e.py` |
 | Stop reasons + recovery of old stops | Lazy dropdown choices, shared same-employer inputs and editable project evidence (b119779). Needs Attention/Applications say why it stopped, what you need to do, what happens next; "Pick up where it stopped" re-checks old failures as dry runs (050). Not yet run on the real database | `104de21` |
 | My Profile, résumé versions, saved answers | done; self-ID and work authorization in an encrypted store | `366fe1f` |
 | Runtime memory (corrections, provenance, poisoning, stale dates, codes) | done 2026-12-10 | `tests/test_memory_reliability.py` |
@@ -51,6 +51,7 @@ Checkpoint: `79beccf` (2026-12-15). `scripts/check_records.py` lists every commi
    SmartRecruiters dry run on a real posting and obstacle handling on a real portal.
 
 ## Tests (measured)
+- 2026-12-15, dashboard verification (069). Full backend 662 passed, 4 skipped, 1 deselected (display test); final-code rerun of portals, dashboard e2e, cloud, gateway and application reliability below. Web 98 passed, typecheck and build. New: dialog at 1280 and 375 px, self-submit counted once, self-filled token refused, reserved slot never shows the form.
 - 2026-12-15, live 79beccf. Health and public Verify, MyProfile and Attention bundles checked. Clean scoped Python 198 passed (including both dashboard journeys), web 98 passed, network-disabled Linux release 114 passed, 1 live lookup skipped. Synthetic Profile save and dropped viewer recovery at 375 and 1280 px. Reused 7e85b682d873 runtime with websockets 17.4 already installed and dependencies checked offline.
 - 2026-12-15, live 7e85b68. Split Python runs 400 + 25 + 57 + 174 passed (overlapping browser coverage), 6 skipped. Web 96 passed. Release container 178 passed, 1 skipped. Chromium and WebKit synthetic Google workspace login and restricted admin verified. Encrypted restore drill passed in 14s.
 - 2026-12-14, production domain. HTTPS, canonical homepage, health, legacy redirects, www at origin and Google OAuth start verified. Owner sign-in pending.
@@ -144,6 +145,10 @@ Not measured: LLM answer accuracy, latency and cost of model calls, because the 
 ## Handoff log (newest first, keep 5)
 Format: **date, session: objective.** Changes · Files · Tests · Limits · Next.
 
+- **2026-12-15, Claude Code: Verification on the dashboard (069), finishing Codex's handoff.** An authorized application
+  shows its check in a dashboard dialog; the person completes it and the same application submits once. Added: solved-token
+  detection, uncertain intent on every unproven exit, reserved slot for known-challenge hosts, viewer stays connected when
+  minimized. Security review: 3 findings fixed, re-reviewed. Limits: synthetic portals only; dry runs still park. Next: one real run.
 - **2026-12-15, Codex: Needs Attention and Profile (068).** fd1e8fd + 79beccf. Gateway stream, cell memory, session handoff and answer reuse. See decision 068.
   Verify the next owner-initiated window after refresh. No live employer retry or challenge completion during testing.
 - **2026-12-15, Codex: Google workspace, application recovery and HQ estimates (067).** See docs/BETA.md.
@@ -152,5 +157,3 @@ Format: **date, session: objective.** Changes · Files · Tests · Limits · Nex
   Preserved old Google callback. New hostname requires fresh sign-in. No mailbox changes.
 - **2026-12-14, Codex: Reversible drafts and queue protection (065).** c04046b. See decision 065.
   Clearing only filters Applications. Re-scoring no longer overwrites newer status changes. No queued requests replayed.
-- **2026-12-14, Codex: Google owner pairing and photo journey (064).** See docs/BETA.md and DESIGN.md.
-  Verified Google redirect and signed-in UI. Optional branded shortcut redirects to the canonical host. See docs/BETA.md.
