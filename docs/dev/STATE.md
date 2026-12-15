@@ -148,7 +148,8 @@ Format: **date, session: objective.** Changes · Files · Tests · Limits · Nex
 - **2026-12-15, Claude Code: Verification on the dashboard (069), finishing Codex's handoff.** An authorized application
   shows its check in a dashboard dialog; the person completes it and the same application submits once. Added: solved-token
   detection, uncertain intent on every unproven exit, reserved slot for known-challenge hosts, viewer stays connected when
-  minimized. Security review: 3 findings fixed, re-reviewed. Limits: synthetic portals only; dry runs still park. Next: one real run.
+  minimized. Security review: 3 findings fixed, re-reviewed. Live 59dd5ca (pre-deploy backup, healthy, dialog asset served).
+  Limits: synthetic portals only; dry runs still park. Next: one real authorized run with the dashboard open.
 - **2026-12-15, Codex: Needs Attention and Profile (068).** fd1e8fd + 79beccf. Gateway stream, cell memory, session handoff and answer reuse. See decision 068.
   Verify the next owner-initiated window after refresh. No live employer retry or challenge completion during testing.
 - **2026-12-15, Codex: Google workspace, application recovery and HQ estimates (067).** See docs/BETA.md.
