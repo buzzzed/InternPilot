@@ -2026,3 +2026,6 @@ Public 9be23c0 passed desktop and phone checks in Chromium and WebKit. Clean sui
 
 - **2026-12-13, Codex: Discovery, receipts, sign-in and walkthrough (062).** See DEVELOPMENT_PROGRESS.md.
   Owner-authorized research and history only. Provider buttons require credentials. Retain recovery until a real passkey works.
+
+- **2026-12-14, Codex: Google sign-in and airliner (063).** Live 7d55ee9. See docs/BETA.md and DESIGN.md.
+  Web OAuth activation completed in 064.

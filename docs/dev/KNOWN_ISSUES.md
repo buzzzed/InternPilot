@@ -4,6 +4,7 @@ Keep entries short: symptom, cause, status. Mark fixed ones ~~struck~~ with the 
 month. A "lesson" goes here only once it was verified (a test, a measured run), not on suspicion.
 
 ## Open
+- ~~Guided window disconnected immediately or disappeared during verification.~~ fd1e8fd fixes conflicting proxy headers and counts Chromium shared pages proportionally where supported. RSS remains the conservative fallback.
 - ~~Mesa shader caches prevented backups.~~ 7e85b68 excludes user runtime caches from database scans and archives. Quote multi-host alias values in the server environment for restore drills.
 - ~~Identical wording propagated before employer scope checks.~~ 7ecea16 moves propagation into the resolver and captures lazy dropdown choices. Existing dry runs with missing options can use `refresh_missing_choices(db)` for a count and `apply=True` once on request. Only never-authorized, never-challenged dry runs qualify.
 - ~~Apply returned to review after a long scoring pass.~~ c04046b guards stale writes and retains eligible authorized queue entries. Old requests stay in review.
