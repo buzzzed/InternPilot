@@ -1,6 +1,6 @@
 # State, tasks and handoff
 
-Checkpoint: `c04046b` (2026-12-14). `scripts/check_records.py` lists every commit after it.
+Checkpoint: `4bfb65c` (2026-12-14). `scripts/check_records.py` lists every commit after it.
 
 ## Where things stand
 | Area | State | Evidence |
@@ -32,6 +32,7 @@ Checkpoint: `c04046b` (2026-12-14). `scripts/check_records.py` lists every commi
 - Memory and reliability (2026-12-10): `db.py` KB methods, `agents/resolver.py` memory, records in `docs/dev/`.
 
 ## Next step
+- Use https://internpilot.dev for owner sign-in and smoke testing. Re-enroll any old-domain passkeys after sign-in.
 - Check any previously displaced Apply requests in Explore. Never automatically replay them.
 0. Branches app-reliability and launch-readiness merged into main 2026-12-13 (`docs/LAUNCH_READINESS.md`); combined
    release `999185c` verified live (restore drill and isolation 20/20, below). Left: `scripts/pull_backups.sh` on the
@@ -49,6 +50,7 @@ Checkpoint: `c04046b` (2026-12-14). `scripts/check_records.py` lists every commi
    SmartRecruiters dry run on a real posting and obstacle handling on a real portal.
 
 ## Tests (measured)
+- 2026-12-14, production domain. HTTPS, canonical homepage, health, legacy redirects, www at origin and Google OAuth start verified. Owner sign-in pending.
 - 2026-12-14, live c04046b. Split Python regression 642 passed, 6 skipped. Headed assist covered on Linux (113 passed, 1 skipped). Built browser 4 and web 93 passed. Health and deployed draft controls verified.
 - 2026-12-14, be61611 and 9be23c0. Clean Python 639 passed, 6 skipped. Linux 109 passed, 1 skipped. Web 93 and built browser suites 4 passed. Google redirect, synthetic browser pairing, photo journey and reduced motion checked.
 - 2026-12-14, live 7d55ee9065d7. Linux release 108 passed, 1 opt-in Hunter skipped. Web 93 passed. Synthetic Google first link and repeat sign-in in Chromium and WebKit. GitHub Actions billing still blocked.
@@ -139,6 +141,8 @@ Not measured: LLM answer accuracy, latency and cost of model calls, because the 
 ## Handoff log (newest first, keep 5)
 Format: **date, session: objective.** Changes · Files · Tests · Limits · Next.
 
+- **2026-12-14, Codex: Production domain (066).** https://internpilot.dev on the existing release. See docs/BETA.md.
+  Preserved old Google callback. New hostname requires fresh sign-in. No mailbox changes.
 - **2026-12-14, Codex: Reversible drafts and queue protection (065).** c04046b. See decision 065.
   Clearing only filters Applications. Re-scoring no longer overwrites newer status changes. No queued requests replayed.
 - **2026-12-14, Codex: Google owner pairing and photo journey (064).** See docs/BETA.md and DESIGN.md.
@@ -147,5 +151,3 @@ Format: **date, session: objective.** Changes · Files · Tests · Limits · Nex
   Web OAuth activation completed in 064.
 - **2026-12-13, Codex: Discovery, receipts, sign-in and walkthrough (062).** See DEVELOPMENT_PROGRESS.md.
   Owner-authorized research and history only. Provider buttons require credentials. Retain recovery until a real passkey works.
-- **2026-12-13, Codex: Inline fixes, motion and recruiter discovery (061).** See DESIGN.md and DEVELOPMENT_PROGRESS.md.
-  Attention rows, slashed zeros, motion and People search links. Owner retains signed-in smoke.

@@ -143,5 +143,7 @@ For the opted-in administrator only, `INTERNPILOT_GOOGLE_OWNER_PIN` pins the cur
 
 Only with explicit owner consent, set `INTERNPILOT_RESEARCH_OWNER` or `INTERNPILOT_RECEIPT_OWNER` to the active owner account ID. These defaults apply only to that administrator. Outreach can turn off automatic research. The second setting authorizes one targeted Gmail history pass. Remove it after the import. Never put secrets, account IDs or mailbox content in project records.
 
-## Optional branded address
-Set `INTERNPILOT_SHORTCUT` to a distinct DNS hostname pointing to Caddy, then recreate Caddy. GET and HEAD redirect to the fixed canonical domain. Keep login callbacks, passkeys and emailed links on the primary origin. A permanent domain move needs an owned hostname, separate callback registration and passkey migration.
+## Production address
+Use https://internpilot.dev for sign-in, invitations and account links. Set `INTERNPILOT_DOMAIN` to the bare hostname and `INTERNPILOT_PUBLIC_URL` to the HTTPS origin. The Google web client must include `https://internpilot.dev/gw/signin/google/callback`. Keep the previous callback during rollback coverage.
+
+`INTERNPILOT_SHORTCUT` accepts distinct, comma-separated DNS hostnames pointing to Caddy. Recreate Caddy after changes. Only GET and HEAD redirect to the canonical site. Keep www and legacy addresses here. Before changing domains, verify alternative sign-in for passkey users. Sessions, remembered browsers and passkeys do not transfer to an unrelated domain.

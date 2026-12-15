@@ -2020,3 +2020,6 @@ Public 9be23c0 passed desktop and phone checks in Chromium and WebKit. Clean sui
 
 - **2026-12-13, Codex: Application board and recruiter directory (060).** See DESIGN.md and DEVELOPMENT_PROGRESS.md.
   Updated signed-in surfaces and public walkthrough. Synthetic checks only for private pages. Owner retains signed-in smoke.
+
+- **2026-12-13, Codex: Inline fixes, motion and recruiter discovery (061).** See DESIGN.md and DEVELOPMENT_PROGRESS.md.
+  Attention rows, slashed zeros, motion and People search links. Owner retains signed-in smoke.
