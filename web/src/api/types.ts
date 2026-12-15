@@ -422,8 +422,8 @@ export interface ProfileDoc {
 export type SelfIdPolicy = "answer" | "decline" | "ask";
 export interface SelfIdItem { value: string | boolean | null; policy: SelfIdPolicy }
 export interface CheckItem { id: string; section: string; label: string; done: boolean; hint: string }
-export interface OpenQuestion {
-  id: number; question: string; field_type: string; options: string[]; applications: number; companies: string[];
+export type OpenQuestion = QuestionGroup["questions"][number] & {
+  applications: number; companies: string[];
   category: string; scope: string;
 }
 export interface Completeness {

@@ -803,7 +803,7 @@ def questionnaire(db, resolver) -> list[dict[str, Any]]:  # noqa: ANN001
         q = Question(r["question"], r["field_type"], json.loads(r["options"] or "[]"))
         scope = scope_for(q.category, r["company"] or "", question=r["question"])
         home = next((g for g in groups if g["category"] == q.category and g["scope"] == scope
-                     and resolver.equivalent(q, g["_q"])), None)
+                     and resolver.same_group(q, g["_q"], r["reason"], g["reason"])), None)
         if home is None:
             home = {"_q": q, "id": r["id"], "question": r["question"], "field_type": r["field_type"],
                     "options": q.options, "reason": r["reason"], "category": q.category, "scope": scope,

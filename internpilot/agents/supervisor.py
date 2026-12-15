@@ -310,14 +310,14 @@ class Supervisor:
             jid = self.db.get_state("human_request")
             if not jid or not self.human_runner:
                 return
+            # Publish the session before consuming the request so viewers never see a gap.
+            self.db.set_state("human_session", jid)
             self.db.set_state("human_request", "")
             if jid in self._human_active:
                 return  # that window is already open
             self._human_active.add(jid)
 
         def run() -> None:
-            # Shown in the side panel and Needs Attention while the window is open ("finish it in the window").
-            self.db.set_state("human_session", jid)
             try:
                 self.human_runner(jid)  # type: ignore[misc]
             finally:

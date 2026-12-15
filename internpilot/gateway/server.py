@@ -995,6 +995,7 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
     @app.websocket("/api/remote/{job_id}/ws")
     async def remote_ws(websocket: WebSocket, job_id: str):
         import websockets
+        from websockets.typing import Origin
 
         s = accounts.session(websocket.cookies.get(cookie))
         o = websocket.headers.get("origin", "")
@@ -1009,8 +1010,10 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
         try:
             async with websockets.connect(
                     f"ws://127.0.0.1:{cell.port}/api/remote/{job_id}/ws", max_size=8 * 1024 * 1024,
-                    additional_headers={GATEWAY_HEADER: cell.secret, "Host": host or "127.0.0.1",
-                                        "Origin": origin or f"http://{host or '127.0.0.1'}"}) as up:
+                    # The browser origin was checked above. The private hop needs a single
+                    # Host (set by websockets) and its matching loopback origin.
+                    origin=Origin(f"http://127.0.0.1:{cell.port}"), proxy=None,
+                    additional_headers={GATEWAY_HEADER: cell.secret}) as up:
                 async def down() -> None:
                     async for msg in up:
                         if isinstance(msg, bytes):
@@ -1031,9 +1034,12 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
                             await up.send(m["text"])
 
                 tasks = [asyncio.create_task(down()), asyncio.create_task(upward())]
-                _, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-                for t in pending:
-                    t.cancel()
+                try:
+                    await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+                finally:
+                    for t in tasks:
+                        t.cancel()
+                    await asyncio.gather(*tasks, return_exceptions=True)
         except (OSError, WebSocketDisconnect, Exception):  # noqa: BLE001 - either side going away ends the stream
             pass
         finally:

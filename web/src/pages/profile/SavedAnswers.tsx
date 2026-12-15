@@ -1,6 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { api, ApiError, del, post, put } from "../../api/client";
+import { useAttention } from "../../api/queries";
+import { QuestionField } from "./QuestionField";
 import type { OpenQuestion, SavedAnswer } from "../../api/types";
 import { Button, cx } from "../../components/ui";
 import { ago } from "../../lib/format";
@@ -39,48 +41,28 @@ function Editor({ initial, onSaved, onCancel }: {
   );
 }
 
-/** Questions paused applications are waiting on, merged so each is asked once. Answering here answers all of
- * them and saves the answer for next time. */
+/** The questionnaire supplies scope and grouping. The shared Attention query adds editable evidence. */
 function OpenQuestions({ items }: { items: OpenQuestion[] }) {
-  const qc = useQueryClient();
-  const [vals, setVals] = useState<Record<number, string>>({});
-  const [busy, setBusy] = useState<number | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  if (items.length === 0) return null;
-  const answer = async (q: OpenQuestion) => {
-    setBusy(q.id);
-    setErr(null);
-    try {
-      await post(`/api/questions/${q.id}`, { answer: vals[q.id] });
-      await Promise.all([["profile"], ["answers"], ["attention"]].map((k) => qc.invalidateQueries({ queryKey: k })));
-    } catch (e) { setErr(e instanceof ApiError ? e.message : String(e)); } finally { setBusy(null); }
-  };
+  const attention = useAttention();
+  const suggestions = new Map(attention.data?.questions.flatMap(group => group.questions.map(
+    q => [q.id, q.suggestion] as const)));
   return (
-    <div className="mb-6 rounded-[12px] border border-warn/30 bg-warn/[0.05]">
-      <div className="border-b border-warn/20 px-4 py-3">
-        <div className="text-[14px] text-ink">Questions from your applications</div>
-        <p className="mt-0.5 text-[12.5px] text-ink-3">Applications paused on these. Answer once: every waiting application gets it, and it's saved for next time.</p>
+    <div className="mb-6 rounded-[12px] border border-line">
+      <div className="border-b border-line px-4 py-3">
+        <h3 className="text-base font-semibold text-ink">Questions from your applications ({items.length})</h3>
+        <p className="mt-1 text-sm text-ink-2">Save an answer once for matching questions. Each application resumes after its last answer.</p>
       </div>
       <div className="divide-y divide-line">
-        {items.map((q) => (
-          <div key={q.id} className="px-4 py-3">
-            <div className="text-[13px] text-ink">{q.question}</div>
-            <div className="mt-0.5 text-[12px] text-ink-3">{q.applications} application{q.applications === 1 ? "" : "s"} · {q.companies.join(", ")}{q.scope.startsWith("company:") ? " · this company only" : ""}</div>
-            <div className="mt-2 flex gap-2">
-              {q.options.length > 0 ? (
-                <select aria-label={q.question} value={vals[q.id] ?? ""} onChange={(e) => setVals((v) => ({ ...v, [q.id]: e.target.value }))} className={cx(inputCls, "max-w-md")}>
-                  <option value="">Choose…</option>
-                  {q.options.map((o) => <option key={o} value={o}>{o}</option>)}
-                </select>
-              ) : (
-                <input aria-label={q.question} value={vals[q.id] ?? ""} onChange={(e) => setVals((v) => ({ ...v, [q.id]: e.target.value }))} className={cx(inputCls, "max-w-md")} placeholder="Your answer" />
-              )}
-              <Button disabled={!vals[q.id]?.trim() || busy === q.id} onClick={() => void answer(q)}>{busy === q.id ? "Saving…" : "Answer"}</Button>
+        {items.map(q => (
+          <div key={q.id} className="px-3 pt-4 sm:px-4">
+            <div className="text-[13px] font-medium text-ink">{q.companies.join(", ")}</div>
+            <div className="text-xs text-ink-2">{q.applications} application{q.applications === 1 ? "" : "s"}
+              {q.scope.startsWith("company:") ? " · Only for this employer" : ""}
             </div>
+            <QuestionField q={{ ...q, suggestion: suggestions.get(q.id) }} />
           </div>
         ))}
       </div>
-      {err && <div className="px-4 pb-3 text-[12.5px] text-bad-ink">{err}</div>}
     </div>
   );
 }
@@ -107,7 +89,7 @@ export function SavedAnswers({ open }: { open: OpenQuestion[] }) {
 
   return (
     <div>
-      <OpenQuestions items={open} />
+      {open.length > 0 && <OpenQuestions items={open} />}
       <p className="mb-4 max-w-2xl text-[12.5px] leading-relaxed text-ink-3">
         Answers you've given on applications. The agent reuses them when a question means the same thing, however it's worded.
         Company-specific answers are only used for that company. Sensitive answers (work authorization, self-identification)

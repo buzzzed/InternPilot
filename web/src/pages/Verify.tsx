@@ -1,3 +1,4 @@
+import { useJobAction } from "../api/queries";
 import { SuccessCheck } from "../components/kit";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type WheelEvent } from "react";
 import { Link, useParams } from "react-router-dom";
@@ -28,11 +29,19 @@ export default function Verify() {
   const [url, setUrl] = useState("");
   const [ended, setEnded] = useState<string | null>(null);
   const [text, setText] = useState("");
+  const action = useJobAction();
+  const [connection, reconnect] = useState(0);
+  const retries = useRef(0);
   const ws = useRef<WebSocket | null>(null);
   const touch = useRef<{ y: number; moved: boolean } | null>(null);
   const lastScroll = useRef(0);
 
   useEffect(() => {
+    let timer: number | undefined;
+    let done = false;
+    setState("connecting");
+    setSrc(null);
+    setUrl("");
     const proto = window.location.protocol === "https:" ? "wss" : "ws";
     const sock = new WebSocket(`${proto}://${window.location.host}/api/remote/${encodeURIComponent(jobId)}/ws`);
     sock.binaryType = "blob";
@@ -44,21 +53,32 @@ export default function Verify() {
         if (current) URL.revokeObjectURL(current);
         current = next;
         setSrc(next);
+        retries.current = 0;
         setState("live");
         return;
       }
       const msg = JSON.parse(ev.data) as { type: string; state?: string; url?: string; status?: string | null };
       if (msg.type === "frame") setUrl(msg.url ?? "");
       else if (msg.state === "starting") setState("starting");
-      else if (msg.state === "unavailable") setState("unavailable");
-      else if (msg.state === "ended") { setState("ended"); setEnded(msg.status ?? null); }
+      else if (msg.state === "unavailable") { done = true; setState("unavailable"); }
+      else if (msg.state === "ended") { done = true; setState("ended"); setEnded(msg.status ?? null); }
     };
-    sock.onclose = () => setState((s) => (s === "ended" || s === "unavailable" ? s : "closed"));
+    sock.onclose = () => {
+      if (done) return;
+      setSrc(null);
+      // A lost viewer may reattach, but must never launch another application attempt.
+      if (retries.current < 3) {
+        setState("connecting");
+        timer = window.setTimeout(() => reconnect(n => n + 1), 750 * 2 ** retries.current++);
+      } else setState("closed");
+    };
     return () => {
+      clearTimeout(timer);
+      sock.onclose = sock.onmessage = null;
       sock.close();
       if (current) URL.revokeObjectURL(current);
     };
-  }, [jobId]);
+  }, [jobId, connection]);
 
   const send = useCallback((msg: Record<string, unknown>) => {
     if (ws.current?.readyState === WebSocket.OPEN) ws.current.send(JSON.stringify(msg));
@@ -143,8 +163,16 @@ export default function Verify() {
               </>
             ) : state === "unavailable" || state === "closed" ? (
               <>
-                <div className="text-[15px] text-ink">The window isn't open</div>
-                <div className="max-w-sm text-[13px] text-ink-2">The agent didn't start it, or it already closed. Press Open browser again from Needs Attention.</div>
+                <div className="text-[15px] text-ink">{state === "closed" ? "Connection interrupted" : "This window has closed"}</div>
+                <p className="max-w-sm text-[13px] text-ink-2">{state === "closed"
+                  ? "Reconnect to the same application without restarting it."
+                  : "Open the form here to continue. If you already submitted it, check Applications first."}</p>
+                {action.error && <p role="alert">{action.error.message}</p>}
+                <Button disabled={action.isPending} onClick={() => {
+                  retries.current = 0;
+                  if (state === "closed") reconnect(n => n + 1);
+                  else action.mutate({ id: jobId, action: "human" }, { onSuccess: () => reconnect(n => n + 1) });
+                }}>{state === "closed" ? "Reconnect" : action.isPending ? "Opening…" : "Open browser"}</Button>
               </>
             ) : (
               <>

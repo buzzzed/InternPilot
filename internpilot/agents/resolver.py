@@ -626,6 +626,10 @@ class QuestionResolver:
             (0.90 if self._semantic else 0.80)
         return s >= threshold
 
+    def same_group(self, a: Question, b: Question, reason_a: str, reason_b: str) -> bool:
+        return (a.kind == b.kind and reason_a == reason_b and set(a.options) == set(b.options)
+                and self.equivalent(a, b))
+
     def remember(self, qid: int, answer: str, company: str, question: str, field_type: str,
                  options: list[str]) -> list[str]:
         """Store your answer with the scope its category allows, then answer every equivalent open question
@@ -643,7 +647,9 @@ class QuestionResolver:
             if scope != "general" and norm_company(r["company"] or "") != norm_company(company):
                 continue
             other = Question(r["question"], r["field_type"], json.loads(r["options"] or "[]"))
-            if not self.equivalent(other, target):
+            if scope_for(other.category, r["company"] or "", answer, r["question"]) != scope:
+                continue
+            if not self.same_group(other, target, r["reason"], pq.reason):
                 continue
             if _real_options(other.options) and choose_option(_real_options(other.options), Answer(answer, "kb")) is None:
                 continue

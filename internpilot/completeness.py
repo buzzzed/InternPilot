@@ -84,5 +84,5 @@ def check(p: CandidateProfile, resume: bool, self_id: dict[str, dict[str, Any]] 
         "recommended": [asdict(i) for i in rec],
         "missing_required": [asdict(i) for i in req if not i.done],
         "voluntary": voluntary,
-        "recurring_questions": (open_questions or [])[:20],
+        "recurring_questions": open_questions or [],
     }

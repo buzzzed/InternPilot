@@ -127,7 +127,7 @@ export const useRunRecovery = () =>
 
 export const useAnswer = () =>
   useInvalidating(({ id, answer }: { id: number; answer: string }) => post<{ ok: boolean; resumed: string[] }>(`/api/questions/${id}`, { answer }),
-    [["attention"], ["overview"], ["profile"], ["job"], ["applications"], ["explorer"], ["recovery"]]);
+    [["attention"], ["overview"], ["profile"], ["answers"], ["job"], ["applications"], ["explorer"], ["recovery"]]);
 
 export const useControl = () =>
   useInvalidating((action: string) => post<{ mode: string }>("/api/control", { action }), [["overview"], ["monitor"], ["config"]]);

@@ -850,13 +850,16 @@ def _tree(pid: int) -> list[Any]:
 def _rss_mb(pid: int) -> float:
     """Resident memory of a cell and everything under it (the sandbox launcher's exec, Playwright, Chromium).
 
-    Shared pages are counted once per process, so this is an upper bound."""
+    Use proportional shares of Chromium shared pages for enforcement. Fall back to RSS where unavailable."""
     import psutil
 
     total = 0
     for p in _tree(pid):
         try:
-            total += p.memory_info().rss
+            try:
+                total += p.memory_full_info().pss
+            except (AttributeError, NotImplementedError, psutil.AccessDenied):
+                total += p.memory_info().rss
         except psutil.Error:
             pass
     return round(total / 1_048_576, 1)

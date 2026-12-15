@@ -334,3 +334,25 @@ def test_authorized_without_sponsorship_is_not_inverted(tmp_path):
         assert needs.answer(q, "select").value == "No", q
         assert unknown.answer(q, "select") is None, q   # never assumed
     assert ok.answer("Will you now or in the future require sponsorship?", "select").value == "No"
+
+
+def test_profile_lists_all_waiting_prompts_and_splits_incompatible_choices(container):
+    from internpilot.models import Job, JobStatus, PendingQuestion
+
+    db = container.db
+    for i in range(24):
+        job = Job(source="test", external_id=str(i), company="Example", title=f"Internship {i}",
+                  status=JobStatus.NEEDS_INPUT)
+        db.save_job(job)
+        question = "Applicant privacy notice" if i < 3 else f"Application prompt number {i}"
+        options = ["Accept", "Decline"] if i < 2 else ["Accept", "Read first"]
+        db.add_question(PendingQuestion(job_id=job.id, question=question, field_type="combobox",
+                                        options=options, reason="attestation"))
+    api = dashboard_client(container)
+    waiting = api.get("/api/profile").json()["completeness"]["recurring_questions"]
+    assert len(waiting) == 23
+    assert waiting[0]["applications"] == 2 and waiting[0]["sensitive"]
+    assert waiting[0]["scope"] == "company:example"
+    assert api.post(f"/api/questions/{waiting[0]['id']}", json={"answer": "Accept"}).is_success
+    remaining = api.get("/api/profile").json()["completeness"]["recurring_questions"]
+    assert len(remaining) == 22 and any(q["question"] == "Applicant privacy notice" for q in remaining)

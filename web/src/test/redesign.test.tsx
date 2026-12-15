@@ -6,6 +6,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Attention as AttentionData } from "../api/types";
 import Attention from "../pages/Attention";
+import { SavedAnswers } from "../pages/profile/SavedAnswers";
 import Explore from "../pages/Explore";
 import { attentionCount, statusView } from "../lib/status";
 
@@ -112,6 +113,22 @@ describe("Needs Attention", () => {
     expect(requests.mock.calls.some(([u]) => String(u).startsWith("/api/questions/"))).toBe(false);
   });
 
+  it("offers the same editable evidence and answer action in Profile", async () => {
+    const q = { id: 9, question: "Share two projects", field_type: "textarea", options: [], reason: "unknown", sensitive: false };
+    const requests = mockApi({
+      "/api/attention": () => ({ ...emptyAttention, questions: [{ questions: [{ ...q, suggestion: "Two examples" }] }] }),
+      "/api/answers": () => [], "/api/questions/9": () => ({ ok: true, resumed: [] }),
+    });
+    wrap(<SavedAnswers open={[{ ...q, applications: 2, companies: ["Example"], category: "other", scope: "company:example" }]} />);
+    expect(screen.getByText(/Only for this employer/)).toBeVisible();
+    await userEvent.click(await screen.findByText("Use project details"));
+    const field = screen.getByLabelText(q.question);
+    expect(field.tagName).toBe("TEXTAREA");
+    expect(field).toHaveValue("Two examples");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(requests.mock.calls.filter(([url]) => url === "/api/questions/9")).toHaveLength(1));
+  });
+
   it("explains a question and saves the answer to the server", async () => {
     const data: AttentionData = {
       ...emptyAttention,
@@ -124,6 +141,7 @@ describe("Needs Attention", () => {
     const fetchMock = mockApi({ "/api/attention": () => data, "/api/questions/7": () => ({ ok: true }) });
     wrap(<Attention />);
     expect(await screen.findByText("Acme")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Answer questions in Profile" })).toHaveAttribute("href", "/profile?section=answers");
     expect(screen.getByText("Attestation")).toBeInTheDocument();
     expect(screen.getByText(/never guesses these/)).toBeInTheDocument();
     const save = screen.getByRole("button", { name: "Save" });

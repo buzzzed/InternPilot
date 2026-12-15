@@ -224,6 +224,11 @@ def test_side_panel_lists_verification_and_opens_the_guided_session(container):
     c.db.set_state("human_session", "someone-else")
     assert api.post("/api/ext/verify", json={"job_id": job.id}).status_code == 409
     c.db.set_state("human_session", "")
+    c.db.set_state("human_request", "someone-else")
+    assert api.post("/api/ext/verify", json={"job_id": job.id}).status_code == 409
+    assert dashboard_client(c).post(f"/api/jobs/{job.id}/action", json={"action": "human"}).status_code == 409
+    assert c.db.get_state("human_request") == "someone-else"
+    c.db.set_state("human_request", "")
     # The agent runs the guided session; here a stand-in that "submits" it.
     seen = []
 

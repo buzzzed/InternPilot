@@ -1,29 +1,19 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { QuestionField } from "./profile/QuestionField";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ApiError } from "../api/client";
 import { useDismissEmail } from "../api/mail";
-import { useAnswer, useAttention, useJobAction, useRecovery, useRunRecovery } from "../api/queries";
+import { useAttention, useJobAction, useRecovery, useRunRecovery } from "../api/queries";
 import type { AttentionJob, MailEmail, QuestionGroup, StopReason } from "../api/types";
 import * as Icon from "../components/icons";
 import { CompanyLogo, useCompanyName } from "../components/CompanyLogo";
 import { CodeChip, EmailRow } from "../components/EmailCard";
 import { EmptyState, PageHeader } from "../components/kit";
-import { Button, cx, ErrorState, Loading, Takeoff } from "../components/ui";
+import { Button, ErrorState, Loading } from "../components/ui";
 import { attentionCount } from "../lib/status";
 
 import "../components/departures-table.css";
 import "./attention.css";
-
-type Q = QuestionGroup["questions"][number];
-
-const REASON: Record<string, { tag: string; help: string }> = {
-  attestation: { tag: "Attestation", help: "A personal declaration. Answer only if it is true for you; InternPilot never guesses these." },
-  sensitive: { tag: "Personal", help: "A sensitive disclosure. Answer only with what is true for you; InternPilot never infers it." },
-  unknown: { tag: "Missing info", help: "Not in your profile yet. Your answer is saved and reused for similar questions." },
-  no_matching_option: { tag: "No matching option", help: "None of your saved answers fit the choices this form offers." },
-  fill_error: { tag: "Couldn't fill", help: "This field couldn't be filled automatically. Give the exact answer to use." },
-  upload: { tag: "File needed", help: "This form asks for a file InternPilot doesn't have." },
-};
 
 function Section({ title, count, children }: { title: string; count: number; children: ReactNode }) {
   if (!count) return null;
@@ -127,46 +117,6 @@ function JobItem({ j, kind }: { j: AttentionJob; kind: "authentication" | "verif
         </>
       )}
     </Item>
-  );
-}
-
-function QuestionField({ q, count }: { q: Q; count: number }) {
-  const [v, setV] = useState("");
-  const answer = useAnswer();
-  const r = q.suggestion ? { tag: "Profile match", help: q.suggestion.includes("https://")
-    ? "Check that both repositories are public before saving." : "Review these project details from your profile." }
-    : /in your own words/i.test(q.question) ? { tag: "Personal response", help: "This employer asks for your own words." }
-    : REASON[q.reason] ?? REASON.unknown!;
-  const submit = () => !answer.isPending && v.trim() && answer.mutate({ id: q.id, answer: v.trim() });
-  const field = "h-11 min-w-0 flex-1 rounded-md border border-transparent bg-white/[0.06] px-2.5 text-[13px] text-ink outline-none transition-colors placeholder:text-ink-3 hover:bg-white/[0.08] focus:border-champagne/50";
-  return (
-    <div className="py-3 first:pt-2 last:pb-0">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <label htmlFor={`q${q.id}`} className="text-[13px] text-ink">{q.question}</label>
-        <span className={cx("shrink-0 rounded-[7px] border px-2 text-[10.5px] leading-[18px]",
-          q.sensitive ? "border-warn/40 text-warn-ink" : "border-line-strong text-ink-3")}>{r.tag}</span>
-      </div>
-      <p className="mb-2 mt-0.5 text-[12px] text-ink-3">{r.help}</p>
-      {count > 1 && <p className="mb-2 text-xs text-ink-2">One answer covers all {count} roles listed here.</p>}
-      {q.suggestion && !v && <button type="button" className="mb-2 text-left text-sm text-ink underline underline-offset-4"
-        onClick={() => setV(q.suggestion!)}>Use project details</button>}
-      <div className="flex items-start gap-2">
-        {q.options.length ? (
-          <select id={`q${q.id}`} aria-label={q.question} value={v} onChange={(e) => setV(e.target.value)} className={field}>
-            <option value="">Choose…</option>
-            {q.options.map((o) => <option key={o} value={o}>{o}</option>)}
-          </select>
-        ) : q.field_type === "textarea" ? (
-          <textarea id={`q${q.id}`} aria-label={q.question} value={v} onChange={(e) => setV(e.target.value)}
-            placeholder="Your answer" rows={4} className={cx(field, "min-h-28 resize-y py-2")} />
-        ) : (
-          <input id={`q${q.id}`} aria-label={q.question} value={v} onChange={(e) => setV(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && submit()}
-            placeholder="Your answer" className={field} />
-        )}
-        <Button variant="accent" disabled={!v.trim() || answer.isPending} onClick={submit}>{answer.isPending ? <><Takeoff /> Saving…</> : "Save"}</Button>
-      </div>
-      {answer.error && <div className="mt-1.5"><ErrorState error={answer.error} /></div>}
-    </div>
   );
 }
 
@@ -283,7 +233,12 @@ export default function Attention() {
   }
   return (
     <div className="pb-10">
-      <PageHeader title="Needs Attention" sub={`${total} item${total === 1 ? "" : "s"} waiting for you.`} />
+      <PageHeader title="Needs Attention" sub={`${total} item${total === 1 ? "" : "s"} waiting for you.`}>
+        {d.questions.length > 0 && <Link to="/profile?section=answers"
+          className="inline-flex min-h-11 items-center rounded-md border border-line-strong bg-panel px-3 text-sm text-ink hover:underline">
+          Answer questions in Profile
+        </Link>}
+      </PageHeader>
       <div className="mx-4 md:mx-8"><RecoveryCard /></div>
       <div className="space-y-4">
       <Section title="Unconfirmed submissions" count={d.uncertain.length}>{d.uncertain.map((j) => <JobItem key={j.id} j={j} kind="uncertain" />)}</Section>

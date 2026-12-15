@@ -534,7 +534,7 @@ function summary(s: Sec, d: Profile): string {
     case "work_authorization": return d.completeness.required.filter((i) => i.section === "work_authorization" && !i.done).length ? "Some answers not set" : "Answered · encrypted";
     case "self_id": { const n = Object.keys(d.self_id).length; return n ? `${n} of 6 set · encrypted` : "Optional · not provided"; }
     case "preferences": return [p.preferences.target_terms.join(", "), p.preferences.roles.length ? `${p.preferences.roles.length} role types` : ""].filter(Boolean).join(" · ");
-    case "answers": return `${d.kb.length} saved`;
+    case "answers": return `${d.completeness.recurring_questions.length} waiting · ${d.kb.length} saved`;
     case "writing": return p.writing.voice || (p.writing.samples.length ? "Samples added" : "Default voice");
     case "data": return "Export or delete";
   }
@@ -550,13 +550,21 @@ export default function MyProfile() {
   useEffect(() => {
     if (data && !data.resumes.some((r) => r.active)) setOpen((o) => new Set([...o, "resume"]));  // new account: start here
   }, [data]);
+  const section = params.get("section");
+  const ready = !!data;
+  useEffect(() => {
+    if (!ready || !section || !ORDER.includes(section as Sec)) return;
+    setOpen(o => o.has(section as Sec) ? o : new Set([...o, section as Sec]));
+    const frame = requestAnimationFrame(() => document.getElementById(`section-${section}`)?.scrollIntoView?.({ block: "start" }));
+    return () => cancelAnimationFrame(frame);
+  }, [ready, section]);
   if (res.isLoading) return <div className="p-8"><Loading rows={8} /></div>;
   if (res.error || !data) return <div className="p-8"><ErrorState error={res.error ?? "No profile"} /></div>;
   const toggle = (s: Sec) => setOpen((o) => { const n = new Set(o); if (n.has(s)) n.delete(s); else n.add(s); return n; });
   const go = (s: Sec) => {
     setOpen((o) => new Set([...o, s]));
     setParams({ section: s }, { replace: true });
-    window.setTimeout(() => document.getElementById(`section-${s}`)?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+    if (section === s) document.getElementById(`section-${s}`)?.scrollIntoView?.({ block: "start" });
   };
   const p = data.profile;
   const missingIn = (s: Sec) => data.completeness.missing_required.filter((i) => (SECTION_OF[i.section] ?? i.section) === s).length;

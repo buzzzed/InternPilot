@@ -898,3 +898,63 @@ def test_linked_owner_google_workspace_requires_admin_step_up(tmp_path, monkeypa
     store.update_user(uid, password_hash=crypto.hash_password(PW))
     assert not c.get("/gw/me").json()["user"]
     assert login() == "/login?google=verify"
+
+
+def test_remote_stream_through_real_gateway(gw, container, monkeypatch):
+    from types import SimpleNamespace
+
+    from conftest import LiveDashboard
+    from starlette.websockets import WebSocketDisconnect
+    from test_cloud import _drain_until
+    from test_portals import mkjob
+
+    c = container
+    c.settings.application.assist_headless = True
+    job = mkjob(c, c.settings.discovery.fixture_url.rsplit("/api", 1)[0], "/captcha/4")
+    admin, _ = make_admin(gw)
+    monkeypatch.setenv("INTERNPILOT_GATEWAY_SECRET", "synthetic")
+    dashboard = LiveDashboard(c)
+    cell = SimpleNamespace(port=dashboard.port, secret="synthetic")
+    monkeypatch.setattr(gw.state.cells, "get", lambda user: cell)
+    cookie = "__Host-ip_session=" + admin.cookies["__Host-ip_session"]
+    path = f"/api/remote/{job.id}/ws"
+    thread = threading.Thread(target=lambda: c.application.apply(job, submit=False, human=True), daemon=True)
+    try:
+        with pytest.raises(WebSocketDisconnect), admin.websocket_connect(path, headers={"cookie": cookie, "origin": "https://other.invalid"}):
+            pytest.fail("wrong origin")
+        thread.start()
+        for attempt in range(2):
+            with admin.websocket_connect(path, headers={"cookie": cookie, "origin": "https://testserver"}) as ws:
+                header = ws.receive_json()
+                while header.get("state") == "starting":
+                    header = ws.receive_json()
+                assert header["w"] > 300 and ws.receive_bytes().startswith(b"\xff\xd8")
+                if attempt:
+                    ws.send_json({"type": "close"})
+                    _drain_until(ws, lambda m: m.get("state") == "ended")
+    finally:
+        session = c.application.remote_views.get(job.id)
+        if session:
+            import asyncio
+            asyncio.run_coroutine_threadsafe(session.act({"type": "close"}), session.loop)
+        if thread.ident:
+            thread.join(10)
+        dashboard.stop()
+    assert len(c.db.list_applications(job.id)) == 1
+
+
+def test_browser_memory_accounts_for_shared_pages_and_rss_fallback(monkeypatch):
+    from types import SimpleNamespace
+
+    import psutil
+
+    from internpilot.gateway import cells
+
+    def denied():
+        raise psutil.AccessDenied()
+
+    shared = SimpleNamespace(memory_full_info=lambda: SimpleNamespace(pss=200 * 1048576),
+                             memory_info=lambda: SimpleNamespace(rss=600 * 1048576))
+    restricted = SimpleNamespace(memory_full_info=denied, memory_info=lambda: SimpleNamespace(rss=50 * 1048576))
+    monkeypatch.setattr(cells, "_tree", lambda pid: [shared, shared, restricted])
+    assert cells._rss_mb(1) == 450

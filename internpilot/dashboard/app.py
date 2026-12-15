@@ -536,11 +536,17 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
             if a in RESUME_ACTIONS:
                 resume_work()
         elif a == "human":
-            if j.status not in {JobStatus.NEEDS_HUMAN, JobStatus.NEEDS_LOGIN, JobStatus.FAILED,
-                                JobStatus.QUEUED_AUTO, JobStatus.QUEUED_REVIEW, JobStatus.DRY_RUN_OK}:
-                raise HTTPException(409, f"a guided session is not available for a job that is {j.status.value}")
-            db.set_state("human_request", job_id)
-            c.supervisor._wake.set()
+            with c.supervisor._human_lock:
+                active = db.get_state("human_session") or db.get_state("human_request")
+                if active and _alive():
+                    if active == job_id:
+                        return {"ok": True, "status": j.status.value}
+                    raise HTTPException(409, "Finish the open application window before starting another.")
+                if j.status not in {JobStatus.NEEDS_HUMAN, JobStatus.NEEDS_LOGIN, JobStatus.FAILED,
+                                    JobStatus.QUEUED_AUTO, JobStatus.QUEUED_REVIEW, JobStatus.DRY_RUN_OK}:
+                    raise HTTPException(409, f"a guided session is not available for a job that is {j.status.value}")
+                db.set_state("human_request", job_id)
+                c.supervisor._wake.set()
         else:
             raise HTTPException(400, "unknown action")
         db.log(f"User action '{a}' on {j.company}", "dashboard", job_id=job_id)
@@ -1121,6 +1127,8 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
             session = views.get(job_id) if views else None
             if session is not None or db.get_job(job_id) is None:
                 break
+            if i >= 6 and job_id not in (db.get_state("human_session"), db.get_state("human_request")):
+                break  # A stale link has no browser to attach to.
             if i % 10 == 0:
                 await ws.send_json({"type": "status", "state": "starting"})
             await asyncio.sleep(0.5)
@@ -1193,14 +1201,17 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
             raise HTTPException(409, f"Nothing to verify: it is {j.status.value.replace('_', ' ')}")
         if not _alive():
             raise HTTPException(503, "The agent isn't running, so it can't open the window. Start it, then try again")
-        busy = db.get_state("human_session")
-        if busy and busy != j.id:
-            raise HTTPException(409, "Another verification window is open; finish that one first")
-        if is_live() and db.authorization(j.id) is None:
-            # Pressing Verify on this one application, with Auto Submit on, is the Apply click for it.
-            db.authorize([j.id], f"verify-{int(time.time())}", "side panel verify")
-        db.set_state("human_request", j.id)
-        c.supervisor._wake.set()
+        with c.supervisor._human_lock:
+            busy = db.get_state("human_session") or db.get_state("human_request")
+            if busy == j.id:
+                return {"ok": True, "job_id": j.id}
+            if busy:
+                raise HTTPException(409, "Another verification window is open; finish that one first")
+            if is_live() and db.authorization(j.id) is None:
+                # Pressing Verify on this one application, with Auto Submit on, is the Apply click for it.
+                db.authorize([j.id], f"verify-{int(time.time())}", "side panel verify")
+            db.set_state("human_request", j.id)
+            c.supervisor._wake.set()
         db.log(f"Verify from the Chrome side panel: {j.company}", "dashboard", job_id=j.id)
         return {"ok": True, "job_id": j.id}
 
