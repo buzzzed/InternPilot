@@ -40,6 +40,7 @@ export default function Verify() {
     let timer: number | undefined;
     let done = false;
     setState("connecting");
+    setText("");
     setSrc(null);
     setUrl("");
     const proto = window.location.protocol === "https:" ? "wss" : "ws";
@@ -132,25 +133,27 @@ export default function Verify() {
         <Link to="/attention" className="flex h-8 items-center gap-1 rounded-[8px] px-2 text-[13.5px] text-ink-2 hover:bg-white/[0.08] hover:text-ink">
           <Icon.ChevronLeft size={14} /> Needs Attention
         </Link>
-        <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-[8px] bg-white/[0.04] px-3 text-[12.5px] text-ink-2">
-          <Icon.Shield size={12} className="shrink-0 text-ink-3" />
-          <span className="truncate">{host || (state === "starting" || state === "connecting" ? "Opening the application…" : "")}</span>
-        </div>
-        <Button size="sm" variant="ghost" disabled={!live} onClick={() => send({ type: "back" })} title="Back">Back</Button>
-        <Button size="sm" variant="ghost" disabled={!live} onClick={() => send({ type: "reload" })} title="Reload"><Icon.Retry size={13} /></Button>
-        <Button size="sm" disabled={!live} onClick={() => window.confirm("Close the window? The application stays in Needs Attention.") && send({ type: "close" })}>
-          Close window
-        </Button>
+        {live && <>
+          <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-[8px] bg-white/[0.04] px-3 text-[12.5px] text-ink-2">
+            <Icon.Shield size={12} className="shrink-0 text-ink-3" />
+            <span className="truncate">{host}</span>
+          </div>
+          <Button size="sm" variant="ghost" onClick={() => send({ type: "back" })} title="Back">Back</Button>
+          <Button size="sm" variant="ghost" onClick={() => send({ type: "reload" })} title="Reload"><Icon.Retry size={13} /></Button>
+          <Button size="sm" onClick={() => window.confirm("Close the window? The application stays in Needs Attention.") && send({ type: "close" })}>
+            Close window
+          </Button>
+        </>}
       </div>
 
-      <div tabIndex={0} onKeyDown={onKeyDown} onPaste={onPaste} aria-label="Application browser"
+      <div tabIndex={live ? 0 : undefined} onKeyDown={live ? onKeyDown : undefined} onPaste={live ? onPaste : undefined} aria-label="Application browser"
         className="relative min-h-[320px] flex-1 overflow-hidden surface outline-none ring-white/20 focus:ring-1">
         {src && state !== "ended" ? (
           <img src={src} alt="The application page" draggable={false}
             onPointerUp={onPointerUp} onWheel={onWheel} onTouchStart={onTouchStart} onTouchMove={onTouchMove}
             className={cx("mx-auto block max-h-full w-auto max-w-full cursor-pointer select-none touch-none", !live && "opacity-50")} />
         ) : (
-          <div className="flex h-full min-h-[320px] flex-col items-center justify-center gap-2 px-6 text-center">
+          <div aria-live="polite" className="flex h-full min-h-[320px] flex-col items-center justify-center gap-2 px-6 text-center">
             {state === "ended" ? (
               <>
                 {ended === "submitted" ? <SuccessCheck size={32} /> : <Icon.Window size={18} />}
@@ -168,35 +171,38 @@ export default function Verify() {
                   ? "Reconnect to the same application without restarting it."
                   : "Open the form here to continue. If you already submitted it, check Applications first."}</p>
                 {action.error && <p role="alert">{action.error.message}</p>}
-                <Button disabled={action.isPending} onClick={() => {
+                <Button variant="primary" disabled={action.isPending} onClick={() => {
                   retries.current = 0;
                   if (state === "closed") reconnect(n => n + 1);
                   else action.mutate({ id: jobId, action: "human" }, { onSuccess: () => reconnect(n => n + 1) });
                 }}>{state === "closed" ? "Reconnect" : action.isPending ? "Opening…" : "Open browser"}</Button>
+                <Link to="/applications" className="mt-1 text-sm underline underline-offset-4">Check Applications</Link>
               </>
             ) : (
               <>
-                <span className="size-4 animate-spin rounded-full border-2 border-white/15 border-t-white/70" aria-hidden />
-                <div className="text-[13px] text-ink-2">Opening the application in the agent's browser…</div>
+                <span className="size-4 animate-spin rounded-full border-2 border-line border-t-ink" aria-hidden />
+                <div className="text-[13px] text-ink-2">Opening the application…</div>
               </>
             )}
           </div>
         )}
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        <input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); sendText(); } }}
-          disabled={!live} placeholder="Type into the selected field (codes, names)…" aria-label="Type into the page"
-          autoCapitalize="off" autoCorrect="off" spellCheck={false}
-          className="h-9 min-w-0 flex-1 rounded-[10px] border border-transparent bg-white/[0.06] px-3 text-[13.5px] text-ink outline-none placeholder:text-ink-3 focus:border-champagne/50" />
-        <Button size="sm" variant="primary" disabled={!live || !text} onClick={sendText}>Type</Button>
-        {(["Tab", "Enter", "Backspace"] as const).map((k) => (
-          <Button key={k} size="sm" variant="ghost" disabled={!live} onClick={() => send({ type: "key", key: k })}>{k === "Backspace" ? "⌫" : k}</Button>
-        ))}
-      </div>
-      <p className="mt-2 text-[12px] text-ink-3">
-        Click a field in the page, then type. You complete the check or sign in yourself; InternPilot never solves these and finishes the application once you're through.
-      </p>
+      {live && <>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); sendText(); } }}
+            placeholder="Type here" aria-label="Type into the page"
+            autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false}
+            className="h-9 min-w-0 flex-1 rounded-[10px] border border-transparent bg-white/[0.06] px-3 text-[13.5px] text-ink outline-none placeholder:text-ink-3 focus:border-champagne/50" />
+          <Button size="sm" variant="primary" disabled={!text} onClick={sendText}>Type</Button>
+          {(["Tab", "Enter", "Backspace"] as const).map((k) => (
+            <Button key={k} size="sm" variant="ghost" onClick={() => send({ type: "key", key: k })}>{k === "Backspace" ? "⌫" : k}</Button>
+          ))}
+        </div>
+        <p className="mt-2 text-[12px] text-ink-3">
+          Select a field on the form to type. Once you sign in or complete the check, InternPilot continues automatically.
+        </p>
+      </>}
     </div>
   );
 }

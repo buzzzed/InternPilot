@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import Verify from "../pages/Verify";
@@ -34,7 +34,10 @@ it("reattaches a dropped viewer without requesting another application attempt",
     sockets[1]!.onclose?.();
     vi.advanceTimersByTime(5000);
   });
-  expect(screen.getByRole("button", { name: /Open browser/ })).toBeTruthy();
+  const reopen = screen.getByRole("button", { name: /Open browser/ });
+  expect(screen.queryByLabelText("Type into the page")).toBeNull();
+  expect(fireEvent.keyDown(reopen, { key: "Tab" })).toBe(true);
+  expect(fireEvent.keyDown(reopen, { key: "Enter" })).toBe(true);
   expect(sockets).toHaveLength(2);
   expect(fetch).not.toHaveBeenCalled();
 });
