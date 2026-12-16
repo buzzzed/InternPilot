@@ -4,6 +4,7 @@ Keep entries short: symptom, cause, status. Mark fixed ones ~~struck~~ with the 
 month. A "lesson" goes here only once it was verified (a test, a measured run), not on suspicion.
 
 ## Open
+- Without model credit, essays are local drafts close to the résumé's wording (verified, labelled Written by AI); the next fill after credit returns rewrites them. A "not on your résumé" question goes to the person with the generic reason.
 - Production root volume had 1.3 GB available on 2026-12-16. Preserve rollbacks and encrypted backups. Review old image retention before a dependency rebuild.
 - ~~Posting numbers could pass as applicant results.~~ 13dfa7a verifies claims against applicant records, preserves units and rechecks cached prose. Unsupported rewordings may need review.
 - ~~Guided window disconnected immediately or disappeared during verification.~~ fd1e8fd fixes conflicting proxy headers and counts Chromium shared pages proportionally where supported. RSS remains the conservative fallback.
@@ -19,7 +20,7 @@ month. A "lesson" goes here only once it was verified (a test, a measured run), 
 - Landlock and private Xvfb verified on 999185c. Shared host UID and unsandboxed Chromium remain limitations.
 - `agents/matching.py` treats mixed titles like BS/MS/PhD as PhD-only and a missing degree as undergraduate.
   Test mixed and unknown credentials alongside explicit graduate-only requirements.
-- **No Anthropic credit** (first seen 2026-12-06, resolved, then reported again by another session). The API returns "credit balance is too low"; every
+- **No Anthropic credit** (first seen 2026-12-06, resolved, again 2026-12-16 mid-run: the writing benchmark got no model output). The API returns "credit balance is too low"; every
   model call falls back (templates, or questions to the person). Token counting still works. Tell the user.
 - **Workday** forms untested past the Cloudflare check: they need account creation, which is never automated.
 - **Outlook** blocked by the school tenant's admin-consent requirement for `Mail.Read`; Gmail
