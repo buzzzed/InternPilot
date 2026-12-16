@@ -76,7 +76,9 @@ _PAID_CALL = threading.Lock()
 # sent, because the answer matters more than the tokens, but it is logged once per purpose so growth is seen, not paid
 # silently. Keep a new purpose's prompt inside one of these, or add it here with a measurement.
 CONTEXT_BUDGETS = {"matching": 6000, "resolve": 6500, "response": 6000, "cover_letter": 6000, "outreach": 6000,
-                   "classify": 3000, "resume_extract": 12000}
+                   "classify": 3000, "resume_extract": 12000, "employer_brief": 2500}
+# Tier for purposes a saved config may not list. The employer brief reads only public posting text.
+DEFAULT_ROUTES = {"employer_brief": "fast"}
 
 
 def estimate_tokens(text: str) -> int:
@@ -174,7 +176,8 @@ class LLM:
 
     # ------------------------------------------------------------ routing and accounting
     def model_for(self, purpose: str) -> str:
-        route = self.cfg.routes.get(purpose, "capable")
+        # Purposes added after a config was written keep their intended tier (a saved `routes` replaces the default).
+        route = self.cfg.routes.get(purpose) or DEFAULT_ROUTES.get(purpose, "capable")
         return {"fast": self.cfg.fast_model, "capable": self.cfg.model}.get(route, route)
 
     def price(self, model: str) -> tuple[float, float]:

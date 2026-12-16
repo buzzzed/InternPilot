@@ -16,7 +16,8 @@ from pathlib import Path
 from ..agents.evidence import project_response
 from ..agents.profile import ALL_US_LOCATIONS, NON_US_LOCATION, Answer, ProfileAgent, choose_option
 from ..agents.resolver import CHOICE_KINDS, NEVER_LLM, Question, QuestionResolver, _real_options
-from ..agents.responses import NO_AI_POLICY, ResponseAgent
+from ..agents.responses import ResponseAgent
+from ..agents.writing import pending_reason
 from ..db import qkey
 from ..models import Job
 
@@ -488,17 +489,20 @@ class FormFiller:
             if re.search(r"cover letter", lab) and not req:
                 return None, None
             max_words, max_chars, bullets = _limits(label, f.get("maxlength"))
-            if not NO_AI_POLICY.search(job.description or ""):
-                evidence = project_response(self.pa, label, job=job, max_words=max_words, max_chars=max_chars)
-                if evidence and len(evidence.split()) <= max_words and (not max_chars or len(evidence) <= max_chars):
-                    self._mark("profile", q, "project accomplishments")
-                    return Answer(evidence, "profile"), None
-            txt = await asyncio.to_thread(self.ra.answer_open, label, job, max_words, max_chars, bullets)
-            if txt:
-                self._mark("llm", q, "written answer")
-                return Answer(txt, "llm"), None
-            self._mark("human", q, "no grounded written answer")
-            return None, Pending(label, kind, q.options, "unknown")
+            # The grounded writing pipeline (agents/writing): an answer that passes its fact and quality checks is
+            # typed and shown as "Written by AI"; a question only the person can answer pauses with its reason; a
+            # model outage pauses as "writer unavailable" (the agent writes it later; nothing is asked of the person).
+            draft = await asyncio.to_thread(self.ra.write, label, job, max_words, max_chars, bullets,
+                                            f.get("maxlength"))
+            if draft.ok and draft.text:
+                if draft.source == "saved":
+                    self._mark("memory", q, "your saved answer")
+                    return Answer(draft.text, "kb"), None
+                self._mark("llm", q, f"written answer ({draft.kind}, {draft.source}, quality "
+                                     f"{draft.quality.get('overall', '')})")
+                return Answer(draft.text, "llm"), None
+            self._mark("human", q, f"{draft.status}: {draft.reason[:160]}")
+            return None, Pending(label, kind, q.options, pending_reason(draft))
 
         if kind in CHOICE_KINDS and not _real_options(q.options) and peek is not None:
             q.options = await peek()

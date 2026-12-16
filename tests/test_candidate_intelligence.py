@@ -18,6 +18,7 @@ from internpilot.agents.profile import CandidateProfile, ProfileAgent
 from internpilot.agents.resolver import Question, QuestionResolver, categorize, numbers_grounded, scope_for
 from internpilot.agents.responses import ResponseAgent
 from internpilot.ats.forms import FormFiller, _infer_section, _limits
+from internpilot.llm import LLMUnavailable
 from internpilot.models import Job, JobStatus, PendingQuestion
 
 
@@ -312,7 +313,8 @@ def test_reasoned_answers_are_cached_and_reused(pa, db):
 def test_written_answers_reject_invented_numbers(pa, db):
     llm = StubLLM(lambda p: "I improved test throughput by 40% at Example Firmware Co.")
     ra = ResponseAgent(pa, db, llm)
-    assert ra.answer_open("Describe a challenging technical project.", job()) is None
+    # The model's invented number is never typed: the answer falls back to the verified facts, or to nothing.
+    assert "40%" not in (ra.answer_open("Describe a challenging technical project.", job()) or "")
     assert numbers_grounded("parsed 200,000 records", pa.facts.block())
     assert not numbers_grounded("parsed 900,000 records", pa.facts.block())
 
@@ -569,9 +571,11 @@ def test_project_evidence_is_copied_without_model_and_links_require_review(pa, d
                      for n in ("Alpha", "Beta")]
     pa = ProfileAgent(pa.p, db)
     label = "Please provide 2-3 bullet points showcasing exceptional ability."
-    a, p, _ = decide(pa, db, {"label": label, "kind": "textarea"},
-                     llm=StubLLM(lambda _: pytest.fail("No model needed")))
-    assert not p and a.source == "profile" and "Built Alpha" in a.value and "Built Beta" in a.value
+    def outage(_):
+        raise LLMUnavailable("provider outage")
+    # Without a model the bullets are composed from the project records themselves, labelled as written by AI.
+    a, p, _ = decide(pa, db, {"label": label, "kind": "textarea"}, llm=StubLLM(outage))
+    assert not p and a.source == "llm" and "Built Alpha" in a.value and "Built Beta" in a.value
     label = "Do you have at least 2 examples of past software development projects in a Git repository?"
     assert project_response(pa, label) is None
     assert project_response(pa, label, preview=True).count("https://github.com/") == 2

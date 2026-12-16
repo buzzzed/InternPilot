@@ -781,7 +781,13 @@ class Database:
         with self._tx() as conn:
             answers = conn.execute(answer_cache.delete()).rowcount
             cached = conn.execute(llm_cache.delete().where(llm_cache.c.purpose.in_(purposes))).rowcount
-        return {"generated_answers_cleared": answers, "llm_cache_cleared": cached}
+            # AI-written answers still waiting with their application were written from the old facts: reopen them
+            # so the writer redoes them, and Needs Attention never shows text that will not be typed.
+            waiting = select(jobs.c.id).where(jobs.c.status == JobStatus.NEEDS_INPUT.value)
+            reopened = conn.execute(update(pending_questions).where(pending_questions.c.status == "written",
+                                                                    pending_questions.c.job_id.in_(waiting))
+                                    .values(status="open", answer=None, reason="unknown")).rowcount
+        return {"generated_answers_cleared": answers, "llm_cache_cleared": cached, "written_reopened": reopened}
 
     def kb_get(self, question: str, scope: str = "general") -> str | None:
         rows = self._all(select(kb_answers.c.answer, kb_answers.c.enabled, kb_answers.c.expires_at)

@@ -142,11 +142,35 @@ function QuestionItem({ group }: { group: QuestionGroup[] }) {
       </div>)}</div>
       <div className="min-w-0 xl:col-span-2">
         <div className="text-sm text-ink-2">
-          {g.stop?.why ? <Why stop={g.stop} /> : <>{g.questions.length === 1 ? "One question" : `${g.questions.length} questions`} only you can answer. The application resumes by itself once the last one is saved.</>}
+          {g.waiting_on_writer ? <>AI writing is unavailable right now. InternPilot writes {g.questions.length === 1 ? "this answer" : "these answers"} from your verified facts when it's back; nothing is needed from you.</>
+            : g.stop?.why ? <Why stop={g.stop} /> : <>{g.questions.length === 1 ? "One question" : `${g.questions.length} questions`} only you can answer. The application resumes by itself once the last one is saved.</>}
         </div>
         <div className="mt-1 divide-y divide-line">{g.questions.map((q) => <QuestionField key={q.id} q={q} count={group.length} />)}</div>
+        {g.written && g.written.length > 0 && <WrittenAnswers items={g.written} />}
       </div>
     </div>
+  );
+}
+
+/** Answers InternPilot wrote from verified facts for this application. Shown so nothing is typed unseen. */
+function WrittenAnswers({ items }: { items: NonNullable<QuestionGroup["written"]> }) {
+  return (
+    <details className="mt-3 rounded-md border border-line px-3 py-2">
+      <summary className="cursor-pointer text-[13px] text-ink-2">
+        {items.length === 1 ? "1 answer" : `${items.length} answers`} written by AI from your verified facts
+      </summary>
+      <ul className="mt-2 space-y-3">
+        {items.map((w) => (
+          <li key={w.id}>
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <p className="text-[13px] text-ink">{w.question}</p>
+              <span className="shrink-0 rounded-[7px] border border-line-strong px-2 text-[10.5px] leading-[18px] text-ink-3">Written by AI</span>
+            </div>
+            <p className="mt-1 whitespace-pre-line text-[12.5px] leading-relaxed text-ink-2">{w.answer}</p>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 
@@ -227,9 +251,10 @@ export default function Attention() {
   if (a.error) return <div className="mx-auto max-w-3xl p-8"><ErrorState error={a.error} /></div>;
   const d = a.data!;
   const total = attentionCount(d.counts);
+  const writerWaiting = d.questions.filter((g) => g.waiting_on_writer).length;
   const retrying = d.retries ?? [];
   if (!total && !d.emails?.length) {
-    return <><div className="mx-auto max-w-3xl px-4 pt-8 md:px-8"><RecoveryCard /></div><EmptyState title="You're all caught up." icon={<Icon.Check size={20} />}>Nothing needs you right now. Applications keep running in the background.{retrying.length ? ` ${retrying.length} ${retrying.length === 1 ? "is" : "are"} retrying automatically after a temporary portal problem.` : ""}</EmptyState></>;
+    return <><div className="mx-auto max-w-3xl px-4 pt-8 md:px-8"><RecoveryCard /></div><EmptyState title="You're all caught up." icon={<Icon.Check size={20} />}>Nothing needs you right now. Applications keep running in the background.{retrying.length ? ` ${retrying.length} ${retrying.length === 1 ? "is" : "are"} retrying automatically after a temporary portal problem.` : ""}{writerWaiting ? ` ${writerWaiting} ${writerWaiting === 1 ? "waits" : "wait"} for AI writing to come back, then ${writerWaiting === 1 ? "continues" : "continue"} by itself.` : ""}</EmptyState></>;
   }
   return (
     <div className="pb-10">

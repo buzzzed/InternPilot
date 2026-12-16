@@ -49,13 +49,26 @@ class Step:
     why: str
     questions_closed: list[int] = field(default_factory=list)
     questions_left: int = 0
+    ai_written: bool = False     # some closed questions will be typed as AI-written answers
 
     def view(self) -> dict[str, Any]:
         return asdict(self)
 
 
+AI_WRITTEN = "AI-written answer from verified facts"
+
+
+def withdraw_authorization(db, job_id: str, reason: str) -> int:  # noqa: ANN001
+    """Revoke a job's live submit authorization: an answer the person has not seen (written by AI) will be typed,
+    so the next run is a dry run until they press Apply again."""
+    with db._tx() as conn:
+        return conn.execute(update(submit_authorizations).where(submit_authorizations.c.job_id == job_id,
+                                                                submit_authorizations.c.revoked_at.is_(None))
+                            .values(revoked_at=_iso(utcnow()), revoked_reason=reason[:200])).rowcount
+
+
 def answerable_now(c, question: str, field_type: str, options: list[str], company: str,  # noqa: ANN001
-                   reason: str = "") -> str | None:
+                   reason: str = "", job=None) -> str | None:  # noqa: ANN001
     """Where a paused question's answer would come from today (verified memory, profile rules, résumé skills), or
     None if it still needs the person. Deterministic: no model, no browser. `reason` is why it was asked: a
     question stored as sensitive or an attestation is settled only by the person's own saved answer."""
@@ -66,8 +79,15 @@ def answerable_now(c, question: str, field_type: str, options: list[str], compan
     cls = c.responses.classify(question)
     if q.category in NEVER_LLM or cls in {"sensitive", "attestation"} or reason in {"sensitive", "attestation"}:
         return None  # only a saved answer the person gave settles these
-    if field_type == "textarea" and cls == "open":
-        return None  # A link keyword cannot settle an essay.
+    from .writing.backlog import _is_written_question
+
+    if _is_written_question({"question": question, "field_type": field_type, "reason": reason,
+                             "options": json.dumps(options or [])}):
+        # A keyword rule never settles a paragraph question; the grounded writer does, labelled as written by AI.
+        # The plan is a preview, so no model call here: the application writes the final text when it runs.
+        if job is not None and c.responses.write(question, job, allow_model=False, preview=True).ok:
+            return AI_WRITTEN
+        return None
     ans = pa.answer(question, field_type, company, use_kb=False)
     if ans is not None and ans.value not in ("", None) and res.plausible(q, ans):
         return "profile"
@@ -126,11 +146,13 @@ def plan(c) -> list[Step]:  # noqa: ANN001
                                   "left for you to check rather than re-run."))
             continue
         if st == "needs_input":
-            closed, left = [], 0
+            closed, left, ai = [], 0, False
             for q in qs:
-                if answerable_now(c, q["question"], q["field_type"], json.loads(q["options"] or "[]"), j["company"],
-                                  q["reason"] or ""):
+                source = answerable_now(c, q["question"], q["field_type"], json.loads(q["options"] or "[]"),
+                                        j["company"], q["reason"] or "", job=db.get_job(jid))
+                if source:
                     closed.append(q["id"])
+                    ai = ai or source == AI_WRITTEN
                 else:
                     left += 1
             if qs and not left:
@@ -139,6 +161,7 @@ def plan(c) -> list[Step]:  # noqa: ANN001
                     "now. Re-checked as a dry run (filled, stopped at Submit).")))
             elif closed:
                 steps.append(Step(**base, action="resolve_from_profile", questions_closed=closed, questions_left=left,
+                                  ai_written=ai,
                                   why=f"{len(closed)} of {len(qs)} open questions are answerable from verified facts "
                                       f"now; {left} still need you."))
             else:
@@ -196,11 +219,22 @@ def execute(c, steps: list[Step]) -> dict[str, int]:  # noqa: ANN001
     db = c.db
     out = {a: 0 for a in ACTIONS}
     now = utcnow()
+    # Paragraph questions the writer can answer now (with the model), before the plan's own steps.
+    if hasattr(c, "responses") and hasattr(c.responses, "write"):
+        from .writing.backlog import sweep
+
+        try:
+            out["written"] = sweep(db, c.responses)["written"]
+        except Exception as e:  # noqa: BLE001 - recovery of everything else must still run
+            db.log(f"Written-answer sweep error: {type(e).__name__}: {e}", "writing", "error")
     for s in steps:
         if s.action not in {"recheck_dry_run", "resolve_from_profile", "dismiss_stale_questions"}:
             continue  # "person" steps are the student's; nothing here acts on them
         if s.action == "recheck_dry_run" and not _requeue_dry_run(db, s):
             continue  # it moved since the plan, or a submit happened or may have: never re-run it
+        if s.action == "resolve_from_profile" and s.ai_written:
+            withdraw_authorization(db, s.job_id, "recovery: AI-written answers will be typed; press Apply to "
+                                                 "authorize again")
         if s.questions_closed:
             db._exec(update(pending_questions).where(pending_questions.c.id.in_(s.questions_closed),
                                                      pending_questions.c.status == "open")

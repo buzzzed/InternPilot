@@ -22,7 +22,11 @@ ACTION = re.compile(r"^(?:I )?(built|created|developed|reduced|cut|lowered|decre
                     r"optimized|implemented|designed|wrote|led|owned|launched|shipped|initiated|automated|"
                     r"mentored|maintained|tested|validated|processed|scaled|trained|achieved|saved|deployed|"
                     r"debugged|collaborated|co-led|helped|contributed|integrated|analyzed|measured|managed|"
-                    r"architected|engineered|delivered|introduced|coordinated|refactored|evaluated)\b", re.I)
+                    r"architected|engineered|delivered|introduced|coordinated|refactored|evaluated|ran|modeled|modelled|"
+                    r"redesigned|characterized|characterised|prepared|programmed|simulated|assembled|fabricated|"
+                    r"machined|calibrated|drafted|surveyed|inspected|sampled|conducted|performed|organized|"
+                    r"researched|investigated|prototyped|sized|calculated|computed|mapped|documented|installed|"
+                    r"configured|wired|synthesized|estimated|planned|reviewed|benchmarked|profiled|ported)\b", re.I)
 IMPACT = re.compile(
     r"(?<![\w.])(?:[$€£]\d+(?:\.\d+)?|\d[\d,]*(?:\.\d+)?(?:%|[x×]|\s*(?:ms|s|gb|mb|seconds?|users?|"
     r"requests?|tests?|scripts?|records?|devices?|hours?|minutes?|workflows?|agents?|samples?|jobs?|reports?|"
@@ -86,7 +90,7 @@ _MS = {"ms": 1, "millisecond": 1, "second": 1000, "minute": 60_000, "hour": 3_60
 _CHANGE = re.compile(
     rf"\b(?P<verb>reduced|cut|decreased|lowered|increased|raised|grew) (?P<what>[^,;.!?\d]{{1,90}}?) "
     rf"from (?P<currency>[$€£]?)(?P<a>{_VALUE})\s*(?P<u>{_UNIT})? to "
-    rf"(?P=currency)(?P<b>{_VALUE})\s*(?P<v>{_UNIT})?(?=[.,;]?(?:$| (?:by|using|while|with|through)\b))", re.I)
+    rf"(?P=currency)(?P<b>{_VALUE})\s*(?P<v>{_UNIT})?(?=[.,;]?(?:$| (?:by|using|while|with|through|across|for|on|in|after|over|within)\b))", re.I)
 
 
 def quantify(text: str) -> str:
@@ -155,7 +159,9 @@ def collect(pa: ProfileAgent, job: Job) -> list[Evidence]:
     p = pa.p
     rows = [Evidence(pr.name, b, pr.source or "resume", " ".join(pr.tech), f"project:{i}")
             for i, pr in enumerate(p.projects) for b in pr.bullets]
-    rows += [Evidence(f"{x.title} at {x.company}", b, "experience", record=f"work:{i}")
+    # A role without an employer name (a founder's own venture) is titled by the role alone, never "X at ".
+    rows += [Evidence(" at ".join(part for part in (x.title.strip(), x.company.strip()) if part), b, "experience",
+                      record=f"work:{i}")
              for i, x in enumerate(p.experience) for b in x.bullets]
     rows += [Evidence("", b, "achievement") for b in p.achievements]
     rows += [Evidence("", f.text, "stated fact") for f in pa.facts.stated.facts
