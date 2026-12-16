@@ -2038,3 +2038,6 @@ Moved from STATE.md:
   Verified Google redirect and signed-in UI. Optional branded shortcut redirects to the canonical host. See docs/BETA.md.
 
 Codex built the dialog, screencast offer and observe-only after-Submit wait (uncommitted at its usage limit). Claude Code finished it: a solved checkbox stays visible, so a filled answer token (after the person clicked or typed in the viewer) counts as done; every exit from the on-form handoff that is not provably unsent records an uncertain intent (security review finding 1, a possible duplicate submission); hosts known to answer Submit with a check hold the prompt slot before the click but show the form only after it (findings 2 and its follow-up); the minimized dialog keeps the viewer connected (it used to drop after 45 s). Full backend 662 passed, 4 skipped.
+
+- **2026-12-14, Codex: Reversible drafts and queue protection (065).** c04046b. See decision 065.
+  Clearing only filters Applications. Re-scoring no longer overwrites newer status changes. No queued requests replayed.

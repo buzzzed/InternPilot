@@ -1,6 +1,6 @@
 # State, tasks and handoff
 
-Checkpoint: `1f2b4c4` (2026-12-15). `scripts/check_records.py` lists every commit after it.
+Checkpoint: `13dfa7a` (2026-12-16). `scripts/check_records.py` lists every commit after it.
 
 ## Where things stand
 | Area | State | Evidence |
@@ -13,6 +13,7 @@ Checkpoint: `1f2b4c4` (2026-12-15). `scripts/check_records.py` lists every commi
 | Obstacles (CAPTCHA, emailed code, refusals) | Guided browser reconnects to the same form. An authorized application with the dashboard open shows the check in a dashboard dialog; the person completes it and the same application finishes (069). Dry runs and closed dashboards still park in Needs Attention. Profile → Saved answers groups waiting questions. | `fd1e8fd`, `tests/test_dashboard_e2e.py` |
 | Stop reasons + recovery of old stops | Lazy dropdown choices, shared same-employer inputs and editable project evidence (b119779). Needs Attention/Applications say why it stopped, what you need to do, what happens next; "Pick up where it stopped" re-checks old failures as dry runs (050). Not yet run on the real database | `104de21` |
 | My Profile, résumé versions, saved answers | done; self-ID and work authorization in an encrypted store | `366fe1f` |
+| Application writing | Role-aware evidence and exact metrics in essays, bullets and Profile suggestions. Public context for 11 employers supplements live posting language. | `13dfa7a`, decision 070 |
 | Runtime memory (corrections, provenance, poisoning, stale dates, codes) | done 2026-12-10 | `tests/test_memory_reliability.py` |
 | Email (Gmail read-only; Outlook blocked on school admin consent) | done on the real mailbox (Gmail) | `4995fbc` |
 | Outreach (recruiter research + drafts; user sends) | done; verified on 7 real companies; nothing sent | `950804d`, `8bf69e8` |
@@ -33,11 +34,9 @@ Checkpoint: `1f2b4c4` (2026-12-15). `scripts/check_records.py` lists every commi
 
 ## Next step
 - Owner smoke test: returning Google login goes to the workspace, Account and Admin separately require step-up. Follow up on new portal stops without replaying verification or uncertain submissions.
-- Use https://internpilot.dev for owner sign-in and smoke testing. Re-enroll any old-domain passkeys after sign-in.
+- Review server disk usage before a new base image. Check draft quality against newly confirmed answers. Re-enroll old-domain passkeys after sign-in.
 - Check any previously displaced Apply requests in Explore. Never automatically replay them.
-0. Branches app-reliability and launch-readiness merged into main 2026-12-13 (`docs/LAUNCH_READINESS.md`); combined
-   release `999185c` verified live (restore drill and isolation 20/20, below). Left: `scripts/pull_backups.sh` on the
-   Mac, confirm Admin › Health. Owner: AI key, SMTP, admin MFA, backup key.
+0. See `docs/LAUNCH_READINESS.md` (999185c passed restore and isolation). Remaining checks include `scripts/pull_backups.sh` on Mac, Admin Health, AI key, SMTP, MFA and backup key.
 1. Before invitations, owner checks recovery codes privately, verifies
    a fresh sign-in and runs their manual production smoke test. Remove obsolete MFA environment flag after confirmation.
    Then address mixed-degree exclusions and coverage in civil, environmental, petroleum and mining roles.
@@ -51,6 +50,7 @@ Checkpoint: `1f2b4c4` (2026-12-15). `scripts/check_records.py` lists every commi
    SmartRecruiters dry run on a real posting and obstacle handling on a real portal.
 
 ## Tests (measured)
+- 2026-12-16, writing (070). Broad local run during development 696 passed, 4 skipped, 1 display test deselected. Final network-disabled Linux image 185 passed including display test, 42 writing cases, synthetic portal submissions and beta journey. Ruff and mypy passed. No paid inference tested.
 - 2026-12-15, dashboard verification (069). Full backend 662 passed, 4 skipped, 1 deselected (display test); final-code rerun of portals, dashboard e2e, cloud, gateway and application reliability below. Web 98 passed, typecheck and build. New: dialog at 1280 and 375 px, self-submit counted once, self-filled token refused, reserved slot never shows the form.
 - 2026-12-15, live 79beccf. Health and public Verify, MyProfile and Attention bundles checked. Clean scoped Python 198 passed (including both dashboard journeys), web 98 passed, network-disabled Linux release 114 passed, 1 live lookup skipped. Synthetic Profile save and dropped viewer recovery at 375 and 1280 px. Reused 7e85b682d873 runtime with websockets 17.4 already installed and dependencies checked offline.
 - 2026-12-15, live 7e85b68. Split Python runs 400 + 25 + 57 + 174 passed (overlapping browser coverage), 6 skipped. Web 96 passed. Release container 178 passed, 1 skipped. Chromium and WebKit synthetic Google workspace login and restricted admin verified. Encrypted restore drill passed in 14s.
@@ -145,6 +145,7 @@ Not measured: LLM answer accuracy, latency and cost of model calls, because the 
 ## Handoff log (newest first, keep 5)
 Format: **date, session: objective.** Changes · Files · Tests · Limits · Next.
 
+- **2026-12-16, Codex: Application writing (070).** Live 13dfa7a, health and file hashes verified. Shared evidence, exact changes and local draft comparisons. Writing tests use synthetic profiles and stub inference. No real applications.
 - **2026-12-15, Claude Code: Verification on the dashboard (069), finishing Codex's handoff.** An authorized application
   shows its check in a dashboard dialog; the person completes it and the same application submits once. Added: solved-token
   detection, uncertain intent on every unproven exit, reserved slot for known-challenge hosts, viewer stays connected when
@@ -155,5 +156,3 @@ Format: **date, session: objective.** Changes · Files · Tests · Limits · Nex
   No automated challenge solving. Review repository access before sharing links. Map estimates never feed application answers.
 - **2026-12-14, Codex: Production domain (066).** https://internpilot.dev on the existing release. See docs/BETA.md.
   Preserved old Google callback. New hostname requires fresh sign-in. No mailbox changes.
-- **2026-12-14, Codex: Reversible drafts and queue protection (065).** c04046b. See decision 065.
-  Clearing only filters Applications. Re-scoring no longer overwrites newer status changes. No queued requests replayed.
