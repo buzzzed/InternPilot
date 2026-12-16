@@ -727,8 +727,7 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
                 continue
             for q in group["questions"]:
                 if q["field_type"] == "textarea" and q["reason"] == "unknown" and not q["options"]:
-                    suggestion = project_response(c.profile, q["question"], job.title + " " + (job.description or ""),
-                                                  preview=True)
+                    suggestion = project_response(c.profile, q["question"], job=job, preview=True)
                     if suggestion:
                         q["suggestion"] = suggestion
         found = mail.attention()

@@ -489,7 +489,7 @@ class FormFiller:
                 return None, None
             max_words, max_chars, bullets = _limits(label, f.get("maxlength"))
             if not NO_AI_POLICY.search(job.description or ""):
-                evidence = project_response(self.pa, label, job.title + " " + (job.description or ""))
+                evidence = project_response(self.pa, label, job=job, max_words=max_words, max_chars=max_chars)
                 if evidence and len(evidence.split()) <= max_words and (not max_chars or len(evidence) <= max_chars):
                     self._mark("profile", q, "project accomplishments")
                     return Answer(evidence, "profile"), None

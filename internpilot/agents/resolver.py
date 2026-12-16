@@ -258,6 +258,33 @@ def stale_date(label: str, value: object, today: date | None = None) -> str | No
     return None
 
 
+def verified_memory(profile: ProfileAgent, db: Database | None) -> list[dict]:
+    rows = [dict(r) for r in db.kb_all(usable_only=True)] if db else []  # switched off or expired: never used
+    for e in profile.p.answers:  # answers kept in profile.yaml are verified and general
+        rows.append({"qkey": qkey(e.q), "question": e.q, "answer": e.a, "source": "profile", "category": None,
+                     "scope": "general", "reusable": 1, "verified_at": None})
+    now = datetime.now(timezone.utc)
+    out = []
+    for r in rows:
+        # The question text came from an employer's form. One that reads like instructions is never reused and
+        # never shown to the model as a verified answer (memory poisoning).
+        if sanitize_untrusted(r["question"] or "", 2000)[1]:
+            continue
+        # Answers saved before categories existed only match their exact question: some name an employer.
+        r["legacy"] = not r.get("category")
+        r["category"] = r.get("category") or categorize(r["question"])
+        r["scope"] = r.get("scope") or "general"
+        days = EXPIRES_DAYS.get(r["category"])
+        if days and r.get("verified_at"):
+            try:
+                if datetime.fromisoformat(r["verified_at"]) < now - timedelta(days=days):
+                    continue
+            except ValueError:
+                pass
+        out.append(r)
+    return out
+
+
 class QuestionResolver:
     """Shared by every application worker (one per process); holds no per-application state."""
 
@@ -292,30 +319,7 @@ class QuestionResolver:
 
     # ------------------------------------------------------------ 1-2. verified memory
     def _memory_rows(self) -> list[dict]:
-        rows = [dict(r) for r in self.db.kb_all(usable_only=True)]  # switched off or expired: never used
-        for e in self.pa.p.answers:  # answers kept in profile.yaml are verified and general
-            rows.append({"qkey": qkey(e.q), "question": e.q, "answer": e.a, "source": "profile", "category": None,
-                         "scope": "general", "reusable": 1, "verified_at": None})
-        now = datetime.now(timezone.utc)
-        out = []
-        for r in rows:
-            # The question text came from an employer's form. One that reads like instructions is never reused and
-            # never shown to the model as a verified answer (memory poisoning).
-            if sanitize_untrusted(r["question"] or "", 2000)[1]:
-                continue
-            # Answers saved before categories existed only match their exact question: some name an employer.
-            r["legacy"] = not r.get("category")
-            r["category"] = r.get("category") or categorize(r["question"])
-            r["scope"] = r.get("scope") or "general"
-            days = EXPIRES_DAYS.get(r["category"])
-            if days and r.get("verified_at"):
-                try:
-                    if datetime.fromisoformat(r["verified_at"]) < now - timedelta(days=days):
-                        continue
-                except ValueError:
-                    pass
-            out.append(r)
-        return out
+        return verified_memory(self.pa, self.db)
 
     def _fits(self, q: Question, value: str) -> bool:
         opts = _real_options(q.options)
