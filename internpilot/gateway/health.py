@@ -575,6 +575,7 @@ class Monitor:
         self.health, self.every = health, every
         self._stop = threading.Event()
         self.last: dict[str, Any] | None = None
+        self.on_tick: Any = None   # also run every pass (the daily Flight Report emails)
 
     def start(self) -> None:
         threading.Thread(target=self._loop, daemon=True, name="health").start()
@@ -586,6 +587,11 @@ class Monitor:
         rep = self.health.report()
         self.health.notify(rep)
         self.last = rep
+        if self.on_tick is not None:
+            try:
+                self.on_tick()
+            except Exception:  # noqa: BLE001
+                log.exception("daily report emails")
         return rep
 
     def _loop(self) -> None:

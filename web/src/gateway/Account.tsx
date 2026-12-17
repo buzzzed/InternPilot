@@ -1,5 +1,6 @@
 import { SignInMethods } from "./SignInMethods";
 import { Billing } from "./Billing";
+import { Notifications } from "./Notifications";
 // The signed-in person's account: password, authenticator app, devices, agent permission, export and deletion.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useRef, useState } from "react";
@@ -188,7 +189,8 @@ export default function Account() {
         <Section title="Your data" sub={<>Your profile, resume and answers are edited in <Link to="/profile" className="text-champagne underline underline-offset-2 hover:text-ink">My Profile</Link>; connected email and outreach keys in <Link to="/settings" className="text-champagne underline underline-offset-2 hover:text-ink">Settings</Link>. Everything stays private to this account.</>}>
           <a href="/gw/account/export" className="inline-flex h-[34px] items-center rounded-[7px] bg-white/[0.08] px-4 text-[13.5px] font-medium text-ink hover:bg-white/[0.13]">Download everything (.zip)</a>
         </Section>
-        <Section title="Plan" sub="Your allowance of autonomous applications each month."><Billing /></Section>
+        <Section title="Plan" sub="Your allowance of autonomous applications."><Billing /></Section>
+        <Section title="Notifications"><Notifications /></Section>
         <Section title="Password"><PasswordForm /></Section>
         <Section title="Sign-in methods"><SignInMethods account protectedAccount={u.role === "admin" || u.mfa} /></Section>
         <Section title="Authenticator app" sub="A code from your phone at sign-in, so a stolen password isn't enough.">

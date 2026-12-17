@@ -128,6 +128,10 @@ class AgentIn(BaseModel):
     authorized: bool
 
 
+class NotifyIn(BaseModel):
+    flight_report: bool
+
+
 class CheckoutIn(BaseModel):
     plan: str = Field(max_length=40)
 
@@ -190,6 +194,8 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
     from .health import Health, Monitor
     health = Health(root, store, cells, mailer)
     monitor = Monitor(health)
+    from . import digest
+    monitor.on_tick = lambda: digest.send_due(store, cells, mailer, cells_ro_db, public_url or "https://internpilot.dev")
     clients: dict[int, httpx.AsyncClient] = {}
 
     def http() -> httpx.AsyncClient:
@@ -321,6 +327,26 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
             return {"user": None}
         return {"user": public_user(s.user, s), "live_submissions": bool(store.setting("live_submissions")),
                 "agents_enabled": bool(store.setting("agents_enabled"))}
+
+    @app.get("/gw/me/notifications")
+    def notifications(request: Request):
+        try:
+            s = need_user(request)
+        except AuthError as e:
+            return err(e)
+        return {"flight_report": digest.enabled(store, s.user["id"]), "email_ready": mailer.configured,
+                "send_hour_utc": digest.SEND_HOUR_UTC}
+
+    @app.put("/gw/me/notifications")
+    def set_notifications(body: NotifyIn, request: Request):
+        try:
+            s = need_user(request)
+        except AuthError as e:
+            return err(e)
+        digest.set_enabled(store, s.user["id"], body.flight_report)
+        store.audit(s.user["id"], "notifications", "", {"flight_report": body.flight_report}, ip_of(request))
+        return {"flight_report": body.flight_report, "email_ready": mailer.configured,
+                "send_hour_utc": digest.SEND_HOUR_UTC}
 
     @app.post("/gw/login")
     def login(body: LoginIn, request: Request):

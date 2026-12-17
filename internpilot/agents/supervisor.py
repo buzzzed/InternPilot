@@ -96,6 +96,34 @@ class Supervisor:
         if force or now - self._last_beat >= 10:
             self._last_beat = now
             self.db.set_state("agent_heartbeat", f"{now:.0f}")
+            self.snapshot_report(now)
+
+    def snapshot_report(self, now: float | None = None) -> None:
+        """Every 6 hours, the last 24 hours' Flight Report as plain numbers in `state.flight_report_daily`: the
+        gateway emails it to people who asked for it (it reads only this row; agents have no mail credentials)."""
+        import json
+
+        now = now or time.time()
+        try:
+            last = float(self.db.get_state("flight_report_daily_at") or 0)
+        except ValueError:
+            last = 0.0
+        if now - last < 6 * 3600:
+            return
+        try:
+            from ..dashboard.flight_report import flight_report
+
+            r = flight_report(self.db, 24)
+            keep = {k: r[k] for k in ("discovered", "qualified", "submitted", "prepared", "failed", "uncertain",
+                                      "needs_review", "recruiters_found", "time_saved_minutes")}
+            keep["responses"] = {k: int(v) for k, v in (r.get("responses") or {}).items()}
+            keep["top"] = [{"company": t.get("company", ""), "title": t.get("title", ""), "score": t.get("score")}
+                           for t in (r.get("top_matches") or [])[:3]]
+            keep["at"] = int(now)
+            self.db.set_state("flight_report_daily", json.dumps(keep))
+            self.db.set_state("flight_report_daily_at", f"{now:.0f}")
+        except Exception as e:  # noqa: BLE001 - a report must never stop the agent
+            self.db.log(f"Flight report snapshot failed: {type(e).__name__}", "supervisor", "warn")
 
     # ------------------------------------------------------------ cycle
     def run_cycle(self, discover: bool = True, apply: bool = True) -> dict:
