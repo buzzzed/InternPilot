@@ -481,16 +481,14 @@ class ProfileAgent:
         """The person's confirmed referral at this employer ("Acme" matches "Acme Robotics, Inc."), or None."""
         def norm(x: str) -> str:
             x = re.sub(r"[^a-z0-9 ]", " ", (x or "").lower())
-            return " ".join(w for w in x.split() if w not in {"inc", "llc", "ltd", "corp", "corporation", "co", "the"})
+            return " ".join(w for w in x.split() if w not in {"inc", "llc", "ltd", "corp", "corporation", "co", "the",
+                                                               "company", "plc", "gmbh"})
         want = norm(company)
         if not want:
             return None
-        for r in self.p.referrals:
-            have = norm(r.company)
-            if have and (have == want or re.search(rf"\b{re.escape(have)}\b", want)
-                         or re.search(rf"\b{re.escape(want)}\b", have)):
-                return r
-        return None
+        # Exact match after normalising ("Acme Robotics, Inc." == "acme robotics"). Never a substring: a referral at
+        # "Block" must not answer for "H&R Block", nor one at "Scale AI" for a company called "AI".
+        return next((r for r in self.p.referrals if norm(r.company) == want), None)
 
     def answer(self, label: str, field_type: str = "text", company: str = "", section: str = "",
                source: str = "", use_kb: bool = True) -> Answer | None:
@@ -553,11 +551,26 @@ class ProfileAgent:
                 or has(r"^(do you have|is there) (a|an) (employee )?referr"):
             # Only a referral the person confirmed for this employer is a "Yes"; with none recorded it is "No".
             return Answer("Yes", "profile", YES) if ref else Answer("No", "rule", NO)
-        if has(r"(who|name of (the )?(person|employee)) (referred|that referred|who referred)", r"referr(er|al)('s)? (full )?name",
-               r"referr(er|al)('s)? e-?mail"):
+        if has(r"(who|name of (the )?(person|employee)) (referred|that referred|who referred)") or (
+                has(r"referr") and has(r"\bname\b", r"\bfirst\b", r"\blast\b", r"e-?mail", r"phone", r"contact",
+                                       r"\btitle\b", r"position", r"department", r"relationship", r"\bwho\b")):
+            # A field about the referrer. Never fall through to identity rules (the candidate's own details).
             if ref is None:
                 return None  # no confirmed referral here: a required "who referred you" goes to the person
-            return Answer(ref.email if has(r"e-?mail") else ref.name, "profile") if (ref.email if has(r"e-?mail") else ref.name) else None
+            first, _, last = ref.name.strip().partition(" ")
+            if has(r"e-?mail"):
+                val = ref.email
+            elif has(r"relationship", r"how do you know"):
+                val = ref.relationship
+            elif has(r"\bfirst\b", r"given"):
+                val = first
+            elif has(r"\blast\b", r"surname", r"family"):
+                val = last.strip()
+            elif has(r"phone", r"\btitle\b", r"position", r"department", r"contact"):
+                val = ""  # not something the person recorded
+            else:
+                val = ref.name
+            return Answer(val, "profile") if val else None
 
         # --- identity & contact
         if has(r"preferred (first )?name", r"nickname"):

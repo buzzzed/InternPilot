@@ -545,6 +545,10 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
             return err(AuthError("The administrator's account can't be deleted from here.", 403))
         if body.confirm != "DELETE" or not crypto.verify_password(body.password, u["password_hash"]):
             return err(AuthError("Type DELETE and enter your password to delete your account.", 400))
+        try:
+            billing.cancel_for_deletion(store, u["id"])
+        except billing.BillingError as e:
+            return billing_err(e)
         delete_user(u["id"], actor=u["id"], ip=ip_of(request))
         resp = JSONResponse({"ok": True})
         resp.delete_cookie(cookie, path="/", secure=secure, httponly=True, samesite="lax")
@@ -644,6 +648,12 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
 
     @app.post("/gw/billing/webhook")
     async def billing_webhook(request: Request):
+        try:
+            declared = int(request.headers.get("content-length") or 0)
+        except ValueError:
+            declared = 0
+        if declared > 512 * 1024:
+            return JSONResponse({"detail": "too large"}, status_code=413)
         payload = await request.body()
         if len(payload) > 512 * 1024:
             return JSONResponse({"detail": "too large"}, status_code=413)
@@ -653,7 +663,9 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
             result = billing.handle(store, event, lambda uid, action: store.audit(
                 "stripe", action, uid, {"event": str(event.get("id"))[:80]}, ip_of(request)))
         except billing.BillingError as e:
-            store.security("billing_webhook_refused", ip_of(request), str(e)[:80], {})
+            # Logged at most 30 times an hour per address, so refused junk can't grow the security log.
+            if accounts.limits.hit(f"billing-wh-ip:{ip_of(request)}", 30, 3600):
+                store.security("billing_webhook_refused", ip_of(request), str(e)[:80], {})
             return billing_err(e)
         return {"received": True, "result": result}
 
@@ -910,6 +922,10 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
         u = store.user(uid)
         if not u or u["role"] == "admin":
             raise AuthError("No such account.", 404)
+        try:
+            billing.cancel_for_deletion(store, uid)
+        except billing.BillingError as e:
+            raise AuthError(str(e), e.status) from e
         delete_user(uid, actor=admin.user["id"], ip=ip_of(request))
         return {"ok": True}
 

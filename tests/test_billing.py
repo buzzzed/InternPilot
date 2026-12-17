@@ -122,3 +122,50 @@ def test_checkout_needs_a_person_and_is_idempotent(env, monkeypatch):
     # With an active subscription, a second checkout is refused (manage it in the portal instead).
     post_event(person, sub_event("evt_a2", uid, "active"))
     assert person.post("/gw/billing/checkout", json={"plan": "first_class"}).status_code == 409
+
+
+def test_a_failed_event_is_applied_when_stripe_retries(env, monkeypatch):
+    app, person, uid = env
+    store = app.state.store
+    post_event(person, sub_event("evt_1", uid, "active", price="price_first"))
+    real = plans.set_plan
+    monkeypatch.setattr(plans, "set_plan", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("db down")))
+    with pytest.raises(RuntimeError):
+        billing.handle(store, sub_event("evt_del", uid, "canceled", kind="deleted"))
+    monkeypatch.setattr(plans, "set_plan", real)
+    assert post_event(person, sub_event("evt_del", uid, "canceled", kind="deleted")).json()["result"] == "applied"
+    assert plans.plan_of(store, uid) == "economy"
+
+
+def test_out_of_order_and_foreign_subscription_events_change_nothing(env):
+    app, person, uid = env
+    store = app.state.store
+    newer = {**sub_event("evt_n", uid, "canceled", kind="deleted"), "created": 2000}
+    older = {**sub_event("evt_o", uid, "active"), "created": 1000}
+    post_event(person, {**sub_event("evt_s", uid, "active"), "created": 500})
+    post_event(person, newer)
+    assert post_event(person, older).json()["result"] == "stale" and plans.plan_of(store, uid) == "economy"
+    # A live subscription is not downgraded by an event about a different one.
+    post_event(person, {**sub_event("evt_live", uid, "active", price="price_first"), "created": 3000})
+    other = sub_event("evt_other", uid, "canceled", kind="deleted")
+    other["data"]["object"]["id"] = "sub_OTHER"
+    other["created"] = 4000
+    assert post_event(person, other).json()["result"] == "stale" and plans.plan_of(store, uid) == "first_class"
+
+
+def test_one_open_checkout_at_a_time_and_deletion_cancels(env, monkeypatch):
+    app, person, uid = env
+    calls = []
+
+    def fake(request: httpx.Request) -> httpx.Response:
+        calls.append((request.method, request.url.path))
+        return httpx.Response(200, json={"url": "https://checkout.stripe.com/c/pay/cs_test_2", "id": "sub_1"})
+
+    real = httpx.Client
+    monkeypatch.setattr(billing.httpx, "Client", lambda **kw: real(transport=httpx.MockTransport(fake)))
+    assert person.post("/gw/billing/checkout", json={"plan": "business"}).status_code == 200
+    assert person.post("/gw/billing/checkout", json={"plan": "business"}).status_code == 200   # same session
+    assert person.post("/gw/billing/checkout", json={"plan": "first_class"}).status_code == 409
+    post_event(person, sub_event("evt_live2", uid, "active"))
+    billing.cancel_for_deletion(app.state.store, uid)
+    assert ("DELETE", "/v1/subscriptions/sub_1") in calls

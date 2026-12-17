@@ -94,8 +94,16 @@ def test_only_a_confirmed_referral_answers_yes_and_names_the_referrer(profile_ag
         # Another employer: no referral there, so "No", and nobody to name.
         assert profile_agent.answer("Were you referred by a current employee?", "radio", company="Globex").value == "No"
         assert profile_agent.answer("Name of the person who referred you", "text", company="Globex") is None
-        # "Acme" must not match "Acmeco" (word boundaries).
+        # Only the same employer: never a substring either way (security review 2026-12-16).
         assert profile_agent.answer("Were you referred?", "radio", company="Acmeco").value == "No"
+        assert profile_agent.answer("Were you referred?", "radio", company="Acme").value == "No"
+        assert profile_agent.answer("Were you referred?", "radio", company="Acme Robotics Labs").value == "No"
+        # Referrer parts come from the referral; nothing the person didn't record, never the candidate's own details.
+        assert profile_agent.answer("Referrer First Name", "text", company="Acme Robotics").value == "Sam"
+        assert profile_agent.answer("Referrer Last Name", "text", company="Acme Robotics").value == "Rivera"
+        assert profile_agent.answer("Referrer phone", "text", company="Acme Robotics") is None
+        for label in ("Referrer First Name", "Referrer Last Name", "Referrer phone", "Referral contact email"):
+            assert profile_agent.answer(label, "text", company="Globex") is None, label
     finally:
         profile_agent.p.referrals = []
 

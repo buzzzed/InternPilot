@@ -101,5 +101,5 @@ month. A "lesson" goes here only once it was verified (a test, a measured run), 
   **opening CORS** were rejected for a native-messaging token (ADR-025).
 - **LinkedIn search or messaging APIs** offer individuals nothing usable; outreach drafts and the user sends (ADR-032).
 - **Treating a source failure as a closed posting** closed live postings; now two clean misses and 6 h (`a6c0795`).
-- 2026-12-16 billing (075): deleting an account removes the billing row but does not cancel the Stripe subscription (test mode only today). Before any live billing: cancel the subscription on deletion, add a refund policy, and have the owner approve live keys (code refuses them now).
+- 2026-12-16 billing (075): security review found 4 billing issues (event lost on failure, out-of-order/foreign subscription events, parallel checkouts, deletion without cancel) and 2 referral issues (substring company match, referrer first/last name filled with the candidate's own); all fixed with tests. Before live billing: refund policy, terms review, owner approval of live keys (refused in code).
 - 2026-12-16 web tests: one full `vitest run` reported 8 failures across 5 files that did not reproduce on the next two runs (103 passed). Watch for a timing-dependent test.
