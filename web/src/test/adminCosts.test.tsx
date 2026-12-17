@@ -1,12 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import baseline from "../../../docs/benchmarks/cost-baseline.json";
+import baseline from "./fixtures/cost-baseline.json";
 import { CostsTab, type Costs } from "../gateway/Admin";
 
 afterEach(() => vi.unstubAllGlobals());
 
-// The measured December baseline, as the gateway's /gw/admin/costs returns it.
+// The measured December baseline (copy of docs/benchmarks/cost-baseline.json: the image build sees only web/).
 const report = {
   ...baseline, unreadable_accounts: 1,
   limits: { daily_ai_usd: 1, daily_ai_usd_platform: 5, monthly_ai_usd_platform: 60, per_application_ai_usd: 0.03 },
