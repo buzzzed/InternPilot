@@ -108,7 +108,8 @@ class Accounts:
                  "confirm": [(f"confirm-acct:{subject}", 6, 900)],
                  "mfa": [(f"mfa-acct:{subject}", 6, 900)],
                  "feedback": [(f"fb-acct:{subject}", 20, 3600)],
-                 "verify": [(f"verify-ip:{ip}", 20, 3600)]}
+                 "verify": [(f"verify-ip:{ip}", 20, 3600)],
+                 "billing": [(f"bill-acct:{subject}", 20, 3600)]}
         for key, n, window in rules[kind]:
             if not self.limits.hit(key, n, window):
                 self.store.security("rate_limited", ip, subject[:80], {"kind": kind})

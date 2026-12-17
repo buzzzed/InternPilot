@@ -13,14 +13,19 @@ from typing import Any
 
 from sqlalchemy import Column, Integer, MetaData, Table, Text, select
 
-# price_usd is per month and provisional. ai_usd_month is the hard AI spending cap per person per month, sized for
-# the $0.03-per-application ceiling (the target is under $0.01), so a plan can never lose money to AI spend.
+# price_usd is per month and provisional (the owner's directive of 2026-12-16; experiments until costs and willingness
+# to pay are measured). ai_usd_month is the hard AI spending cap per person per month, sized for the $0.03-per-
+# application ceiling (the target is under $0.01), so a plan can never lose money to AI spend. Economy's five
+# applications are its autonomous trial; discovery, matching, tracking and basic autofill are not metered.
 PLANS: dict[str, dict[str, Any]] = {
-    "free": {"label": "Free", "price_usd": 0.0, "applications_month": 10, "ai_usd_month": 0.30},
-    "pro": {"label": "Pro", "price_usd": 9.99, "applications_month": 150, "ai_usd_month": 4.50},
-    "power": {"label": "Power", "price_usd": 19.99, "applications_month": 400, "ai_usd_month": 12.00},
+    "economy": {"label": "Economy", "price_usd": 0.0, "applications_month": 5, "ai_usd_month": 0.15},
+    "business": {"label": "Business", "price_usd": 14.99, "applications_month": 100, "ai_usd_month": 3.00},
+    "first_class": {"label": "First Class", "price_usd": 24.99, "applications_month": 250, "ai_usd_month": 7.50},
     "beta": {"label": "Beta", "price_usd": 0.0, "applications_month": 150, "ai_usd_month": 4.50},
 }
+# Names used before 2026-12-16 (never sold): read and accepted as their successors.
+LEGACY = {"free": "economy", "pro": "business", "power": "first_class"}
+PAID = ("business", "first_class")
 OVERRIDES = {"applications_month": (0, 5000), "monthly_ai_usd": (0, 200)}
 
 metadata = MetaData()
@@ -40,10 +45,12 @@ def ensure(store: Any) -> None:
 def plan_of(store: Any, user_id: str) -> str:
     r = store.one(select(entitlements.c.plan).where(entitlements.c.user_id == user_id))
     plan = r["plan"] if r else store.setting("default_plan")
+    plan = LEGACY.get(plan, plan)
     return plan if plan in PLANS else "beta"
 
 
 def set_plan(store: Any, user_id: str, plan: str, by: str) -> None:
+    plan = LEGACY.get(plan, plan)
     if plan not in PLANS:
         raise ValueError("unknown plan")
     with store.tx() as conn:

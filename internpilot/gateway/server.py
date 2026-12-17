@@ -30,7 +30,7 @@ from starlette.background import BackgroundTask
 from starlette.websockets import WebSocketDisconnect
 
 from ..dashboard.security import GATEWAY_HEADER
-from . import crypto, meta, plans
+from . import billing, crypto, meta, plans
 from .accounts import TERMS_VERSION, WAITLIST_FIELDS, Accounts, AuthError, Session
 from .cells import CellManager
 from .cells import _ro_db as cells_ro_db
@@ -126,6 +126,10 @@ class ConfirmIn(BaseModel):
 
 class AgentIn(BaseModel):
     authorized: bool
+
+
+class CheckoutIn(BaseModel):
+    plan: str = Field(max_length=40)
 
 
 class FeedbackIn(BaseModel):
@@ -576,6 +580,7 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
         store.set_kv(f"passkey:{uid}", None)
         store.run(delete(kv).where(kv.c.key.like("identity:%"), kv.c.value == uid))
         store.set_kv(f"pending_totp:{uid}", None)
+        store.run(delete(billing.customers).where(billing.customers.c.user_id == uid))
         store.audit(actor, "account.deleted", uid, {}, ip)
 
     @app.post("/gw/feedback")
@@ -594,6 +599,63 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
         store.run(insert(feedback).values(user_id=s.user["id"], kind=body.kind, message=body.message.strip(),
                                           context=json.dumps(ctx), status="new", created_at=now, updated_at=now))
         return {"ok": True}
+
+    # ------------------------------------------------------------ billing (Stripe test mode only; billing.py)
+    billing.ensure(store)
+
+    def billing_base(request: Request) -> str:
+        return public_url or str(request.base_url).rstrip("/")
+
+    def billing_err(e: billing.BillingError) -> JSONResponse:
+        return JSONResponse({"detail": str(e)}, status_code=e.status)
+
+    @app.get("/gw/billing")
+    def billing_view(request: Request):
+        try:
+            s = need_user(request)
+        except AuthError as e:
+            return err(e)
+        return billing.view(store, s.user)
+
+    @app.post("/gw/billing/checkout")
+    def billing_checkout(body: CheckoutIn, request: Request):
+        try:
+            s = need_user(request)
+            accounts._limit("billing", ip_of(request), s.user["id"])
+            url = billing.checkout(store, s.user, body.plan, billing_base(request))
+        except AuthError as e:
+            return err(e)
+        except billing.BillingError as e:
+            return billing_err(e)
+        store.audit(s.user["id"], "billing.checkout", s.user["id"], {"plan": body.plan}, ip_of(request))
+        return {"url": url}
+
+    @app.post("/gw/billing/portal")
+    def billing_portal(request: Request):
+        try:
+            s = need_user(request)
+            accounts._limit("billing", ip_of(request), s.user["id"])
+            url = billing.portal(store, s.user, billing_base(request))
+        except AuthError as e:
+            return err(e)
+        except billing.BillingError as e:
+            return billing_err(e)
+        return {"url": url}
+
+    @app.post("/gw/billing/webhook")
+    async def billing_webhook(request: Request):
+        payload = await request.body()
+        if len(payload) > 512 * 1024:
+            return JSONResponse({"detail": "too large"}, status_code=413)
+        try:
+            event = billing.verify(payload, request.headers.get("stripe-signature", ""),
+                                   os.environ.get("STRIPE_WEBHOOK_SECRET", ""))
+            result = billing.handle(store, event, lambda uid, action: store.audit(
+                "stripe", action, uid, {"event": str(event.get("id"))[:80]}, ip_of(request)))
+        except billing.BillingError as e:
+            store.security("billing_webhook_refused", ip_of(request), str(e)[:80], {})
+            return billing_err(e)
+        return {"received": True, "result": result}
 
     # ------------------------------------------------------------ first administrator (one-time setup token)
     @app.post("/gw/setup")
@@ -804,7 +866,7 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
                 lim[k] = v
             vals["limits"] = json.dumps(lim)
         if body.plan is not None:
-            if body.plan not in plans.PLANS:
+            if plans.LEGACY.get(body.plan, body.plan) not in plans.PLANS:
                 raise AuthError("Unknown plan.")
             plans.set_plan(store, uid, body.plan, admin.user["id"])
             vals["plan"] = body.plan
@@ -965,7 +1027,7 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
             if k not in DEFAULTS:
                 raise AuthError(f"Unknown setting {k}.")
             if k == "default_plan":
-                if v not in plans.PLANS:
+                if plans.LEGACY.get(v, v) not in plans.PLANS:
                     raise AuthError("Unknown plan.")
             elif isinstance(DEFAULTS[k], bool):
                 if not isinstance(v, bool):

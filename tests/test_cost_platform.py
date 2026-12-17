@@ -307,5 +307,5 @@ def test_admin_cost_dashboard_aggregates_accounts_without_content(tmp_path):
     body = r.json()
     assert body["calls"] == 1 and body["total_usd"] == pytest.approx(0.00015, abs=1e-4)
     assert body["by_user"][0]["user"] == uid[:8] and body["by_user"][0]["plan"]
-    assert "costs@example.org" not in r.text and body["models"] and body["plans"]["pro"]["price_usd"] == 9.99
+    assert "costs@example.org" not in r.text and body["models"] and body["plans"]["business"]["price_usd"] == 14.99
     assert u.get("/gw/admin/costs").status_code == 404

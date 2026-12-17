@@ -184,9 +184,9 @@ def test_plans_set_monthly_allowance_and_ai_caps(beta):
     assert tenant._load(json.dumps(pol))["caps"]["llm.per_application_usd"] == 0.03
     assert admin.patch(f"/gw/admin/users/{uid}", json={"plan": "free"}).is_success
     pol = cells.policy(cells.store.user(uid))
-    assert pol["caps"]["application.max_per_month"] == 10 and pol["caps"]["llm.monthly_budget_usd"] == 0.30
+    assert pol["caps"]["application.max_per_month"] == 5 and pol["caps"]["llm.monthly_budget_usd"] == 0.15
     assert admin.patch(f"/gw/admin/users/{uid}", json={"limits": {"applications_month": 25}}).is_success
     assert cells.policy(cells.store.user(uid))["caps"]["application.max_per_month"] == 25
     assert admin.patch(f"/gw/admin/users/{uid}", json={"plan": "enterprise"}).status_code == 400
     users = admin.get("/gw/admin/users").json()
-    assert next(u for u in users if u["id"] == uid)["entitlement"]["plan"] == "free"
+    assert next(u for u in users if u["id"] == uid)["entitlement"]["plan"] == "economy"
