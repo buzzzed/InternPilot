@@ -117,3 +117,19 @@ def test_dashboard_routes(container):
     assert client.get(f"/api/tailored-resumes/{v['id']}/file?format=exe").status_code == 404
     assert client.delete("/api/jobs/tj3/tailored-resume/approval").json()["ok"]
     assert client.get("/api/jobs/tj3/resume-fit").json()["versions"][0]["approved"] is False
+
+
+def test_a_changed_tailored_file_is_not_attached(container):
+    c = container
+    job = Job(id="tj9", source="greenhouse", company="Acme", title="Embedded Firmware Intern",
+              url="https://x.test/9", apply_url="https://x.test/9", description=DESCRIPTION,
+              status=JobStatus.QUEUED_AUTO)
+    c.db.save_job(job)
+    store = TailoredStore(c.db, c.settings.data_path, "../../evil name?.pdf")
+    assert store.base_name == "evil name_.pdf"                                  # never a path out of the folder
+    row = store.create(job, c.profile.p, approve=True)
+    base = c.settings.application.resume_path
+    path = store.for_application(job.id, base)
+    assert path == str(store.pdf_path(row)) and "tailored" in path
+    store.pdf_path(row).write_bytes(b"%PDF-1.4 changed")                        # not the approved bytes
+    assert store.for_application(job.id, base) == base

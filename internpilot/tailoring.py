@@ -496,6 +496,12 @@ class TailoredStore:
     def for_application(self, job_id: str, default: str) -> str:
         """The file an application to this job attaches: its approved tailored version, else the active résumé."""
         row = self.approved(job_id)
-        if row is not None and self.pdf_path(row).exists():
-            return str(self.pdf_path(row))
+        if row is None:
+            return default
+        p = self.pdf_path(row)
+        try:   # attach exactly the version that was approved: a file changed on disk since is not sent
+            if p.is_file() and not p.is_symlink() and hashlib.sha256(p.read_bytes()).hexdigest() == row["sha256"]:
+                return str(p)
+        except OSError:
+            pass
         return default
