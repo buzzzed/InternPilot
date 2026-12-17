@@ -9,6 +9,7 @@ import { EmptyState, PageHeader, Score, Status } from "../components/kit";
 import { SplitFlap } from "../components/SplitFlap";
 import "../components/departures-table.css";
 import { EmailRow, KindBadge } from "../components/EmailCard";
+import { Outcomes } from "../components/Outcomes";
 import { Button, cx, Drawer, ErrorState, Loading } from "../components/ui";
 import { ago, datetime, duration } from "../lib/format";
 
@@ -316,6 +317,7 @@ export default function Applications() {
           Clear drafts ({count})
         </Button>}
       </PageHeader>
+      {!cleared && <Outcomes compact />}
       {drafts.error && <ErrorState error={drafts.error} />}
       {drafts.isSuccess && <div role="status" className="px-4 pb-3 text-sm md:px-8">
         {drafts.variables ? "Filled drafts cleared. Nothing was submitted or deleted." : "Drafts restored."}

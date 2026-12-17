@@ -886,6 +886,12 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
             cache.update(key=key, at=time.time(), value=queries.analytics(db, db.usage_summary()))
         return cache["value"]
 
+    @app.get("/api/outcomes")
+    def outcomes_report():
+        from .outcomes import funnel
+
+        return funnel(db)
+
     @app.get("/api/usage")
     def usage():
         u = db.usage_summary()

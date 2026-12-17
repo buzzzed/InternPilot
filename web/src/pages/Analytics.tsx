@@ -1,6 +1,7 @@
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useAnalytics } from "../api/queries";
 import { axis, ChartTooltip, legendFormatter, OutcomesChart, RankBars, SERIES } from "../components/charts";
+import { Outcomes } from "../components/Outcomes";
 import { Card, Empty, ErrorState, Loading, PageHeader, Stat } from "../components/ui";
 import { duration, humanize, num, pct, usd } from "../lib/format";
 
@@ -40,6 +41,7 @@ export default function Analytics() {
         <Stat label="API spend" value={usd(spendTotal)} sub={`${num(a.spend_over_time.reduce((s, r) => s + r.calls, 0))} calls`} />
         <Stat label="Cache hit rate" value={pct(a.cache.hit_rate, 1)} sub="LLM responses served from cache" />
       </div>
+      <Outcomes />
 
       <div className="mt-3 grid gap-3 xl:grid-cols-2">
         <Card title="Applications over time · 60 days">
