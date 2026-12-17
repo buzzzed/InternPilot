@@ -12,6 +12,7 @@ import * as Icon from "../components/icons";
 import { CompanyLogo, useCompanyName } from "../components/CompanyLogo";
 import { Dot, EmptyState, PageHeader, Popover, Status, SuccessCheck } from "../components/kit";
 import { ScoreBreakdown } from "../components/JobDrawer";
+import { ResumeFit } from "../components/ResumeFit";
 import { Button, cx, Drawer, ErrorState, Loading } from "../components/ui";
 import { ago, date, datetime } from "../lib/format";
 import { APPLYABLE, STATUS_GROUPS, statusView } from "../lib/status";
@@ -494,6 +495,12 @@ function JobSheet({ id, onClose, onApply, applying, onCompany }: {
             <h3 className="label mb-2.5">Why it matches</h3>
             <ScoreBreakdown e={q.data.explain} score={j.score} />
           </section>
+          {j.description && (
+            <section>
+              <h3 className="label mb-2.5">Your résumé for this role</h3>
+              <ResumeFit jobId={j.id} />
+            </section>
+          )}
           <section>
             <h3 className="label mb-2.5">Description</h3>
             <p className="whitespace-pre-wrap text-[13px] leading-relaxed text-ink-2">
