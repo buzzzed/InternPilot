@@ -162,7 +162,8 @@ class CellManager:
         self._since_scan = 0.0                           # settled since that scan
         from . import plans
 
-        plans.ensure(store)
+        if store is not None:
+            plans.ensure(store)
         self.starting: dict[str, threading.Event] = {}
         # Agents told to stop keep their memory (and their data folder's lock) while they wind down, for up to a
         # minute: they still count against capacity, and the same person's next agent waits for them to exit.
