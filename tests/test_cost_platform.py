@@ -263,3 +263,49 @@ def test_completed_applications_count_once_and_exclude_failures(db):
                            ("j4", "needs_input")):
         db._exec(applications.insert(), dict(job_id=job_id, status=status, started_at=now, finished_at=now))
     assert db.completed_this_month() == 2
+
+
+# ------------------------------------------------------------------ cost reporting
+def test_cost_report_one_accounting_path(db, job):
+    import sqlite3
+
+    from internpilot.costs import account_report, finalize, merge
+
+    llm = make(db, script=lambda spec, req: "good" if spec.tier > 1 else "bad")
+    llm.text("response", "q", validate=lambda t: t == "good")
+    db.record_usage("response", "claude-haiku-5-5", 0, 0, 0.0, job_id="job-1", cached=True, tier=0, status="cached")
+    con = sqlite3.connect(db.path)
+    rep = finalize(merge([account_report(con, 0, user="a"), account_report(con, 0, user="b")]),
+                   revenue_month=9.99, server_usd_month=1.0)
+    con.close()
+    assert rep["calls"] == 4 and rep["cache_hits"] == 2 and rep["escalations"] == 2
+    assert rep["total_usd"] > 0 and rep["savings"]["baseline_usd"] > rep["savings"]["actual_usd"]
+    assert {r["model"] for r in rep["by_model"]} >= {"claude-haiku-5-5"}
+    assert [u["user"] for u in rep["by_user"]] and rep["revenue"]["gross_margin"] < 1
+    assert rep["latency_ms"]["samples"] >= 4
+
+
+def test_admin_cost_dashboard_aggregates_accounts_without_content(tmp_path):
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).parent))
+    from test_gateway import KEY, invite, make_admin, register
+
+    from internpilot.gateway.server import create_app
+
+    gw = create_app(tmp_path, KEY, "https://testserver", start_background=False)
+    admin, _ = make_admin(gw)
+    u = register(gw, invite(admin)["token"], "costs@example.org")
+    uid = u.get("/gw/me").json()["user"]["id"]
+    d = Database(gw.state.cells.folder(uid) / "internpilot.db")
+    d.record_usage("matching", "claude-haiku-5-5", 1000, 100, 0.00015, job_id="j1", tier=1, status="ok",
+                   provider="anthropic", baseline_usd=0.00015)
+    d.close()
+    r = admin.get("/gw/admin/costs?days=7")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["calls"] == 1 and body["total_usd"] == pytest.approx(0.00015, abs=1e-4)
+    assert body["by_user"][0]["user"] == uid[:8] and body["by_user"][0]["plan"]
+    assert "costs@example.org" not in r.text and body["models"] and body["plans"]["pro"]["price_usd"] == 9.99
+    assert u.get("/gw/admin/costs").status_code == 404

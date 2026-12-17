@@ -33,6 +33,7 @@ from ..dashboard.security import GATEWAY_HEADER
 from . import crypto, meta, plans
 from .accounts import TERMS_VERSION, WAITLIST_FIELDS, Accounts, AuthError, Session
 from .cells import CellManager
+from .cells import _ro_db as cells_ro_db
 from .mailer import Mailer
 from .store import (
     DEFAULTS,
@@ -676,6 +677,49 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
                 "email_configured": mailer.configured, "controls": {k: st[k] for k in (
                     "registration_enabled", "waitlist_enabled", "agents_enabled", "live_submissions",
                     "require_approval")}}
+
+    cost_cache: dict[str, Any] = {}
+
+    @app.get("/gw/admin/costs")
+    @admin_route
+    def admin_costs(request: Request, admin: Session, days: int = 30):
+        """AI cost dashboard: aggregates from every account's usage rows (no prompts, answers or names)."""
+        from ..costs import account_report, finalize, merge
+        from ..inference.registry import Registry
+
+        days = max(1, min(int(days), 90))
+        hit = cost_cache.get(str(days))
+        if hit and time.time() - hit[0] < 60:
+            return hit[1]
+        st = store.settings()
+        since = time.time() - days * 86400
+        reports, unreadable, revenue = [], 0, 0.0
+        for u in store.all(select(users)):
+            ent = plans.entitlement(store, u)
+            if u["role"] == "user" and u["status"] == "active":
+                revenue += float(ent["price_usd"])
+            db = cells.folder(u["id"]) / "internpilot.db"
+            if not db.exists():
+                continue
+            try:
+                con = cells_ro_db(db)
+                try:
+                    rep = account_report(con, since, user=u["id"][:8])
+                    rep["users"][u["id"][:8]].update(plan=ent["plan"], role=u["role"])
+                    reports.append(rep)
+                finally:
+                    con.close()
+            except Exception:  # noqa: BLE001 - one unreadable account must not hide the rest
+                unreadable += 1
+        out = finalize(merge(reports), revenue_month=revenue, server_usd_month=float(st["server_usd_month"]),
+                       days=days)
+        out.update(unreadable_accounts=unreadable, plans=plans.PLANS, models=Registry().table(),
+                   limits={k: st[k] for k in ("daily_ai_usd", "daily_ai_usd_platform", "monthly_ai_usd_platform",
+                                              "per_application_ai_usd")},
+                   targets={"usd_per_completed_application": 0.01, "ceiling_per_application": 0.03,
+                            "share_without_model": 0.70, "gross_margin": 0.80})
+        cost_cache[str(days)] = (time.time(), out)
+        return out
 
     @app.get("/gw/admin/invitations")
     @admin_route

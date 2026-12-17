@@ -275,7 +275,8 @@ def test_admin_endpoints_refuse_users(gw):
     inv = invite(admin)
     u = register(gw, inv["token"], "plain@example.org")
     for path in ("/gw/admin/overview", "/gw/admin/users", "/gw/admin/invitations", "/gw/admin/audit",
-                 "/gw/admin/feedback", "/gw/admin/settings", "/gw/admin/security", "/gw/admin/waitlist"):
+                 "/gw/admin/feedback", "/gw/admin/settings", "/gw/admin/security", "/gw/admin/waitlist",
+                 "/gw/admin/costs"):
         assert u.get(path).status_code == 404, path
         assert client(gw).get(path).status_code == 401, path
     assert u.post("/gw/admin/invitations", json={}).status_code == 404

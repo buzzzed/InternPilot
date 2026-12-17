@@ -308,7 +308,7 @@ class LLM:
         last: LLMUnavailable | None = None
         extra = f"{schema.__name__}|{effort}" if schema is not None else effort
         keys = [self._key(kind, purpose, model, prompt, extra) for _, model in plan]
-        for key, (_, model) in zip(keys, plan):  # any tier's earlier passing answer, before paying any tier again
+        for key, (_, model) in zip(keys, plan, strict=True):  # any tier's earlier passing answer, before paying any tier again
             hit = self._cached(key, purpose, model)
             if hit is not None:
                 out = schema.model_validate_json(hit) if schema is not None else hit
