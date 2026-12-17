@@ -310,3 +310,53 @@ def test_fact_and_choice_questions_are_never_written(db):
     assert not backlog._is_written_question({**base, "question": "What is your GPA?"})
     assert not backlog._is_written_question({**base, "question": "Why us?", "options": '["A", "B"]'})
     assert not backlog._is_written_question({**base, "question": "I certify the above.", "reason": "attestation"})
+
+
+# ------------------------------------------------------------------ cost platform (072): routed writing
+def _routed_llm(db, script):
+    from internpilot.config import LLMConfig
+    from internpilot.inference.providers import MockProvider
+    from internpilot.llm import LLM
+
+    llm = LLM(LLMConfig(provider="mock", retry_base_seconds=0), db)
+    mock = MockProvider(script=script)
+    llm.providers["mock"] = mock
+    return llm, mock
+
+
+GROUNDED = [{"text": "On SensorBot, I built a Raspberry Pi robot that streams I2C light sensor readings to a "
+                     "FastAPI dashboard.", "evidence": ["E1"]}]
+
+
+def test_cheap_tier_writes_first_and_escalates_only_on_failed_grounding(pa, db):
+    def script(spec, req):
+        if req.purpose == "employer_brief":
+            return {"priorities": [], "mission": ""}
+        if spec.tier == 1:   # the cheap model invents a number: the fact check fails, so the next tier writes
+            return {"decision": "answer", "why": "", "sentences": [
+                {"text": "I cut SensorBot latency by 40% with a custom CUDA kernel.", "evidence": ["E1"]}]}
+        return {"decision": "answer", "why": "", "sentences": GROUNDED}
+    llm, mock = _routed_llm(db, script)
+    d = ResponseAgent(pa, db, llm).write("What is your most exceptional technical accomplishment?", job())
+    assert d.ok and "40%" not in d.text and d.source == "claude-sonnet-5-5", (d.reason, mock.calls)
+    essays = [m for m, p in mock.calls if p == "essay"]
+    assert essays == ["claude-haiku-5-5", "claude-sonnet-5-5"]
+    rows = db._all("SELECT model, status, escalated FROM llm_usage WHERE purpose = 'essay' ORDER BY id")
+    assert [(r["status"], r["escalated"]) for r in rows] == [("invalid", 0), ("ok", 1)]
+
+
+def test_core_answer_is_reused_for_the_next_employer_without_a_model_call(pa, db):
+    def script(spec, req):
+        if req.purpose == "employer_brief":
+            return {"priorities": [], "mission": ""}
+        return {"decision": "answer", "why": "", "sentences": GROUNDED}
+    llm, mock = _routed_llm(db, script)
+    ra = ResponseAgent(pa, db, llm)
+    q = "What is your most exceptional technical accomplishment?"
+    first = ra.write(q, job())
+    assert first.ok and first.source == "claude-haiku-5-5"
+    n = len([c for c in mock.calls if c[1] == "essay"])
+    second = ra.write(q, job(company_name="Bolt Robotics", jid="j-bolt"))
+    assert second.ok and second.source == "saved" and second.text == first.text
+    assert len([c for c in mock.calls if c[1] == "essay"]) == n          # no new essay call
+    assert db._all("SELECT COUNT(*) AS n FROM llm_usage WHERE purpose = 'essay' AND tier = 0")[0]["n"] == 1

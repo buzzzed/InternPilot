@@ -32,7 +32,7 @@ from pydantic import BaseModel, Field
 
 from ...db import qkey
 from ...knowledge import kb
-from ...llm import SESSION_ID, LLMUnavailable, provider_error_kind
+from ...llm import SESSION_ID, LLMUnavailable, NoValidAnswer, provider_error_kind
 from ...models import Job
 from ...rag.compress import relevant_excerpt
 from ...security import sanitize_untrusted, validate_generated_answer, wrap_untrusted
@@ -353,10 +353,15 @@ class EssayWriter:
                   chosen: list[candidate.Accomplishment], facts: dict[str, str],
                   brief: company.EmployerBrief) -> Draft:
         items = {a.id: a for a in pool}
+        core = self._core(job, it, pool, chosen, facts, brief, q)
+        if core is not None:
+            return core
         problems: list[str] = []
         previous = ""
         model = getattr(self.llm, "model_for", lambda p: "model")("response")
         eff = getattr(getattr(self.llm, "cfg", None), "writing_effort", None)
+        if getattr(self.llm, "supports_validation", False):
+            return self._routed(q, job, it, pool, chosen, facts, brief, eff)
         for attempt in range(2):
             prompt = self._prompt(q, job, it, pool, chosen, facts, brief, problems, previous)
             out: EssayOut = self.llm.structured("response", prompt, EssayOut, effort=eff,
@@ -376,6 +381,101 @@ class EssayWriter:
                         "writing", "info", job.id)
         return Draft(None, "unsupported", "the written answer did not pass the fact checks", it.kind, model,
                      quality={"problems": problems})
+
+    def _routed(self, q: str, job: Job, it: intents.Intent, pool: list[candidate.Accomplishment],
+                chosen: list[candidate.Accomplishment], facts: dict[str, str], brief: company.EmployerBrief,
+                eff: str | None) -> Draft:
+        """Cost platform (072): the cheap tier writes first; the router escalates only when the draft fails the
+        grounding, limit or quality checks below (at most one tier per failure, bounded by the per-application
+        budget). An honest needs_person is a valid answer, not a failure."""
+        items = {a.id: a for a in pool}
+        seen: dict[str, object] = {}
+
+        def check(out: EssayOut) -> bool:
+            if out.decision == "needs_person":
+                seen["out"] = out
+                return not out.sentences
+            claims = [verify.Claim(x.text.strip(), x.evidence) for x in out.sentences if x.text.strip()]
+            d = self._finish(claims, items, facts, brief, q, job, it, "model")
+            seen.update(out=out, draft=d, claims=claims)
+            return d.ok
+
+        complexity = 2 if it.kind == "cover_letter" else 0
+        try:
+            out: EssayOut = self.llm.structured("essay", self._prompt(q, job, it, pool, chosen, facts, brief), EssayOut,
+                                                effort=eff, max_tokens=max(1500, it.limits.words * 8),
+                                                validate=check, complexity=complexity)
+        except NoValidAnswer:
+            last = seen.get("draft")
+            problems = last.quality.get("problems", []) if isinstance(last, Draft) else []
+            self.db.log(f"Written answer failed checks on every tier: {'; '.join(problems)[:400]}", "writing",
+                        "info", job.id)
+            return Draft(None, "unsupported", "the written answer did not pass the fact checks", it.kind, "model",
+                         quality={"problems": problems})
+        model = getattr(self.llm, "last_model", "") or self.llm.model_for("essay")
+        if out.decision == "needs_person":
+            return Draft(None, "person", (out.why or "the facts do not answer this question")[:200], it.kind, model)
+        draft = seen.get("draft")
+        if not isinstance(draft, Draft):   # a validator that was not called (a stub): check it here
+            claims = [verify.Claim(x.text.strip(), x.evidence) for x in out.sentences if x.text.strip()]
+            draft = self._finish(claims, items, facts, brief, q, job, it, model)
+            seen["claims"] = claims
+        draft.source = model
+        if draft.ok:
+            self._core_put(job, it, items, chosen, seen.get("claims") or [], model)
+        return draft
+
+    # ------------------------------------------------------------------ core answers (one per question type)
+    # A question type's answer depends on the résumé, not the employer, except for the sentence that names the
+    # employer's work. So the applicant's sentences are kept once per (profile version, question type, limits,
+    # evidence chosen) and reused for the next employer with that sentence rebuilt deterministically from the
+    # posting; the same checks run again before it is typed. A changed résumé or profile changes the fingerprint.
+    def _core_scope(self, it: intents.Intent, chosen: list[candidate.Accomplishment]) -> str:
+        ev = "|".join(sorted(_fact_key(a) for a in chosen))
+        h = hashlib.sha256(f"{it.kind}|{it.limits}|{ev}".encode()).hexdigest()[:20]
+        return f"core:{VERSION}:{getattr(self.pa, 'fingerprint', '')}:{h}"
+
+    def _core_put(self, job: Job, it: intents.Intent, items: dict[str, candidate.Accomplishment],
+                  chosen: list[candidate.Accomplishment], claims: list[verify.Claim], model: str) -> None:
+        own = [c for c in claims if c.evidence]
+        if not own or not all(i in items or i.startswith("P") for c in own for i in c.evidence):
+            return
+        body = [{"text": c.text, "evidence": [i if i.startswith("P") else "F:" + _fact_key(items[i])
+                                             for i in c.evidence]} for c in own]
+        try:
+            self.db.answer_cache_put(self._core_scope(it, chosen), it.kind, json.dumps(body), model)
+        except Exception:  # noqa: BLE001 - the cache is an optimization
+            pass
+
+    def _core(self, job: Job, it: intents.Intent, pool: list[candidate.Accomplishment],
+              chosen: list[candidate.Accomplishment], facts: dict[str, str], brief: company.EmployerBrief,
+              q: str) -> Draft | None:
+        try:
+            rows = self.db.answers_in_scope(self._core_scope(it, chosen))
+        except Exception:  # noqa: BLE001
+            return None
+        by_fact = {"F:" + _fact_key(a): a.id for a in pool}
+        items = {a.id: a for a in pool}
+        for row in rows[:3]:
+            try:
+                body = json.loads(row["answer"])
+                claims = [verify.Claim(c["text"], [i if i.startswith("P") else by_fact[i] for i in c["evidence"]])
+                          for c in body]
+            except (ValueError, KeyError, TypeError):
+                continue
+            if it.motivation:
+                topic = self._topic(brief, pool, job)
+                if not topic:
+                    return None
+                owner = job.company + ("'" if job.company.endswith("s") else "'s")
+                claims.append(verify.Claim(f"I'd like to bring that experience to {owner} work on {topic}.", []))
+            draft = self._finish(claims, items, facts, brief, q, job, it, "saved")
+            if draft.ok:
+                self.db.answer_cache_used(row["id"])
+                self.db.record_usage("essay", "answer-cache", 0, 0, 0.0, job_id=job.id, session_id=SESSION_ID,
+                                     cached=True, tier=0, status="cached")
+                return draft
+        return None
 
     # ------------------------------------------------------------------ local composition
     def _compose(self, q: str, job: Job, it: intents.Intent, chosen: list[candidate.Accomplishment],
@@ -521,3 +621,8 @@ class EssayWriter:
         quotes += [facts[i][:200] for c in claims for i in c.evidence if i in facts]
         return Draft(text, "written", "", it.kind, source, list(dict.fromkeys(quotes)),
                      {**score.view(), "style_notes": flagged})
+
+
+def _fact_key(a: candidate.Accomplishment) -> str:
+    """Stable across postings (accomplishment ids are numbered per posting)."""
+    return hashlib.sha256(" ".join(a.fact.split()).lower().encode()).hexdigest()[:16]

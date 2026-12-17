@@ -117,6 +117,7 @@ class LLM:
         self.breaker = Breaker()
         self.guard = SpendGuard(db, self._limits, _notify)
         self._sem = threading.BoundedSemaphore(max(1, cfg.max_concurrent_calls))
+        self._tl = threading.local()   # last_model: the model whose answer this thread received last
         self._gw_lock = threading.Lock()
         self._gw_sock: socket.socket | None = None
         self._gw_ids = itertools.count(1)
@@ -218,6 +219,10 @@ class LLM:
     def available(self) -> bool:
         return self.available_provider() and self.db.cost_today() < self._limits().daily_usd
 
+    @property
+    def last_model(self) -> str:
+        return getattr(self._tl, "model", "")
+
     # ------------------------------------------------------------ routing and accounting
     def model_for(self, purpose: str) -> str:
         return self.router.model_for(purpose)
@@ -314,6 +319,7 @@ class LLM:
             if hit is not None:
                 out = schema.model_validate_json(hit) if schema is not None else hit
                 if validate is None or _passed(validate(out)):
+                    self._tl.model = model
                     return out
         for attempt, (tier, model) in enumerate(plan):
             key = keys[attempt]
@@ -335,6 +341,7 @@ class LLM:
             if ok:
                 if self.cfg.cache:
                     self.db.cache_put(key, purpose, model, out.model_dump_json() if schema is not None else out)
+                self._tl.model = model
                 return out
             last = NoValidAnswer(f"{model} answer failed validation (stop_reason={result.stop_reason})")
         raise last or NoValidAnswer("no tier produced a valid answer")
