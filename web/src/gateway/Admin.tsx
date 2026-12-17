@@ -551,7 +551,120 @@ function DiscoveryTab() {
   );
 }
 
-type Tab = "health" | "overview" | "discovery" | "invitations" | "users" | "waitlist" | "feedback" | "security" | "controls" | "email";
+
+// ------------------------------------------------------------------ costs
+// One accounting path: every number comes from the usage rows each model call writes (internpilot/costs.py).
+type CostGroup = { usd: number; calls: number; cached: number; input: number; output: number; cache_read: number; reasoning: number; failed: number } & Record<string, string | number>;
+type CostUser = { user: string; usd: number; attempted: number; completed: number; plan?: string; role?: string };
+export type Costs = {
+  window_days: number; total_usd: number; calls: number; cache_hits: number; cache_hit_rate: number | null;
+  escalations: number; escalation_rate: number | null; failed_requests: number; failed_usd: number; retry_and_escalation_usd: number;
+  tokens: { input: number; output: number; cache_read: number; cache_write: number; reasoning: number };
+  latency_ms: { mean: number | null; p50: number | null; p95: number | null; samples: number };
+  periods: { today: number; "7d": number; "30d": number }; daily: Array<{ day: string; usd: number }>;
+  applications: { attempted: number; completed: number; application_usd: number; completion_rate: number | null;
+    usd_per_completed: number | null; usd_per_attempted: number | null; all_ai_usd_per_completed: number | null };
+  by_agent: CostGroup[]; by_model: CostGroup[]; by_provider: CostGroup[]; by_tier: CostGroup[]; by_user: CostUser[];
+  routine_ops: { without_model: number; with_model: number; share_without_model: number | null; by_kind: Record<string, number>; model_answers_by_tier: Record<string, number> };
+  savings: { baseline_usd: number; actual_usd: number; saved_usd: number; saved_share: number | null; note: string };
+  revenue: { estimated_month_usd: number; ai_month_usd: number; server_month_usd: number; gross_margin: number | null; note: string };
+  unreadable_accounts: number; limits: Record<string, number>;
+  targets: { usd_per_completed_application: number; ceiling_per_application: number; share_without_model: number; gross_margin: number };
+};
+
+const cents = (n: number | null | undefined) => n == null ? "—" : n < 0.01 ? `$${n.toFixed(4)}` : `$${n.toFixed(n < 1 ? 3 : 2)}`;
+const share = (n: number | null | undefined) => n == null ? "—" : `${(n * 100).toFixed(n < 0.1 ? 1 : 0)}%`;
+const num = (n: number) => n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e4 ? `${Math.round(n / 1e3)}K` : n.toLocaleString();
+
+function Breakdown({ title, rows, k }: { title: string; rows: CostGroup[]; k: string }) {
+  return (
+    <Panel title={title}>
+      <Table head={[k === "tier" ? "Tier" : k.charAt(0).toUpperCase() + k.slice(1), "Spend", "Calls", "Cache hits", "Failed", "Tokens in / out", "Cached in"]} empty={!rows.length}>
+        {rows.map((r) => (
+          <tr key={String(r[k])}>
+            <td className="font-mono text-[12px] text-ink">{String(r[k])}</td><td className="tabular-nums text-ink">{cents(r.usd)}</td>
+            <td className="tabular-nums">{r.calls}</td><td className="tabular-nums">{r.cached}</td>
+            <td className="tabular-nums">{r.failed ? <Pill tone="warn">{r.failed}</Pill> : 0}</td>
+            <td className="tabular-nums">{num(r.input)} / {num(r.output)}</td><td className="tabular-nums">{num(r.cache_read)}</td>
+          </tr>
+        ))}
+      </Table>
+    </Panel>
+  );
+}
+
+export function CostsTab() {
+  const [days, setDays] = useState<"1" | "7" | "30">("30");
+  const q = useQuery({ queryKey: ["gw", "admin", "costs", days], queryFn: () => gw<Costs>(`/gw/admin/costs?days=${days}`) });
+  const c = q.data;
+  const t = c?.targets;
+  const per = c?.applications.usd_per_completed;
+  return (
+    <div className="space-y-4">
+      <Segmented label="Cost window" value={days} onChange={setDays} items={[{ value: "1", label: "Today" }, { value: "7", label: "7 days" }, { value: "30", label: "30 days" }]} />
+      {q.error && <Notice>{(q.error as Error).message}</Notice>}
+      {!c || !t ? <Loading rows={6} /> : (
+        <>
+          {c.unreadable_accounts > 0 && <Notice tone="info">{c.unreadable_accounts} account{c.unreadable_accounts === 1 ? "'s" : "s'"} usage couldn't be read, so these totals leave {c.unreadable_accounts === 1 ? "it" : "them"} out.</Notice>}
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            <Stat label="AI spend" value={cents(c.total_usd)} sub={`today ${cents(c.periods.today)} · 7d ${cents(c.periods["7d"])} · 30d ${cents(c.periods["30d"])}`} />
+            <Stat label="Per completed application" value={cents(per)} sub={`target ${cents(t.usd_per_completed_application)} · ceiling ${cents(t.ceiling_per_application)}`}
+              tone={per == null ? undefined : per > t.ceiling_per_application ? "bad" : per > t.usd_per_completed_application ? "warn" : "good"} />
+            <Stat label="Work done without a model" value={share(c.routine_ops.share_without_model)} sub={`target ${share(t.share_without_model)} · ${c.routine_ops.without_model} of ${c.routine_ops.without_model + c.routine_ops.with_model}`}
+              tone={c.routine_ops.share_without_model == null ? undefined : c.routine_ops.share_without_model >= t.share_without_model ? "good" : "warn"} />
+            <Stat label="Estimated gross margin" value={share(c.revenue.gross_margin)} sub={`revenue ${cents(c.revenue.estimated_month_usd)}/mo · target ${share(t.gross_margin)}`}
+              tone={c.revenue.gross_margin == null ? undefined : c.revenue.gross_margin >= t.gross_margin ? "good" : "warn"} />
+          </div>
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            <Stat label="Applications" value={`${c.applications.completed} / ${c.applications.attempted}`} sub={`completed / attempted · ${share(c.applications.completion_rate)} · ${cents(c.applications.usd_per_attempted)} per attempt`} />
+            <Stat label="Cache hits" value={share(c.cache_hit_rate)} sub={`${c.cache_hits} answers reused · ${num(c.tokens.cache_read)} cached input tokens`} />
+            <Stat label="Escalations" value={share(c.escalation_rate)} sub={`${c.escalations} calls · failed ${c.failed_requests} (${cents(c.failed_usd)}) · retry and escalation ${cents(c.retry_and_escalation_usd)}`} />
+            <Stat label="Latency" value={c.latency_ms.p50 == null ? "—" : `${(c.latency_ms.p50 / 1000).toFixed(1)} s`} sub={`median · p95 ${c.latency_ms.p95 == null ? "—" : `${(c.latency_ms.p95 / 1000).toFixed(1)} s`} · mean ${c.latency_ms.mean == null ? "—" : `${(c.latency_ms.mean / 1000).toFixed(1)} s`}`} />
+          </div>
+          <Panel title="Savings against the old routing">
+            <div className="grid gap-3 text-[13px] md:grid-cols-4">
+              <div><div className="text-ink-3">Same tokens, old routing</div><div className="text-ink tabular-nums">{cents(c.savings.baseline_usd)}</div></div>
+              <div><div className="text-ink-3">Actual</div><div className="text-ink tabular-nums">{cents(c.savings.actual_usd)}</div></div>
+              <div><div className="text-ink-3">Saved</div><div className="text-ink tabular-nums">{cents(c.savings.saved_usd)} ({share(c.savings.saved_share)})</div></div>
+              <div><div className="text-ink-3">Tokens</div><div className="text-ink tabular-nums">{num(c.tokens.input)} in · {num(c.tokens.output)} out · {num(c.tokens.reasoning)} reasoning</div></div>
+            </div>
+            <p className="mt-3 text-[12.5px] text-ink-3">{c.savings.note} {c.revenue.note}</p>
+          </Panel>
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Breakdown title="By agent" rows={c.by_agent} k="agent" />
+            <Breakdown title="By model" rows={c.by_model} k="model" />
+            <Breakdown title="By provider" rows={c.by_provider} k="provider" />
+            <Breakdown title="By tier" rows={c.by_tier} k="tier" />
+          </div>
+          <Panel title="By account">
+            <Table head={["Account", "Plan", "AI spend", "Applications completed / attempted", "Per completed"]} empty={!c.by_user.length}>
+              {c.by_user.map((u) => (
+                <tr key={u.user}>
+                  <td className="font-mono text-[12px] text-ink">{u.user}</td><td>{u.plan ? <Pill tone="muted">{u.plan}</Pill> : "—"}</td>
+                  <td className="tabular-nums text-ink">{cents(u.usd)}</td><td className="tabular-nums">{u.completed} / {u.attempted}</td>
+                  <td className="tabular-nums">{u.completed ? cents(u.usd / u.completed) : "—"}</td>
+                </tr>
+              ))}
+            </Table>
+          </Panel>
+          <Panel title="Daily spend">
+            <Table head={["Day", "Spend"]} empty={!c.daily.length}>
+              {[...c.daily].reverse().map((d) => <tr key={d.day}><td className="tabular-nums">{d.day}</td><td className="tabular-nums text-ink">{cents(d.usd)}</td></tr>)}
+            </Table>
+          </Panel>
+          <Panel title="Limits">
+            <div className="grid gap-3 text-[13px] md:grid-cols-4">
+              {Object.entries(c.limits).map(([k, v]) => <div key={k}><div className="text-ink-3">{k.replace(/_/g, " ")}</div><div className="text-ink tabular-nums">{cents(v)}</div></div>)}
+            </div>
+            <p className="mt-3 text-[12.5px] text-ink-3">Change these in Controls. Each call reserves its worst-case cost first, so in-flight calls count against every limit.</p>
+          </Panel>
+        </>
+      )}
+    </div>
+  );
+}
+
+type Tab = "health" | "overview" | "costs" | "discovery" | "invitations" | "users" | "waitlist" | "feedback" | "security" | "controls" | "email";
 
 export default function Admin() {
   const [tab, setTab] = useState<Tab>("health");
@@ -559,7 +672,7 @@ export default function Admin() {
   const hq = useAdmin<HealthReport>("health");
   const attention = hq.data?.cards.filter((c) => c.status === "degraded" || c.status === "unavailable").length;
   const items: Array<{ value: Tab; label: string; count?: number }> = [
-    { value: "health", label: "Health", count: attention || undefined }, { value: "overview", label: "Overview" }, { value: "discovery", label: "Discovery" }, { value: "invitations", label: "Invitations", count: o.data?.pending_invitations },
+    { value: "health", label: "Health", count: attention || undefined }, { value: "overview", label: "Overview" }, { value: "costs", label: "Costs" }, { value: "discovery", label: "Discovery" }, { value: "invitations", label: "Invitations", count: o.data?.pending_invitations },
     { value: "users", label: "Accounts", count: o.data?.users }, { value: "waitlist", label: "Waitlist", count: o.data?.waitlist },
     { value: "feedback", label: "Feedback", count: o.data?.feedback_new }, { value: "security", label: "Security" },
     { value: "controls", label: "Controls" }, { value: "email", label: "Email" },
@@ -574,6 +687,7 @@ export default function Admin() {
         <div className="mb-4"><Segmented label="Admin sections" value={tab} onChange={setTab} items={items} /></div>
         {tab === "health" && <HealthTab />}
         {tab === "overview" && <OverviewTab />}
+        {tab === "costs" && <CostsTab />}
         {tab === "discovery" && <DiscoveryTab />}
         {tab === "invitations" && <InvitationsTab />}
         {tab === "users" && <UsersTab />}

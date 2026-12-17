@@ -92,6 +92,7 @@ class ApplicationConfig(BaseModel):
     auto_submit: bool = False      # master switch for real submissions
     dry_run: bool = True           # fill forms, screenshot, never click submit
     max_per_day: int = 25
+    max_per_month: int = 10000            # completed applications per calendar month (a plan's allowance)
     min_seconds_between: int = 60
     headless: bool = True
     # "Open browser" sessions draw a visible window (on a server: on the virtual display the website streams).
@@ -113,24 +114,49 @@ class ApplicationConfig(BaseModel):
     retry_max_minutes: float = 360
 
 
+class BudgetConfig(BaseModel):
+    """Hard spending limits (internpilot/inference/budget.py). None turns a limit off; the daily limit is
+    `LLMConfig.daily_budget_usd`. A managed account's policy can only lower these."""
+    monthly_usd: float | None = 30.0
+    per_application_usd: float | None = 0.03      # ceiling per application, all application purposes together
+    per_application_calls: int | None = 24        # AI steps per application
+    per_application_frontier: int | None = 1      # frontier-model escalations per application
+    frontier_per_day: int | None = 20
+    alert_fraction: float = 0.8                   # warn once a limit is this full
+
+
 class LLMConfig(BaseModel):
-    provider: Literal["anthropic", "none"] = "anthropic"
-    model: str = "claude-opus-5-5"        # capable tier: personalized writing, hard comparisons
-    fast_model: str = "claude-haiku-5-5"  # inexpensive tier: classification, extraction, eligibility review
-    # purpose -> "fast" | "capable" | an explicit model id
-    routes: dict[str, str] = Field(default_factory=lambda: {
-        "matching": "fast", "extract": "fast", "classify": "fast", "resolve": "fast", "response": "capable",
-        "cover_letter": "capable"})
-    # USD per million tokens [input, output]; unknown models fall back to input_per_mtok/output_per_mtok
-    prices: dict[str, list[float]] = Field(default_factory=lambda: {
-        "claude-opus-5-5": [4.0, 20.0], "claude-sonnet-5-5": [2.0, 10.0], "claude-haiku-5-5": [0.10, 0.50]})
+    # anthropic/openai/gemini/...: each model's own provider from the registry; mock: every call to the offline mock
+    # provider (development, benchmarks); none: no model at all (every task uses its deterministic path)
+    provider: Literal["anthropic", "openai", "gemini", "openai_compatible", "ollama", "vllm", "mock", "none"] = \
+        "anthropic"
+    profile: str = "anthropic"            # tier -> model mapping from inference/models.yaml (anthropic|openai|gemini)
+    tiers: dict[int, str] = Field(default_factory=dict)       # override single tiers, e.g. {2: "gpt-6.1-terra"}
+    model: str = "claude-opus-5-5"        # tier 3 (frontier); kept for older configurations
+    fast_model: str = "claude-haiku-5-5"  # tier 1 (cheap); kept for older configurations
+    # purpose -> "fast" | "mid" | "capable" (starting tier) or a model id (pinned, no escalation). Empty: the task
+    # policies in inference/router.py decide.
+    routes: dict[str, str] = Field(default_factory=dict)
+    models: dict[str, dict] = Field(default_factory=dict)     # add or override registry entries (e.g. a local model)
+    # provider settings: {"openai": {"base_url": ..., "key_env": "OPENAI_API_KEY"}, "ollama": {"base_url": ...}}
+    providers: dict[str, dict] = Field(default_factory=dict)
+    failover_profile: str | None = None   # same-tier model from this profile when a provider is down
+    # Legacy price overrides, USD per million tokens [input, output]; prices live in inference/models.yaml
+    prices: dict[str, list[float]] = Field(default_factory=dict)
     cache: bool = True                    # exact-match cache of identical prompts
+    prompt_cache: bool = True             # provider prompt caching of the stable prefix (instructions + facts)
     compress_context: bool = True         # send only requirement lines / question-relevant sentences
     scoring_effort: str = "low"
     writing_effort: str = "medium"
     daily_budget_usd: float = 3.0
+    budgets: BudgetConfig = Field(default_factory=BudgetConfig)
+    max_retries: int = 2                  # per call, transient provider errors only, exponential backoff
+    retry_base_seconds: float = 1.0
+    max_concurrent_calls: int = 4         # paid calls in flight at once in this process
+    min_pass_rate: float = 0.5            # a tier failing validation more often than this is skipped for the task
+    mock_recordings: str | None = None    # JSONL of recorded responses for provider: mock
     web_search_per_k: float = 10.0        # USD per 1,000 Claude web searches (recruiter research), on top of tokens
-    input_per_mtok: float = 4.0
+    input_per_mtok: float = 4.0           # price assumed for a model the registry does not know (conservative)
     output_per_mtok: float = 20.0
 
 

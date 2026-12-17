@@ -76,6 +76,7 @@ def test_research_and_regular_calls_share_limit(beta, monkeypatch):
     llm._client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(create=create)))
     db.record_usage("matching", "fake", 0, 0, 0.5)
     monkeypatch.setattr(llm, "_cost", lambda *args: (1, 100, 0.5))
+    monkeypatch.setattr(llm, "_estimate", lambda *args, **kw: 0.5)  # reservations hold an upper bound of the cost
 
     def research(_):
         try:
@@ -138,3 +139,54 @@ def test_admin_count_overrides_remain_valid(beta):
         pol["caps"]["llm.daily_budget_usd"] = invalid
         with pytest.raises(ValueError):
             tenant._load(json.dumps(pol))
+
+
+def reserve(ch, rid, usd):
+    ch.sendall(f"R {rid} {usd}\n".encode())
+    buf = b""
+    while not buf.endswith(b"\n"):
+        buf += ch.recv(1)
+    return buf.decode().strip() == f"Y {rid}"
+
+
+def test_reservations_run_concurrently_and_never_cross_the_daily_cap(beta):
+    cells, uid, db, admin = beta
+    # beta defaults: $1.00 per person per day
+    with channel_for(cells, uid) as a, channel_for(cells, uid) as b:
+        assert reserve(a, 1, 0.4) and reserve(b, 1, 0.4)        # two calls in flight at once
+        assert not reserve(a, 2, 0.4)                            # a third would cross $1.00 with the two in flight
+        db.record_usage("response", "x", 0, 0, 0.1)
+        a.sendall(b"S 1 0.1\n")                                   # settled well under its reservation
+        assert reserve(a, 3, 0.4)                                 # 0.1 recorded + 0.4 + 0.4 in flight
+    assert not cells._reserved or all(k[0] != id(a) for k in cells._reserved)
+
+
+def test_platform_daily_budget_and_abandoned_calls(beta):
+    cells, uid, db, admin = beta
+    cells.store.set_setting("daily_ai_usd_platform", 0.5)
+    ch = channel_for(cells, uid)
+    assert reserve(ch, 1, 0.3)
+    assert not reserve(ch, 2, 0.3)                                # platform-wide daily budget
+    ch.close()                                                    # the agent vanished mid-call
+    for _ in range(50):
+        if cells.store.get_kv("uncertain_costs"):
+            break
+        threading.Event().wait(0.02)
+    assert json.loads(cells.store.get_kv("uncertain_costs"))[0][1] == pytest.approx(0.3)
+    cells._scan = None
+    assert cells.platform_ai_day() == pytest.approx(0.3)          # counted at its estimate, never forgotten
+
+
+def test_plans_set_monthly_allowance_and_ai_caps(beta):
+    cells, uid, db, admin = beta
+    pol = cells.policy(cells.store.user(uid))
+    assert pol["plan"] == "beta" and pol["caps"]["application.max_per_month"] == 150
+    assert tenant._load(json.dumps(pol))["caps"]["llm.per_application_usd"] == 0.03
+    assert admin.patch(f"/gw/admin/users/{uid}", json={"plan": "free"}).is_success
+    pol = cells.policy(cells.store.user(uid))
+    assert pol["caps"]["application.max_per_month"] == 10 and pol["caps"]["llm.monthly_budget_usd"] == 0.30
+    assert admin.patch(f"/gw/admin/users/{uid}", json={"limits": {"applications_month": 25}}).is_success
+    assert cells.policy(cells.store.user(uid))["caps"]["application.max_per_month"] == 25
+    assert admin.patch(f"/gw/admin/users/{uid}", json={"plan": "enterprise"}).status_code == 400
+    users = admin.get("/gw/admin/users").json()
+    assert next(u for u in users if u["id"] == uid)["entitlement"]["plan"] == "free"

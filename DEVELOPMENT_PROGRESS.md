@@ -2046,5 +2046,62 @@ Codex built the dialog, screencast offer and observe-only after-Submit wait (unc
   Preserved old Google callback. New hostname requires fresh sign-in. No mailbox changes.
 
 ## 067 handoff (moved from STATE.md 2026-12-16)
+## Moved from docs/dev/STATE.md (2026-12-16, cost platform checkpoint)
+- 2026-12-13, d651a8f. Local web 93, targeted Python 134 passed and one live Hunter skipped. Chromium virtual passkey registration and login, email map editing and six stages in Chromium/WebKit.
+- 2026-12-13, live a72f507253a9. Web 93, Linux 35 passed, one live Hunter test skipped. Synthetic People saved a profile without drafting.
+- 2026-12-13, d17391ca1e59. Web 92 passed. Synthetic answer/save and mocked waitlist failure + success in Chromium and WebKit. Normal and reduced-motion sample submissions in Chromium.
+- 2026-12-13, live fed889ce6447. Web 91 and Linux 12 passed. Synthetic Applications at 320–1440px, map, Explore refresh, attention filter and People at 375/1440px.
+- 2026-12-13, live 3c9cd4ba90d0. Web 82, Linux 12 passed. Chromium and WebKit synthetic dashboard and refresh checks passed.
+- 2026-12-13, live e231573b02a6. Public web only. Clean web 82 passed plus typecheck and build, Linux 12 passed.
+  Chromium and WebKit at six widths. See DEVELOPMENT_PROGRESS.md for interaction checks and CI billing.
+- 2026-12-13, live d2b54c7f0c5a. Gate 78945e7201ea on identical backend and extension, 628 passed, 6 skipped,
+  one excluded (passed under Xvfb), extension 19. Final web 81, Linux 12. CI 49200522438 billing blocked.
+- 2026-12-13, live bccdaa6373dc. Clean gate 628 backend passed, 6 skipped, 1 deselected (passed separately with Xvfb).
+  Web 78, extension 19, isolated Linux 86 passed. Live assets, metadata and motion verified. CI 49195848252 billing blocked.
+- 2026-12-13, live 180f0a64b2d2. Clean gate 628 backend passed, 6 skipped, 1 excluded, web 74, extension 19.
+  Linux image 75 passed. Live public assets, motion, metadata verified. CI 49179554240 blocked by billing.
+- 2026-12-13, 8637f6704ec2. Clean gate 628 backend passed, 6 skipped, 1 excluded, web 67, extension 19. Live
+  320–2560px 58.8–60 fps, p95 ≤16.8ms in headless Chromium. CI 49173794807 blocked by billing. See DEVELOPMENT_PROGRESS.md.
+- 2026-12-13, live `999185c`: restore drill passed (10 s, schema at head, 1/1 secrets decrypt, network off); isolation
+  check in the app container 20/20; live agent, catalog and Xvfb run under `landlock-11`.
+- 2026-12-13, `ea53988` design refinement. Web 51 passed (2 new status tests), typecheck and build; gateway 39 +
+  9 new metadata tests; autocontinue 5. Local Chromium on synthetic data (example profile, fake companies): 11 pages
+  × 375/768/1440/2560: no sideways scroll or clipped columns (before: nav overflow and clipped tables at 768),
+  CLS max 0.019, axe-core 4.10.3 zero WCAG A/AA violations at 375 and 1440 (before: 2). Crawler fetch without a
+  cookie: OG/Twitter tags, `/og.jpg` 81 KB image/jpeg, robots.txt. Not done: FPS trace, real-limit resume test.
+- 2026-12-13, `104de21` application reliability. `scripts/benchmark_applications.py` (8 synthetic candidates across
+  computer, mechanical, electrical MS, civil transfer, chemical, aerospace, freshman, biomedical × Greenhouse, Lever,
+  Ashby, SmartRecruiters; no model; values read back from the page), before = `d0b31b6` code, same harness:
+  first-pass field accuracy 0.780 → 0.940 (final round 0.78 → 1.00), silent wrong fills 4 → 0, unnecessary asks
+  14 → 0 (intervention rate 0.30 → 0), completion after the person's answers 75% → 100% (SmartRecruiters 0/8 →
+  8/8), questions per application 1.47 → 1.34, latency median 15.2 → 14.6 s, p95 24.1 → 19.7 s; recovery cases
+  15/15 both; duplicate submissions 0. Results in `docs/benchmarks/applications-{before,after}.json`. Targeted
+  backend 166 passed (portals, dashboard, memory, profile, new file), web 50, ruff and mypy clean. Full suite on a
+  clean export of `104de21`: 594 passed, 4 skipped, 1 deselected (display test). CI not run (GitHub billing).
+- 2026-12-13, launch readiness. Gate on `4fe7461`: backend 600 passed, web 63, extension 19; resilience+workers+lifecycle
+  48. Production image: isolation 20/20. Soaks (`docs/benchmarks/gateway-soak-*`): 0 leaks, crash recovery 6.3 s,
+  restart 6.2 s, stop 2.1 s, peak agent 212 MB.
+- 2026-12-12, `52f0008` extension identity. Extension 19 passed (new badge-contrast test). Popup at 320px and
+  side panel at 360x860 rendered in local Chromium from `extension/dist` with a stubbed chrome API and synthetic
+  data (Explore, Auto Submit on, Outreach): no page errors, Archivo and Inter loaded, every visible text AA (lowest 5.17:1).
+- 2026-12-12, `a70a554` identity. Web 49 passed, typecheck and build; gateway 39 passed. Local Chromium at
+  1440/768/375 (no overflow at 375), homepage, account pages and the app (Explore, drawer, My Profile) on sample
+  data. axe-core 4.10.3: zero WCAG A/AA violations on home/login/join/waitlist at 1280px.
+- 2026-12-12, release. Two formerly blocked Chromium tests passed on macOS. Linux ce322cb image with
+  network disabled and no production mounts passed 66 tests including Chromium journey and batch apply.
+  Final dd26a4e image passed 5 targeted tests including the real browser journey. Both releases passed
+  built-in health checks after pre-deploy backups. Frontend passed 49 tests, typecheck and build. Local Chromium checked 1440/768/390/320 widths,
+  six profiles × four stages each. axe-core 4.10.3 reported zero violations on home/login/join/waitlist
+  at 1280px. Production preview subresources transferred 311,448 bytes with mocked gateway responses.
+- 2026-12-11, universal engineering upgrade: `scripts/benchmark_matching.py` (15 synthetic profiles in
+  `profiles/benchmark/`, 190 postings, labels by a separate reviewer who never saw the scorer; no AI calls),
+  old → new means. Held-out 71: NDCG@10 0.30 → 0.76, P@10 0.34 → 0.62, R@20 0.55 → 0.87, core postings shown
+  0.23 → 0.81, false exclusions 16% → 0%, eligibility accuracy 0.79 → 0.95. Dev 119: NDCG 0.36 → 0.75, false
+  exclusions 30% → 0.1%. 51 ms/posting, deterministic. Owner labels (`eval_matching.py`, 110): AUC 0.939 → 0.964,
+  NDCG 0.976 → 0.973 (semantic variant 0.981).
 - **2026-12-15, Codex: Google workspace, application recovery and HQ estimates (067).** See docs/BETA.md.
   No automated challenge solving. Review repository access before sharing links. Map estimates never feed application answers.
+
+## 068 handoff (moved from STATE.md 2026-12-16)
+- **2026-12-15, Codex: Needs Attention and Profile (068).** fd1e8fd + 79beccf. Gateway stream, cell memory, session handoff and answer reuse. See decision 068.
+  Verify the next owner-initiated window after refresh. No live employer retry or challenge completion during testing.

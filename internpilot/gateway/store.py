@@ -137,6 +137,9 @@ DEFAULTS: dict[str, Any] = {
     "max_running_agents": 2,         # agent processes alive at once (the server has 1.6 GB)
     "idle_minutes": 15,
     "server_usd_month": 12.0,        # what the server costs, for the per-user cost estimate
+    "daily_ai_usd_platform": 5.0,    # all beta users together per UTC day; calls past it are refused
+    "per_application_ai_usd": 0.03,  # AI ceiling per application (the target average is under $0.01)
+    "default_plan": "beta",          # plan for accounts without an assigned one (gateway/plans.py)
 }
 
 class Store:

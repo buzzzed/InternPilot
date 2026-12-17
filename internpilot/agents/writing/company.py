@@ -155,17 +155,26 @@ def brief(job: Job, llm=None, db=None) -> EmployerBrief:  # noqa: ANN001
     out = EmployerBrief(job.company, job.title, industry, kept[:8], kb().skills_in(job.title + "\n" + posting),
                         source_text=source)
     if llm is not None and posting:
-        _enrich(out, job, posting, official, llm)
+        _enrich(out, job, posting, official, llm, db)
     return out
 
 
 _TRIED: dict[str, tuple[list[str], str]] = {}   # posting hash -> (phrases, mission): one attempt per process
 
 
-def _enrich(out: EmployerBrief, job: Job, posting: str, official: str, llm) -> None:  # noqa: ANN001
-    """One inexpensive call, cached by prompt in llm_cache (and per process, failures included). Phrases not in the
-    source text are dropped."""
+def _enrich(out: EmployerBrief, job: Job, posting: str, official: str, llm, db=None) -> None:  # noqa: ANN001
+    """One inexpensive call, cached per posting in research_cache for 30 days (a changed posting has a new hash)
+    and per process, failures included. Phrases not in the source text are dropped."""
     key = posting_hash(job)
+    if key not in _TRIED and db is not None and hasattr(db, "research_get"):
+        try:
+            saved = db.research_get(f"brief:{key}")
+            if saved:
+                got = json.loads(saved)
+                _TRIED[key] = (list(got.get("priorities", [])), str(got.get("mission", "")))
+                db.count_op("employer_brief", 0)
+        except Exception:  # noqa: BLE001 - the cache is an optimization
+            pass
     if key in _TRIED:
         _merge(out, *_TRIED[key])
         return
@@ -190,6 +199,12 @@ def _enrich(out: EmployerBrief, job: Job, posting: str, official: str, llm) -> N
     mission = got.mission.strip(" .") if got.mission and out.claimable(got.mission) and \
         len(got.mission.split()) <= 12 and not sanitize_untrusted(got.mission)[1] else ""
     _TRIED[key] = (extra, mission)
+    if db is not None and hasattr(db, "research_put"):
+        try:
+            db.research_put(f"brief:{key}", job.company[:200], "employer_brief",
+                            json.dumps({"priorities": extra, "mission": mission}))
+        except Exception:  # noqa: BLE001
+            pass
     _merge(out, extra, mission)
 
 

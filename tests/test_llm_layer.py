@@ -64,15 +64,22 @@ def llm(db):
 
 def test_routing_prices_and_fallback_flags(llm, db):
     assert llm.model_for("matching") == "claude-haiku-5-5"
-    assert llm.model_for("response") == "claude-opus-5-5"
+    assert llm.model_for("response") == "claude-haiku-5-5"       # cheap tier first; escalates on failed validation
+    assert llm.model_for("cover_letter") == "claude-sonnet-5-5"
     llm.structured("matching", "review this", Out)
-    llm.text("response", "write this")
-    haiku, opus = llm._client.calls
+    llm.text("cover_letter", "write this")
+    haiku, sonnet = llm._client.calls
     assert haiku["model"] == "claude-haiku-5-5" and "fallbacks" not in haiku   # no server fallback for Haiku
-    assert opus["model"] == "claude-opus-5-5" and opus["fallbacks"] == "default"
+    assert sonnet["model"] == "claude-sonnet-5-5" and sonnet["fallbacks"] == "default"
     u = db.usage_summary()["by_model"]
     assert u["claude-haiku-5-5"]["usd"] == pytest.approx(1000 / 1e6 * 0.10 + 100 / 1e6 * 0.50)
-    assert u["claude-opus-5-5"]["usd"] == pytest.approx(1000 / 1e6 * 4.0 + 100 / 1e6 * 20.0)
+    assert u["claude-sonnet-5-5"]["usd"] == pytest.approx(1000 / 1e6 * 2.0 + 100 / 1e6 * 10.0)
+
+
+def test_legacy_routes_still_pin_tiers(db):
+    x = LLM(LLMConfig(provider="none", routes={"response": "capable", "matching": "claude-sonnet-5-5"}), db)
+    assert x.model_for("response") == "claude-opus-5-5"
+    assert x.model_for("matching") == "claude-sonnet-5-5"
 
 
 def test_exact_cache_costs_nothing_on_repeat(llm, db):
@@ -110,7 +117,8 @@ def test_semantic_answer_cache_scopes(llm, db, profile_agent):
     ra.answer_open("Why do you want to work at Acme?", a)
     n = len(llm._client.calls)
     ra.answer_open("Why do you want to work at Bolt?", b)
-    assert len(llm._client.calls) > n   # written for Bolt (its own employer brief and answer), never reused
+    # Written for Bolt (its own employer brief and answer), never reused; the cheap tier goes first.
+    assert len(llm._client.calls) > n and llm._client.calls[n]["model"] == "claude-haiku-5-5"
 
 
 def test_requirements_excerpt_keeps_requirements_and_drops_boilerplate():

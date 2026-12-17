@@ -155,6 +155,15 @@ class CellManager:
         self.lock = threading.RLock()
         self.spend_lock = threading.Lock()
         self._billing_active = False
+        # Concurrent paid-call reservations (protocol "R/S/U", see _permit_calls): (channel, id) -> (user, USD).
+        self._reserved: dict[tuple[int, str], tuple[str, float]] = {}
+        self._scan: tuple[float, float] | None = None   # platform (30-day, today) spend at the last scan
+        self._scan_at = 0.0
+        self._since_scan = 0.0                           # settled since that scan
+        from . import plans
+
+        if store is not None:
+            plans.ensure(store)
         self.starting: dict[str, threading.Event] = {}
         # Agents told to stop keep their memory (and their data folder's lock) while they wind down, for up to a
         # minute: they still count against capacity, and the same person's next agent waits for them to exit.
@@ -217,25 +226,32 @@ class CellManager:
         return cfg
 
     # ------------------------------------------------------------ policy
-    def policy(self, user: dict[str, Any], estimate: float = 0) -> dict[str, Any] | None:
-        """None for the administrator (the owner's own agent runs as before)."""
+    def policy(self, user: dict[str, Any], estimate: float = 0, scan: bool = True) -> dict[str, Any] | None:
+        """None for the administrator (the owner's own agent runs as before). `scan=False` skips the platform-wide
+        budget scan (the paid-call admission checks the platform totals itself, from a cached scan)."""
         if user["role"] == "admin":
             return None
+        from . import plans
+
         st = self.store.settings()
         lim = {**{k: st[k] for k in ("max_per_day", "workers", "daily_ai_usd", "outreach_per_day")},
                **json.loads(user.get("limits") or "{}")}
+        ent = plans.entitlement(self.store, user)
         hold = (not st["agents_enabled"] or not user["agent_authorized"] or user["status"] != "active"
-                or self.platform_over_budget(estimate))
+                or (scan and self.platform_over_budget(estimate)))
         # Older administrator overrides stored whole counts as JSON floats.
         for key in ("workers", "outreach_per_day", "max_per_day"):
             if isinstance(lim[key], float) and lim[key].is_integer():
                 lim[key] = int(lim[key])
         ai = 0.0 if hold else float(lim["daily_ai_usd"])  # held: no AI spend at all, whatever starts it
         # Research is a sublimit of the shared daily budget.
-        return {"role": "user", "locked": LOCKED, "hold": hold,
+        return {"role": "user", "locked": LOCKED, "hold": hold, "plan": ent["plan"],
                 "caps": {"application.max_per_day": lim["max_per_day"], "application.workers": lim["workers"],
                          "llm.daily_budget_usd": ai, "outreach.daily_cap": lim["outreach_per_day"],
-                         "outreach.research_budget": int(ai)}}
+                         "outreach.research_budget": int(ai),
+                         "application.max_per_month": int(ent["applications_month"]),
+                         "llm.monthly_budget_usd": 0.0 if hold else float(ent["ai_usd_month"]),
+                         "llm.per_application_usd": float(st["per_application_ai_usd"])}}
 
     def env(self, user: dict[str, Any], port: int, secret: str) -> dict[str, str]:
         d = self.folder(user["id"])
@@ -654,15 +670,23 @@ class CellManager:
         return round(total / 1_048_576, 1)
 
     def platform_ai_month(self) -> float | None:
+        return self._platform_ai(time.time() - 30 * 86400)
+
+    def platform_ai_day(self) -> float | None:
+        now = time.time()
+        return self._platform_ai(now - now % 86400)
+
+    def _platform_ai(self, start: float) -> float | None:
         from sqlalchemy import select
 
         from .store import users
 
-        start = time.time() - 30 * 86400
         if not self._billing_active and self.store.get_kv("unsettled_call"):
             return None
-        # Deleted accounts retain only anonymous aggregate costs, conservatively for 30 days.
+        # Deleted accounts retain only anonymous aggregate costs, conservatively for 30 days; so do paid calls whose
+        # agent vanished before reporting them.
         history = json.loads(self.store.get_kv("retired_costs") or "[]")
+        history += json.loads(self.store.get_kv("uncertain_costs") or "[]")
         total = sum(amount for when, amount in history if when >= start)
         for u in self.store.all(select(users.c.id).where(users.c.role != "admin")):
             spend = self.usage(u["id"], start)["ai_usd"]
@@ -676,34 +700,116 @@ class CellManager:
         limit = float(self.store.setting("monthly_ai_usd_platform"))
         return spent is None or not (spent + estimate < limit)
 
-    def _permit_calls(self, uid: str, channel: socket.socket) -> None:
-        """One private socket per cell. Serialize paid calls through durable usage recording."""
-        with channel, channel.makefile("rb") as reader:
-            try:
-                while line := reader.readline(64):
-                    estimate = float(line)
-                    with self.spend_lock:
-                        user = self.store.user(uid)
-                        pol = self.policy(user, estimate) if user and user["role"] == "user" else None
-                        now = time.time()
-                        today = self.usage(uid, now - now % 86400)["ai_usd"]
-                        if (not pol or pol["hold"] or today is None or not 0 < estimate < math.inf
-                                or today + estimate > pol["caps"]["llm.daily_budget_usd"]):
-                            channel.sendall(b"N")
-                            continue
-                        self._billing_active = True
-                        try:
-                            self.store.set_kv("unsettled_call", str(int(now)))
-                            channel.settimeout(180)
-                            channel.sendall(b"Y")
-                            if reader.read(1) != b"D":
-                                return
-                            self.store.set_kv("unsettled_call", None)
-                            channel.settimeout(None)
-                        finally:
-                            self._billing_active = False
-            except (OSError, ValueError):
+    def _platform_totals(self) -> tuple[float, float] | None:
+        """(30-day, today) platform spend: a scan of every account at most every 30 s, plus what settled since.
+        Called with spend_lock held. None when any account's spend is unknown (then nothing is admitted)."""
+        now = time.time()
+        if self._scan is None or now - self._scan_at > 30:
+            self._since_scan = 0.0
+            month, day = self.platform_ai_month(), self.platform_ai_day()
+            self._scan = None if month is None or day is None else (month, day)
+            self._scan_at = now
+        if self._scan is None:
+            return None
+        return self._scan[0] + self._since_scan, self._scan[1] + self._since_scan
+
+    def _admit(self, uid: str, key: tuple[int, str], estimate: float) -> bool:
+        """Admit one paid call if recorded spend + every reservation in flight + this estimate fits the person's
+        daily and monthly caps and the platform's daily and 30-day budgets. Holds spend_lock only for the check."""
+        if not 0 < estimate < math.inf:
+            return False
+        with self.spend_lock:
+            user = self.store.user(uid)
+            pol = self.policy(user, scan=False) if user and user["role"] == "user" else None
+            if not pol or pol["hold"]:
+                return False
+            caps, st, now = pol["caps"], self.store.settings(), time.time()
+            mine = sum(usd for u, usd in self._reserved.values() if u == uid)
+            everyone = sum(usd for _, usd in self._reserved.values())
+            today = self.usage(uid, now - now % 86400)["ai_usd"]
+            if today is None or today + mine + estimate > caps["llm.daily_budget_usd"]:
+                return False
+            month = self.usage(uid, _month_start(now))["ai_usd"]
+            if month is None or month + mine + estimate > caps["llm.monthly_budget_usd"]:
+                return False
+            plat = self._platform_totals()
+            if plat is None or not plat[0] + everyone + estimate < float(st["monthly_ai_usd_platform"]) \
+                    or plat[1] + everyone + estimate > float(st["daily_ai_usd_platform"]):
+                return False
+            self._reserved[key] = (uid, estimate)
+            return True
+
+    def _settle(self, key: tuple[int, str], usd: float) -> None:
+        with self.spend_lock:
+            if self._reserved.pop(key, None) is not None and math.isfinite(usd) and usd > 0:
+                self._since_scan += usd
+
+    def _abandon(self, channel_id: int) -> None:
+        """A channel closed with calls still reserved (the agent exited mid-call): their cost is unknown, so each
+        counts at its estimate for 30 days."""
+        with self.spend_lock:
+            lost = [k for k in self._reserved if k[0] == channel_id]
+            if not lost:
                 return
+            history = json.loads(self.store.get_kv("uncertain_costs") or "[]")
+            now = time.time()
+            history = [h for h in history if h[0] >= now - 30 * 86400]
+            for k in lost:
+                usd = self._reserved.pop(k)[1]
+                history.append([now, usd])
+                self._since_scan += usd
+            self.store.set_kv("uncertain_costs", json.dumps(history))
+
+    def _permit_calls(self, uid: str, channel: socket.socket) -> None:
+        """One private socket per cell. Two protocols:
+
+        * Reservations (current agents): `R <id> <usd>` -> `Y <id>` / `N <id>`; then `S <id> <actual usd>` or
+          `U <id> <usd>` (outcome unknown; the agent recorded it at its estimate). Calls run concurrently; each is
+          admitted against recorded spend plus every reservation in flight.
+        * Legacy (older agents): `<usd>` -> `Y`/`N`, then `D` (done) or `?` (unknown): serialized through usage
+          recording, and an unknown outcome blocks all spending until an administrator checks it."""
+        cid = id(channel)
+        try:
+            with channel, channel.makefile("rb") as reader:
+                while line := reader.readline(64):
+                    parts = line.split()
+                    if parts[:1] in ([b"R"], [b"S"], [b"U"]) and len(parts) == 3:
+                        key = (cid, parts[1].decode()[:16])
+                        if parts[0] == b"R":
+                            ok = self._admit(uid, key, float(parts[2]))
+                            channel.sendall((b"Y " if ok else b"N ") + parts[1] + b"\n")
+                        else:
+                            self._settle(key, float(parts[2]))
+                        continue
+                    if not self._permit_legacy(uid, channel, reader, float(line)):
+                        return
+        except (OSError, ValueError):
+            return
+        finally:
+            self._abandon(cid)
+
+    def _permit_legacy(self, uid: str, channel: socket.socket, reader: Any, estimate: float) -> bool:
+        with self.spend_lock:
+            user = self.store.user(uid)
+            pol = self.policy(user, estimate) if user and user["role"] == "user" else None
+            now = time.time()
+            today = self.usage(uid, now - now % 86400)["ai_usd"]
+            if (not pol or pol["hold"] or today is None or not 0 < estimate < math.inf
+                    or today + estimate > pol["caps"]["llm.daily_budget_usd"]):
+                channel.sendall(b"N")
+                return True
+            self._billing_active = True
+            try:
+                self.store.set_kv("unsettled_call", str(int(now)))
+                channel.settimeout(180)
+                channel.sendall(b"Y")
+                if reader.read(1) != b"D":
+                    return False
+                self.store.set_kv("unsettled_call", None)
+                channel.settimeout(None)
+                return True
+            finally:
+                self._billing_active = False
 
     # ------------------------------------------------------------ background
     def start_background(self, catalog: bool = True) -> None:
@@ -829,6 +935,13 @@ class CellManager:
             due.sort(key=lambda t: t[0])
             u = due[0][1]
             threading.Thread(target=self.get, args=(u, "scheduled"), daemon=True).start()
+
+
+def _month_start(now: float) -> float:
+    import calendar
+
+    t = time.gmtime(now)
+    return float(calendar.timegm((t.tm_year, t.tm_mon, 1, 0, 0, 0)))
 
 
 def _free_port() -> int:

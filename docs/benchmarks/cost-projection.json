@@ -1,0 +1,187 @@
+{
+ "source": "docs/benchmarks/cost-baseline.json",
+ "completed_applications": 59,
+ "assumptions": {
+  "escalate": 0.25,
+  "escalate2": 0.2,
+  "apps_per_user_month": 40,
+  "plan_mix": {
+   "free": 0.5,
+   "pro": 0.4,
+   "power": 0.1
+  },
+  "server_usd_month": {
+   "100": 24.0,
+   "1000": 180.0,
+   "10000": 1500.0
+  },
+  "note": "Escalation rates and usage are assumptions; token volumes and prices are measured and verified. Excludes developer eval runs. Core-answer reuse and rules are not credited, so per-application figures are upper-side."
+ },
+ "measured": {
+  "application_usd_per_completed": 0.01411,
+  "all_ai_usd_per_completed": 0.04593,
+  "by_task": {
+   "response": 2.2699,
+   "matching": 0.4349,
+   "resolve": 0.0049,
+   "classify": 0.0002
+  },
+  "at_scale": {
+   "100": {
+    "ai_usd": 114.83,
+    "server_usd": 24.0,
+    "total_usd": 138.83,
+    "revenue_usd": 599.5,
+    "gross_margin": 0.7684
+   },
+   "1000": {
+    "ai_usd": 1148.29,
+    "server_usd": 180.0,
+    "total_usd": 1328.29,
+    "revenue_usd": 5995.0,
+    "gross_margin": 0.7784
+   },
+   "10000": {
+    "ai_usd": 11482.89,
+    "server_usd": 1500.0,
+    "total_usd": 12982.89,
+    "revenue_usd": 59950.0,
+    "gross_margin": 0.7834
+   }
+  }
+ },
+ "baseline_routing": {
+  "application_usd_per_completed": 0.01409,
+  "all_ai_usd_per_completed": 0.03975,
+  "by_task": {
+   "response": 2.2681,
+   "matching": 0.0719,
+   "resolve": 0.0049,
+   "classify": 0.0002
+  },
+  "at_scale": {
+   "100": {
+    "ai_usd": 99.37,
+    "server_usd": 24.0,
+    "total_usd": 123.37,
+    "revenue_usd": 599.5,
+    "gross_margin": 0.7942
+   },
+   "1000": {
+    "ai_usd": 993.71,
+    "server_usd": 180.0,
+    "total_usd": 1173.71,
+    "revenue_usd": 5995.0,
+    "gross_margin": 0.8042
+   },
+   "10000": {
+    "ai_usd": 9937.12,
+    "server_usd": 1500.0,
+    "total_usd": 11437.12,
+    "revenue_usd": 59950.0,
+    "gross_margin": 0.8092
+   }
+  }
+ },
+ "profiles": {
+  "anthropic": {
+   "application_usd_per_completed": 0.003,
+   "all_ai_usd_per_completed": 0.00941,
+   "by_task": {
+    "response": 0.4536,
+    "matching": 0.0719,
+    "resolve": 0.0296,
+    "classify": 0.0002
+   },
+   "at_scale": {
+    "100": {
+     "ai_usd": 23.53,
+     "server_usd": 24.0,
+     "total_usd": 47.53,
+     "revenue_usd": 599.5,
+     "gross_margin": 0.9207
+    },
+    "1000": {
+     "ai_usd": 235.31,
+     "server_usd": 180.0,
+     "total_usd": 415.31,
+     "revenue_usd": 5995.0,
+     "gross_margin": 0.9307
+    },
+    "10000": {
+     "ai_usd": 2353.09,
+     "server_usd": 1500.0,
+     "total_usd": 3853.09,
+     "revenue_usd": 59950.0,
+     "gross_margin": 0.9357
+    }
+   }
+  },
+  "openai": {
+   "application_usd_per_completed": 0.00169,
+   "all_ai_usd_per_completed": 0.00584,
+   "by_task": {
+    "response": 0.2552,
+    "matching": 0.0719,
+    "resolve": 0.0173,
+    "classify": 0.0002
+   },
+   "at_scale": {
+    "100": {
+     "ai_usd": 14.6,
+     "server_usd": 24.0,
+     "total_usd": 38.6,
+     "revenue_usd": 599.5,
+     "gross_margin": 0.9356
+    },
+    "1000": {
+     "ai_usd": 145.99,
+     "server_usd": 180.0,
+     "total_usd": 325.99,
+     "revenue_usd": 5995.0,
+     "gross_margin": 0.9456
+    },
+    "10000": {
+     "ai_usd": 1459.86,
+     "server_usd": 1500.0,
+     "total_usd": 2959.86,
+     "revenue_usd": 59950.0,
+     "gross_margin": 0.9506
+    }
+   }
+  },
+  "gemini": {
+   "application_usd_per_completed": 0.00319,
+   "all_ai_usd_per_completed": 0.01202,
+   "by_task": {
+    "response": 0.4841,
+    "matching": 0.1931,
+    "resolve": 0.0312,
+    "classify": 0.0005
+   },
+   "at_scale": {
+    "100": {
+     "ai_usd": 30.04,
+     "server_usd": 24.0,
+     "total_usd": 54.04,
+     "revenue_usd": 599.5,
+     "gross_margin": 0.9099
+    },
+    "1000": {
+     "ai_usd": 300.39,
+     "server_usd": 180.0,
+     "total_usd": 480.39,
+     "revenue_usd": 5995.0,
+     "gross_margin": 0.9199
+    },
+    "10000": {
+     "ai_usd": 3003.93,
+     "server_usd": 1500.0,
+     "total_usd": 4503.93,
+     "revenue_usd": 59950.0,
+     "gross_margin": 0.9249
+    }
+   }
+  }
+ }
+}

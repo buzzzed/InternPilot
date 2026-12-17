@@ -15,7 +15,7 @@ from pathlib import Path
 
 from ..db import Database
 from ..embeddings import cosine, embed
-from ..llm import SESSION_ID, LLMUnavailable
+from ..llm import SESSION_ID, CachedPrompt, LLMUnavailable
 from ..models import Job, norm_company, norm_title
 from ..rag.compress import relevant_excerpt
 from ..security import sanitize_untrusted, validate_generated_answer, wrap_untrusted
@@ -160,6 +160,7 @@ class ResponseAgent:
         direct = next((r["answer"] for r in writing_memory(self.pa, job)
                        if r["question"].strip() == question.strip()), None)
         if direct:
+            self.db.count_op("response", 0)
             return direct if self._fits(direct, max_words, max_chars) else None
         if SENSITIVE.search(question) or ATTESTATION.search(question):
             return None
@@ -173,11 +174,15 @@ class ResponseAgent:
         if cached and self._fits(cached, max_words, max_chars) and self._accept(cached, question, job):
             self.db.log(f"Reused an earlier generated answer for: {question[:70]}", "responses", "info", job.id)
             self.db.record_usage("response", "answer-cache", 0, 0, 0.0, job_id=job.id, session_id=SESSION_ID,
-                                 cached=True)
+                                 cached=True, tier=0)
             return cached
         prompt = self.answer_prompt(q_clean, job, max_words, max_chars=max_chars, bullets=bullets)
+        # Cheap tier first; a draft that is too long or not grounded in verified facts escalates (inference/router).
+        kw = ({"validate": lambda text: self._fits(text, max_words, max_chars) and self._accept(text, question, job)
+               is not None, "complexity": 2 if max_words > 250 else 0}
+              if getattr(self.llm, "supports_validation", False) else {})
         try:
-            ans = self.llm.text("response", prompt, max_tokens=min(4000, max(256, max_words * 3)))
+            ans = self.llm.text("response", prompt, max_tokens=min(4000, max(256, max_words * 3)), **kw)
         except LLMUnavailable as e:
             self.db.log(f"LLM unavailable for question; using template ({e})", "responses", "warn", job.id)
             return self._fallback(question, job, max_words, max_chars)
@@ -320,8 +325,10 @@ class ResponseAgent:
         best = rank(collect(self.pa, job), context, q_clean)[:3]
         evidence = "\n".join(f"- {r.evidence.title} {r.evidence.sentence()}" for r in best)
         vocabulary = sorted(terms(evidence) & (context.company | context.role))[:12]
-        return (
-            f"{self.pa.candidate_block()}\n<most_relevant>\n{evidence}\n</most_relevant>\n"
+        # The candidate's facts come first and are the same for every question: a provider prompt cache serves them
+        # at a tenth of the input price (internpilot/inference, CachedPrompt).
+        return CachedPrompt(f"{self.pa.candidate_block()}\n", (
+            f"<most_relevant>\n{evidence}\n</most_relevant>\n"
             f"Relevant language already supported by those claims: {', '.join(vocabulary)}.\n"
             f"{wrap_untrusted(sanitize_untrusted(job.company + ' / ' + job.title, 300)[0], 'role')}\n"
             f"{wrap_untrusted(sanitize_untrusted(posting)[0])}\n"
@@ -354,7 +361,7 @@ class ResponseAgent:
             "describe (a failure, a conflict, a personal story), or the facts do not contain what it needs, or it "
             "only applies to a different earlier answer, output exactly NO_ANSWER. (Something not on the resume: "
             "a GitHub-sourced project counts, if there is one.)"
-        )
+        ))
 
     BANNED = ["passionate", "leverage", "cutting-edge", "thrilled", "I am excited to", "aligns perfectly", "deeply"]
 

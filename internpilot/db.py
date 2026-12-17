@@ -25,6 +25,7 @@ from sqlalchemy import (
     Engine,
     and_,
     bindparam,
+    case,
     create_engine,
     event,
     func,
@@ -53,12 +54,15 @@ from .schema import (
     applications,
     embeddings,
     events,
+    form_plans,
     jobs,
     kb_answers,
     llm_cache,
     llm_usage,
+    op_counts,
     pending_questions,
     question_log,
+    research_cache,
     state,
     state_transitions,
     submit_authorizations,
@@ -494,6 +498,14 @@ class Database:
                 out[a.job_id] = a
         return out
 
+    def completed_this_month(self) -> int:
+        """Applications that count against a plan's allowance: completed (submitted, or filled in a dry run) this
+        calendar month, once per job. Failed attempts and the agent's own retries never count."""
+        start = utcnow().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        q = select(func.count(func.distinct(applications.c.job_id)).label("n")).where(
+            applications.c.status.in_(("submitted", "dry_run_ok")), applications.c.finished_at >= start.isoformat())
+        return int(self._one(q)["n"])
+
     def submitted_today(self) -> int:
         start = utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
         q = select(func.count().label("n")).select_from(applications).where(
@@ -837,10 +849,113 @@ class Database:
         return self._all(select(events).where(events.c.id > after_id).order_by(events.c.id.desc()).limit(limit))
 
     def record_usage(self, purpose: str, model: str, input_tokens: int, output_tokens: int, cost: float,
-                     job_id: str | None = None, session_id: str | None = None, cached: bool = False) -> None:
-        self._exec(llm_usage.insert(), dict(
+                     job_id: str | None = None, session_id: str | None = None, cached: bool = False,
+                     **extra: Any) -> int | None:
+        """One accounting row. `extra` takes the 0013 columns (provider, tier, cache_read_tokens, ...)."""
+        cols = {k: v for k, v in extra.items() if k in llm_usage.c and v is not None}
+        if cached and "status" not in cols:
+            cols["status"] = "cached"
+        r = self._exec(llm_usage.insert(), dict(
             ts=_iso(utcnow()), purpose=purpose, model=model, input_tokens=input_tokens, output_tokens=output_tokens,
-            cost_usd=cost, job_id=job_id, session_id=session_id, cached=int(cached)))
+            cost_usd=cost, job_id=job_id, session_id=session_id, cached=int(cached), **cols))
+        try:
+            return int(r.inserted_primary_key[0])
+        except (AttributeError, IndexError, TypeError):
+            return None
+
+    def mark_usage(self, row_id: int | None, validated: bool | None = None, status: str | None = None) -> None:
+        if row_id is None:
+            return
+        vals: dict[str, Any] = {}
+        if validated is not None:
+            vals["validated"] = int(validated)
+        if status is not None:
+            vals["status"] = status
+        if vals:
+            self._exec(update(llm_usage).where(llm_usage.c.id == row_id).values(**vals))
+
+    # ------------------------------------------------------------ spending limits (inference/budget.py)
+    def cost_since(self, since: datetime, purpose: str | None = None) -> float:
+        q = select(func.coalesce(func.sum(llm_usage.c.cost_usd), 0).label("c")).where(llm_usage.c.ts >= _iso(since))
+        if purpose is not None:
+            q = q.where(llm_usage.c.purpose == purpose)
+        return float(self._one(q)["c"])
+
+    def job_spend(self, job_id: str) -> dict:
+        """AI spend on one application: USD, paid steps (calls that reached a model) and frontier-tier calls."""
+        u = llm_usage.c
+        from .inference.router import POLICIES
+
+        app = [p for p, pol in POLICIES.items() if pol.application]
+        paid = func.coalesce(u.cached, 0) == 0
+        r = self._one(select(
+            func.coalesce(func.sum(u.cost_usd), 0).label("usd"),
+            func.coalesce(func.sum(case((paid, 1), else_=0)), 0).label("calls"),
+            func.coalesce(func.sum(case((and_(paid, u.tier >= 3), 1), else_=0)), 0).label("frontier"),
+        ).where(u.job_id == job_id, u.purpose.in_(app)))
+        return {"usd": float(r["usd"]), "calls": int(r["calls"]), "frontier": int(r["frontier"])}
+
+    def frontier_today(self) -> int:
+        start = utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
+        u = llm_usage.c
+        return int(self._one(select(func.count().label("n")).where(
+            u.ts >= _iso(start), u.tier >= 3, func.coalesce(u.cached, 0) == 0))["n"])
+
+    def validation_stats(self, days: int = 14) -> dict[str, dict[str, tuple[int, int]]]:
+        """{purpose: {model: (validated calls, passed)}} over recent days: the router's record of past performance."""
+        u = llm_usage.c
+        since = _iso(utcnow() - timedelta(days=days))
+        rows = self._all(select(u.purpose, u.model, func.count().label("n"),
+                                func.coalesce(func.sum(u.validated), 0).label("ok"))
+                         .where(u.ts >= since, u.validated.is_not(None)).group_by(u.purpose, u.model))
+        out: dict[str, dict[str, tuple[int, int]]] = {}
+        for r in rows:
+            out.setdefault(r["purpose"], {})[r["model"]] = (int(r["n"]), int(r["ok"]))
+        return out
+
+    def count_op(self, purpose: str, tier: int, n: int = 1) -> None:
+        """Count a routine operation and the tier that settled it (0 = deterministic, no model)."""
+        day = utcnow().strftime("%Y-%m-%d")
+        with self._tx() as conn:
+            done = conn.execute(update(op_counts).where(op_counts.c.day == day, op_counts.c.purpose == purpose,
+                                                        op_counts.c.tier == tier)
+                                .values(n=op_counts.c.n + n)).rowcount
+            if not done:
+                conn.execute(op_counts.insert(), dict(day=day, purpose=purpose, tier=tier, n=n))
+
+    def op_tiers(self, since_day: str | None = None) -> dict[str, dict[int, int]]:
+        q = select(op_counts.c.purpose, op_counts.c.tier, func.sum(op_counts.c.n).label("n"))
+        if since_day:
+            q = q.where(op_counts.c.day >= since_day)
+        out: dict[str, dict[int, int]] = {}
+        for r in self._all(q.group_by(op_counts.c.purpose, op_counts.c.tier)):
+            out.setdefault(r["purpose"], {})[int(r["tier"])] = int(r["n"])
+        return out
+
+    # ------------------------------------------------------------ form plans and public research (0013)
+    def form_plan_get(self, key: str) -> str | None:
+        with self._tx() as conn:
+            r = conn.execute(select(form_plans.c.plan).where(form_plans.c.key == key)).first()
+            if r is None:
+                return None
+            conn.execute(update(form_plans).where(form_plans.c.key == key).values(hits=form_plans.c.hits + 1))
+            return r.plan
+
+    def form_plan_put(self, key: str, host: str, plan: str, model: str) -> None:
+        self._exec(self._upsert(form_plans, ("key",), ("host", "plan", "model", "created_at", "hits")),
+                   dict(key=key, host=host, plan=plan, model=model, created_at=_iso(utcnow()), hits=0))
+
+    def research_get(self, key: str) -> str | None:
+        r = self._all(select(research_cache.c.body, research_cache.c.expires_at).where(research_cache.c.key == key))
+        if not r or (r[0]["expires_at"] and r[0]["expires_at"] < _iso(utcnow())):
+            return None
+        return r[0]["body"]
+
+    def research_put(self, key: str, company: str, kind: str, body: str, days: int = 30) -> None:
+        now = utcnow()
+        self._exec(self._upsert(research_cache, ("key",), ("company", "kind", "body", "created_at", "expires_at")),
+                   dict(key=key, company=company, kind=kind, body=body, created_at=_iso(now),
+                        expires_at=_iso(now + timedelta(days=days))))
 
     # ------------------------------------------------------------ embedding cache
     def emb_get_many(self, keys: list[str]) -> dict:
