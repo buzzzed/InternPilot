@@ -1,7 +1,7 @@
 # Architecture, deployment, security and decisions
 
 The diagram and code map are in `README.md` ("Architecture"). This file holds what a developer needs beyond that.
-Alembic head: **0013_cost_platform** (a new migration revises it; update this line).
+Alembic head: **0014_tailored_resumes** (a new migration revises it; update this line).
 
 ## Shape
 - One Python process per person runs the supervisor (discovery, matching, the apply queue, mail polling), the async
