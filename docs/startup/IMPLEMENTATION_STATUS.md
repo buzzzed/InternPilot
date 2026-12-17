@@ -10,7 +10,7 @@ founder-level summary the CREATE-X and launch documents draw on. Update it when 
 | PRODUCT_ROADMAP | `docs/startup/PRODUCT_ROADMAP.md` | phases, priorities, acceptance criteria |
 | COMPETITIVE_ANALYSIS | `docs/startup/COMPETITIVE_ANALYSIS.md` | sourced 2026-12-16 |
 | AGENT_ARCHITECTURE | `docs/dev/ARCHITECTURE.md` | decisions 001–071; not duplicated |
-| COST_ANALYSIS | `docs/benchmarks/cost-baseline.json`, `cost-projection.json` on `claude/cost-platform` | merged with that branch |
+| COST_ANALYSIS | `docs/benchmarks/cost-baseline.json`, `cost-projection.json` | measured $0.0141 AI per completed application on old routing; repriced $0.003 (Anthropic profile) |
 | IMPLEMENTATION_STATUS | this file | |
 | LAUNCH_READINESS | `docs/LAUNCH_READINESS.md` | operations, restore, isolation |
 | CREATE_X_READINESS | `docs/startup/CREATE_X_READINESS.md` | deadlines unverified for 2027 |
@@ -41,7 +41,7 @@ founder-level summary the CREATE-X and launch documents draw on. Update it when 
 ## Partially implemented
 | Capability | State |
 |---|---|
-| Provider-agnostic inference, tiered router, atomic spend limits, plans/entitlements, admin cost dashboard | built on `claude/cost-platform`, not merged; full-suite verification in progress |
+| Provider-agnostic inference, tiered router, atomic spend limits, plans/entitlements, admin cost dashboard | merged to main 57e82e9 (full suite 759 passed); not deployed; OpenAI/Gemini adapters tested against mocks only |
 | Résumé workspace | versions, extraction and review exist; no tailoring per job, no DOCX/PDF export of a tailored copy |
 | Cover letters | writer exists for outreach; no cover-letter upload path tested on portals |
 | Live agent activity | SSE stream, activity state and remote view exist; no per-agent timeline view |
@@ -58,7 +58,7 @@ founder-level summary the CREATE-X and launch documents draw on. Update it when 
 |---|---|
 | Workday automation | deliberate: Workday sites are not queried or automated |
 | LinkedIn automation | deliberate: platform terms |
-| Stripe billing | test-mode integration not started; entitlements exist on the cost branch; no live charges without the owner |
+| Stripe billing | test-mode code done (075, `tests/test_billing.py`); needs the owner's Stripe test account, two prices and a webhook secret; live keys refused in code |
 | Interview preparation agent | phase 6 |
 | MCP server for assistants | phase 6 |
 | Promptfoo / Langfuse / Sentry | evaluated as optional; the in-repo usage accounting and admin health cover current scale at no cost |

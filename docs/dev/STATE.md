@@ -1,6 +1,6 @@
 # State, tasks and handoff
 
-Checkpoint: `e267505` (2026-12-16). `scripts/check_records.py` lists every commit after it.
+Checkpoint: `f0b07a4` (2026-12-16). `scripts/check_records.py` lists every commit after it.
 
 ## Where things stand
 | Area | State | Evidence |
@@ -35,7 +35,7 @@ Checkpoint: `e267505` (2026-12-16). `scripts/check_records.py` lists every commi
 
 ## Next step
 - Startup roadmap: `docs/startup/PRODUCT_ROADMAP.md` (phases) and `IMPLEMENTATION_STATUS.md` (verified / partial / missing).
-- Cost platform (072, branch claude/cost-platform, contains essays 071): review and merge to main, deploy with the owner's go-ahead (migration 0013 is additive). With credit back and an owner-approved budget: `scripts/benchmark_writing.py --model`, then compare escalation and cache rates in Admin › Costs against the assumptions in `docs/benchmarks/cost-projection.json`.
+- Cost platform (072) is merged to main (57e82e9); deploy with the owner's go-ahead (migration 0013 is additive). With credit back and an owner-approved budget: `scripts/benchmark_writing.py --model`, then compare escalation and cache rates in Admin › Costs against the assumptions in `docs/benchmarks/cost-projection.json`.
 - Owner smoke test: returning Google login goes to the workspace, Account and Admin separately require step-up. Follow up on new portal stops without replaying verification or uncertain submissions.
 - Review server disk usage before a new base image. Check draft quality against newly confirmed answers. Re-enroll old-domain passkeys after sign-in.
 - Check any previously displaced Apply requests in Explore. Never automatically replay them.
@@ -53,6 +53,7 @@ Checkpoint: `e267505` (2026-12-16). `scripts/check_records.py` lists every commi
    SmartRecruiters dry run on a real posting and obstacle handling on a real portal.
 
 ## Tests (measured)
+- 2026-12-16, startup slice. Full backend on 57e82e9 (cost merge) 759 passed, 4 skipped; on 5fa06d0 (billing) 764 passed, 4 skipped (display test deselected). After f0b07a4: referral/profile 107 and billing/gateway 71 passed. Web 103 passed (one earlier run showed 8 non-reproducing failures, see KNOWN_ISSUES). Matching AUC 0.964.
 - 2026-12-16, cost platform (072). Full backend 750 passed, 4 skipped, 1 deselected (display test), 6 failed in `tests/test_cell_isolation.py` (a store-less CellManager; fixed in fedd105, that file and budget/records tests then 42 passed). New: `tests/test_cost_platform.py` 17, writing routed 2, gateway budgets 3. Web 99 passed, typecheck and build; ruff and mypy clean. Matching code unchanged, so `eval_matching.py` is unaffected (labels are local to the main checkout). No paid inference.
 - 2026-12-16, essays (071). Full backend 728 passed, 6 skipped, 1 failed: the dashboard self-send portal test ended uncertain (safe) under load, then passed twice alone and in `tests/test_portals.py` (31 passed). New `tests/test_writing_pipeline.py` 28 cases; web 100 passed, typecheck; ruff and mypy clean. `benchmark_writing.py` (16 synthetic candidates × 8 questions, no model): answered 64 → 95 of 128, relevance 0.73 → 1.00, company fit 0.38 → 0.61, numbers 0.75 → 0.85, depth 2.0 → 3.2, factual 1.00 both; still to the person: leadership and AI questions without such evidence. Model run refused: "credit balance is too low".
 - 2026-12-16, writing (070). Broad local run during development 696 passed, 4 skipped, 1 display test deselected. Final network-disabled Linux image 185 passed including display test, 42 writing cases, synthetic portal submissions and beta journey. Ruff and mypy passed. No paid inference tested.
@@ -98,7 +99,7 @@ Not measured: LLM answer accuracy, latency and cost of model calls, because the 
 ## Handoff log (newest first, keep 5)
 Format: **date, session: objective.** Changes · Files · Tests · Limits · Next.
 
-- **2026-12-16, Claude Code: startup directive, first slice (073, 074).** Referrals tab (confirmed only; No elsewhere; referrer rule before identity), Daily Flight Report (`/api/flight-report`, home page), `docs/startup/` (competitive analysis, CREATE-X, roadmap, status). Matching AUC 0.964 re-measured. Plugins enabled in `.claude/settings.json`. Limits: cost platform still on its branch; Stripe, essays model run and deploy not done. Next: merge cost platform, Stripe test mode, résumé tailoring.
+- **2026-12-16, Claude Code: startup directive, first slice (073–075).** Referrals tab (exact employer match; referrer fields never the candidate's), Daily Flight Report, cost platform merged (57e82e9), Stripe test-mode billing + Economy/Business/First Class plans (live keys refused), `docs/startup/`. Security review: 6 findings fixed (f0b07a4). Plugins enabled in `.claude/settings.json`. Not done: deploy, model benchmarks (no credit), résumé tailoring. Next: deploy with owner, Stripe test account + prices, tailoring.
 - **2026-12-16, Claude Code: AI cost platform (072).** Provider-neutral inference (`internpilot/inference/`), tiered router, reserved budgets (in process and gateway R, S and U), migration 0013, plans, `internpilot/costs.py` + admin Costs tab, essays on the router with core answers, `scripts/benchmark_models.py`. Baseline (real local DB, Dec 1–16): $3.23 over 254 calls, 85% of routine operations without a model, $0.0141 AI per completed application. Limits: no credit, so tier pass rates are assumptions; form-plan agent not built (resolve was 0.2% of spend). Next: merge, deploy on a yes, paid benchmark within an approved budget.
 - **2026-12-16, Claude Code: Essays write themselves (071).** `internpilot/agents/writing/` wired into forms, recovery, supervisor and Needs Attention (Written by AI). Private-copy backlog: 6 open essays → 5 written locally, 1 to the person; Needs Attention 11 → 10 items. Security review: 6 findings fixed (posting tools bound to employer clauses, built ≠ led, authorization withdrawn whenever AI answers are recorded, sanitized company/title, stale answers reopen, side-effect-free preview). Limits: no credit, so no model output measured. Next: merge, ask to deploy, model benchmark.
 - **2026-12-16, Codex: Application writing (070).** Live 13dfa7a, health and file hashes verified. Shared evidence, exact changes and local draft comparisons. Writing tests use synthetic profiles and stub inference. No real applications.
