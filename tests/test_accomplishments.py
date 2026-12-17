@@ -78,7 +78,7 @@ def test_ranking_switches_with_question_and_role(applicant, role):
     assert weights("Tell us about yourself") == (30, 20, 20, 15, 10, 5)
     assert weights("Your leadership")[3] == 35 and weights(TECH)[1] > 20
     assert "98%" in ResponseAgent(applicant, applicant.db).answer_open(TECH, role)
-    assert ResponseAgent(applicant, applicant.db).answer_open("Describe your leadership", role).startswith("I led")
+    assert "I led a team of 4 volunteers" in ResponseAgent(applicant, applicant.db).answer_open("Describe your leadership", role)
     role.title, role.description = "Sensor intern", "Build asynchronous sensor calibration tools and retries."
     assert "calibration" in ResponseAgent(applicant, applicant.db).answer_open(TECH, role)
 
@@ -110,11 +110,12 @@ def test_verified_scoped_memory_only(applicant, db, role):
 
 
 def test_one_model_call_two_drafts_grounded_winner_and_cache(applicant, db, role):
+    # The pre-071 outline writer, kept as the baseline of scripts/benchmark_writing.py.
     writer = Writer("[[3],[2]]")
     agent = ResponseAgent(applicant, db, writer)
-    answer = agent.answer_open(TECH, role)
+    answer = agent.legacy_answer_open(TECH, role)
     assert answer.startswith("I reduced") and "98%" in answer
-    assert agent.answer_open(TECH, role) == answer
+    assert agent.legacy_answer_open(TECH, role) == answer
     assert len(writer.calls) == 1 and writer.calls[0][2] <= 250
     assert "98%" in writer.calls[0][1]
     ctx = Context.read(role, TECH)
@@ -139,13 +140,14 @@ def test_prose_rejects_misattribution_and_unverified_claims(applicant, role, cla
 def test_unavailable_model_and_invalid_references(applicant, db, role):
     assert "98%" in ResponseAgent(applicant, db, Writer(LLMUnavailable("budget"))).answer_open(TECH, role)
     for draft in ("[[99]]", "[[0]]", "[[true]]", "NO_ANSWER", "I saved 90 million dollars"):
-        assert ResponseAgent(applicant, db, Writer(draft)).answer_open(TECH, role) is None
+        assert ResponseAgent(applicant, db, Writer(draft)).legacy_answer_open(TECH, role) is None
 
 
 def test_limits_policy_and_generated_bullets(applicant, db, role):
     writer = Writer("[[1]]")
     agent = ResponseAgent(applicant, db, writer)
-    assert not agent.answer_open(TECH + " In your own words", role)
+    # "In your own words" is not a rule against AI (decision 071); an explicit employer rule is.
+    assert "98%" in agent.answer_open(TECH + " In your own words", role)
     assert not agent.answer_open(TECH, role.model_copy(update={"description": "AI tools must not generate answers."}))
     assert not writer.calls
     assert not agent.answer_open(TECH, role, max_chars=9)
@@ -165,7 +167,7 @@ def test_form_filler_uses_ranked_metrics_or_parks_for_policy(applicant, db, role
     from test_candidate_intelligence import decide
     field = {"label": BULLETS, "kind": "textarea", "maxlength": 500}
     answer, pending, _ = decide(applicant, db, field, j=role)
-    assert not pending and answer.source == "profile"
+    assert not pending and answer.source == "llm"   # shown as "Written by AI" on the application
     assert "98%" in answer.value and "90 million" not in answer.value
     role.description = "AI tools must not generate answers."
     answer, pending, _ = decide(applicant, db, field, j=role)

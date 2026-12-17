@@ -87,7 +87,8 @@ CURRENT_JOB: contextvars.ContextVar[str | None] = contextvars.ContextVar("intern
 # sent, because the answer matters more than the tokens, but it is logged once per purpose so growth is seen, not paid
 # silently. Keep a new purpose's prompt inside one of these, or add it here with a measurement.
 CONTEXT_BUDGETS = {"matching": 6000, "resolve": 6500, "response": 6000, "cover_letter": 6000, "outreach": 6000,
-                   "classify": 3000, "resume_extract": 12000, "form_plan": 5000, "essay": 6000}
+                   "classify": 3000, "resume_extract": 12000, "form_plan": 5000, "essay": 6000,
+                   "employer_brief": 2500}
 Validator = Callable[[Any], Any]
 
 

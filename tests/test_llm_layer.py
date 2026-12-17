@@ -109,14 +109,15 @@ def test_semantic_answer_cache_scopes(llm, db, profile_agent):
     general = "Describe a technical challenge you solved and how you approached it."
     assert ra.answer_open(general, a)
     n = len(llm._client.calls)
-    # The same kind of question about the candidate, at another company: reused, no LLM call.
-    assert ra.answer_open("Describe a technical challenge you solved, and how you approached it", b)
+    # The same question for the same posting: reused, no LLM call (decision 071: answers are written for each
+    # employer and role, so another company's posting gets its own answer).
+    assert ra.answer_open(general, a)
     assert len(llm._client.calls) == n
     # Company-specific questions are never reused across companies.
     ra.answer_open("Why do you want to work at Acme?", a)
     n = len(llm._client.calls)
     ra.answer_open("Why do you want to work at Bolt?", b)
-    # A fresh call, cheap tier first (the stub's ungrounded text then escalates, which tests below cover).
+    # Written for Bolt (its own employer brief and answer), never reused; the cheap tier goes first.
     assert len(llm._client.calls) > n and llm._client.calls[n]["model"] == "claude-haiku-5-5"
 
 

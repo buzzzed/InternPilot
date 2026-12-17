@@ -1,0 +1,312 @@
+"""The essay writer (internpilot/agents/writing): intent, ranking, verification, style, backlog clearing.
+
+Synthetic profile only (profiles/example_profile.yaml): SensorBot (E1), DocChat (E2), and a firmware-tools
+internship with one stated number, 200,000 log records (E3).
+"""
+import json
+
+import pytest
+from conftest import EXAMPLE_PROFILE
+
+from internpilot.agents.accomplishments import Context, terms
+from internpilot.agents.profile import CandidateProfile, ProfileAgent
+from internpilot.agents.responses import ResponseAgent
+from internpilot.agents.writing import (
+    NO_AI_POLICY,
+    Draft,
+    backlog,
+    candidate,
+    company,
+    pending_reason,
+    quality,
+    style,
+    verify,
+)
+from internpilot.agents.writing import intent as intents
+from internpilot.llm import LLMUnavailable
+from internpilot.models import Job, JobStatus, PendingQuestion
+
+POSTING = ("Build Python services and embedded tooling for our robot fleet. You will write Python and C++, work "
+           "with Linux, REST APIs and SQL, and help with ROS integration. Experience with Raspberry Pi projects "
+           "is a plus.")
+
+
+def job(desc: str = POSTING, company_name: str = "Acme Robotics", jid: str = "j-essay") -> Job:
+    return Job(id=jid, source="sim", company=company_name, title="Software Engineering Intern", description=desc,
+               apply_url=f"https://example.test/{jid}")
+
+
+class StubLLM:
+    def __init__(self, fn=None, fail: Exception | None = None):
+        self.fn, self.fail, self.calls = fn, fail, []
+
+    def available(self):
+        return True
+
+    def model_for(self, purpose):
+        return "stub"
+
+    def structured(self, purpose, prompt, schema, effort=None, max_tokens=4000):
+        self.calls.append(purpose)
+        if self.fail is not None:
+            raise self.fail
+        return schema.model_validate(self.fn(purpose, prompt))
+
+
+@pytest.fixture
+def pa(db):
+    return ProfileAgent(CandidateProfile.load(EXAMPLE_PROFILE), db)
+
+
+@pytest.fixture
+def items(pa):
+    return {a.id: a for a in candidate.extract(pa, job())}
+
+
+# ------------------------------------------------------------------ intent and limits
+@pytest.mark.parametrize("question,kind", [
+    ("Why do you want to work at Acme Robotics?", "why_company"),
+    ("Why are you interested in this position?", "why_role"),
+    ("Describe a time you led a team through a hard deadline.", "leadership"),
+    ("What is your most exceptional technical accomplishment?", "accomplishment"),
+    ("Tell us about the most challenging engineering project you have worked on.", "technical_challenge"),
+    ("Describe your experience with AI or machine learning tools.", "ai_experience"),
+    ("What makes you different from other candidates?", "differentiation"),
+    ("Tell us about a time you failed.", "personal_story"),
+    ("Describe your technical experience with CUDA.", "skill_experience"),
+])
+def test_questions_are_classified_by_what_they_ask(question, kind):
+    assert intents.classify(question) == kind
+
+
+def test_limits_are_read_from_the_question_and_the_field():
+    lim = intents.limits("In 100 words or fewer, why us?", None)
+    assert lim.words == 100
+    assert intents.limits("Why us? (max 500 characters)", None).chars == 500
+    assert intents.limits("Why us?", 300).chars == 300
+    lim = intents.limits("List three bullet points describing your strengths.", None)
+    assert lim.bullets and lim.count == 3
+
+
+def test_question_type_changes_what_counts():
+    lead = intents.read("Describe a time you led a team.").weights
+    tech = intents.read("What is your most exceptional technical accomplishment?").weights
+    assert lead["ownership"] > tech["ownership"]
+    assert tech["sophistication"] > lead["sophistication"]
+
+
+# ------------------------------------------------------------------ candidate ranking
+def test_scoring_ranks_on_ten_dimensions_and_picks_complementary_examples(items, pa):
+    it = intents.read("What makes you a strong candidate? Give two examples.")
+    ranked = candidate.score(list(items.values()), it, Context.read(job(), "strong"), terms("robot fleet"), "")
+    assert all(set(a.scores) == set(candidate.DIMENSIONS) for a in ranked)
+    assert len(candidate.DIMENSIONS) == 10
+    chosen = candidate.select(ranked, 2)
+    assert len({a.record for a in chosen}) == 2   # two different projects or roles, not two bullets of one
+
+
+def test_stated_numbers_become_metrics_and_nothing_is_invented():
+    ms = candidate.metrics_of("Cut cost per request from $0.020 to $0.0004 across 12 services.")
+    texts = " ".join(m.text for m in ms)
+    assert "98%" in texts and "12" in texts
+    assert candidate.metrics_of("Built a robot.") == ()
+
+
+def test_a_question_naming_a_tool_needs_evidence_with_that_tool(items):
+    it = intents.read("Describe your technical experience with CUDA.")
+    ranked = candidate.score(list(items.values()), it, Context.read(job(), ""), set(), "CUDA")
+    assert candidate.eligible(ranked, it, "Describe your technical experience with CUDA.") == []
+
+
+# ------------------------------------------------------------------ verification
+def _brief():
+    return company.brief(job())
+
+
+def test_verifier_rejects_invented_numbers_tools_and_upgrades(items):
+    b = _brief()
+    ok = verify.check([verify.Claim("I wrote Python tools that parsed 200,000 test log records.", ["E3"])],
+                      items, {}, b, "Why us?", "Acme Robotics")
+    assert ok.ok, ok.problems
+    bad_number = verify.check([verify.Claim("I wrote Python tools that parsed 900,000 log records.", ["E3"])],
+                              items, {}, b, "Why us?", "Acme Robotics")
+    assert not bad_number.ok
+    bad_tool = verify.check([verify.Claim("I built SensorBot's dashboard in Kubernetes and Rust.", ["E1"])],
+                            items, {}, b, "Why us?", "Acme Robotics")
+    assert not bad_tool.ok
+    upgraded = verify.check([verify.Claim("I led the team that wrote the firmware log tools.", ["E3"])],
+                            items, {}, b, "Why us?", "Acme Robotics")
+    assert not upgraded.ok
+    uncited = verify.check([verify.Claim("I built a Raspberry Pi robot.", [])], items, {}, b, "Why us?",
+                           "Acme Robotics")
+    assert not uncited.ok
+    unknown = verify.check([verify.Claim("I built a Raspberry Pi robot.", ["E9"])], items, {}, b, "Why us?",
+                           "Acme Robotics")
+    assert not unknown.ok
+    superlative = verify.check([verify.Claim("I built the best Raspberry Pi robot in the world.", ["E1"])],
+                               items, {}, b, "Why us?", "Acme Robotics")
+    assert not superlative.ok
+
+
+def test_the_postings_tools_and_numbers_never_become_the_candidates(items):
+    b = company.brief(job("We run Kubernetes and Terraform; 3 years of experience preferred. Python services."))
+
+    def ok(text, ev=()):
+        return verify.check([verify.Claim(text, list(ev))], items, {}, b, "Why us?", "Acme Robotics").ok
+    assert not ok("Three years of production work with Kubernetes and Terraform.")
+    assert not ok("Kubernetes and Terraform, which the team uses, are part of my daily toolkit.")
+    assert not ok("I built a Raspberry Pi robot on Kubernetes, which the team uses too.", ["E1"])
+    assert ok("I'd like to bring that experience to Acme Robotics' work on Kubernetes and Terraform.")
+    assert ok("I built a Raspberry Pi robot that streams readings to a FastAPI dashboard.", ["E1"])
+
+
+def test_building_something_is_not_leading_it(items):
+    b = _brief()
+    led = verify.check([verify.Claim("I led the SensorBot project.", ["E1"])], items, {}, b, "Lead?", "Acme Robotics")
+    assert not led.ok
+
+
+def test_employer_brief_only_uses_the_employers_own_words():
+    b = _brief()
+    assert b.priorities and all(b.claimable(p) for p in b.priorities)
+    assert not b.claimable("quantum cryptography")
+
+
+# ------------------------------------------------------------------ style
+def test_style_flags_ai_phrasing_and_polish_only_fixes_mechanics():
+    text = "I am passionate about leveraging cutting-edge technology to delve into the robust tapestry of robotics."
+    assert style.issues(text)
+    assert style.naturalness(text) < style.naturalness("I built a Raspberry Pi robot that streams sensor readings.")
+    assert "—" not in style.polish("I built it — fast.")
+    assert "HumanWriting" not in style.guidance()   # principles, not copied text
+
+
+# ------------------------------------------------------------------ the writer
+def test_writer_answers_why_questions_locally_from_verified_facts(pa, db):
+    ra = ResponseAgent(pa, db, None)
+    d = ra.write("Why are you interested in this internship?", job())
+    assert d.ok and d.source == "local", d.reason
+    assert "Acme Robotics" in d.text and "Raspberry Pi" in d.text
+    assert quality.within(d.text, intents.read("Why?"))
+
+
+def test_writer_uses_model_output_only_after_checking_it(pa, db):
+    def answer(purpose, prompt):
+        if purpose == "employer_brief":
+            return {"priorities": [], "mission": ""}
+        return {"decision": "answer", "why": "", "sentences": [
+            {"text": "On SensorBot, I built a Raspberry Pi robot that streams I2C light sensor readings to a "
+                     "FastAPI dashboard.", "evidence": ["E1"]},
+            {"text": "I'd like to bring that to Acme Robotics' Raspberry Pi and ROS integration work.",
+             "evidence": []}]}
+    llm = StubLLM(answer)
+    d = ResponseAgent(pa, db, llm).write("Why are you interested in this internship?", job())
+    assert d.ok and d.source not in {"local", "saved"} and "response" in llm.calls
+
+    def invents(purpose, prompt):
+        if purpose == "employer_brief":
+            return {"priorities": [], "mission": ""}
+        return {"decision": "answer", "why": "", "sentences": [
+            {"text": "I cut SensorBot latency by 40% with a custom CUDA kernel.", "evidence": ["E1"]}]}
+    d = ResponseAgent(pa, db, StubLLM(invents)).write("What is your most exceptional technical accomplishment?",
+                                                      job(jid="j-other"))
+    assert "40%" not in (d.text or "") and "CUDA" not in (d.text or "")
+
+
+def test_outage_is_named_and_the_local_draft_is_a_stand_in(pa, db):
+    err = LLMUnavailable("down")
+    err.__cause__ = RuntimeError("credit balance is too low")
+    d = ResponseAgent(pa, db, StubLLM(fail=err)).write("Why are you interested in this internship?", job())
+    assert d.ok and not d.final           # written now, rewritten by the model when it is back
+
+
+def test_person_only_questions_and_ai_bans_go_to_the_person(pa, db):
+    ra = ResponseAgent(pa, db, None)
+    story = ra.write("Tell us about a time you failed.", job())
+    assert story.status == "person" and pending_reason(story) == "personal_story"
+    banned = ra.write("Why are you interested?", job("Applicants must not use AI tools to write their answers."))
+    assert banned.status == "person" and pending_reason(banned) == "ai_restricted"
+    assert NO_AI_POLICY.search("Do not use AI to write your responses.")
+    assert not NO_AI_POLICY.search("In your own words, why are you interested?")
+    assert pending_reason(Draft(None, "unavailable", "AI writing is unavailable", "why_role")) == "writing_unavailable"
+
+
+# ------------------------------------------------------------------ backlog
+def _waiting_job(db, jid="j-backlog"):
+    j = job(jid=jid)
+    j.status = JobStatus.NEEDS_INPUT
+    db.save_job(j)
+    db.authorize([jid], "batch-1", "test")
+    return j
+
+
+def test_backlog_sweep_writes_labels_and_rechecks_as_a_dry_run(pa, db):
+
+    j = _waiting_job(db)
+    q = db.add_question(PendingQuestion(job_id=j.id, question="Why are you interested in this internship?",
+                                        field_type="textarea"))
+    ra = ResponseAgent(pa, db, None)
+    preview = backlog.sweep(db, ra, apply=False, allow_model=False)
+    assert preview["written"] == 1 and db.get_job(j.id).status == JobStatus.NEEDS_INPUT
+    out = backlog.sweep(db, ra, allow_model=False)
+    assert out["written"] == 1 and out["resumed"] == 1
+    assert db.get_job(j.id).status == JobStatus.QUEUED_AUTO
+    assert db.authorized_ids([j.id]) == set()     # a re-check never inherits a submit authorization
+    assert "Acme Robotics" in db.list_questions("written")[0].answer
+    assert q.id == db.list_questions("written")[0].id
+
+
+def test_attention_shows_written_answers_beside_the_questions_still_open(pa, db):
+    from internpilot.dashboard.queries import attention
+
+    j = _waiting_job(db, "j-mixed")
+    db.add_question(PendingQuestion(job_id=j.id, question="Why are you interested in this internship?",
+                                    field_type="textarea"))
+    db.add_question(PendingQuestion(job_id=j.id, question="Tell us about a time you failed.", field_type="textarea"))
+    out = backlog.sweep(db, ResponseAgent(pa, db, None), allow_model=False)
+    assert out["written"] == 1 and out["person"] == 1 and out["resumed"] == 0
+    assert db.get_job(j.id).status == JobStatus.NEEDS_INPUT     # still waits on the person's own story
+    group = next(g for g in attention(db)["questions"] if g["job_id"] == j.id)
+    assert [q["reason"] for q in group["questions"]] == ["personal_story"]
+    assert group["written"][0]["source"] == "ai" and "Acme Robotics" in group["written"][0]["answer"]
+    assert not group["waiting_on_writer"]
+    # The person still has to answer; when they do, the job resumes as a dry run, never a live Submit.
+    assert db.authorized_ids([j.id]) == set()
+    # A profile change reopens the AI answer so Needs Attention never shows text that will not be typed.
+    assert db.clear_generated()["written_reopened"] == 1
+    assert {q.reason for q in db.list_questions("open") if q.job_id == j.id} == {"unknown", "personal_story"}
+
+
+def test_a_recovery_preview_changes_nothing(pa, db):
+    from sqlalchemy import func, select
+
+    from internpilot.schema import answer_cache, events
+
+    def count(t):
+        return db._all(select(func.count().label("n")).select_from(t))[0]["n"]
+    before = (count(answer_cache), count(events))
+    d = ResponseAgent(pa, db, None).write("Why are you interested in this internship?", job(), allow_model=False,
+                                          preview=True)
+    assert d.ok and (count(answer_cache), count(events)) == before
+
+
+def test_backlog_sends_personal_questions_to_the_person_once(pa, db):
+    j = _waiting_job(db, "j-story")
+    db.add_question(PendingQuestion(job_id=j.id, question="Tell us about a time you failed.",
+                                    field_type="textarea"))
+    ra = ResponseAgent(pa, db, None)
+    out = backlog.sweep(db, ra, allow_model=False)
+    assert out == {**out, "written": 0, "person": 1, "resumed": 0}
+    assert db.list_questions("open")[0].reason == "personal_story"
+    assert db.get_job(j.id).status == JobStatus.NEEDS_INPUT
+    again = backlog.sweep(db, ra, allow_model=False)
+    assert again["checked"] == 0                  # remembered until the profile changes
+    assert json.loads(db.get_state(backlog.STATE_KEY))
+
+
+def test_fact_and_choice_questions_are_never_written(db):
+    base = {"reason": "unknown", "options": "[]", "field_type": "textarea"}
+    assert backlog._is_written_question({**base, "question": "Why do you want to join us?"})
+    assert not backlog._is_written_question({**base, "question": "What is your GPA?"})
+    assert not backlog._is_written_question({**base, "question": "Why us?", "options": '["A", "B"]'})
+    assert not backlog._is_written_question({**base, "question": "I certify the above.", "reason": "attestation"})

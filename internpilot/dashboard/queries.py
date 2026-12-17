@@ -573,8 +573,19 @@ def attention(db) -> dict[str, Any]:  # noqa: ANN001
         g["questions"].append({"id": q["id"], "question": q["question"], "field_type": q["field_type"],
                                "options": json.loads(q["options"] or "[]"), "reason": q["reason"],
                                "sensitive": q["reason"] in {"sensitive", "attestation"}})
+    # Answers InternPilot wrote for the same applications (agents/writing/backlog.py), shown with the questions
+    # still waiting so the person sees everything that will be typed. Never confused with their own answers.
+    if groups:
+        for w in db._all(select(P.id, P.job_id, P.question, P.answer).where(P.status == "written",
+                                                                           P.job_id.in_(list(groups)))
+                         .order_by(P.id)):
+            groups[w["job_id"]].setdefault("written", []).append(
+                {"id": w["id"], "question": w["question"], "answer": w["answer"], "source": "ai"})
     for g in groups.values():
+        g.setdefault("written", [])
         g["stop"] = stop_reason("needs_input", questions=len(g["questions"]))
+        # Waiting only on the writer (a model outage): nothing for the person to do.
+        g["waiting_on_writer"] = all(q["reason"] == "writing_unavailable" for q in g["questions"])
     out: dict[str, Any] = {
         "authentication": by_status(JobStatus.NEEDS_LOGIN.value),
         "verification": by_status(JobStatus.NEEDS_HUMAN.value),
@@ -591,8 +602,10 @@ def attention(db) -> dict[str, Any]:  # noqa: ANN001
     out["counts"]["sensitive"] = sum(1 for g in groups.values() for q in g["questions"] if q["sensitive"])
     # Applications waiting on the person (one per job, whatever the number of questions): the nav badge,
     # the extension badge and notifications use this.
-    out["counts"]["items"] = sum(len(out[k]) for k in ("authentication", "verification", "questions", "uncertain",
-                                                          "failed"))
+    out["counts"]["items"] = sum(len(out[k]) for k in ("authentication", "verification", "uncertain", "failed")) + \
+        sum(not g["waiting_on_writer"] for g in groups.values())
+    out["counts"]["questions"] = sum(q["reason"] != "writing_unavailable" for g in groups.values()
+                                     for q in g["questions"])
     return out
 
 

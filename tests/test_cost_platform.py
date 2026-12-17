@@ -255,8 +255,8 @@ def test_caches_never_cross_accounts(tmp_path):
 
 
 def test_completed_applications_count_once_and_exclude_failures(db):
-    from internpilot.schema import applications
     from internpilot.models import utcnow
+    from internpilot.schema import applications
 
     now = utcnow().isoformat()
     for job_id, status in (("j1", "submitted"), ("j1", "submitted"), ("j2", "dry_run_ok"), ("j3", "failed"),

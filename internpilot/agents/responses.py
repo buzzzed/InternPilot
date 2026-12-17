@@ -54,7 +54,10 @@ NON_ANSWER_RX = re.compile(
     r"\[(your|insert|placeholder)", re.I)
 
 
-NO_AI_POLICY = re.compile(
+# One definition of an employer's rule against AI-written answers, shared with the writing pipeline.
+from .writing import NO_AI_POLICY, Draft, EssayWriter  # noqa: E402, F401  (NO_AI_POLICY is re-exported)
+
+_LEGACY_NO_AI = re.compile(  # the pre-071 rule, for the benchmark's baseline
     r"(ai tools?|artificial intelligence|generative ai|chatgpt|llms?)[^.]{0,120}\b(should not|must not|may not|"
     r"shouldn't|cannot|can't|not (be )?(permitted|allowed))\b[^.]{0,60}\b(generate|write|assist|create|draft)|"
     r"rely on their own (knowledge|skills|words)|(?:do not|must not|cannot|may not|don.t) use (?:generative )?(?:ai\b|chatgpt|llms?\b)", re.I)
@@ -70,6 +73,7 @@ class ResponseAgent:
         self.pa = profile
         self.db = db
         self.llm = llm
+        self.writer = EssayWriter(profile, db, llm)
 
     def classify(self, question: str) -> str:
         if SENSITIVE.search(question):
@@ -99,9 +103,50 @@ class ResponseAgent:
 
     def answer_open(self, question: str, job: Job, max_words: int = 150, max_chars: int | None = None,
                     bullets: bool = False) -> str | None:
+        """A written answer, or None when it needs the person (or the writer is unavailable). See `write`."""
+        d = self.write(question, job, max_words, max_chars, bullets)
+        return d.text if d.ok else None
+
+    def write(self, question: str, job: Job, max_words: int = 150, max_chars: int | None = None,
+              bullets: bool = False, maxlength: int | None = None, allow_model: bool = True,
+              preview: bool = False) -> Draft:
+        """A paragraph or short-essay answer with its provenance (internpilot/agents/writing/pipeline.py).
+        `preview`: decide only (a recovery plan); nothing is logged or cached.
+
+        The person's own saved answer to exactly this question wins. Sensitive disclosures and attestations are
+        never written. Everything else goes through the grounded writing pipeline, whose answers are labelled as
+        written by AI wherever they are shown."""
+        q_clean, q_flags = sanitize_untrusted(question, 600)
+        if q_flags:
+            self.db.log(f"Suspicious question text ignored: {question[:80]}", "responses", "warn", job.id)
+            return Draft(None, "person", "the question text looks like instructions")
+        direct = next((r["answer"] for r in writing_memory(self.pa, job)
+                       if r["question"].strip() == question.strip()), None)
+        if direct:
+            if self._fits(direct, max_words, max_chars or maxlength):
+                return Draft(direct, "written", source="saved")
+            return Draft(None, "person", "your saved answer is longer than this field allows")
+        if SENSITIVE.search(question) or ATTESTATION.search(question):
+            return Draft(None, "person", "a personal disclosure or statement only you can make")
+        d = self.writer.write(q_clean, job, max_words=max_words, max_chars=max_chars, bullets=bullets,
+                              maxlength=maxlength, allow_model=allow_model, preview=preview)
+        if preview:
+            return d
+        if d.ok:
+            self.db.log(f"Wrote an answer from your verified facts ({d.kind}, {d.source}"
+                        f"{', reused' if d.cached else ''}): {question[:70]}", "responses", "info", job.id,
+                        data={"quality": d.quality.get("overall"), "kind": d.kind, "source": d.source})
+        else:
+            self.db.log(f"No written answer ({d.status}: {d.reason[:120]}): {question[:70]}", "responses", "info",
+                        job.id)
+        return d
+
+    def legacy_answer_open(self, question: str, job: Job, max_words: int = 150, max_chars: int | None = None,
+                           bullets: bool = False) -> str | None:
+        """The pre-071 writer, kept only as the baseline of scripts/benchmark_writing.py."""
         if self.pa.p.writing.max_words:
             max_words = min(max_words, self.pa.p.writing.max_words)
-        if (NO_AI_POLICY.search(job.description or "") or NO_AI_POLICY.search(question or "")
+        if (_LEGACY_NO_AI.search(job.description or "") or _LEGACY_NO_AI.search(question or "")
                 or re.search(r"\bin your own words\b", question, re.I)):
             self.db.log(f"{job.company} asks applicants not to use AI-generated content; leaving this for you",
                         "responses", "info", job.id)

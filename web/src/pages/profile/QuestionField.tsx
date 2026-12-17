@@ -12,6 +12,9 @@ const REASON: Record<string, { tag: string; help: string }> = {
   no_matching_option: { tag: "No matching option", help: "None of your saved answers fit the choices this form offers." },
   fill_error: { tag: "Couldn't fill", help: "This field couldn't be filled automatically. Give the exact answer to use." },
   upload: { tag: "File needed", help: "This form asks for a file InternPilot doesn't have." },
+  personal_story: { tag: "Your story", help: "It asks about a personal experience that isn't in your profile, so only you can tell it." },
+  ai_restricted: { tag: "Your own writing", help: "This employer asks applicants not to use AI for written answers." },
+  writing_unavailable: { tag: "Writer offline", help: "AI writing was unavailable. InternPilot writes this from your verified facts when it's back; nothing is needed from you." },
 };
 
 export function QuestionField({ q, count = 1 }: { q: Q; count?: number }) {
@@ -19,7 +22,6 @@ export function QuestionField({ q, count = 1 }: { q: Q; count?: number }) {
   const answer = useAnswer();
   const r = q.suggestion ? { tag: "Profile match", help: q.suggestion.includes("https://")
     ? "Check that both repositories are public before saving." : "Review these project details from your profile." }
-    : /in your own words/i.test(q.question) ? { tag: "Personal response", help: "This employer asks for your own words." }
     : REASON[q.reason] ?? REASON.unknown!;
   const submit = () => !answer.isPending && v.trim() && answer.mutate({ id: q.id, answer: v.trim() });
   const field = "h-11 min-w-0 flex-1 rounded-md border border-line-strong bg-panel px-2.5 text-[13px] text-ink outline-none transition-colors placeholder:text-ink-3 hover:bg-white/[0.08] focus:border-champagne/50";

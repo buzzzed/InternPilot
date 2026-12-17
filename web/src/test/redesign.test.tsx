@@ -113,6 +113,35 @@ describe("Needs Attention", () => {
     expect(requests.mock.calls.some(([u]) => String(u).startsWith("/api/questions/"))).toBe(false);
   });
 
+  it("shows answers written by AI beside the questions still waiting, labelled as such", async () => {
+    const group = {
+      job_id: "w1", company: "Example Robotics", title: "Software Intern", status: "needs_input",
+      questions: [{ id: 2, question: "Tell us about a time you failed.", field_type: "textarea", options: [],
+        reason: "personal_story", sensitive: false }],
+      written: [{ id: 1, question: "Why this internship?", answer: "On SensorBot, I built a Raspberry Pi robot.",
+        source: "ai" }],
+      waiting_on_writer: false,
+    };
+    mockApi({ "/api/attention": () => ({ ...emptyAttention, questions: [group], counts: { questions: 1 } }) });
+    wrap(<Attention />);
+    expect(await screen.findByText(/1 answer written by AI from your verified facts/)).toBeVisible();
+    await userEvent.click(screen.getByText(/1 answer written by AI/));
+    expect(screen.getByText("Written by AI")).toBeVisible();
+    expect(screen.getByText(/I built a Raspberry Pi robot/)).toBeVisible();
+  });
+
+  it("says nothing is needed when only the writer is waiting", async () => {
+    const group = {
+      job_id: "w2", company: "Example Robotics", title: "Software Intern", status: "needs_input",
+      questions: [{ id: 3, question: "Why us?", field_type: "textarea", options: [], reason: "writing_unavailable",
+        sensitive: false }],
+      written: [], waiting_on_writer: true,
+    };
+    mockApi({ "/api/attention": () => ({ ...emptyAttention, questions: [group], counts: { questions: 0 } }) });
+    wrap(<Attention />);
+    expect(await screen.findByText(/1 waits for AI writing to come back, then continues by itself/)).toBeVisible();
+  });
+
   it("offers the same editable evidence and answer action in Profile", async () => {
     const q = { id: 9, question: "Share two projects", field_type: "textarea", options: [], reason: "unknown", sensitive: false };
     const requests = mockApi({

@@ -114,6 +114,7 @@ class Supervisor:
         out["scoring"] = self.matching.score_pending()
         if discover:
             self.db.set_state("last_discovery", str(time.time()))
+        self._write_waiting_answers()
         self._requeue_answered()
         if apply:
             self.db.set_state("activity", "applying")
@@ -200,6 +201,18 @@ class Supervisor:
             self.db.set_job_status(job.id, JobStatus.QUEUED_AUTO, reason=f"retry {job.retry_count} due")
             self.db.log(f"Retrying {job.company} (attempt {job.retry_count + 1})", "supervisor", job_id=job.id)
         return len(due)
+
+    def _write_waiting_answers(self) -> None:
+        """Paragraph questions already in Needs Attention that verified facts can answer (agents/writing/backlog)."""
+        from .writing.backlog import sweep
+
+        ra = getattr(self.application, "ra", None)
+        if ra is None or not hasattr(ra, "write"):
+            return
+        try:
+            sweep(self.db, ra)
+        except Exception as e:  # noqa: BLE001 - writing must never stop the cycle
+            self.db.log(f"Written-answer sweep error: {type(e).__name__}: {e}", "writing", "error")
 
     def _requeue_answered(self) -> None:
         """Jobs paused on questions go back in the queue once every question is answered."""

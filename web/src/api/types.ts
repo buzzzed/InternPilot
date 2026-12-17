@@ -314,6 +314,10 @@ export interface QuestionGroup {
   title: string;
   status: JobStatus;
   questions: Array<{ id: number; question: string; field_type: string; options: string[]; reason: string; sensitive: boolean; suggestion?: string }>;
+  /** Answers InternPilot wrote from verified facts for this application (labelled as written by AI). */
+  written?: Array<{ id: number; question: string; answer: string; source: "ai" }>;
+  /** Every open question waits on the AI writer (an outage): nothing for the person to do. */
+  waiting_on_writer?: boolean;
   stop?: StopReason;
 }
 

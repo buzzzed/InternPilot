@@ -2041,3 +2041,6 @@ Codex built the dialog, screencast offer and observe-only after-Submit wait (unc
 
 - **2026-12-14, Codex: Reversible drafts and queue protection (065).** c04046b. See decision 065.
   Clearing only filters Applications. Re-scoring no longer overwrites newer status changes. No queued requests replayed.
+
+- **2026-12-14, Codex: Production domain (066).** https://internpilot.dev on the existing release. See docs/BETA.md.
+  Preserved old Google callback. New hostname requires fresh sign-in. No mailbox changes.
