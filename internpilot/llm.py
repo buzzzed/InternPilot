@@ -381,7 +381,7 @@ class LLM:
             self.breaker.success(provider.name)
             self._provider_state()
             if send is not None:
-                raw, cost = result
+                raw, cost = result  # type: ignore[misc]  # send() returns (raw response, cost)
                 gw.settled = cost
                 return raw
             cost = spec.cost(result.usage)

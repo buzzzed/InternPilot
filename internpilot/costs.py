@@ -198,4 +198,4 @@ def finalize(m: dict[str, Any], now: float | None = None, revenue_month: float =
 
 
 def _failed(status: str | None) -> bool:
-    return bool(status) and (status.startswith("error:") or status in ("uncertain", "refusal"))
+    return status is not None and (status.startswith("error:") or status in ("uncertain", "refusal"))

@@ -112,7 +112,7 @@ class SpendGuard:
             if frontier and lim.frontier_per_day is not None and \
                     db.frontier_today() + sum(r.frontier for r in self._open.values()) >= lim.frontier_per_day:
                 raise self._exceeded("frontier_daily", f"Today's {lim.frontier_per_day} frontier-model escalations "
-                                                       "are used up")
+                                                       "are used up", job_id)
             res = Reservation(next(self._ids), purpose, job_id, usd, frontier, application)
             self._open[res.id] = res
             return res

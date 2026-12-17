@@ -422,7 +422,8 @@ class EssayWriter:
             seen["claims"] = claims
         draft.source = model
         if draft.ok:
-            self._core_put(job, it, items, chosen, seen.get("claims") or [], model)
+            got = seen.get("claims")
+            self._core_put(job, it, items, chosen, got if isinstance(got, list) else [], model)
         return draft
 
     # ------------------------------------------------------------------ core answers (one per question type)
