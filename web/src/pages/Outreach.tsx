@@ -12,6 +12,7 @@ import * as Icon from "../components/icons";
 import { EmptyState, PageHeader, Popover, Segmented } from "../components/kit";
 import { Button, cx, Drawer, ErrorState, Loading } from "../components/ui";
 import { date } from "../lib/format";
+import Referrals from "./outreach/Referrals";
 
 const CHANNEL_LABEL: Record<Channel, string> = {
   linkedin_note: "Connection note", linkedin_message: "LinkedIn message", email: "Email",
@@ -698,7 +699,7 @@ function People({ group, result, view }: { group: CompanyGroup; result?: RunResu
 export default function Outreach() {
   const q = useOutreach();
   const settings = useOutreachSettings();
-  const [tab, setTab] = useState<"people" | "send" | "sent" | "presets">("people");
+  const [tab, setTab] = useState<"people" | "send" | "sent" | "referrals" | "presets">("people");
   const [composing, setComposing] = useState(false);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const toggle = (id: number) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -740,7 +741,7 @@ export default function Outreach() {
             <div className="mb-5 overflow-x-auto">
               <Segmented label="Outreach view" value={tab} onChange={setTab} items={[
                 { value: "people", label: "People" }, { value: "send", label: "Messages", count: toSend }, { value: "sent", label: "History", count: sentCount },
-                { value: "presets", label: "Presets" }]} />
+                { value: "referrals", label: "Referrals" }, { value: "presets", label: "Presets" }]} />
             </div>
             {run?.active && (
               <div role="status" className="mb-4 flex items-center gap-3 surface px-4 py-3 text-[13.5px]">
@@ -785,6 +786,7 @@ export default function Outreach() {
               </EmptyState>
             ))}
             {tab === "sent" && <History />}
+            {tab === "referrals" && <Referrals />}
             {tab === "presets" && <Presets presets={v.presets} />}
             <FindRecruiters open={composing} onClose={() => setComposing(false)} view={v} />
             {tab === "send" && <SelectionBar ids={[...selected].filter((id) => groups.some((g) => g.recruiters.some((r) => r.id === id && !r.message)))} view={v} onClear={() => setSelected(new Set())} />}

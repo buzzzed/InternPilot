@@ -56,7 +56,7 @@ LIMITS = {("application", "workers"): (1, 8), ("application", "per_domain_concur
           ("mail", "poll_seconds"): (30, 3600)}
 # Sections of the profile the dashboard may edit (profile.yaml), and the private ones kept encrypted beside it.
 PROFILE_EDITABLE = {"personal", "skills", "interests", "projects", "education", "experience", "summary", "preferences",
-                    "certifications", "achievements", "writing"}
+                    "certifications", "achievements", "writing", "referrals"}
 PRIVATE_SECTIONS = {"work_authorization", "self_id"}
 
 

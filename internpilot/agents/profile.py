@@ -170,6 +170,14 @@ class Writing(BaseModel):
     max_words: int | None = None
 
 
+class Referral(BaseModel):
+    """A referral the person confirmed: someone at this employer referred them. Only these ever answer "Yes"."""
+    company: str
+    name: str = ""            # who referred you, as the person wants it written
+    email: str = ""
+    relationship: str = ""    # e.g. "former teammate"; never sent unless a form asks
+
+
 class HighSchool(BaseModel):
     name: str | None = None
     city: str | None = None
@@ -196,6 +204,7 @@ class CandidateProfile(BaseModel):
     preferences: Preferences = Field(default_factory=Preferences)
     writing: Writing = Field(default_factory=Writing)
     high_school: HighSchool = Field(default_factory=HighSchool)
+    referrals: list[Referral] = Field(default_factory=list)
     answers: list[KBEntry] = Field(default_factory=list)
 
     @classmethod
@@ -468,6 +477,21 @@ class ProfileAgent:
                 return _yn(False)
         return None
 
+    def referral_for(self, company: str) -> Referral | None:
+        """The person's confirmed referral at this employer ("Acme" matches "Acme Robotics, Inc."), or None."""
+        def norm(x: str) -> str:
+            x = re.sub(r"[^a-z0-9 ]", " ", (x or "").lower())
+            return " ".join(w for w in x.split() if w not in {"inc", "llc", "ltd", "corp", "corporation", "co", "the"})
+        want = norm(company)
+        if not want:
+            return None
+        for r in self.p.referrals:
+            have = norm(r.company)
+            if have and (have == want or re.search(rf"\b{re.escape(have)}\b", want)
+                         or re.search(rf"\b{re.escape(want)}\b", have)):
+                return r
+        return None
+
     def answer(self, label: str, field_type: str = "text", company: str = "", section: str = "",
                source: str = "", use_kb: bool = True) -> Answer | None:
         """Deterministic answer for a form field label, or None if unknown."""
@@ -522,6 +546,18 @@ class ProfileAgent:
                r"challenge", r"\bproud\b", r"\bexample\b", r"what (kind|type) of (company|work|team)",
                r"resonat", r"how (has|have|did) (it|this|that|they) ", r"in your own words", r"\bshare\b"):
             return None
+
+        # --- referrals, before identity: "Referrer's full name" is never the candidate's own name
+        ref = self.referral_for(company)
+        if has(r"^(were|are|have|did) you\b.*\breferr") or has(r"referred by (a|an) (current )?.*employee") \
+                or has(r"^(do you have|is there) (a|an) (employee )?referr"):
+            # Only a referral the person confirmed for this employer is a "Yes"; with none recorded it is "No".
+            return Answer("Yes", "profile", YES) if ref else Answer("No", "rule", NO)
+        if has(r"(who|name of (the )?(person|employee)) (referred|that referred|who referred)", r"referr(er|al)('s)? (full )?name",
+               r"referr(er|al)('s)? e-?mail"):
+            if ref is None:
+                return None  # no confirmed referral here: a required "who referred you" goes to the person
+            return Answer(ref.email if has(r"e-?mail") else ref.name, "profile") if (ref.email if has(r"e-?mail") else ref.name) else None
 
         # --- identity & contact
         if has(r"preferred (first )?name", r"nickname"):
@@ -777,8 +813,6 @@ class ProfileAgent:
         # --- logistics
         if has(r"start date", r"available to start", r"earliest start", r"when can you start", r"availability"):
             return Answer(p.preferences.start_date, "profile") if p.preferences.start_date else None
-        if has(r"^(were|are|have|did) you\b.*\breferr") or has(r"referred by (a|an) (current )?.*employee"):
-            return None  # whether someone referred you is a fact only you know
         if has(r"how (did )?you (first )?(hear|heard|find|found|learn)", r"where did you (first )?(hear|find|learn|see)",
                r"source", r"referr(ed|al) (by|source)"):
             if (source or "").split(":")[0] in {"greenhouse", "lever", "ashby", "smartrecruiters", "workday"} and company:

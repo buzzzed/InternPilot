@@ -76,8 +76,28 @@ def test_month_and_year_of_graduation(profile_agent):
 
 
 def test_referral_yes_no_is_not_answered_with_a_source(profile_agent):
-    """Before: "Were you referred by a current employee?" was answered like "How did you hear about us?"."""
-    assert profile_agent.answer("Were you referred by a current employee?", "radio") is None
+    """Before: "Were you referred by a current employee?" was answered like "How did you hear about us?".
+    With no confirmed referral for the employer the answer is a plain "No" (the owner's standing rule)."""
+    a = profile_agent.answer("Were you referred by a current employee?", "radio", company="Acme")
+    assert a is not None and a.value == "No" and a.source == "rule"
+
+
+def test_only_a_confirmed_referral_answers_yes_and_names_the_referrer(profile_agent):
+    from internpilot.agents.profile import Referral
+    profile_agent.p.referrals = [Referral(company="Acme Robotics", name="Sam Rivera", email="sam@example.com")]
+    try:
+        yes = profile_agent.answer("Were you referred by a current employee?", "radio", company="Acme Robotics, Inc.")
+        assert yes is not None and yes.value == "Yes"
+        assert profile_agent.answer("Do you have an employee referral?", "select", company="acme robotics").value == "Yes"
+        assert profile_agent.answer("Referrer's full name", "text", company="Acme Robotics").value == "Sam Rivera"
+        assert profile_agent.answer("Referral email", "text", company="Acme Robotics").value == "sam@example.com"
+        # Another employer: no referral there, so "No", and nobody to name.
+        assert profile_agent.answer("Were you referred by a current employee?", "radio", company="Globex").value == "No"
+        assert profile_agent.answer("Name of the person who referred you", "text", company="Globex") is None
+        # "Acme" must not match "Acmeco" (word boundaries).
+        assert profile_agent.answer("Were you referred?", "radio", company="Acmeco").value == "No"
+    finally:
+        profile_agent.p.referrals = []
 
 
 # ------------------------------------------------------------------ questions and Needs Attention

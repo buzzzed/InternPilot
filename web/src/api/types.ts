@@ -421,8 +421,10 @@ export interface ProfileDoc {
   personal: Personal; work_authorization: WorkAuth; education: Education[]; experience: Experience[];
   projects: Project[]; skills: Record<string, string[]>; certifications: string[]; achievements: string[];
   interests: string[]; summary: string; preferences: Preferences; writing: Writing;
+  referrals?: Referral[];
   answers: Array<{ q: string; a: string }>;
 }
+export interface Referral { company: string; name: string; email?: string; relationship?: string }
 export type SelfIdPolicy = "answer" | "decline" | "ask";
 export interface SelfIdItem { value: string | boolean | null; policy: SelfIdPolicy }
 export interface CheckItem { id: string; section: string; label: string; done: boolean; hint: string }
