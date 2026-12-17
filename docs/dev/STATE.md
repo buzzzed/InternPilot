@@ -1,6 +1,6 @@
 # State, tasks and handoff
 
-Checkpoint: `6b6202d` (2026-12-16). `scripts/check_records.py` lists every commit after it.
+Checkpoint: `e267505` (2026-12-16). `scripts/check_records.py` lists every commit after it.
 
 ## Where things stand
 | Area | State | Evidence |
@@ -33,6 +33,7 @@ Checkpoint: `6b6202d` (2026-12-16). `scripts/check_records.py` lists every commi
 - Memory and reliability (2026-12-10): `db.py` KB methods, `agents/resolver.py` memory, records in `docs/dev/`.
 
 ## Next step
+- Startup roadmap: `docs/startup/PRODUCT_ROADMAP.md` (phases) and `IMPLEMENTATION_STATUS.md` (verified / partial / missing).
 - Essays (071, branch claude/essays, not merged or deployed): merge, deploy with the owner's go-ahead, then rerun `scripts/benchmark_writing.py --model` once API credit is back (credit was exhausted 2026-12-16).
 - Owner smoke test: returning Google login goes to the workspace, Account and Admin separately require step-up. Follow up on new portal stops without replaying verification or uncertain submissions.
 - Review server disk usage before a new base image. Check draft quality against newly confirmed answers. Re-enroll old-domain passkeys after sign-in.
@@ -147,6 +148,7 @@ Not measured: LLM answer accuracy, latency and cost of model calls, because the 
 ## Handoff log (newest first, keep 5)
 Format: **date, session: objective.** Changes · Files · Tests · Limits · Next.
 
+- **2026-12-16, Claude Code: startup directive, first slice (073, 074).** Referrals tab (confirmed only; No elsewhere; referrer rule before identity), Daily Flight Report (`/api/flight-report`, home page), `docs/startup/` (competitive analysis, CREATE-X, roadmap, status). Matching AUC 0.964 re-measured. Plugins enabled in `.claude/settings.json`. Limits: cost platform still on its branch; Stripe, essays model run and deploy not done. Next: merge cost platform, Stripe test mode, résumé tailoring.
 - **2026-12-16, Claude Code: Essays write themselves (071).** `internpilot/agents/writing/` wired into forms, recovery, supervisor and Needs Attention (Written by AI). Private-copy backlog: 6 open essays → 5 written locally, 1 to the person; Needs Attention 11 → 10 items. Security review: 6 findings fixed (posting tools bound to employer clauses, built ≠ led, authorization withdrawn whenever AI answers are recorded, sanitized company/title, stale answers reopen, side-effect-free preview). Limits: no credit, so no model output measured. Next: merge, ask to deploy, model benchmark.
 - **2026-12-16, Codex: Application writing (070).** Live 13dfa7a, health and file hashes verified. Shared evidence, exact changes and local draft comparisons. Writing tests use synthetic profiles and stub inference. No real applications.
 - **2026-12-15, Claude Code: Verification on the dashboard (069), finishing Codex's handoff.** An authorized application
@@ -155,5 +157,3 @@ Format: **date, session: objective.** Changes · Files · Tests · Limits · Nex
   minimized. Security review: 3 findings fixed. Live 59dd5ca. Limits: synthetic portals only. Next: one real authorized run.
 - **2026-12-15, Codex: Needs Attention and Profile (068).** fd1e8fd + 79beccf. Gateway stream, cell memory, session handoff and answer reuse. See decision 068.
   Verify the next owner-initiated window after refresh. No live employer retry or challenge completion during testing.
-- **2026-12-15, Codex: Google workspace, application recovery and HQ estimates (067).** See docs/BETA.md.
-  No automated challenge solving. Review repository access before sharing links. Map estimates never feed application answers.

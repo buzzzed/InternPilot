@@ -2044,3 +2044,7 @@ Codex built the dialog, screencast offer and observe-only after-Submit wait (unc
 
 - **2026-12-14, Codex: Production domain (066).** https://internpilot.dev on the existing release. See docs/BETA.md.
   Preserved old Google callback. New hostname requires fresh sign-in. No mailbox changes.
+
+## 067 handoff (moved from STATE.md 2026-12-16)
+- **2026-12-15, Codex: Google workspace, application recovery and HQ estimates (067).** See docs/BETA.md.
+  No automated challenge solving. Review repository access before sharing links. Map estimates never feed application answers.
