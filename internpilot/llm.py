@@ -307,14 +307,15 @@ class LLM:
             raise LLMUnavailable("LLM disabled or no provider configured")
         last: LLMUnavailable | None = None
         extra = f"{schema.__name__}|{effort}" if schema is not None else effort
-        for attempt, (tier, model) in enumerate(plan):
-            key = self._key(kind, purpose, model, prompt, extra)
+        keys = [self._key(kind, purpose, model, prompt, extra) for _, model in plan]
+        for key, (_, model) in zip(keys, plan):  # any tier's earlier passing answer, before paying any tier again
             hit = self._cached(key, purpose, model)
             if hit is not None:
                 out = schema.model_validate_json(hit) if schema is not None else hit
                 if validate is None or _passed(validate(out)):
                     return out
-                continue
+        for attempt, (tier, model) in enumerate(plan):
+            key = keys[attempt]
             spec = self.registry.get(model)
             if attempt == 0:
                 self.check_budget(purpose, prompt)
