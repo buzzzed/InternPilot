@@ -126,6 +126,9 @@ class BudgetConfig(BaseModel):
     alert_fraction: float = 0.8                   # warn once a limit is this full
 
 
+PROVIDER_PROFILES = ("anthropic", "openai", "gemini")
+
+
 class LLMConfig(BaseModel):
     # anthropic/openai/gemini/...: each model's own provider from the registry; mock: every call to the offline mock
     # provider (development, benchmarks); none: no model at all (every task uses its deterministic path)
@@ -276,6 +279,17 @@ def load_settings(path: str | os.PathLike | None = None) -> Settings:
     if os.environ.get("INTERNPILOT_LLM", "").lower() in {"none", "off", "0", "false"}:
         s.forced["llm_off"] = True
     s.apply_forced()
+    # The server's AI provider (gateway .env): which profile in inference/models.yaml serves every tier, and which
+    # one takes over when it is down. One setting switches every agent; their config's llm section is locked.
+    prof = os.environ.get("INTERNPILOT_LLM_PROFILE", "").strip().lower()
+    if prof in PROVIDER_PROFILES:
+        s.llm.profile = prof
+        s.llm.tiers = {}
+        # A route that names a model pins a purpose to one provider; keep only routes that name a tier.
+        s.llm.routes = {k: v for k, v in s.llm.routes.items() if v in ("fast", "mid", "capable")}
+    fail = os.environ.get("INTERNPILOT_LLM_FAILOVER", "").strip().lower()
+    if fail in PROVIDER_PROFILES and fail != s.llm.profile:
+        s.llm.failover_profile = fail
     if os.environ.get("INTERNPILOT_DATABASE_URL"):  # e.g. postgresql+psycopg://user@host/internpilot
         s.db_path = os.environ["INTERNPILOT_DATABASE_URL"]
     if os.environ.get("INTERNPILOT_OUTLOOK_CLIENT_ID"):

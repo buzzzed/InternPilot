@@ -52,10 +52,16 @@ class Outreach:
         self.db = db
         self.store = OutreachStore(db)
         self.writer = Writer(profile, llm, db)
-        self.researcher = Researcher(llm, profile)
         self.keys = keys or _keychain
         self.http = http  # an httpx.Client for tests; None = a fresh client per call
+        self.researcher = Researcher(llm, profile, search=self._search, search_ready=lambda: bool(self.keys("brave")))
         self._lock = threading.Lock()
+
+    def _search(self, query: str) -> list[dict[str, str]]:
+        key = self.keys("brave")
+        if not key:
+            raise sources.SourceError("Add a Brave Search key in Outreach to research with this AI provider")
+        return sources.brave_results(query, key, self.http)
 
     # ------------------------------------------------------------------ settings and sources
     def settings(self) -> dict[str, Any]:

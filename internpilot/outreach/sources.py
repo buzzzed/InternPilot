@@ -195,6 +195,29 @@ def brave(company: str, key: str, families: set[str], client: httpx.Client | Non
             cl.close()
 
 
+def brave_results(query: str, key: str, client: httpx.Client | None = None) -> list[dict[str, str]]:
+    """Raw web results for one query (url, title, description), for research on providers without web search."""
+    own = client is None
+    cl = client or httpx.Client(timeout=TIMEOUT)
+    try:
+        r = cl.get(BRAVE, params={"q": query, "count": 20},
+                   headers={"X-Subscription-Token": key, "Accept": "application/json"})
+        if r.status_code in (401, 403):
+            raise SourceError("Brave Search rejected the API key")
+        if r.status_code == 429:
+            raise SourceError("Brave Search credit or rate limit reached")
+        if r.status_code != 200:
+            raise SourceError(f"Brave Search error {r.status_code}")
+        return [{"url": str(x.get("url") or ""), "title": str(x.get("title") or ""),
+                 "description": str(x.get("description") or "")}
+                for x in (r.json().get("web") or {}).get("results") or []]
+    except httpx.HTTPError as e:
+        raise SourceError(f"Couldn't reach Brave Search ({type(e).__name__})") from e
+    finally:
+        if own:
+            cl.close()
+
+
 def _company_in(text: str, company: str) -> bool:
     toks = [t for t in re.findall(r"[a-z0-9&]+", company.lower()) if t not in {"inc", "llc", "corp", "the", "co"}]
     low = text.lower()

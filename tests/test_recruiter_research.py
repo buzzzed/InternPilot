@@ -329,3 +329,45 @@ def test_auto_discovery_obeys_total_budget(rc):
     client.put("/api/outreach/settings", json={"automatic": True})
     client.app.state.outreach.discover_submitted()
     assert not llm.requests
+
+
+class NeutralLLM:
+    """An OpenAI/Gemini-style client: no server-side search, structured output only."""
+
+    def __init__(self, report):
+        self.report, self.prompts = report, []
+
+    def native_search(self, purpose):
+        return False
+
+    def available_provider(self):
+        return True
+
+    def model_for(self, purpose):
+        return "gpt-6-luna"
+
+    def structured(self, purpose, prompt, schema, effort=None, max_tokens=4000):
+        self.prompts.append(prompt)
+        return schema.model_validate(self.report)
+
+
+def test_research_on_a_provider_without_web_search_uses_only_fetched_results():
+    jane = "https://www.linkedin.com/in/jane-doe-acme"
+    invented = "https://www.linkedin.com/in/made-up-person"
+    queries = []
+
+    def search(q):
+        queries.append(q)
+        return [{"url": jane, "title": "Jane Doe - University Recruiter - Acme | LinkedIn",
+                 "description": "University Recruiter at Acme. Austin, TX"}]
+
+    llm = NeutralLLM({"notes": "one found", "recruiters": [
+        person("Jane Doe", jane, "University Recruiter"), person("Made Up", invented, "Recruiter")]})
+    r = Researcher(llm, search=search).run("Acme", ["Embedded Software Intern"])
+    assert queries and all("Acme" in q for q in queries)
+    assert jane in llm.prompts[0] and r.model == "gpt-6-luna"
+    assert [c.name for c in r.candidates] == ["Jane Doe"]          # the invented profile never reached the results
+    assert r.searches == len(queries)
+    # No search key: unavailable, so outreach falls back to the person's own LinkedIn searches.
+    assert not Researcher(llm, search=search, search_ready=lambda: False).available()
+    assert Researcher(llm, search=search).available()

@@ -80,6 +80,22 @@ scripts/pull_backups.sh                                        # on your Mac: co
 Without GitHub Actions, the release gate is `scripts/release_gate.sh` (CI's checks on a clean export of the commit),
 then the manual build/release above.
 
+## AI provider
+
+Every agent uses the provider named in `/srv/internpilot/.env`; change it there and redeploy, no code changes:
+
+```
+INTERNPILOT_LLM_PROFILE=anthropic     # or openai, gemini (tiers in internpilot/inference/models.yaml)
+INTERNPILOT_LLM_FAILOVER=gemini       # optional: same-tier model from this provider while the first is down
+ANTHROPIC_API_KEY=...                 # set the key for each provider you name
+OPENAI_API_KEY=...
+GEMINI_API_KEY=...
+```
+
+Only these keys reach the agents (never the gateway's own secrets). Admin -> Health -> AI shows which provider is in use
+and which keys are present. Recruiter research uses the model's own web search on Anthropic; on OpenAI and Gemini it
+searches with the person's Brave Search key and the model only chooses among those results.
+
 ## Gmail on the server
 
 The Gmail sign-in you already have moves with your data, so nothing needs to be redone. A new Gmail sign-in made

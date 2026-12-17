@@ -46,8 +46,9 @@ log = logging.getLogger(__name__)
 # Do not pass the gateway environment (mail, setup credentials, deployment keys) to children.
 _RUNTIME = ("PATH", "LANG", "LC_ALL", "TZ", "DISPLAY", "XAUTHORITY", "PLAYWRIGHT_BROWSERS_PATH",
             "SSL_CERT_FILE", "SSL_CERT_DIR", "PYTHONUNBUFFERED", "INTERNPILOT_LOG_LEVEL", "INTERNPILOT_LOG_FORMAT")
-_AGENT = ("ANTHROPIC_API_KEY", "INTERNPILOT_LLM", "INTERNPILOT_GMAIL_CLIENT_ID",
-          "INTERNPILOT_OUTLOOK_CLIENT_ID", "INTERNPILOT_OUTLOOK_TENANT")
+_AGENT = ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "INTERNPILOT_LLM", "INTERNPILOT_LLM_PROFILE",
+          "INTERNPILOT_LLM_FAILOVER", "INTERNPILOT_GMAIL_CLIENT_ID", "INTERNPILOT_OUTLOOK_CLIENT_ID",
+          "INTERNPILOT_OUTLOOK_TENANT")
 
 # Memory planning, measured on the 1.6 GB beta server (docs/dev/STATE.md): an agent is ~0.45-0.6 GB once its local
 # embedding model has run, plus ~0.2-0.4 GB per browser. A scheduled (background) start needs this much headroom; a

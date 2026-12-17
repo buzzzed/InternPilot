@@ -24,9 +24,12 @@ from __future__ import annotations
 import re
 import time
 import unicodedata
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlsplit
+
+from pydantic import BaseModel
 
 from ..logos import domain_matches
 from .rank import role_families, score_title
@@ -311,14 +314,104 @@ def verify(report: dict[str, Any], results: dict[str, str], company: str, famili
 
 # ------------------------------------------------------------------ research (the model)
 
+class _Recruiter(BaseModel):
+    name: str
+    linkedin_url: str
+    title: str = ""
+    location: str = ""
+    focus: Literal["university", "technical", "hardware", "software", "general", "unclear"] = "unclear"
+    evidence_urls: list[str] = []
+    current_evidence: str = ""
+    doubts: str = ""
+
+
+class _Report(BaseModel):
+    """REPORT_TOOL's schema, for providers without Anthropic's tool loop."""
+    recruiters: list[_Recruiter] = []
+    notes: str = ""
+
+
 class Researcher:
-    def __init__(self, llm: Any, profile: Any = None, allowance: float | None = None):
+    """Recruiter research. On a model with server-side web search, the model searches (`run`). On any other provider
+    (OpenAI, Gemini, local) the agent searches with the person's Brave key and the model only picks from those
+    results (`run_from_results`). Either way `verify` checks every person against the results before anything is
+    shown."""
+
+    def __init__(self, llm: Any, profile: Any = None, allowance: float | None = None,
+                 search: Callable[[str], list[dict[str, str]]] | None = None,
+                 search_ready: Callable[[], bool] | None = None):
         self.llm = llm
         self.profile = profile
         self.allowance = allowance
+        self.search = search   # query -> [{"url", "title", "description"}]
+        self.search_ready = search_ready or (lambda: search is not None)
+
+    def native(self) -> bool:
+        if self.llm is None:
+            return False
+        if hasattr(self.llm, "native_search"):
+            return bool(self.llm.native_search(PURPOSE))
+        return getattr(self.llm, "_client", None) is not None
 
     def available(self) -> bool:
-        return bool(self.llm is not None and getattr(self.llm, "_client", None) is not None)
+        if self.llm is None:
+            return False
+        if self.native():
+            return True
+        usable = getattr(self.llm, "available_provider", None)
+        return bool(self.search is not None and self.search_ready() and usable is not None and usable())
+
+    def queries(self, company: str, families: set[str]) -> list[str]:
+        out = [f'site:linkedin.com/in "{company}" "university recruiter" OR "campus recruiter" OR "early career"',
+               f'site:linkedin.com/in "{company}" "technical recruiter" OR "talent acquisition"']
+        if "hardware" in families:
+            out.append(f'site:linkedin.com/in "{company}" recruiter hardware OR engineering')
+        return out[:MAX_SEARCHES]
+
+    def run_from_results(self, company: str, job_titles: list[str] | None = None, applied: bool = False) -> Research:
+        job_titles = job_titles or []
+        families = role_families(job_titles) if job_titles else {"software", "hardware"}
+        out = Research(company=company)
+        t0 = time.monotonic()
+        try:
+            from ..llm import LLMUnavailable
+        except ImportError:  # pragma: no cover
+            LLMUnavailable = RuntimeError  # type: ignore[misc,assignment]  # noqa: N806
+        results: dict[str, str] = {}
+        lines: list[str] = []
+        try:
+            assert self.search is not None
+            for q in self.queries(company, families):
+                out.queries.append(q[:200])
+                out.searches += 1
+                for r in self.search(q)[:20]:
+                    url = str(r.get("url") or "")
+                    if not url or url in results:
+                        continue
+                    results[url] = str(r.get("title") or "")
+                    lines.append(f"- {url}\n  title: {results[url][:200]}\n  snippet: {str(r.get('description') or '')[:300]}")
+            if not results:
+                out.status, out.notes = "no_report", "The searches found nothing to check"
+                out.seconds = round(time.monotonic() - t0, 1)
+                return out
+            prompt = (SYSTEM + "\n\n" + self.request(company, families, job_titles, applied)
+                      + "\n\nUse only these search results. Every linkedin_url and evidence URL must be one of the URLs "
+                        "below, exactly. Leave anyone out you can't support from them.\n\n" + "\n".join(lines[:60]))
+            rep = self.llm.structured(PURPOSE, prompt, _Report, effort="medium", max_tokens=4000)
+            out.model = self.llm.model_for(PURPOSE) if hasattr(self.llm, "model_for") else ""
+            report = rep.model_dump()
+        except LLMUnavailable as e:
+            out.status, out.notes = "unavailable", str(e)
+            report = None
+        except Exception as e:  # noqa: BLE001 - research must never break the run
+            out.status, out.notes = "error", f"{type(e).__name__}: {e}"[:300]
+            report = None
+        out.seconds = round(time.monotonic() - t0, 1)
+        if report is None:
+            return out
+        out.notes = " ".join(str(report.get("notes") or "").split())[:600]
+        out.candidates, out.dropped = verify(report, results, company, families)
+        return out
 
     def student(self) -> str:
         try:
@@ -337,6 +430,8 @@ class Researcher:
                 + "Find this company's recruiters for this student.")
 
     def run(self, company: str, job_titles: list[str] | None = None, applied: bool = False) -> Research:
+        if not self.native() and self.search is not None:
+            return self.run_from_results(company, job_titles, applied)
         job_titles = job_titles or []
         families = role_families(job_titles) if job_titles else {"software", "hardware"}
         out = Research(company=company)

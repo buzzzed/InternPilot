@@ -344,13 +344,22 @@ class Health:
             now: float) -> dict[str, Any]:
         import os
 
-        platform_key = bool(os.environ.get("ANTHROPIC_API_KEY"))
+        provider = os.environ.get("INTERNPILOT_LLM_PROFILE", "").strip().lower() or "anthropic"
+        key_env = {"anthropic": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY", "gemini": "GEMINI_API_KEY"}.get(
+            provider, "ANTHROPIC_API_KEY")
+        platform_key = bool(os.environ.get(key_env))
+        keys = [p for p, k in (("anthropic", "ANTHROPIC_API_KEY"), ("openai", "OPENAI_API_KEY"),
+                               ("gemini", "GEMINI_API_KEY")) if os.environ.get(k)]
+        console = {"anthropic": "console.anthropic.com -> Billing", "openai": "platform.openai.com -> Billing",
+                   "gemini": "aistudio.google.com -> Billing"}.get(provider, "the provider's billing page")
         beta_users = [a for a in accounts if a["role"] != "admin"]
         states = [s["llm"] for s in signals.values() if s and s.get("exists") and s.get("llm")]
         ok_at = max((st.get("ok_at") or 0 for st in states), default=0)
         last_err = max(((st.get("error_at") or 0, st.get("error") or "", st.get("errors") or 0) for st in states),
                        default=(0, "", 0))
-        facts = {"platform_key": platform_key, "last_success": ok_at or None, "last_error": last_err[1],
+        facts = {"platform_key": platform_key, "provider": provider, "keys_present": keys,
+                 "failover": os.environ.get("INTERNPILOT_LLM_FAILOVER") or None,
+                 "last_success": ok_at or None, "last_error": last_err[1],
                  "last_error_at": last_err[0] or None}
         unsettled = self.store.get_kv("unsettled_call")
         if unsettled:
@@ -364,7 +373,7 @@ class Health:
         if last_err[0] > ok_at and now - last_err[0] < 6 * 3600:
             kind = last_err[1] or "error"
             hard = kind in ("no_credit", "invalid_key", "forbidden")
-            action = {"no_credit": "Add credit to the AI provider account (console.anthropic.com -> Billing).",
+            action = {"no_credit": f"Add credit to the AI provider account ({console}).",
                       "invalid_key": "Replace the API key on the server (.env) and redeploy.",
                       "forbidden": "Check the API key's workspace and model access."}.get(
                 kind, "Nothing to do; agents fall back to rules and retry later. Watch for it to clear.")
@@ -375,12 +384,13 @@ class Health:
         if beta_users and not platform_key:
             return card("ai", "AI", DEGRADED, "No platform API key is set on the server, so beta users' agents run "
                         "without AI: matching uses rules only and written answers wait for the person.",
-                        "Add ANTHROPIC_API_KEY to /srv/internpilot/.env and redeploy (needs credit on the account).",
+                        f"Add {key_env} to /srv/internpilot/.env and redeploy (needs credit on the account).",
                         facts=facts)
         if not ok_at:
             return card("ai", "AI", UNKNOWN, "No AI call has succeeded recently, so availability is unknown.",
                         facts=facts)
-        return card("ai", "AI", HEALTHY, f"The AI provider last answered {_ago(ok_at, now)}.", facts=facts)
+        return card("ai", "AI", HEALTHY, f"The AI provider ({provider}) last answered {_ago(ok_at, now)}.",
+                    facts=facts)
 
     def _spending(self, st: dict[str, Any]) -> dict[str, Any]:
         month = self.cells.platform_ai_month()

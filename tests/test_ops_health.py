@@ -341,3 +341,15 @@ def test_the_catalog_index_exists_when_an_agent_starts(beta):
     assert not shm.exists()
     assert cells._catalog_files() == [str(shm)]
     assert shm.exists()
+
+
+def test_ai_card_follows_the_chosen_provider(beta, monkeypatch):
+    app, admin, uid, root = beta
+    monkeypatch.setenv("INTERNPILOT_LLM_PROFILE", "openai")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "synthetic")      # the wrong provider's key doesn't count
+    c = cards(admin.get("/gw/admin/health").json())["ai"]
+    assert c["status"] == "degraded" and "OPENAI_API_KEY" in c["action"]
+    assert c["facts"]["provider"] == "openai" and c["facts"]["keys_present"] == ["anthropic"]
+    monkeypatch.setenv("OPENAI_API_KEY", "synthetic")
+    c = cards(admin.get("/gw/admin/health").json())["ai"]
+    assert c["status"] != "degraded" and c["facts"]["platform_key"] is True

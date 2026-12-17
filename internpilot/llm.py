@@ -227,6 +227,14 @@ class LLM:
     def model_for(self, purpose: str) -> str:
         return self.router.model_for(purpose)
 
+    def native_search(self, purpose: str) -> bool:
+        """True when `purpose` runs on a model that can search the web itself (Anthropic's server-side tool). Other
+        providers research from search results the agent fetches (outreach/research.py, `run_from_results`)."""
+        try:
+            return self._client is not None and self.registry.get(self.model_for(purpose)).provider == "anthropic"
+        except Exception:  # noqa: BLE001
+            return False
+
     def price(self, model: str) -> tuple[float, float]:
         spec = self.registry.get(model)
         return spec.input, spec.output
