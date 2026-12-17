@@ -353,3 +353,45 @@ def test_ai_card_follows_the_chosen_provider(beta, monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "synthetic")
     c = cards(admin.get("/gw/admin/health").json())["ai"]
     assert c["status"] != "degraded" and c["facts"]["platform_key"] is True
+
+
+def test_a_finished_background_run_frees_its_slot(beta, monkeypatch):
+    """Measured 2026-12-17: background work took 27 s median but held a slot 15 minutes. Now it frees it."""
+    app, admin, uid, root = beta
+    cells = app.state.cells
+    monkeypatch.setattr(cells_mod, "memory_headroom_mb", lambda: 5000.0)
+    db = cells.folder(uid) / "internpilot.db"
+    db.parent.mkdir(parents=True, exist_ok=True)
+
+    def state(**kv):
+        import sqlite3
+        con = sqlite3.connect(db)
+        con.execute("CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT)")
+        con.execute("CREATE TABLE IF NOT EXISTS jobs (status TEXT, next_attempt_at TEXT)")
+        for k, v in kv.items():
+            con.execute("INSERT OR REPLACE INTO state VALUES (?, ?)", (k, v))
+        con.commit()
+        con.close()
+
+    def run(reason, visited=False):
+        proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
+        cell = Cell(uid, 1, "s", proc, reason=reason)
+        cell.started -= 300
+        cell.last_used = cell.started + (200 if visited else 0)
+        cells.cells[uid] = cell
+        return proc
+
+    now = time.time()
+    state(activity="applying", last_cycle=str(now - 120))       # still working: kept
+    p = run("scheduled")
+    cells.tick()
+    assert uid in cells.cells
+    state(activity="idle", last_cycle=str(now - 120))           # finished two minutes ago, nothing queued: freed
+    cells.tick()
+    assert uid not in cells.cells
+    p.kill()
+    p = run("scheduled", visited=True)                          # the person opened it meanwhile: their session stays
+    cells.tick()
+    assert uid in cells.cells
+    cells.cells.pop(uid)
+    p.kill()

@@ -660,6 +660,23 @@ class CellManager:
         except sqlite3.Error:
             return 0
 
+    def cycle_done_at(self, user_id: str) -> float | None:
+        """When the agent last finished a full cycle (its `state.last_cycle`), read-only; None if unknown or busy."""
+        db = self.folder(user_id) / "internpilot.db"
+        if not db.exists():
+            return None
+        try:
+            con = _ro_db(db)
+            try:
+                rows = dict(con.execute("SELECT key, value FROM state WHERE key IN ('last_cycle', 'activity')"))
+            finally:
+                con.close()
+            if rows.get("activity") not in (None, "idle"):
+                return None
+            return float(rows["last_cycle"]) if rows.get("last_cycle") else None
+        except (sqlite3.Error, ValueError):
+            return None
+
     def storage_mb(self, user_id: str) -> float:
         d = self.folder(user_id)
         total = 0
@@ -908,6 +925,12 @@ class CellManager:
                 self.crashes.setdefault(c.user_id, []).append(now)
                 continue
             busy = self.pending_work(c.user_id) > 0
+            # A background run frees its slot a minute after its cycle finished (measured 2026-12-17 on the beta
+            # server: discovery + scoring took 27 s median, 155 s p90, but the run held the slot for 15 minutes).
+            if (c.reason == "scheduled" and not busy and c.last_used <= c.started + 1 and now > c.keep_until
+                    and (done := self.cycle_done_at(c.user_id)) and done > c.started and now - done > 60):
+                self.stop(c.user_id, "background run finished")
+                continue
             limit = 900 if c.reason == "scheduled" else idle
             if now - c.last_used > limit and not (busy and now - c.started < 3600) and now > c.keep_until:
                 self.stop(c.user_id, "idle")
