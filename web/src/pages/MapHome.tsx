@@ -12,6 +12,7 @@ import { locate, type Point } from "../lib/places";
 import { headquarters } from "../lib/headquarters";
 import { earthRenderer } from "../lib/earth";
 import { CompanyLogo } from "../components/CompanyLogo";
+import { FlightReport } from "../components/FlightReport";
 import "./map.css";
 
 const world = atlas as unknown as Topology<{ land: GeometryCollection }>;
@@ -394,6 +395,7 @@ export default function MapHome() {
           Explore internships →
         </Link>
       </div>
+      <FlightReport />
       <div className="itinerary">
         <section className="map-stage" aria-label="Application destinations">
           <p className="map-help">Drag to spin · Select a city to see roles</p>

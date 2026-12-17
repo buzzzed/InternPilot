@@ -346,6 +346,12 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
         return {"ok": True, "mode": c.supervisor.mode, "dry_run": c.settings.application.dry_run,
                 "live": c.settings.application.auto_submit and not c.settings.application.dry_run}
 
+    # ------------------------------------------------------------ daily flight report
+    @app.get("/api/flight-report")
+    def flight_report_view(hours: int = 24):
+        from .flight_report import flight_report
+        return flight_report(db, hours)
+
     # ------------------------------------------------------------ overview & legacy summary
     @app.get("/api/overview")
     def overview():
