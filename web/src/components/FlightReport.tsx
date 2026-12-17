@@ -26,7 +26,10 @@ function hoursLabel(m: number) {
 export function FlightReport() {
   const [hours, setHours] = useState(24);
   const q = useQuery({ queryKey: ["flight-report", hours], queryFn: () => api<FlightReportData>(`/api/flight-report?hours=${hours}`) });
-  const r = q.data;
+  // A partial or unexpected body (an older server) shows zeros instead of breaking the home page.
+  const r = q.data && typeof q.data.discovered === "number"
+    ? { ...q.data, responses: q.data.responses ?? {}, top_matches: q.data.top_matches ?? [], next_actions: q.data.next_actions ?? [] }
+    : undefined;
   const responses = r ? Object.values(r.responses).reduce((a, b) => a + (b ?? 0), 0) : 0;
   const stats: Array<[string, number | string, string?]> = r ? [
     ["New internships", r.discovered],
@@ -52,7 +55,7 @@ export function FlightReport() {
           ))}
         </div>
       </div>
-      {q.error ? <p role="status" className="text-[13px] text-ink-3">The flight report is unavailable right now.</p>
+      {q.error || (q.data && !r) ? <p role="status" className="text-[13px] text-ink-3">The flight report is unavailable right now.</p>
         : !r ? <div className="h-16" aria-busy="true" />
         : (
           <>
