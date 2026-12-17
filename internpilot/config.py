@@ -93,6 +93,7 @@ class ApplicationConfig(BaseModel):
     dry_run: bool = True           # fill forms, screenshot, never click submit
     max_per_day: int = 25
     max_per_month: int = 10000            # completed applications per calendar month (a plan's allowance)
+    max_total: int = 1_000_000            # completed applications ever (Economy's one-time trial)
     min_seconds_between: int = 60
     headless: bool = True
     # "Open browser" sessions draw a visible window (on a server: on the virtual display the website streams).

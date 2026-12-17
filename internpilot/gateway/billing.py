@@ -270,10 +270,10 @@ def cancel_for_deletion(store: Any, user_id: str, client: httpx.Client | None = 
         raise BillingError("Stripe refused to cancel your subscription. Cancel it in Manage billing first.", 502)
 
 
-def view(store: Any, user: dict[str, Any]) -> dict[str, Any]:
+def view(store: Any, user: dict[str, Any], used: dict[str, int] | None = None) -> dict[str, Any]:
     r = row(store, user["id"]) or {}
     ent = plans.entitlement(store, user)
-    return {"open": configured(), "test_mode": True, "entitlement": ent,
+    return {"open": configured(), "test_mode": True, "entitlement": ent, "used": used,
             "plans": {k: {**v, "buyable": k in prices()} for k, v in plans.PLANS.items() if k != "beta"},
             "subscription": {"status": r.get("status"), "plan": r.get("plan"),
                              "current_period_end": r.get("current_period_end"),

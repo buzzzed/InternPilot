@@ -506,6 +506,12 @@ class Database:
             applications.c.status.in_(("submitted", "dry_run_ok")), applications.c.finished_at >= start.isoformat())
         return int(self._one(q)["n"])
 
+    def completed_total(self) -> int:
+        """Completed applications over the account's life (the one-time trial), once per job."""
+        q = select(func.count(func.distinct(applications.c.job_id)).label("n")).where(
+            applications.c.status.in_(("submitted", "dry_run_ok")))
+        return int(self._one(q)["n"])
+
     def submitted_today(self) -> int:
         start = utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
         q = select(func.count().label("n")).select_from(applications).where(

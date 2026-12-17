@@ -250,6 +250,7 @@ class CellManager:
                          "llm.daily_budget_usd": ai, "outreach.daily_cap": lim["outreach_per_day"],
                          "outreach.research_budget": int(ai),
                          "application.max_per_month": int(ent["applications_month"]),
+                         "application.max_total": int(ent["trial_total"] or 1_000_000),
                          "llm.monthly_budget_usd": 0.0 if hold else float(ent["ai_usd_month"]),
                          "llm.per_application_usd": float(st["per_application_ai_usd"])}}
 

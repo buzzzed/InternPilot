@@ -16,7 +16,7 @@ LOCKED = ["llm", "discovery", "targets", "mail.client_id", "mail.tenant", "mail.
 _REQUIRED = {"application.max_per_day", "application.workers", "llm.daily_budget_usd",
              "outreach.daily_cap", "outreach.research_budget"}
 # Caps added with plans and spending limits (0013); optional so an older policy still loads.
-_OPTIONAL = {"application.max_per_month", "llm.monthly_budget_usd", "llm.per_application_usd"}
+_OPTIONAL = {"application.max_per_month", "application.max_total", "llm.monthly_budget_usd", "llm.per_application_usd"}
 _FLOAT_CAPS = {"llm.daily_budget_usd", "llm.monthly_budget_usd", "llm.per_application_usd"}
 
 

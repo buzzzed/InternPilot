@@ -619,7 +619,18 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
             s = need_user(request)
         except AuthError as e:
             return err(e)
-        return billing.view(store, s.user)
+        used = None
+        db = cells.folder(s.user["id"]) / "internpilot.db"
+        if db.exists():
+            try:
+                con = cells_ro_db(db)
+                try:
+                    used = plans.usage(con)
+                finally:
+                    con.close()
+            except Exception:  # noqa: BLE001 - a busy or new database just shows no count
+                used = None
+        return billing.view(store, s.user, used)
 
     @app.post("/gw/billing/checkout")
     def billing_checkout(body: CheckoutIn, request: Request):

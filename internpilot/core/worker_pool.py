@@ -110,6 +110,7 @@ class WorkerPool:
         queue: asyncio.Queue = asyncio.Queue(maxsize=2 * n)
         domains: dict[str, asyncio.Semaphore] = defaultdict(lambda: asyncio.Semaphore(max(1, cfg.per_domain_concurrency)))
         reserved = {"live": 0, "month": 0}
+        released = asyncio.Event()  # a worker gave back a reserved credit
         live_ids: set[str] = set()  # jobs holding a daily-cap slot: authorized for a live submit
         submit_lock = asyncio.Lock()
         host_locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
@@ -129,9 +130,21 @@ class WorkerPool:
                     if self.halted():
                         break
                     live_job = live and self.db.authorization(job.id) is not None  # only authorized jobs submit
+                    # In-flight jobs hold a credit until they finish; a finished one is in the count instead, and a
+                    # failed one gives its credit back (released in the worker's finally). At the limit with jobs
+                    # still in flight, wait for them: a failure may free a credit.
+                    while reserved["month"] > 0 and not self.halted() and (
+                            self.db.completed_this_month() + reserved["month"] >= cfg.max_per_month
+                            or self.db.completed_total() + reserved["month"] >= cfg.max_total):
+                        released.clear()
+                        await released.wait()
                     if self.db.completed_this_month() + reserved["month"] >= cfg.max_per_month:
                         self.db.log(f"This month's allowance of {cfg.max_per_month} applications is used up; the "
                                     "rest stay queued for next month", "supervisor", "warn")
+                        break
+                    if self.db.completed_total() + reserved["month"] >= cfg.max_total:
+                        self.db.log(f"The free trial's {cfg.max_total} applications are used up; choose a plan to "
+                                    "keep applying", "supervisor", "warn")
                         break
                     if live_job and self.db.submitted_today() + reserved["live"] >= cfg.max_per_day:
                         self.db.log(f"Daily cap of {cfg.max_per_day} applications reached", "supervisor", "warn")
@@ -164,6 +177,11 @@ class WorkerPool:
                 if self.halted():
                     # Paused / stopped while this job waited in the queue: hand it back untouched.
                     self.db.set_job_status(job.id, JobStatus.QUEUED_AUTO, reason="agent halted before start")
+                    reserved["month"] -= 1
+                    released.set()
+                    if job.id in live_ids:
+                        live_ids.discard(job.id)
+                        reserved["live"] -= 1
                     continue
                 host = urlparse(application_url(job)).hostname or "?"
                 t0 = time.monotonic()
@@ -203,6 +221,8 @@ class WorkerPool:
                     self.stats.busy_seconds += time.monotonic() - t0
                     self.slots[idx] = {}
                     self._publish()
+                    reserved["month"] -= 1   # its outcome is in the database now (counted, or not if it failed)
+                    released.set()
                     if job.id in live_ids:
                         live_ids.discard(job.id)
                         reserved["live"] -= 1

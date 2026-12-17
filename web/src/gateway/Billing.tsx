@@ -2,10 +2,11 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Button, cx } from "../components/ui";
 import { gw } from "./api";
 
-interface PlanInfo { label: string; price_usd: number; applications_month: number; buyable: boolean }
+interface PlanInfo { label: string; price_usd: number; applications_month: number; trial_total?: number | null; buyable: boolean }
 export interface BillingView {
   open: boolean; test_mode: boolean;
-  entitlement: { plan: string; label: string; applications_month: number; overridden: boolean };
+  entitlement: { plan: string; label: string; applications_month: number; trial_total?: number | null; overridden: boolean };
+  used?: { month: number; total: number } | null;
   plans: Record<string, PlanInfo>;
   subscription: { status: string | null; plan: string | null; current_period_end: number | null; manageable: boolean };
 }
@@ -26,7 +27,14 @@ export function Billing() {
   const pastDue = v.subscription.status === "past_due";
   return (
     <div className="grid gap-4">
-      {!v.open && <p className="text-[13.5px] text-ink-2">Paid plans aren't open yet. During the beta your allowance is {v.entitlement.applications_month} applications a month at no cost.</p>}
+      {v.used && (
+        <p className="text-[13.5px] text-ink-2">
+          {v.entitlement.trial_total
+            ? <>You've used <span className="num text-ink">{Math.min(v.used.total, v.entitlement.trial_total)}</span> of your {v.entitlement.trial_total} free trial applications.</>
+            : <>This month you've used <span className="num text-ink">{v.used.month}</span> of {v.entitlement.applications_month} applications. It resets on the 1st.</>}
+        </p>
+      )}
+      {!v.open && !v.entitlement.trial_total && <p className="text-[13.5px] text-ink-2">Paid plans aren't open yet. During the beta your allowance is {v.entitlement.applications_month} applications a month at no cost.</p>}
       {pastDue && <p role="alert" className="text-[13.5px] text-bad-ink">Your last payment didn't go through. Update your card in Manage billing to keep your plan.</p>}
       <div className="grid gap-3 sm:grid-cols-3">
         {ORDER.filter((k) => v.plans[k]).map((k) => {
@@ -39,7 +47,7 @@ export function Billing() {
                 {here && <span className="text-[12px] text-champagne">Your plan</span>}
               </div>
               <p className="num mt-1 text-[22px] font-semibold text-ink">{p.price_usd ? `$${p.price_usd.toFixed(2)}` : "Free"}<span className="text-[12.5px] font-normal text-ink-3">{p.price_usd ? " / month" : ""}</span></p>
-              <p className="mt-1 text-[13px] text-ink-2">{p.applications_month} autonomous applications a month</p>
+              <p className="mt-1 text-[13px] text-ink-2">{p.trial_total ? `${p.trial_total} autonomous applications to try it, once` : `${p.applications_month} autonomous applications a month`}</p>
               {v.open && p.buyable && !here && !v.subscription.manageable && (
                 <Button className="mt-3 w-full" variant="primary" disabled={go.isPending}
                   onClick={() => go.mutate({ url: "/gw/billing/checkout", plan: k })}>Choose {p.label}</Button>
@@ -48,7 +56,7 @@ export function Billing() {
           );
         })}
       </div>
-      <p className="text-[12.5px] text-ink-3">Discovery, matching, tracking and autofill are included on every plan. Failed attempts and the agent's own retries never count against your allowance.</p>
+      <p className="text-[12.5px] text-ink-3">An application uses one credit when it's submitted, or filled in and handed to you to submit. Discovery, matching, tracking and drafts are included on every plan. Failed attempts and the agent's own retries never count.</p>
       {v.subscription.manageable && (
         <div><Button disabled={go.isPending} onClick={() => go.mutate({ url: "/gw/billing/portal" })}>Manage billing</Button></div>
       )}
