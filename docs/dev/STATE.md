@@ -1,6 +1,6 @@
 # State, tasks and handoff
 
-Checkpoint: `6b6202d` (2026-12-16). `scripts/check_records.py` lists every commit after it.
+Checkpoint: `fedd105` (2026-12-16). `scripts/check_records.py` lists every commit after it.
 
 ## Where things stand
 | Area | State | Evidence |
@@ -14,6 +14,7 @@ Checkpoint: `6b6202d` (2026-12-16). `scripts/check_records.py` lists every commi
 | Stop reasons + recovery of old stops | Lazy dropdown choices, shared same-employer inputs and editable project evidence (b119779). Needs Attention/Applications say why it stopped, what you need to do, what happens next; "Pick up where it stopped" re-checks old failures as dry runs (050). Not yet run on the real database | `104de21` |
 | My Profile, résumé versions, saved answers | done; self-ID and work authorization in an encrypted store | `366fe1f` |
 | Application writing | Essays write themselves (071): intent + limits, 10-dimension evidence ranking, employer brief, one cited model draft or a local draft, style rules, claim verification, quality gate. Forms, recovery and the supervisor clear waiting essays (labelled Written by AI, dry-run re-check). Local benchmark: intervention 0.50 → 0.26, factual 1.00 both. No model benchmark yet (no credit) | `internpilot/agents/writing/`, `scripts/benchmark_writing.py`, decision 071 |
+| AI cost platform (072) | branch claude/cost-platform (essays merged in), not merged to main or deployed: provider-neutral inference, tiered router with validated escalation, reserved budgets, plans, admin Costs tab. Measured Dec workload repriced: AI per completed application $0.0141 → $0.0030 (Anthropic profile; escalation rates assumed) | `docs/benchmarks/cost-*.json`, `tests/test_cost_platform.py`, decision 072 |
 | Runtime memory (corrections, provenance, poisoning, stale dates, codes) | done 2026-12-10 | `tests/test_memory_reliability.py` |
 | Email (Gmail read-only; Outlook blocked on school admin consent) | done on the real mailbox (Gmail) | `4995fbc` |
 | Outreach (recruiter research + drafts; user sends) | done; verified on 7 real companies; nothing sent | `950804d`, `8bf69e8` |
@@ -33,7 +34,7 @@ Checkpoint: `6b6202d` (2026-12-16). `scripts/check_records.py` lists every commi
 - Memory and reliability (2026-12-10): `db.py` KB methods, `agents/resolver.py` memory, records in `docs/dev/`.
 
 ## Next step
-- Essays (071, branch claude/essays, not merged or deployed): merge, deploy with the owner's go-ahead, then rerun `scripts/benchmark_writing.py --model` once API credit is back (credit was exhausted 2026-12-16).
+- Cost platform (072, branch claude/cost-platform, contains essays 071): review and merge to main, deploy with the owner's go-ahead (migration 0013 is additive). With credit back and an owner-approved budget: `scripts/benchmark_writing.py --model`, then compare escalation and cache rates in Admin › Costs against the assumptions in `docs/benchmarks/cost-projection.json`.
 - Owner smoke test: returning Google login goes to the workspace, Account and Admin separately require step-up. Follow up on new portal stops without replaying verification or uncertain submissions.
 - Review server disk usage before a new base image. Check draft quality against newly confirmed answers. Re-enroll old-domain passkeys after sign-in.
 - Check any previously displaced Apply requests in Explore. Never automatically replay them.
@@ -51,6 +52,7 @@ Checkpoint: `6b6202d` (2026-12-16). `scripts/check_records.py` lists every commi
    SmartRecruiters dry run on a real posting and obstacle handling on a real portal.
 
 ## Tests (measured)
+- 2026-12-16, cost platform (072). Full backend 750 passed, 4 skipped, 1 deselected (display test), 6 failed in `tests/test_cell_isolation.py` (a store-less CellManager; fixed in fedd105, that file and budget/records tests then 42 passed). New: `tests/test_cost_platform.py` 17, writing routed 2, gateway budgets 3. Web 99 passed, typecheck and build; ruff and mypy clean. Matching code unchanged, so `eval_matching.py` is unaffected (labels are local to the main checkout). No paid inference.
 - 2026-12-16, essays (071). Full backend 728 passed, 6 skipped, 1 failed: the dashboard self-send portal test ended uncertain (safe) under load, then passed twice alone and in `tests/test_portals.py` (31 passed). New `tests/test_writing_pipeline.py` 28 cases; web 100 passed, typecheck; ruff and mypy clean. `benchmark_writing.py` (16 synthetic candidates × 8 questions, no model): answered 64 → 95 of 128, relevance 0.73 → 1.00, company fit 0.38 → 0.61, numbers 0.75 → 0.85, depth 2.0 → 3.2, factual 1.00 both; still to the person: leadership and AI questions without such evidence. Model run refused: "credit balance is too low".
 - 2026-12-16, writing (070). Broad local run during development 696 passed, 4 skipped, 1 display test deselected. Final network-disabled Linux image 185 passed including display test, 42 writing cases, synthetic portal submissions and beta journey. Ruff and mypy passed. No paid inference tested.
 - 2026-12-15, dashboard verification (069). Full backend 662 passed, 4 skipped, 1 deselected (display test); final-code rerun of portals, dashboard e2e, cloud, gateway and application reliability below. Web 98 passed, typecheck and build. New: dialog at 1280 and 375 px, self-submit counted once, self-filled token refused, reserved slot never shows the form.
@@ -60,58 +62,6 @@ Checkpoint: `6b6202d` (2026-12-16). `scripts/check_records.py` lists every commi
 - 2026-12-14, live c04046b. Split Python regression 642 passed, 6 skipped. Headed assist covered on Linux (113 passed, 1 skipped). Built browser 4 and web 93 passed. Health and deployed draft controls verified.
 - 2026-12-14, be61611 and 9be23c0. Clean Python 639 passed, 6 skipped. Linux 109 passed, 1 skipped. Web 93 and built browser suites 4 passed. Google redirect, synthetic browser pairing, photo journey and reduced motion checked.
 - 2026-12-14, live 7d55ee9065d7. Linux release 108 passed, 1 opt-in Hunter skipped. Web 93 passed. Synthetic Google first link and repeat sign-in in Chromium and WebKit. GitHub Actions billing still blocked.
-- 2026-12-13, d651a8f. Local web 93, targeted Python 134 passed and one live Hunter skipped. Chromium virtual passkey registration and login, email map editing and six stages in Chromium/WebKit.
-- 2026-12-13, live a72f507253a9. Web 93, Linux 35 passed, one live Hunter test skipped. Synthetic People saved a profile without drafting.
-- 2026-12-13, d17391ca1e59. Web 92 passed. Synthetic answer/save and mocked waitlist failure + success in Chromium and WebKit. Normal and reduced-motion sample submissions in Chromium.
-- 2026-12-13, live fed889ce6447. Web 91 and Linux 12 passed. Synthetic Applications at 320–1440px, map, Explore refresh, attention filter and People at 375/1440px.
-- 2026-12-13, live 3c9cd4ba90d0. Web 82, Linux 12 passed. Chromium and WebKit synthetic dashboard and refresh checks passed.
-- 2026-12-13, live e231573b02a6. Public web only. Clean web 82 passed plus typecheck and build, Linux 12 passed.
-  Chromium and WebKit at six widths. See DEVELOPMENT_PROGRESS.md for interaction checks and CI billing.
-- 2026-12-13, live d2b54c7f0c5a. Gate 78945e7201ea on identical backend and extension, 628 passed, 6 skipped,
-  one excluded (passed under Xvfb), extension 19. Final web 81, Linux 12. CI 49200522438 billing blocked.
-- 2026-12-13, live bccdaa6373dc. Clean gate 628 backend passed, 6 skipped, 1 deselected (passed separately with Xvfb).
-  Web 78, extension 19, isolated Linux 86 passed. Live assets, metadata and motion verified. CI 49195848252 billing blocked.
-- 2026-12-13, live 180f0a64b2d2. Clean gate 628 backend passed, 6 skipped, 1 excluded, web 74, extension 19.
-  Linux image 75 passed. Live public assets, motion, metadata verified. CI 49179554240 blocked by billing.
-- 2026-12-13, 8637f6704ec2. Clean gate 628 backend passed, 6 skipped, 1 excluded, web 67, extension 19. Live
-  320–2560px 58.8–60 fps, p95 ≤16.8ms in headless Chromium. CI 49173794807 blocked by billing. See DEVELOPMENT_PROGRESS.md.
-- 2026-12-13, live `999185c`: restore drill passed (10 s, schema at head, 1/1 secrets decrypt, network off); isolation
-  check in the app container 20/20; live agent, catalog and Xvfb run under `landlock-11`.
-- 2026-12-13, `ea53988` design refinement. Web 51 passed (2 new status tests), typecheck and build; gateway 39 +
-  9 new metadata tests; autocontinue 5. Local Chromium on synthetic data (example profile, fake companies): 11 pages
-  × 375/768/1440/2560: no sideways scroll or clipped columns (before: nav overflow and clipped tables at 768),
-  CLS max 0.019, axe-core 4.10.3 zero WCAG A/AA violations at 375 and 1440 (before: 2). Crawler fetch without a
-  cookie: OG/Twitter tags, `/og.jpg` 81 KB image/jpeg, robots.txt. Not done: FPS trace, real-limit resume test.
-- 2026-12-13, `104de21` application reliability. `scripts/benchmark_applications.py` (8 synthetic candidates across
-  computer, mechanical, electrical MS, civil transfer, chemical, aerospace, freshman, biomedical × Greenhouse, Lever,
-  Ashby, SmartRecruiters; no model; values read back from the page), before = `d0b31b6` code, same harness:
-  first-pass field accuracy 0.780 → 0.940 (final round 0.78 → 1.00), silent wrong fills 4 → 0, unnecessary asks
-  14 → 0 (intervention rate 0.30 → 0), completion after the person's answers 75% → 100% (SmartRecruiters 0/8 →
-  8/8), questions per application 1.47 → 1.34, latency median 15.2 → 14.6 s, p95 24.1 → 19.7 s; recovery cases
-  15/15 both; duplicate submissions 0. Results in `docs/benchmarks/applications-{before,after}.json`. Targeted
-  backend 166 passed (portals, dashboard, memory, profile, new file), web 50, ruff and mypy clean. Full suite on a
-  clean export of `104de21`: 594 passed, 4 skipped, 1 deselected (display test). CI not run (GitHub billing).
-- 2026-12-13, launch readiness. Gate on `4fe7461`: backend 600 passed, web 63, extension 19; resilience+workers+lifecycle
-  48. Production image: isolation 20/20. Soaks (`docs/benchmarks/gateway-soak-*`): 0 leaks, crash recovery 6.3 s,
-  restart 6.2 s, stop 2.1 s, peak agent 212 MB.
-- 2026-12-12, `52f0008` extension identity. Extension 19 passed (new badge-contrast test). Popup at 320px and
-  side panel at 360x860 rendered in local Chromium from `extension/dist` with a stubbed chrome API and synthetic
-  data (Explore, Auto Submit on, Outreach): no page errors, Archivo and Inter loaded, every visible text AA (lowest 5.17:1).
-- 2026-12-12, `a70a554` identity. Web 49 passed, typecheck and build; gateway 39 passed. Local Chromium at
-  1440/768/375 (no overflow at 375), homepage, account pages and the app (Explore, drawer, My Profile) on sample
-  data. axe-core 4.10.3: zero WCAG A/AA violations on home/login/join/waitlist at 1280px.
-- 2026-12-12, release. Two formerly blocked Chromium tests passed on macOS. Linux ce322cb image with
-  network disabled and no production mounts passed 66 tests including Chromium journey and batch apply.
-  Final dd26a4e image passed 5 targeted tests including the real browser journey. Both releases passed
-  built-in health checks after pre-deploy backups. Frontend passed 49 tests, typecheck and build. Local Chromium checked 1440/768/390/320 widths,
-  six profiles × four stages each. axe-core 4.10.3 reported zero violations on home/login/join/waitlist
-  at 1280px. Production preview subresources transferred 311,448 bytes with mocked gateway responses.
-- 2026-12-11, universal engineering upgrade: `scripts/benchmark_matching.py` (15 synthetic profiles in
-  `profiles/benchmark/`, 190 postings, labels by a separate reviewer who never saw the scorer; no AI calls),
-  old → new means. Held-out 71: NDCG@10 0.30 → 0.76, P@10 0.34 → 0.62, R@20 0.55 → 0.87, core postings shown
-  0.23 → 0.81, false exclusions 16% → 0%, eligibility accuracy 0.79 → 0.95. Dev 119: NDCG 0.36 → 0.75, false
-  exclusions 30% → 0.1%. 51 ms/posting, deterministic. Owner labels (`eval_matching.py`, 110): AUC 0.939 → 0.964,
-  NDCG 0.976 → 0.973 (semantic variant 0.981).
 - Standing local exception: `test_assist_mode_clicks_submit_itself` needs a display (passes in CI under xvfb).
 
 ## Measurements (2026-12-10, real local database, aggregates only)
@@ -147,6 +97,7 @@ Not measured: LLM answer accuracy, latency and cost of model calls, because the 
 ## Handoff log (newest first, keep 5)
 Format: **date, session: objective.** Changes · Files · Tests · Limits · Next.
 
+- **2026-12-16, Claude Code: AI cost platform (072).** Provider-neutral inference (`internpilot/inference/`), tiered router, reserved budgets (in process and gateway R, S and U), migration 0013, plans, `internpilot/costs.py` + admin Costs tab, essays on the router with core answers, `scripts/benchmark_models.py`. Baseline (real local DB, Dec 1–16): $3.23 over 254 calls, 85% of routine operations without a model, $0.0141 AI per completed application. Limits: no credit, so tier pass rates are assumptions; form-plan agent not built (resolve was 0.2% of spend). Next: merge, deploy on a yes, paid benchmark within an approved budget.
 - **2026-12-16, Claude Code: Essays write themselves (071).** `internpilot/agents/writing/` wired into forms, recovery, supervisor and Needs Attention (Written by AI). Private-copy backlog: 6 open essays → 5 written locally, 1 to the person; Needs Attention 11 → 10 items. Security review: 6 findings fixed (posting tools bound to employer clauses, built ≠ led, authorization withdrawn whenever AI answers are recorded, sanitized company/title, stale answers reopen, side-effect-free preview). Limits: no credit, so no model output measured. Next: merge, ask to deploy, model benchmark.
 - **2026-12-16, Codex: Application writing (070).** Live 13dfa7a, health and file hashes verified. Shared evidence, exact changes and local draft comparisons. Writing tests use synthetic profiles and stub inference. No real applications.
 - **2026-12-15, Claude Code: Verification on the dashboard (069), finishing Codex's handoff.** An authorized application
@@ -155,5 +106,3 @@ Format: **date, session: objective.** Changes · Files · Tests · Limits · Nex
   minimized. Security review: 3 findings fixed. Live 59dd5ca. Limits: synthetic portals only. Next: one real authorized run.
 - **2026-12-15, Codex: Needs Attention and Profile (068).** fd1e8fd + 79beccf. Gateway stream, cell memory, session handoff and answer reuse. See decision 068.
   Verify the next owner-initiated window after refresh. No live employer retry or challenge completion during testing.
-- **2026-12-15, Codex: Google workspace, application recovery and HQ estimates (067).** See docs/BETA.md.
-  No automated challenge solving. Review repository access before sharing links. Map estimates never feed application answers.

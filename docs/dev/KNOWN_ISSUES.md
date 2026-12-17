@@ -67,6 +67,8 @@ month. A "lesson" goes here only once it was verified (a test, a measured run), 
   token, Ashby-style image challenge). A portal that needs a second Submit after a post-Submit check ends UNCERTAIN by
   design (check the portal); dry-run applications never offer the dialog and still park in Needs Attention.
 
+- **Cost platform assumptions** (2026-12-16, decision 072): tier pass rates and escalation shares are assumed (25% / 20%) until a paid run; the projection labels them. Form-plan agent for unfamiliar forms not built: `resolve` was 0.2% of measured spend and form fields are 96% rules (the `form_plans` table exists, unused). OpenAI and Gemini adapters are tested against mocks only (no keys). Mail classification and rules-only matching do not yet call `count_op`, so the share of work without a model is understated.
+
 ## Fixed (keep about a month)
 - ~~Application reliability, 2026-12-12 (`scripts/benchmark_applications.py`)~~: SmartRecruiters fields in shadow
   roots unseen ("no application form"); Greenhouse Employment "Company name"/"Title" asked though on the résumé; a
