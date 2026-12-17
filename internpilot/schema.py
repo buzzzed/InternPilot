@@ -144,10 +144,35 @@ llm_usage = Table(
     Column("ts", Text), Column("purpose", Text), Column("model", Text), Column("input_tokens", Integer),
     Column("output_tokens", Integer), Column("cost_usd", Float),
     Column("job_id", Text), Column("session_id", Text), Column("cached", Integer, server_default=text("0")),
+    # 0013_cost_platform: one accounting row per call, cache hit, failure or uncertain outcome
+    Column("provider", Text), Column("tier", Integer), Column("cache_read_tokens", Integer),
+    Column("cache_write_tokens", Integer), Column("reasoning_tokens", Integer), Column("latency_ms", Integer),
+    Column("status", Text), Column("attempt", Integer), Column("escalated", Integer), Column("validated", Integer),
+    Column("estimate_usd", Float), Column("baseline_usd", Float),
     **_AUTO,
 )
 Index("ix_usage_job", llm_usage.c.job_id)
 Index("ix_usage_ts", llm_usage.c.ts)
+
+# 0013_cost_platform: how often each tier settled a routine operation (tier 0 = deterministic, no model)
+op_counts = Table(
+    "op_counts", metadata,
+    Column("day", Text, primary_key=True), Column("purpose", Text, primary_key=True),
+    Column("tier", Integer, primary_key=True), Column("n", Integer, server_default=text("0")),
+)
+# 0013_cost_platform: validated fill plans for unfamiliar application forms, keyed by the form's structure (labels,
+# types and options only: no answers, no personal data)
+form_plans = Table(
+    "form_plans", metadata,
+    Column("key", Text, primary_key=True), Column("host", Text), Column("plan", Text), Column("model", Text),
+    Column("created_at", Text), Column("hits", Integer, server_default=text("0")),
+)
+# 0013_cost_platform: public company research (employer briefs), reused until it expires
+research_cache = Table(
+    "research_cache", metadata,
+    Column("key", Text, primary_key=True), Column("company", Text), Column("kind", Text), Column("body", Text),
+    Column("created_at", Text), Column("expires_at", Text),
+)
 
 state = Table(
     "state", metadata,

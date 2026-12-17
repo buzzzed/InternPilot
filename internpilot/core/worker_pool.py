@@ -109,7 +109,7 @@ class WorkerPool:
         browser = AsyncBrowserManager(self.s.storage_state_path, headless=cfg.headless, timeout_ms=cfg.page_timeout_ms)
         queue: asyncio.Queue = asyncio.Queue(maxsize=2 * n)
         domains: dict[str, asyncio.Semaphore] = defaultdict(lambda: asyncio.Semaphore(max(1, cfg.per_domain_concurrency)))
-        reserved = {"live": 0}
+        reserved = {"live": 0, "month": 0}
         live_ids: set[str] = set()  # jobs holding a daily-cap slot: authorized for a live submit
         submit_lock = asyncio.Lock()
         host_locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
@@ -129,6 +129,10 @@ class WorkerPool:
                     if self.halted():
                         break
                     live_job = live and self.db.authorization(job.id) is not None  # only authorized jobs submit
+                    if self.db.completed_this_month() + reserved["month"] >= cfg.max_per_month:
+                        self.db.log(f"This month's allowance of {cfg.max_per_month} applications is used up; the "
+                                    "rest stay queued for next month", "supervisor", "warn")
+                        break
                     if live_job and self.db.submitted_today() + reserved["live"] >= cfg.max_per_day:
                         self.db.log(f"Daily cap of {cfg.max_per_day} applications reached", "supervisor", "warn")
                         break
@@ -139,6 +143,7 @@ class WorkerPool:
                         continue
                     if not self.db.claim_job(job.id):
                         continue  # someone else took it, or its status changed since the queue was read
+                    reserved["month"] += 1
                     if live_job:
                         reserved["live"] += 1
                         live_ids.add(job.id)

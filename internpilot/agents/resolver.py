@@ -35,7 +35,7 @@ from pydantic import BaseModel, Field
 
 from ..db import Database, qkey
 from ..embeddings import cosine, embed
-from ..llm import LLMUnavailable
+from ..llm import CachedPrompt, LLMUnavailable
 from ..models import Job, norm_company
 from ..rag.compress import relevant_excerpt
 from ..security import sanitize_untrusted, validate_generated_answer, wrap_untrusted
@@ -492,8 +492,9 @@ class QuestionResolver:
         hint_line = (f"A keyword rule suggested {hint.value!r} but it did not fit this field; it may be wrong.\n"
                      if hint is not None and hint.value not in ("", None) else "")
         limit = q.maxlength or (300 if q.kind == "text" else 600)
-        prompt = (
-            f"Today is {date.today():%B %-d, %Y}.\n{self.pa.facts.block(sensitive=q.category in SENSITIVE_LLM)}\n"
+        # Date and facts are stable across every field of every form today: the provider's prompt cache serves them.
+        prompt = CachedPrompt(
+            f"Today is {date.today():%B %-d, %Y}.\n{self.pa.facts.block(sensitive=q.category in SENSITIVE_LLM)}\n",
             f"{verified}\n\n"
             f"Employer: {job.company}\nRole: {job.title}\n{wrap_untrusted(posting)}\n\n"
             f"{wrap_untrusted(q_clean, 'form_question')}\n"
@@ -543,8 +544,11 @@ class QuestionResolver:
             f"- Free-text answers: plain and brief (at most {limit} characters), first person where natural.\n"
             "- fact_ids: every id ([F#] or [V#]) the answer depends on; required for decision=answer."
         )
+        # A cheap-tier answer that fails the same deterministic validation used below escalates one tier.
+        kw = ({"validate": lambda o: self._validate(q, o, vids, job)[0]}
+              if getattr(self.llm, "supports_validation", False) else {})
         try:
-            out = self.llm.structured("resolve", prompt, Resolved, max_tokens=1200)
+            out = self.llm.structured("resolve", prompt, Resolved, max_tokens=1200, **kw)
         except LLMUnavailable as e:
             return None, f"model unavailable ({e})"
         except Exception as e:  # noqa: BLE001 - a malformed response must not stop the application

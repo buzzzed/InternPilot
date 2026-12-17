@@ -76,6 +76,7 @@ def test_research_and_regular_calls_share_limit(beta, monkeypatch):
     llm._client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(create=create)))
     db.record_usage("matching", "fake", 0, 0, 0.5)
     monkeypatch.setattr(llm, "_cost", lambda *args: (1, 100, 0.5))
+    monkeypatch.setattr(llm, "_estimate", lambda *args, **kw: 0.5)  # reservations hold an upper bound of the cost
 
     def research(_):
         try:

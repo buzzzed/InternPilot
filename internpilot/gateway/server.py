@@ -30,7 +30,7 @@ from starlette.background import BackgroundTask
 from starlette.websockets import WebSocketDisconnect
 
 from ..dashboard.security import GATEWAY_HEADER
-from . import crypto, meta
+from . import crypto, meta, plans
 from .accounts import TERMS_VERSION, WAITLIST_FIELDS, Accounts, AuthError, Session
 from .cells import CellManager
 from .mailer import Mailer
@@ -147,6 +147,7 @@ class UserPatch(BaseModel):
     status: str | None = None
     email_verified: bool | None = None
     limits: dict[str, float] | None = None
+    plan: str | None = None           # gateway/plans.py; provisional, never charges anyone
 
 
 class FeedbackPatch(BaseModel):
@@ -726,6 +727,7 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
             day, month = cells.usage(u["id"], now - now % 86400), cells.usage(u["id"], now - 30 * 86400)
             out.append({**public_user(u), "last_login_at": u["last_login_at"], "sessions": counts.get(u["id"], 0),
                         "limits": json.loads(u["limits"] or "{}"), "running": u["id"] in running,
+                        "entitlement": plans.entitlement(store, u),
                         "ai_usd_today": day["ai_usd"], "ai_usd_30d": month["ai_usd"],
                         "applications_today": day["applications"], "applications_30d": month["applications"],
                         "storage_mb": cells.storage_mb(u["id"]) if cells.folder(u["id"]).exists() else 0})
@@ -748,17 +750,22 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
             vals["email_verified"] = int(body.email_verified)
         if body.limits is not None:
             allowed = {"max_per_day": (0, 50), "workers": (1, 3), "daily_ai_usd": (0, 20), "outreach_per_day": (1, 25),
-                       "storage_mb": (10, 2000)}
+                       "storage_mb": (10, 2000), **plans.OVERRIDES}
             lim = {}
             for k, v in body.limits.items():
                 if k not in allowed or not allowed[k][0] <= v <= allowed[k][1]:
                     raise AuthError(f"{k} is out of range.")
-                if k != "daily_ai_usd" and not v.is_integer():
+                if k not in ("daily_ai_usd", "monthly_ai_usd") and not v.is_integer():
                     raise AuthError(f"{k} must be a whole number.")
                 lim[k] = v
             vals["limits"] = json.dumps(lim)
-        if vals:
-            store.update_user(uid, **vals)
+        if body.plan is not None:
+            if body.plan not in plans.PLANS:
+                raise AuthError("Unknown plan.")
+            plans.set_plan(store, uid, body.plan, admin.user["id"])
+            vals["plan"] = body.plan
+        if vals.keys() - {"plan"}:
+            store.update_user(uid, **{k: v for k, v in vals.items() if k != "plan"})
         if body.status == "suspended":
             accounts.revoke_all(uid)
         if u["role"] != "admin":
@@ -908,12 +915,15 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
             "max_users": (0, 100), "invite_days": (1, 90), "max_per_day": (0, 50), "workers": (1, 3),
             "daily_ai_usd": (0, 20), "monthly_ai_usd_platform": (0, 500), "storage_mb": (10, 2000),
             "outreach_per_day": (1, 25), "max_running_agents": (1, 6), "idle_minutes": (2, 240),
-            "server_usd_month": (0, 1000)}
+            "server_usd_month": (0, 1000), "daily_ai_usd_platform": (0, 500), "per_application_ai_usd": (0.001, 1)}
         changes: dict[str, Any] = {}
         for k, v in body.values.items():
             if k not in DEFAULTS:
                 raise AuthError(f"Unknown setting {k}.")
-            if isinstance(DEFAULTS[k], bool):
+            if k == "default_plan":
+                if v not in plans.PLANS:
+                    raise AuthError("Unknown plan.")
+            elif isinstance(DEFAULTS[k], bool):
                 if not isinstance(v, bool):
                     raise AuthError(f"{k} is on or off.")
             elif not isinstance(v, (int, float)) or isinstance(v, bool) or not bounds[k][0] <= v <= bounds[k][1]:
@@ -925,7 +935,7 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
             store.set_setting(k, v)
         store.audit(admin.user["id"], "settings.changed", "", changes, ip_of(request))
         if {"agents_enabled", "live_submissions", "max_per_day", "workers", "daily_ai_usd",
-                "outreach_per_day"} & changes.keys():
+                "outreach_per_day", "per_application_ai_usd", "default_plan"} & changes.keys():
             cells.restart_users()
         return store.settings()
 

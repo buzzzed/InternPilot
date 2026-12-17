@@ -15,6 +15,9 @@ LOCKED = ["llm", "discovery", "targets", "mail.client_id", "mail.tenant", "mail.
           "application.dry_run", "application.workers"]
 _REQUIRED = {"application.max_per_day", "application.workers", "llm.daily_budget_usd",
              "outreach.daily_cap", "outreach.research_budget"}
+# Caps added with plans and spending limits (0013); optional so an older policy still loads.
+_OPTIONAL = {"application.max_per_month", "llm.monthly_budget_usd", "llm.per_application_usd"}
+_FLOAT_CAPS = {"llm.daily_budget_usd", "llm.monthly_budget_usd", "llm.per_application_usd"}
 
 
 @lru_cache(maxsize=2)
@@ -27,8 +30,8 @@ def _load(raw: str) -> dict[str, Any]:
         if not isinstance(locks, list) or not all(isinstance(k, str) for k in locks):
             raise ValueError
         if not isinstance(limits, dict) or any(
-            k not in _REQUIRED or type(v) not in (float, int) or not math.isfinite(v) or v < 0
-            or (k != "llm.daily_budget_usd" and type(v) is not int) for k, v in limits.items()
+            k not in _REQUIRED | _OPTIONAL or type(v) not in (float, int) or not math.isfinite(v) or v < 0
+            or (k not in _FLOAT_CAPS and type(v) is not int) for k, v in limits.items()
         ):
             raise ValueError
         if (p.get("role") != "user" or type(p.get("hold")) is not bool or not set(LOCKED) <= set(locks)
