@@ -46,3 +46,11 @@ export function useLive<T>(select: (s: LiveState) => T): T {
   if (!store) throw new Error("useLive outside LiveProvider");
   return useSyncExternalStore(store.subscribe, () => select(store.getState()));
 }
+
+const noSubscribe = () => () => {};
+
+/** useLive for components that may render without the stream (tests, static previews): `fallback` must be stable. */
+export function useLiveOr<T>(select: (s: LiveState) => T, fallback: T): T {
+  const store = useContext(Ctx);
+  return useSyncExternalStore(store ? store.subscribe : noSubscribe, () => (store ? select(store.getState()) : fallback));
+}

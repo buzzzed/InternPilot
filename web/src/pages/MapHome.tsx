@@ -13,6 +13,7 @@ import { headquarters } from "../lib/headquarters";
 import { earthRenderer } from "../lib/earth";
 import { CompanyLogo } from "../components/CompanyLogo";
 import { FlightReport } from "../components/FlightReport";
+import { LiveTimeline } from "../components/LiveTimeline";
 import "./map.css";
 
 const world = atlas as unknown as Topology<{ land: GeometryCollection }>;
@@ -396,6 +397,7 @@ export default function MapHome() {
         </Link>
       </div>
       <FlightReport />
+      <LiveTimeline />
       <div className="itinerary">
         <section className="map-stage" aria-label="Application destinations">
           <p className="map-help">Drag to spin · Select a city to see roles</p>
