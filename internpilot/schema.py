@@ -320,3 +320,15 @@ resumes = Table(
     **_AUTO,
 )
 Index("ix_resumes_sha", resumes.c.sha256)
+
+# Tailored résumés (decision 078): one row per version made for a job; the approved one is what applications to that
+# job attach. `keywords` holds matched / related / missing skills; `text` the plain text, for comparing versions.
+tailored_resumes = Table(
+    "tailored_resumes", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("job_id", Text, nullable=False), Column("sha256", Text, nullable=False),
+    Column("created_at", Text), Column("coverage", Integer), Column("approved", Integer, server_default=text("0")),
+    Column("keywords", Text), Column("text", Text), Column("filename", Text),
+    **_AUTO,
+)
+Index("ix_tailored_job", tailored_resumes.c.job_id)

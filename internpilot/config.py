@@ -100,6 +100,9 @@ class ApplicationConfig(BaseModel):
     # True runs them headless too; only the tests need it.
     assist_headless: bool = False
     resume_path: str = "data/resume.pdf"
+    # Tailored résumés (decision 078): "approved" attaches a version the person approved for that job; "auto" makes
+    # and attaches one per job from the verified profile; "off" always attaches resume_path.
+    tailor: Literal["off", "approved", "auto"] = "approved"
     page_timeout_ms: int = 30_000
     max_form_steps: int = 12
     attestations: Literal["pause", "use_kb"] = "use_kb"

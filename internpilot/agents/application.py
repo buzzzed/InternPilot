@@ -194,6 +194,16 @@ class Outcome(Exception):
         self.detail = detail
 
 
+def _upload_name(db: Database, default: str) -> str:
+    """The file name the person uploaded their active résumé under (employers see it), else the configured one."""
+    from sqlalchemy import select
+
+    from ..schema import resumes
+
+    rows = db._all(select(resumes.c.filename).where(resumes.c.active == 1))
+    return (rows[0]["filename"] if rows and rows[0]["filename"] else "") or Path(default).name
+
+
 class ApplicationAgent:
     def __init__(self, settings: Settings, db: Database, profile: ProfileAgent, responses: ResponseAgent,
                  browser: AsyncBrowserManager | None = None, resolver: QuestionResolver | None = None):
@@ -207,6 +217,26 @@ class ApplicationAgent:
         self.inflight: set[str] = set()  # job ids being worked on in this process (restart recovery skips them)
         self.halted: Callable[[], bool] = lambda: False  # emergency stop: abort before the next step / Submit
         self.remote_views: Any = None  # RemoteViews: an assist session's tab, shown and driven from the website
+
+    def resume_for(self, job: Job) -> str:
+        """The résumé an application to `job` attaches (decision 078): the approved tailored version for this job, or
+        with Auto-tailor on a new one made from the verified profile, else the active résumé."""
+        base = self.s.application.resume_path
+        mode = self.s.application.tailor
+        if mode == "off":
+            return base
+        from ..tailoring import TailoredStore
+
+        store = TailoredStore(self.db, self.s.data_path, _upload_name(self.db, base))
+        try:
+            if mode == "auto" and store.approved(job.id) is None and (job.description or "").strip():
+                row = store.create(job, self.pa.p, approve=True)
+                self.db.log(f"Tailored résumé for {job.company} (coverage {row.get('coverage')}%)", "application",
+                            job_id=job.id)
+            return store.for_application(job.id, base)
+        except Exception as e:  # noqa: BLE001 - never block an application on tailoring: use the active résumé
+            self.db.log(f"Tailoring skipped: {type(e).__name__}: {e}"[:200], "application", "warn", job.id)
+            return base
 
     # ------------------------------------------------------------ entry points
     def apply(self, job: Job, submit: bool | None = None, human: bool = False) -> Application:
@@ -256,8 +286,17 @@ class ApplicationAgent:
         self.db.save_job(job)
         self.db.log(f"Applying ({'live' if do_submit else 'dry run'}): {job.title} @ {job.company}",
                     "application", job_id=job.id)
-        if not Path(cfg.resume_path).exists():
-            return self._finish(job, app, AppStatus.FAILED, f"resume not found at {cfg.resume_path}")
+        resume = self.resume_for(job)
+        app.resume_path = resume
+        try:   # which version went out, for outcomes by résumé version (feedback loop)
+            import hashlib
+
+            app.evidence["resume"] = {"file": Path(resume).name, "tailored": resume != cfg.resume_path,
+                                      "sha256": hashlib.sha256(Path(resume).read_bytes()).hexdigest()}
+        except OSError:
+            pass
+        if not Path(resume).exists():
+            return self._finish(job, app, AppStatus.FAILED, f"resume not found at {resume}")
 
         host = urlparse(application_url(job)).hostname or ""
         if not human and (until := self._cooling(host)):
@@ -350,7 +389,8 @@ class ApplicationAgent:
         if (m := EXPIRED_RX.search(body)) and not await self._fields(page):
             raise Outcome(AppStatus.EXPIRED, m.group(0))
 
-        filler = FormFiller(self.pa, self.ra, self.s.application.resume_path, self.s.application.attestations,
+        filler = FormFiller(self.pa, self.ra, app.resume_path or self.s.application.resume_path,
+                            self.s.application.attestations,
                             cover_letter_factory=lambda: self.ra.cover_letter(job, self.s.data_path / "generated"),
                             resolver=self.resolver)
         total = FillReport()
@@ -833,7 +873,8 @@ class ApplicationAgent:
     async def _presubmit(self, page, job: Job, app: Application, posting: dict | None, human: bool) -> None:
         """Run every pre-submit check; pause this application (never the batch) on the first kind that fails."""
         fields = await page.evaluate(SCAN_JS)
-        problems = presubmit_problems(job, app, self.pa, self.s.application.resume_path, fields, posting)
+        problems = presubmit_problems(job, app, self.pa, app.resume_path or self.s.application.resume_path, fields,
+                                      posting)
         body = ""
         try:  # the form itself (and what it embeds or links to), not the job description around it
             body = (await page.evaluate(FORM_TEXT_JS))[:20000]

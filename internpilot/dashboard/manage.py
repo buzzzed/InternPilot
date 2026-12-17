@@ -41,7 +41,8 @@ LIVE_PHRASE = "ENABLE LIVE SUBMISSIONS"
 # Settings the dashboard may change: section -> fields. Anything else is read-only there (edit config.yaml).
 EDITABLE: dict[str, set[str]] = {
     "application": {"auto_submit", "dry_run", "max_per_day", "min_seconds_between", "workers",
-                    "per_domain_concurrency", "per_host_start_seconds", "max_retries", "retry_base_minutes", "headless", "human_wait_minutes"},
+                    "per_domain_concurrency", "per_host_start_seconds", "max_retries", "retry_base_minutes", "headless", "human_wait_minutes",
+                    "tailor"},
     "matching": {"priority_threshold", "auto_apply_threshold", "auto_queue", "review_threshold", "use_llm", "llm_band_low",
                  "llm_band_high"},
     "llm": {"model", "fast_model", "daily_budget_usd", "routes", "cache", "compress_context"},

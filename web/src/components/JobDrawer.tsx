@@ -4,6 +4,7 @@ import { useApplication, useJob, useJobAction } from "../api/queries";
 import type { ApplicationView, Explain, JobDetail, JobStatus, Transition } from "../api/types";
 import { datetime, duration, humanize, num, usd } from "../lib/format";
 import { EmailRow } from "./EmailCard";
+import { ResumeFit } from "./ResumeFit";
 import { Badge, Button, Card, cx, Drawer, Empty, ErrorState, KV, Loading, StatusBadge, Tabs } from "./ui";
 
 // Offered actions per status. The server re-validates every one against the lifecycle rules and answers 409 if not.
@@ -153,7 +154,7 @@ export function ApplicationPanel({ a, d }: { a: ApplicationView; d: JobDetail })
 }
 
 function Body({ d }: { d: JobDetail }) {
-  const [tab, setTab] = useState<"score" | "timeline" | "apps" | "questions" | "emails" | "description">(d.application ? "apps" : "score");
+  const [tab, setTab] = useState<"score" | "resume" | "timeline" | "apps" | "questions" | "emails" | "description">(d.application ? "apps" : "score");
   const emails = d.emails ?? [];
   const j = d.job;
   const apps = d.application ? [d.application] : d.applications;
@@ -174,6 +175,7 @@ function Body({ d }: { d: JobDetail }) {
       </div>
       <Tabs value={tab} onChange={setTab} items={[
         { value: "score", label: "Score" },
+        { value: "resume", label: "Résumé" },
         { value: "apps", label: "Applications", count: d.applications.length },
         { value: "timeline", label: "Transitions", count: d.transitions.length },
         { value: "questions", label: "Questions", count: d.questions.length },
@@ -181,6 +183,7 @@ function Body({ d }: { d: JobDetail }) {
         { value: "description", label: "Description" },
       ]} />
       {tab === "score" && <ScoreBreakdown e={d.explain} score={j.score} />}
+      {tab === "resume" && <ResumeFit jobId={j.id} />}
       {tab === "timeline" && <Timeline items={d.application_transitions ?? d.transitions} />}
       {tab === "apps" && (apps.length ? apps.map((a) => <ApplicationPanel key={a.id} a={a} d={d} />) : <Empty>No application attempts yet</Empty>)}
       {tab === "questions" && (d.questions.length ? (

@@ -1514,6 +1514,64 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
         return FileResponse(p, media_type="application/pdf", headers={
             "Cache-Control": "no-store", "Content-Disposition": f'{disp}; filename="{safe}"'})
 
+    # ------------------------------------------------------------ tailored résumés (decision 078)
+    def tailored() -> Any:
+        from ..agents.application import _upload_name
+        from ..tailoring import TailoredStore
+
+        return TailoredStore(c.db, c.settings.data_path, _upload_name(c.db, c.settings.application.resume_path))
+
+    def _version(row: dict[str, Any]) -> dict[str, Any]:
+        return {"id": row["id"], "job_id": row["job_id"], "created_at": row["created_at"], "coverage": row["coverage"],
+                "approved": bool(row["approved"]), "keywords": json.loads(row["keywords"] or "{}")}
+
+    @app.get("/api/jobs/{job_id}/resume-fit")
+    def resume_fit(job_id: str):
+        from ..tailoring import coverage
+
+        job = c.db.get_job(job_id)
+        if job is None:
+            raise HTTPException(404)
+        return {"fit": coverage(c.profile.p, job.title, job.description or ""),
+                "has_description": bool((job.description or "").strip()), "mode": c.settings.application.tailor,
+                "versions": [_version(r) for r in tailored().rows(job_id)]}
+
+    @app.post("/api/jobs/{job_id}/tailored-resume")
+    def tailored_create(job_id: str, approve: bool = False):
+        job = c.db.get_job(job_id)
+        if job is None:
+            raise HTTPException(404)
+        if not (job.description or "").strip():
+            raise HTTPException(409, "This posting has no description to tailor to.")
+        return _version(tailored().create(job, c.profile.p, approve=approve))
+
+    @app.post("/api/tailored-resumes/{vid}/approve")
+    def tailored_approve(vid: int):
+        try:
+            return _version(tailored().approve(vid))
+        except KeyError:
+            raise HTTPException(404) from None
+
+    @app.delete("/api/jobs/{job_id}/tailored-resume/approval")
+    def tailored_unapprove(job_id: str):
+        tailored().unapprove(job_id)
+        return {"ok": True}
+
+    @app.get("/api/tailored-resumes/{vid}/file")
+    def tailored_file(vid: int, format: str = "pdf", download: bool = False):  # noqa: A002
+        store = tailored()
+        row = store.get(vid)
+        if row is None or format not in ("pdf", "docx"):
+            raise HTTPException(404)
+        p = store.pdf_path(row) if format == "pdf" else store.docx_path(row)
+        if not p.exists():
+            raise HTTPException(404)
+        media = "application/pdf" if format == "pdf" else \
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        disp = "attachment" if download or format == "docx" else "inline"
+        return FileResponse(p, media_type=media, headers={"Cache-Control": "no-store",
+                                                          "Content-Disposition": f'{disp}; filename="{p.name}"'})
+
     @app.post("/api/profile/resume")
     async def upload_resume(file: UploadFile = File(...)):
         data = await file.read(10 * 1024 * 1024 + 1)

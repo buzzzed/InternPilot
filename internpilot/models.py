@@ -172,6 +172,7 @@ class Application(BaseModel):
     # Auto Submit: {"authorization": {batch_id, source, authorized_at}, "posting": {...}, "checks": {...},
     #               "verification": {kinds, confirmation, message, url, receipt}}
     evidence: dict = Field(default_factory=dict)
+    resume_path: str | None = Field(default=None, exclude=True)  # the file this attempt attaches (not stored)
 
 
 class PendingQuestion(BaseModel):
