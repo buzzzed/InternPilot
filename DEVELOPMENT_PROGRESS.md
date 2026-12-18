@@ -2105,3 +2105,10 @@ Codex built the dialog, screencast offer and observe-only after-Submit wait (unc
 ## 068 handoff (moved from STATE.md 2026-12-16)
 - **2026-12-15, Codex: Needs Attention and Profile (068).** fd1e8fd + 79beccf. Gateway stream, cell memory, session handoff and answer reuse. See decision 068.
   Verify the next owner-initiated window after refresh. No live employer retry or challenge completion during testing.
+
+## 069 handoff (moved from STATE.md 2026-12-17)
+- **2026-12-15, Claude Code: Verification on the dashboard (069), finishing Codex's handoff.** An authorized application
+  shows its check in a dashboard dialog; the person completes it and the same application submits once. Added: solved-token
+  detection, uncertain intent on every unproven exit, reserved slot for known-challenge hosts, viewer stays connected when
+  minimized. Security review: 3 findings fixed. Live 59dd5ca. Limits: synthetic portals only. Next: one real authorized run.
+

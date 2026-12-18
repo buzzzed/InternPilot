@@ -1,6 +1,6 @@
 # Implementation status
 
-Audited 2026-12-16 against `main` (e267505) and the open branches. "Verified" means tested end to end and,
+Audited 2026-12-16 against `main` (e267505); updated 2026-12-17 at 1510156. "Deployed" means live on internpilot.dev (1b13e65 at the time of writing; 076–079 are on main, not yet deployed). "Verified" means tested end to end and,
 where it says so, seen working on real data or production. Detail lives in `docs/dev/STATE.md`; this page is the
 founder-level summary the CREATE-X and launch documents draw on. Update it when a row changes state.
 
@@ -9,7 +9,8 @@ founder-level summary the CREATE-X and launch documents draw on. Update it when 
 |---|---|---|
 | PRODUCT_ROADMAP | `docs/startup/PRODUCT_ROADMAP.md` | phases, priorities, acceptance criteria |
 | COMPETITIVE_ANALYSIS | `docs/startup/COMPETITIVE_ANALYSIS.md` | sourced 2026-12-16 |
-| AGENT_ARCHITECTURE | `docs/dev/ARCHITECTURE.md` | decisions 001–071; not duplicated |
+| AGENT_ARCHITECTURE | `docs/dev/ARCHITECTURE.md` | decisions 001–079; not duplicated |
+| CAPACITY | `docs/startup/CAPACITY.md` | measured inputs, modelled for 25–50 testers |
 | COST_ANALYSIS | `docs/benchmarks/cost-baseline.json`, `cost-projection.json` | measured $0.0141 AI per completed application on old routing; repriced $0.003 (Anthropic profile) |
 | IMPLEMENTATION_STATUS | this file | |
 | LAUNCH_READINESS | `docs/LAUNCH_READINESS.md` | operations, restore, isolation |
@@ -28,6 +29,18 @@ founder-level summary the CREATE-X and launch documents draw on. Update it when 
 | Multi-tenant invitation beta: gateway, process per user, MFA, backups, restore drill, admin health | `docs/LAUNCH_READINESS.md`; production internpilot.dev |
 | Confirmed referrals (Yes only where confirmed, No elsewhere, referrer from the profile) | `tests/test_audit_fixes.py`, `web/src/test/referralsReport.test.tsx`; demo at 375 px |
 | Daily Flight Report (home page, 24 h / 7 d) | `tests/test_flight_report.py`; demo at 1280 and 375 px |
+| Stripe test-mode billing, plans, entitlements (075) | deployed 1b13e65; live keys refused in code; needs the owner's Stripe test account to exercise end to end |
+
+## Implemented and tested, on main, not yet deployed (2026-12-17)
+| Capability | Evidence | Gap |
+|---|---|---|
+| Credits: completed vs failed, one-time Economy trial of 5, concurrency (076) | `tests/test_credits.py` (4 concurrent workers, trial across months) | none known |
+| OpenAI / Gemini for managed agents, provider-aware health, provider-neutral recruiter research (077) | `tests/test_provider_switch.py`, `test_recruiter_research.py`, `test_ops_health.py` | mocks only; no paid call made |
+| Per-job résumé tailoring, ATS keyword coverage, PDF/DOCX, versions, approval, hash-checked attachment (078) | `tests/test_tailoring.py`, `web/src/test/resumeFit.test.tsx` | no structured builder for editing bullets by hand; rule-based, no model rewrite |
+| Outcomes: replies, interviews, recruiter replies by résumé version, score band and portal; latency (feedback loop) | `tests/test_outcomes.py`, `web/src/test/outcomes.test.tsx` | needs real volume (shown only at n ≥ 10) |
+| Live agent timeline on home | `web/src/test/liveTimeline.test.tsx` | |
+| Daily Flight Report email, opt-in (079) | `tests/test_digest.py` | needs SMTP in production |
+| Background runs free their agent slot when done (capacity) | `test_a_finished_background_run_frees_its_slot` | capacity is modelled from one account |
 
 ## Operational but insufficiently tested
 | Capability | Gap |
@@ -41,16 +54,16 @@ founder-level summary the CREATE-X and launch documents draw on. Update it when 
 ## Partially implemented
 | Capability | State |
 |---|---|
-| Provider-agnostic inference, tiered router, atomic spend limits, plans/entitlements, admin cost dashboard | merged to main 57e82e9 (full suite 759 passed); not deployed; OpenAI/Gemini adapters tested against mocks only |
-| Résumé workspace | versions, extraction and review exist; no tailoring per job, no DOCX/PDF export of a tailored copy |
+| Provider-agnostic inference, tiered router, atomic spend limits, admin cost dashboard | deployed 1b13e65; no AI key in production; model routing savings are repricing projections, not measured |
 | Cover letters | writer exists for outreach; no cover-letter upload path tested on portals |
-| Live agent activity | SSE stream, activity state and remote view exist; no per-agent timeline view |
 
 ## Broken or blocked
 | Item | Why |
 |---|---|
 | GitHub Actions CI | billing failure since 2026-12-09; the gate is the local full suite |
-| Any model-backed feature | Anthropic credit exhausted; features fall back to deterministic paths and say so |
+| Any model-backed feature | Anthropic credit exhausted and no production key; features fall back to deterministic paths and say so |
+| Model benchmarks | need an owner-approved API budget |
+| Invitation emails, resets, daily report email | SMTP not configured in production |
 | Outlook mail | needs school admin consent |
 
 ## Missing (deliberate or not yet started)
@@ -58,6 +71,8 @@ founder-level summary the CREATE-X and launch documents draw on. Update it when 
 |---|---|
 | Workday automation | deliberate: Workday sites are not queried or automated |
 | LinkedIn automation | deliberate: platform terms |
+| Autopilot authorization rules (continuous applying within user rules) | not started |
+| Cover-letter generation and upload verified across portals | not started |
 | Stripe billing | test-mode code done (075, `tests/test_billing.py`); needs the owner's Stripe test account, two prices and a webhook secret; live keys refused in code |
 | Interview preparation agent | phase 6 |
 | MCP server for assistants | phase 6 |

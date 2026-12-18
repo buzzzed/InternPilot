@@ -1,6 +1,6 @@
 # State, tasks and handoff
 
-Checkpoint: `f0b07a4` (2026-12-16). `scripts/check_records.py` lists every commit after it.
+Checkpoint: `b44810c` (2026-12-17). `scripts/check_records.py` lists every commit after it.
 
 ## Where things stand
 | Area | State | Evidence |
@@ -14,7 +14,10 @@ Checkpoint: `f0b07a4` (2026-12-16). `scripts/check_records.py` lists every commi
 | Stop reasons + recovery of old stops | Lazy dropdown choices, shared same-employer inputs and editable project evidence (b119779). Needs Attention/Applications say why it stopped, what you need to do, what happens next; "Pick up where it stopped" re-checks old failures as dry runs (050). Not yet run on the real database | `104de21` |
 | My Profile, résumé versions, saved answers | done; self-ID and work authorization in an encrypted store | `366fe1f` |
 | Application writing | Essays write themselves (071): intent + limits, 10-dimension evidence ranking, employer brief, one cited model draft or a local draft, style rules, claim verification, quality gate. Forms, recovery and the supervisor clear waiting essays (labelled Written by AI, dry-run re-check). Local benchmark: intervention 0.50 → 0.26, factual 1.00 both. No model benchmark yet (no credit) | `internpilot/agents/writing/`, `scripts/benchmark_writing.py`, decision 071 |
-| AI cost platform (072) | branch claude/cost-platform (essays merged in), not merged to main or deployed: provider-neutral inference, tiered router with validated escalation, reserved budgets, plans, admin Costs tab. Measured Dec workload repriced: AI per completed application $0.0141 → $0.0030 (Anthropic profile; escalation rates assumed) | `docs/benchmarks/cost-*.json`, `tests/test_cost_platform.py`, decision 072 |
+| AI cost platform (072, 077) | on main, deployed 1b13e65 (no API key in production yet). OpenAI and Gemini selectable for managed agents (`INTERNPILOT_LLM_PROFILE`, health card follows the provider, research works without Anthropic web search via Brave results); mocks only, no paid run: provider-neutral inference, tiered router with validated escalation, reserved budgets, plans, admin Costs tab. Measured Dec workload repriced: AI per completed application $0.0141 → $0.0030 (Anthropic profile; escalation rates assumed) | `docs/benchmarks/cost-*.json`, `tests/test_cost_platform.py`, decision 072 |
+| Résumé tailoring (078) | per-job keyword coverage (required/preferred/related/missing), tailored copy from verified facts only, PDF + DOCX, versions with SHA-256; Settings: off / approved (default) / auto; an application attaches the approved version only if its bytes match. Explore panel and job drawer | `tests/test_tailoring.py`, `web/src/test/resumeFit.test.tsx` |
+| Credits (076) | a completed application (submitted or dry_run_ok) uses one; failures give it back; Economy one-time 5-application trial enforced in the agent (`application.max_total`); usage on Account › Plan | `tests/test_credits.py` |
+| Feedback loop, live timeline, daily email (079) | Outcomes (reply/interview rates by résumé version, score, portal; latency; min n=10) on Applications and Analytics; live agent timeline on home; opt-in Daily Flight Report email (Account › Notifications) | `tests/test_outcomes.py`, `tests/test_digest.py`, `web/src/test/liveTimeline.test.tsx` |
 | Runtime memory (corrections, provenance, poisoning, stale dates, codes) | done 2026-12-10 | `tests/test_memory_reliability.py` |
 | Email (Gmail read-only; Outlook blocked on school admin consent) | done on the real mailbox (Gmail) | `4995fbc` |
 | Outreach (recruiter research + drafts; user sends) | done; verified on 7 real companies; nothing sent | `950804d`, `8bf69e8` |
@@ -34,25 +37,15 @@ Checkpoint: `f0b07a4` (2026-12-16). `scripts/check_records.py` lists every commi
 - Memory and reliability (2026-12-10): `db.py` KB methods, `agents/resolver.py` memory, records in `docs/dev/`.
 
 ## Next step
-- Startup roadmap: `docs/startup/PRODUCT_ROADMAP.md` (phases) and `IMPLEMENTATION_STATUS.md` (verified / partial / missing).
-- Cost platform (072) is merged to main (57e82e9); deploy with the owner's go-ahead (migration 0013 is additive). With credit back and an owner-approved budget: `scripts/benchmark_writing.py --model`, then compare escalation and cache rates in Admin › Costs against the assumptions in `docs/benchmarks/cost-projection.json`.
-- Owner smoke test: returning Google login goes to the workspace, Account and Admin separately require step-up. Follow up on new portal stops without replaying verification or uncertain submissions.
-- Review server disk usage before a new base image. Check draft quality against newly confirmed answers. Re-enroll old-domain passkeys after sign-in.
-- Check any previously displaced Apply requests in Explore. Never automatically replay them.
-0. See `docs/LAUNCH_READINESS.md` (999185c passed restore and isolation). Remaining checks include `scripts/pull_backups.sh` on Mac, Admin Health, AI key, SMTP, MFA and backup key.
-1. Before invitations, owner checks recovery codes privately, verifies
-   a fresh sign-in and runs their manual production smoke test. Remove obsolete MFA environment flag after confirmation.
-   Then address mixed-degree exclusions and coverage in civil, environmental, petroleum and mining roles.
-   **GitHub Actions is not running:** every CI run since 2026-12-09 fails in seconds with "recent account
-   payments have failed or your spending limit needs to be increased". The owner must fix billing; until then the
-   gate is the full suite on a clean export of `main` (`git archive HEAD | tar -x -C <dir>`).
-2. With API credit restored: measure prompt caching of the stable prefix (system prompt + candidate facts block,
-   ~2,700 tokens per call), using the cost and latency columns of `llm_usage` before and after.
-3. The owner opens Needs Attention › "Pick up where it stopped" (or runs
-   `internpilot recover` to read the plan first): 4 legacy Ashby + 3 answerable jobs re-check as dry runs. Try one
-   SmartRecruiters dry run on a real posting and obstacle handling on a real portal.
+- Deploy 1510156 (migration 0014 additive) after the gate; it carries 076–079 and the capacity fix.
+- Owner-only, blocking a wider beta (`docs/LAUNCH_READINESS.md`): an AI key with credit and a spending limit (Anthropic, or OpenAI/Gemini via `INTERNPILOT_LLM_PROFILE`), SMTP, admin MFA, backup key off the server, GitHub Actions billing; for 50 testers, a 2 vCPU / 4 GB server (`docs/startup/CAPACITY.md`).
+- With an owner-approved API budget: `scripts/benchmark_models.py` and `scripts/benchmark_writing.py --model`; until then cost numbers are repricing projections, not measured savings.
+- Not started from the 2026-12-17 audit: autopilot authorization rules (#4), cover-letter upload across portals (#5), CREATE-X discovery interviews (owner).
+- Owner checks still open: "Pick up where it stopped" on the real database, one SmartRecruiters dry run on a real posting, recovery codes and a fresh sign-in. Never replay uncertain submissions.
+- Free capacity step: precompute listing embeddings in the shared catalog (about 0.4 GB less per agent).
 
 ## Tests (measured)
+- 2026-12-17, audit slice (076–079). Scoped runs during the work: credits/workers 19, billing/budget 42, research/providers 52, health/gateway 99, submission path 111, outcomes 3, digest 3, ops health 21, tailoring + submission 40; web 107; ruff and mypy clean. Release gate on 1c3d869: records, ruff, mypy, backend 785 passed / 6 skipped / 1 deselected (display test), web 107, extension 19, all PASS. Same commit on local PostgreSQL 17: 786 passed, 2 failed (both read the tenant SQLite file; marked SQLite-only in b44810c, then 20 passed / 2 skipped on PG). Docker image is built and checked on the server at deploy.
 - 2026-12-16, startup slice. Full backend on 57e82e9 (cost merge) 759 passed, 4 skipped; on 5fa06d0 (billing) 764 passed, 4 skipped (display test deselected). After f0b07a4: referral/profile 107 and billing/gateway 71 passed. Web 103 passed (one earlier run showed 8 non-reproducing failures, see KNOWN_ISSUES). Matching AUC 0.964.
 - 2026-12-16, cost platform (072). Full backend 750 passed, 4 skipped, 1 deselected (display test), 6 failed in `tests/test_cell_isolation.py` (a store-less CellManager; fixed in fedd105, that file and budget/records tests then 42 passed). New: `tests/test_cost_platform.py` 17, writing routed 2, gateway budgets 3. Web 99 passed, typecheck and build; ruff and mypy clean. Matching code unchanged, so `eval_matching.py` is unaffected (labels are local to the main checkout). No paid inference.
 - 2026-12-16, essays (071). Full backend 728 passed, 6 skipped, 1 failed: the dashboard self-send portal test ended uncertain (safe) under load, then passed twice alone and in `tests/test_portals.py` (31 passed). New `tests/test_writing_pipeline.py` 28 cases; web 100 passed, typecheck; ruff and mypy clean. `benchmark_writing.py` (16 synthetic candidates × 8 questions, no model): answered 64 → 95 of 128, relevance 0.73 → 1.00, company fit 0.38 → 0.61, numbers 0.75 → 0.85, depth 2.0 → 3.2, factual 1.00 both; still to the person: leadership and AI questions without such evidence. Model run refused: "credit balance is too low".
@@ -99,11 +92,8 @@ Not measured: LLM answer accuracy, latency and cost of model calls, because the 
 ## Handoff log (newest first, keep 5)
 Format: **date, session: objective.** Changes · Files · Tests · Limits · Next.
 
+- **2026-12-17, Claude Code: audit at 1b13e65, working features (076–079).** Credits and one-time trial; OpenAI/Gemini for managed agents and provider-neutral research; résumé tailoring with coverage, PDF/DOCX and versions (attachment hash-checked); outcomes feedback loop; live timeline; opt-in daily email; background runs free their slot (measured: 27 s work held 15 min). Files: `internpilot/{tailoring,gateway/digest,dashboard/outcomes}.py`, `docs/startup/CAPACITY.md`. Tests above. Limits: no paid model run or benchmark (no approved budget), OpenAI/Gemini against mocks, capacity is a model from one account's data. Next: deploy, owner items.
 - **2026-12-16, Claude Code: startup directive, first slice (073–075).** Referrals tab (exact employer match; referrer fields never the candidate's), Daily Flight Report, cost platform merged (57e82e9), Stripe test-mode billing + Economy/Business/First Class plans (live keys refused), `docs/startup/`. Security review: 6 findings fixed (f0b07a4). Plugins enabled in `.claude/settings.json`. Not done: deploy, model benchmarks (no credit), résumé tailoring. Next: deploy with owner, Stripe test account + prices, tailoring.
 - **2026-12-16, Claude Code: AI cost platform (072).** Provider-neutral inference (`internpilot/inference/`), tiered router, reserved budgets (in process and gateway R, S and U), migration 0013, plans, `internpilot/costs.py` + admin Costs tab, essays on the router with core answers, `scripts/benchmark_models.py`. Baseline (real local DB, Dec 1–16): $3.23 over 254 calls, 85% of routine operations without a model, $0.0141 AI per completed application. Limits: no credit, so tier pass rates are assumptions; form-plan agent not built (resolve was 0.2% of spend). Next: merge, deploy on a yes, paid benchmark within an approved budget.
 - **2026-12-16, Claude Code: Essays write themselves (071).** `internpilot/agents/writing/` wired into forms, recovery, supervisor and Needs Attention (Written by AI). Private-copy backlog: 6 open essays → 5 written locally, 1 to the person; Needs Attention 11 → 10 items. Security review: 6 findings fixed (posting tools bound to employer clauses, built ≠ led, authorization withdrawn whenever AI answers are recorded, sanitized company/title, stale answers reopen, side-effect-free preview). Limits: no credit, so no model output measured. Next: merge, ask to deploy, model benchmark.
 - **2026-12-16, Codex: Application writing (070).** Live 13dfa7a, health and file hashes verified. Shared evidence, exact changes and local draft comparisons. Writing tests use synthetic profiles and stub inference. No real applications.
-- **2026-12-15, Claude Code: Verification on the dashboard (069), finishing Codex's handoff.** An authorized application
-  shows its check in a dashboard dialog; the person completes it and the same application submits once. Added: solved-token
-  detection, uncertain intent on every unproven exit, reserved slot for known-challenge hosts, viewer stays connected when
-  minimized. Security review: 3 findings fixed. Live 59dd5ca. Limits: synthetic portals only. Next: one real authorized run.

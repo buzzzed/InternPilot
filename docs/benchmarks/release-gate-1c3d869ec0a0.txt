@@ -1,0 +1,7 @@
+release gate for 1c3d869ec0a0 (2026-12-17T23:47:37Z)
+records    PASS  0s  records OK (Alembic head 0014_tailored_resumes)
+ruff       PASS  1s  All checks passed!
+mypy       PASS  9s  Success: no issues found in 137 source files
+backend    PASS  1131s  785 passed, 6 skipped, 1 deselected in 1128.69s (0:18:48)
+web        PASS  8s  ✓ built in 242ms
+extension  PASS  1s  ℹ duration_ms 84.814125
