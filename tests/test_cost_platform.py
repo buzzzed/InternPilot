@@ -1,6 +1,7 @@
 """Cost platform (decision 072): registry, provider switching, tiered routing, escalation on failed validation,
 spending limits under concurrency, provider failures and circuit breaking, cache isolation. Offline: the mock
 provider stands in for every model, so nothing here is billed."""
+import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
@@ -266,6 +267,8 @@ def test_completed_applications_count_once_and_exclude_failures(db):
 
 
 # ------------------------------------------------------------------ cost reporting
+@pytest.mark.skipif(bool(os.environ.get("INTERNPILOT_TEST_PG")),
+                    reason="reads the agent database as the SQLite file the gateway reads in production")
 def test_cost_report_one_accounting_path(db, job):
     import sqlite3
 

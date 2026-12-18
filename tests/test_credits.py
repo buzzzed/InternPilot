@@ -1,6 +1,7 @@
 """Application credits (decision 076): what uses one, the one-time trial, and reservations under concurrency."""
 import asyncio
 import json
+import os
 
 import pytest
 
@@ -95,6 +96,8 @@ def test_economy_policy_carries_the_trial_and_admin_allowance_replaces_it():
     assert tenant._load(json.dumps(pol))["caps"]["application.max_total"] == 5
 
 
+@pytest.mark.skipif(bool(os.environ.get("INTERNPILOT_TEST_PG")),
+                    reason="reads the agent database as the SQLite file the gateway reads in production")
 def test_usage_reads_the_same_rule_from_a_tenant_database(container):
     import sqlite3
 
