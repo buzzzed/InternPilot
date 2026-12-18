@@ -64,9 +64,13 @@ while IFS= read -r -d '' db; do
     exit 1
   fi
 done < <(find "$ROOT/data" -path "$ROOT/data/catalog" -prune -o -path "$ROOT/data/users/*/.cache" -type d -prune -o -name '*.db' -type f -print0)
-tar -C "$ROOT" --exclude='*.db' --exclude='*.db-wal' --exclude='*.db-shm' --exclude='data/logs' \
-    --exclude='data/users/*/.cache' --exclude='data/catalog' --exclude='data/models' --exclude='*/agent.log*' \
-    -czf "$TMP/files.tgz" data $( [ -f "$ROOT/config.yaml" ] && echo config.yaml )
+# A running agent creates and removes its database journal (excluded) while this reads the folder; GNU tar then
+# exits 1 ("file changed as we read it") with a valid archive. Databases are copied consistently above, so exit 1
+# is accepted and only a fatal error (2) stops the backup (2026-12-18: this stopped a deploy).
+tar -C "$ROOT" --warning=no-file-changed --exclude='*.db' --exclude='*.db-wal' --exclude='*.db-shm' \
+    --exclude='*.db-journal' --exclude='data/logs' --exclude='data/users/*/.cache' --exclude='data/catalog' \
+    --exclude='data/models' --exclude='*/agent.log*' \
+    -czf "$TMP/files.tgz" data $( [ -f "$ROOT/config.yaml" ] && echo config.yaml ) || [ $? -eq 1 ]
 ( cd "$TMP" && { sha256sum files.tgz; find db -type f -print0 | xargs -0 -r sha256sum; } >SHA256SUMS )
 tar -C "$TMP" -cf - . | gpg --batch --yes --quiet --pinentry-mode loopback --passphrase-file "$ROOT/.backup_key" \
     --symmetric --cipher-algo AES256 -o "$OUT"

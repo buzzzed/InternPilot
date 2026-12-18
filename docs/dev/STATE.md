@@ -37,7 +37,7 @@ Checkpoint: `b44810c` (2026-12-17). `scripts/check_records.py` lists every commi
 - Memory and reliability (2026-12-10): `db.py` KB methods, `agents/resolver.py` memory, records in `docs/dev/`.
 
 ## Next step
-- Deploy 1510156 (migration 0014 additive) after the gate; it carries 076–079 and the capacity fix.
+- Live 95a763c (2026-12-18, 076–079 and the capacity fix; health 200, no log errors). Accounts migrate to 0014 at their next agent start. The backup fix below reaches the server with the next release.
 - Owner-only, blocking a wider beta (`docs/LAUNCH_READINESS.md`): an AI key with credit and a spending limit (Anthropic, or OpenAI/Gemini via `INTERNPILOT_LLM_PROFILE`), SMTP, admin MFA, backup key off the server, GitHub Actions billing; for 50 testers, a 2 vCPU / 4 GB server (`docs/startup/CAPACITY.md`).
 - With an owner-approved API budget: `scripts/benchmark_models.py` and `scripts/benchmark_writing.py --model`; until then cost numbers are repricing projections, not measured savings.
 - Not started from the 2026-12-17 audit: autopilot authorization rules (#4), cover-letter upload across portals (#5), CREATE-X discovery interviews (owner).
