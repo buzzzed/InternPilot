@@ -1,7 +1,9 @@
 import {ShortlistProvider} from "./lib/Shortlist";
 import {Jump} from "./components/Jump";
+import { useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Link, Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom";
+import { outreachQuery } from "./api/outreach";
 import { useAttention, useBatch, useControl, useOverview } from "./api/queries";
 import type { Batch } from "./api/types";
 import * as Icon from "./components/icons";
@@ -20,16 +22,28 @@ const Explore = lazy(() => import("./pages/Explore"));
 const Companies = lazy(() => import("./pages/Companies"));
 const Attention = lazy(() => import("./pages/Attention"));
 const Applications = lazy(() => import("./pages/Applications"));
-const Outreach = lazy(() => import("./pages/Outreach"));
+const loadOutreach = () => import("./pages/Outreach");
+const Outreach = lazy(loadOutreach);
 const Settings = lazy(() => import("./pages/Settings"));
 const MyProfile = lazy(() => import("./pages/MyProfile"));
 const Verify = lazy(() => import("./pages/Verify"));
 const Account = lazy(() => import("./gateway/Account"));
 const Admin = lazy(() => import("./gateway/Admin"));
 
+/** Start a page's code and first request when the pointer or a finger reaches its tab, before the click. */
+function usePrefetch(to: string) {
+  const qc = useQueryClient();
+  return () => {
+    if (to !== "/outreach") return;
+    void loadOutreach();
+    void qc.prefetchQuery(outreachQuery);
+  };
+}
+
 function NavItem({ to, label, count }: { to: string; label: string; count?: number }) {
+  const prefetch = usePrefetch(to);
   return (
-    <NavLink to={to} end={to === "/"} data-nav={to}
+    <NavLink to={to} end={to === "/"} data-nav={to} onPointerEnter={prefetch} onFocus={prefetch} onTouchStart={prefetch}
       className={({ isActive }) => cx(
         "relative z-10 flex h-8 items-center gap-1.5 rounded-[7px] px-2.5 text-[13.5px] transition-colors duration-200 xl:px-3.5",
         isActive ? "font-semibold text-accent-ink underline decoration-2 underline-offset-8" : "text-ink-2 hover:text-ink",
@@ -330,8 +344,9 @@ export function App() {
 
 /** Phones: compact bottom navigation (the header has no room for them). */
 function MobileNav({ attention }: { attention: number }) {
+  const prefetchOutreach = usePrefetch("/outreach");
   const tab = (to: string, label: string, count?: number) => (
-    <NavLink to={to} end={to === "/"}
+    <NavLink to={to} end={to === "/"} onTouchStart={to === "/outreach" ? prefetchOutreach : undefined}
       className={({ isActive }) => cx("relative flex min-h-14 flex-1 flex-col items-center justify-center rounded-[16px] text-[11.5px] transition-colors duration-200",
         isActive ? "bg-white/[0.1] text-ink" : "text-ink-3")}>
       {label}

@@ -119,10 +119,12 @@ export interface HistoryRow {
 }
 export interface OpenResult { url: string; body: string; subject: string | null; channel: Channel; profile: boolean; sent_today: number; cap: number }
 
+/** The Outreach page's one request; also prefetched when the pointer reaches the Outreach tab. */
+export const outreachQuery = { queryKey: ["outreach"], queryFn: () => api<OutreachView>("/api/outreach") } as const;
+
 export const useOutreach = () =>
   useQuery({
-    queryKey: ["outreach"],
-    queryFn: () => api<OutreachView>("/api/outreach"),
+    ...outreachQuery,
     refetchInterval: (q) => (q.state.data?.run.active ? 1500 : q.state.data?.settings.automatic ? 15000 : false),
   });
 

@@ -16,12 +16,16 @@ import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
+from sqlalchemy import select
+
 from ..db import Database
 from ..logos import company_key
-from ..models import Job, JobStatus
+from ..models import JobStatus
+from ..schema import jobs as jobs_table
 from . import sources
 from .rank import SUGGEST_AT, role_families, score_title
 from .research import Research, Researcher
@@ -45,6 +49,16 @@ class OutreachError(Exception):
         super().__init__(detail)
         self.status = status
         self.detail = detail
+
+
+@dataclass(frozen=True, slots=True)
+class JobBrief:
+    """The five columns Outreach needs to group postings by company (not a full Job: no JSON decoding)."""
+    id: str
+    company: str
+    title: str
+    score: float | None
+    status: JobStatus
 
 
 class Outreach:
@@ -137,14 +151,20 @@ class Outreach:
             return
 
     # ------------------------------------------------------------------ companies
-    def _jobs_by_company(self) -> dict[str, list[Job]]:
-        by: dict[str, list[Job]] = {}
-        for j in self.db.list_jobs(status=sorted(INTERESTED), limit=5000):
-            by.setdefault(j.company, []).append(j)
+    def _jobs_by_company(self) -> dict[str, list[JobBrief]]:
+        """Postings you're interested in, by company: five columns, not full jobs. Measured 2026-12-20 on the beta
+        server (2,665 postings): full jobs took 0.5 s per Outreach load on an idle CPU, most of it JSON decoding."""
+        J = jobs_table.c
+        rows = self.db._all(select(J.id, J.company, J.title, J.score, J.status)
+                            .where(J.status.in_(sorted(INTERESTED))).order_by(J.score.desc(), J.id).limit(5000))
+        by: dict[str, list[JobBrief]] = {}
+        for r in rows:
+            by.setdefault(r["company"], []).append(
+                JobBrief(r["id"], r["company"], r["title"] or "", r["score"], JobStatus(r["status"])))
         return by
 
     @staticmethod
-    def _pick_job(jobs: list[Job]) -> tuple[Job | None, bool]:
+    def _pick_job(jobs: list[JobBrief]) -> tuple[JobBrief | None, bool]:
         applied = [j for j in jobs if j.status == JobStatus.SUBMITTED]
         pool = applied or jobs
         best = max(pool, key=lambda j: j.score or 0) if pool else None
@@ -282,7 +302,8 @@ class Outreach:
         channel = preset["channel"]
         if channel == "email" and not c["email"]:
             channel = "linkedin_message"
-        job, applied = self._pick_job(self._jobs_by_company().get(c["company"], []))
+        brief, applied = self._pick_job(self._jobs_by_company().get(c["company"], []))
+        job = self.db.get_job(brief.id) if brief else None   # the writer reads the full posting
         variation = int(time.time()) % 1000 if regenerate else 0
         d = self.writer.draft(recruiter=c["name"], title=c["title"] or "", company=c["company"], job=job,
                               applied=applied, guidance=preset["guidance"], channel=channel, variation=variation,
