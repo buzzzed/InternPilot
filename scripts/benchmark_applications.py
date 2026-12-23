@@ -14,6 +14,12 @@ Two parts:
   slow forms, crashed tabs, a crash after Submit, quiet confirmations, CAPTCHAs, sign-in walls, closed postings,
   duplicate listings). Each must end in the right state, and nothing may be submitted twice.
 
+**Confidence** (decision 081) is measured with `--confidence-mode off|shadow|enforce` on the forms above, and with
+`--hard tune|held_out`, which fills the constructed cases in sim_portal/hard_cases.py in all three modes and compares
+them. Thresholds were tuned on the `tune` questions with the TUNING profiles only:
+
+    python scripts/benchmark_applications.py --hard held_out --label confidence-held-out
+
 Metrics: field accuracy, silent wrong fills, unnecessary questions (round one, and questions repeated after the
 student already answered them), dry-run completion (alone, and after answering), interventions per application,
 recovery success, status accuracy, duplicate submissions, latency. Paid model calls are off (provider none), so
@@ -43,10 +49,13 @@ from internpilot.config import Settings  # noqa: E402
 from internpilot.container import build  # noqa: E402
 from internpilot.models import AppStatus, Job, JobStatus  # noqa: E402
 from internpilot.pdfutil import write_minimal_pdf  # noqa: E402
+from sim_portal import hard_cases  # noqa: E402
 from sim_portal.scenarios import PORTALS, STUDENT_ANSWERS, expected, scen_url  # noqa: E402
 
 PROFILES = ["example", "mechanical", "electrical_masters", "civil_transfer", "chemical", "aerospace",
             "mechanical_freshman_no_experience", "biomedical"]
+# Confidence thresholds were chosen on the first four; results are reported on the last four.
+TUNING, HOLDOUT = PROFILES[:4], PROFILES[4:]
 POSTINGS = {  # discipline -> (title, description)
     "example": ("Embedded Software Intern (Summer 2027)", "Firmware in C and Python on Linux; I2C sensors."),
     "mechanical": ("Mechanical Design Engineering Intern - Summer 2027", "SolidWorks, FEA and prototyping."),
@@ -83,7 +92,7 @@ def synth_profile(name: str, dest: Path) -> dict:
     return p
 
 
-def settings_for(tmp: Path) -> Settings:
+def settings_for(tmp: Path, confidence: str = "shadow") -> Settings:
     write_minimal_pdf(tmp / "resume.pdf", "Synthetic Candidate - synthetic resume")
     s = Settings(data_dir=str(tmp), profile_path=str(tmp / "profile.yaml"), db_path=str(tmp / "bench.db"))
     s.application.resume_path = str(tmp / "resume.pdf")
@@ -91,6 +100,7 @@ def settings_for(tmp: Path) -> Settings:
     s.application.per_host_start_seconds = 0
     s.application.page_timeout_ms = 15_000
     s.application.human_wait_minutes = 1
+    s.application.confidence.mode = confidence  # type: ignore[assignment]
     s.llm.provider = "none"
     s.matching.embedder = "hashing"
     s.discovery.directory = s.discovery.community = False
@@ -180,11 +190,11 @@ def answer_open_questions(c, job: Job, qmap: dict[str, str]) -> int:
     return n
 
 
-def run_candidate(base: str, name: str, portals: list[str], label: str) -> list[dict]:
+def run_candidate(base: str, name: str, portals: list[str], label: str, confidence: str = "shadow") -> list[dict]:
     tmp = Path(tempfile.mkdtemp(prefix=f"ipbench-{name}-"))
     try:
         profile = synth_profile(name, tmp / "profile.yaml")
-        c = build(settings_for(tmp))
+        c = build(settings_for(tmp, confidence))
         out = []
         answered_keys: set[str] = set()
         title, desc = POSTINGS.get(name, POSTINGS["example"])
@@ -211,7 +221,11 @@ def run_candidate(base: str, name: str, portals: list[str], label: str) -> list[
                 asked = set(qmap.values())
                 sc = score(exp, state, asked, profile)
                 repeat = sorted(asked & answered_keys)
-                rounds.append({"round": rnd, "status": app.status.value, "error": (app.error or "")[:200],
+                said = (app.evidence.get("confidence") or {}).get("answers") or []
+                keyed = [(match_questions([a.get("asked_as") or a["question"]], exp, {}), a) for a in said]
+                sure = [{"key": next(iter(k.values()), None), "level": a["level"], "action": a["action"]}
+                        for k, a in keyed]
+                rounds.append({"round": rnd, "confidence": sure, "status": app.status.value, "error": (app.error or "")[:200],
                                "seconds": round(dt, 2), "questions": len(qs), "unmatched_questions":
                                [q for q in qs if q not in qmap], "repeat_asks": repeat, **sc})
                 if app.status != AppStatus.NEEDS_INPUT:
@@ -226,6 +240,122 @@ def run_candidate(base: str, name: str, portals: list[str], label: str) -> list[
         return out
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+# ------------------------------------------------------------------ confidence on hard cases
+def run_hard(name: str, split: str, mode: str) -> list[dict]:
+    """Each case on its own form, with only its own saved answers, filled by the real form filler in a browser."""
+    import asyncio
+    from html import escape
+
+    from playwright.async_api import async_playwright
+
+    from internpilot.agents.resolver import categorize
+    from internpilot.ats.forms import SCAN_JS, FormFiller
+
+    cases = hard_cases.TUNE if split == "tune" else hard_cases.HELD_OUT
+    tmp = Path(tempfile.mkdtemp(prefix=f"ipbench-hard-{name}-"))
+    c = None
+
+    async def go(c, profile: dict) -> list[dict]:  # noqa: ANN001
+        rows = []
+        async with async_playwright() as p:
+            browser = await p.chromium.launch()
+            page = await browser.new_page()
+            for case in cases:
+                options, truth = hard_cases.resolve(case, profile)
+                for r in c.db.kb_all():
+                    c.db.kb_delete(r["qkey"])
+                for q, a in case.saved:
+                    c.db.kb_put(q, a, category=categorize(q))
+                c.profile.invalidate_kb()
+                req = "required" if case.required else ""
+                box = (f"<select id=q {req}><option value=''>Select...</option>" + "".join(
+                    f"<option>{escape(o)}</option>" for o in options) + "</select>") if options else f"<input id=q {req}>"
+                await page.set_content(f"<form><label for=q>{escape(case.question)}</label>{box}</form>")
+                filler = FormFiller(c.profile, c.responses, "resume.pdf", resolver=c.application.resolver,
+                                    confidence=c.settings.application.confidence)
+                job = Job(source="bench", company="Hard Case Co", title="Engineering Intern (Summer 2027)")
+                rep = await filler.fill(page, job, await page.evaluate(SCAN_JS))
+                got = await page.evaluate("() => document.getElementById('q').value")
+                want = _n(truth)
+
+                def right(v: str, want: str = want, known: bool = truth != hard_cases.ASK) -> bool:
+                    return known and (_n(v) == want or len(want) > 3 and want in _n(v))
+
+                offered = next((x.proposed for x in rep.pending if x.reason == "check"), None)
+                rows.append({"case": case.id, "group": case.group, "candidate": name, "mode": mode, "truth": truth,
+                             "got": got, "proposed": offered, "required": case.required,
+                             "entered_right": right(got) if got else None,
+                             "proposal_right": right(offered) if offered else None,
+                             "asked": bool(rep.pending), "level": rep.confidence[0]["level"] if rep.confidence else None,
+                             "reasons": rep.confidence[0]["reasons"] if rep.confidence else []})
+            await browser.close()
+        return rows
+
+    try:
+        profile = synth_profile(name, tmp / "profile.yaml")
+        profile["work_authorization"] = {**(profile.get("work_authorization") or {}), **hard_cases.FACTS}
+        (tmp / "profile.yaml").write_text(yaml.safe_dump(profile, sort_keys=False))
+        c = build(settings_for(tmp, mode))
+        return asyncio.run(go(c, profile))
+    finally:
+        if c is not None:
+            c.browser.stop()
+            c.db.close()
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def summarize_hard(rows: list[dict]) -> dict:
+    """Counts are answers over all candidates; `cases` counts distinct questions, the honest sample size."""
+    by = {m: [r for r in rows if r["mode"] == m] for m in ("off", "shadow", "enforce")}
+
+    def pair(rs: list[dict]) -> dict[str, int]:
+        return {"answers": len(rs), "cases": len({r["case"] for r in rs})}
+
+    # Shadow enters what off enters and records the level, so it shows how accurate each level is.
+    levels = {}
+    for lv in ("high", "medium", "low"):
+        rs = [r for r in by["shadow"] if r["level"] == lv and r["got"]]
+        levels[lv] = {**pair(rs), "right": sum(bool(r["entered_right"]) for r in rs),
+                      "accuracy": round(sum(bool(r["entered_right"]) for r in rs) / len(rs), 3) if rs else None}
+    wrong = [r for r in by["shadow"] if r["got"] and not r["entered_right"]]
+    right = [r for r in by["shadow"] if r["got"] and r["entered_right"]]
+    out: dict[str, Any] = {
+        "distinct_cases": pair(rows)["cases"], "candidates": len({r["candidate"] for r in rows}), "by_level": levels,
+        "wrong_answers": pair(wrong),
+        "wrong_answers_flagged": {**pair([r for r in wrong if r["level"] != "high"]), "share": round(
+            sum(r["level"] != "high" for r in wrong) / len(wrong), 3) if wrong else None},
+        "right_answers": pair(right),
+        "right_answers_flagged": {**pair([r for r in right if r["level"] != "high"]), "share": round(
+            sum(r["level"] != "high" for r in right) / len(right), 3) if right else None}}
+    for m in ("off", "enforce"):
+        rs = by[m]
+        out[m] = {"entered": sum(bool(r["got"]) for r in rs),
+                  "silent_wrong_fills": pair([r for r in rs if r["got"] and not r["entered_right"]
+                                              and (m == "off" or r["level"] == "high")]),
+                  "questions": sum(r["asked"] for r in rs),
+                  "checks": 0 if m == "off" else sum(bool(r["got"]) and r["level"] == "medium" for r in rs)}
+    same = [(a["got"], a["asked"]) == (b["got"], b["asked"]) for a, b in zip(by["off"], by["shadow"], strict=True)]
+    out["shadow_filled_exactly_like_off"] = all(same)
+    return out
+
+
+def main_hard(split: str, names: list[str], out: Path) -> int:
+    from concurrent.futures import ProcessPoolExecutor
+
+    jobs = [(n, split, m) for m in ("off", "shadow", "enforce") for n in names]
+    with ProcessPoolExecutor(max_workers=4) as pool:
+        rows = [r for part in pool.map(run_hard, *zip(*jobs, strict=True)) for r in part]
+    res = {"split": split, "profiles": names, "summary": summarize_hard(rows), "rows": rows}
+    out.write_text(json.dumps(res, indent=1, default=str))
+    print(json.dumps(res["summary"], indent=1))
+    for r in rows:
+        if r["mode"] == "shadow" and r["candidate"] == names[0]:
+            print(f"  {r['case']:<10} {str(r['level']):<7} got={r['got'][:30]!r:<34} want={r['truth'][:22]!r:<24} "
+                  f"{'asked' if r['asked'] else 'right' if r['entered_right'] else 'WRONG' if r['got'] else 'blank'}")
+    print(f"wrote {out}")
+    return 0
 
 
 # ------------------------------------------------------------------ part 2: recovery and status
@@ -374,6 +504,28 @@ def run_recovery(base: str) -> list[dict]:
 
 
 # ------------------------------------------------------------------ report
+def confidence_summary(apps: list[dict]) -> dict:
+    """Round one of each application: how right each level was, and how many checks it added. Low answers in enforce
+    mode are not entered, so they appear only as asks."""
+    first = [a["rounds"][0] for a in apps]
+    levels: dict[str, dict[str, int]] = {}
+    for r in first:
+        verdict = {row["key"]: row["verdict"] for row in r["rows"]}
+        for x in r.get("confidence", []):
+            if x["level"] == "not_scored" or x["action"] in {"ask", "blank"} and verdict.get(x["key"]) != "wrong":
+                continue
+            v = verdict.get(x["key"] or "", "unmatched")
+            levels.setdefault(x["level"], {}).setdefault(v, 0)
+            levels[x["level"]][v] += 1
+    n = len(first) or 1
+    checks = sum(x["action"] == "check" for r in first for x in r.get("confidence", []))
+    return {"answers_by_level": levels, "checks": checks, "checks_per_application": round(checks / n, 2),
+            "asked_because_low": sum(x["action"] == "ask" for r in first for x in r.get("confidence", [])),
+            "questions_per_application": round(sum(r["questions"] for r in first) / n, 2),
+            "right_answers_flagged": sum(levels.get(k, {}).get("correct", 0) for k in ("medium", "low")),
+            "silent_wrong_fills": levels.get("high", {}).get("wrong", 0)}
+
+
 def summarize(apps: list[dict], rec: list[dict]) -> dict:
     first = [a["rounds"][0] for a in apps]
     tot = lambda k: sum(r[k] for r in first)  # noqa: E731
@@ -409,6 +561,7 @@ def summarize(apps: list[dict], rec: list[dict]) -> dict:
         "latency_s_p95": round(sorted(lat)[max(0, -(-len(lat) * 95 // 100) - 1)], 2) if lat else None,
         "recovery_cases": len(rec), "recovery_ok": sum(r["ok"] for r in rec),
         "duplicate_submissions": sum(max(0, r["new_submissions"] - 1) for r in rec),
+        "confidence": confidence_summary(apps),
         "by_portal": by_portal,
     }
 
@@ -422,7 +575,12 @@ def main() -> int:
     ap.add_argument("--out", default=None)
     ap.add_argument("--recovery-only", action="store_true",
                     help="run only the recovery cases and replace them in an existing result file")
+    ap.add_argument("--confidence-mode", choices=["off", "shadow", "enforce"], default="shadow")
+    ap.add_argument("--hard", choices=["tune", "held_out"], help="only the hard confidence cases, in every mode")
     a = ap.parse_args()
+    if a.hard:
+        names = a.profiles.split(",") if a.profiles != ",".join(PROFILES) else TUNING if a.hard == "tune" else HOLDOUT
+        return main_hard(a.hard, names, Path(a.out or ROOT / "docs" / "benchmarks" / f"applications-{a.label}.json"))
     base = start_sim_portal()
     httpx.post(f"{base}/api/scen/reset")
     t0 = time.perf_counter()
@@ -438,7 +596,7 @@ def main() -> int:
         return 0
     apps: list[dict] = []
     for name in a.profiles.split(","):
-        apps += run_candidate(base, name, a.portals.split(","), a.label)
+        apps += run_candidate(base, name, a.portals.split(","), a.label, a.confidence_mode)
         print(f"  {name}: " + ", ".join(f"{x['portal']}={x['rounds'][0]['status']}/{x['final_status']}"
                                        for x in apps if x["candidate"] == name), flush=True)
     rec = [] if a.skip_recovery else run_recovery(base)

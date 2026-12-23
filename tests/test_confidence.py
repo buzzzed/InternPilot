@@ -3,7 +3,7 @@ import dataclasses
 
 import pytest
 
-from internpilot.agents.confidence import SENSITIVE_REASON, Evidence, assess, fingerprint
+from internpilot.agents.confidence import SENSITIVE_REASON, Evidence, assess, fingerprint, says_more
 from internpilot.config import ApplicationConfig, ConfidenceConfig
 
 L = ConfidenceConfig()
@@ -38,6 +38,9 @@ def level(**kw):
     ("medium", {"source": "saved_exact", "dropped": True}),
     ("low", {"source": "saved_exact", "conflict": True}),
     ("high", {"source": "saved_exact", "conflict": True, "confirmed": True}),
+    ("medium", {"source": "profile", "fit": "extra"}),
+    ("medium", {"source": "resume", "absent": True}),
+    ("medium", {"source": "saved_loose", "similarity": 0.99, "reworded": True}),
     ("medium", {}),
 ])
 def test_levels(want, kw):
@@ -53,7 +56,7 @@ def test_the_two_similarity_scales_have_their_own_threshold():
 
 def test_more_doubt_never_raises_the_score():
     doubts = [{"conflict": True}, {"repaired": True}, {"dropped": True}, {"fit": "similar", "fit_similarity": 0.5},
-              {"fit": "first"}, {"cached": True}, {"options_seen": False}, {"gap": 0.0}]
+              {"fit": "first"}, {"cached": True}, {"options_seen": False}, {"gap": 0.0}, {"fit": "extra"}, {"absent": True}, {"reworded": True}]
     for base in ({"source": s, "similarity": 0.99, "direct": True} for s in ("saved_exact", "saved_loose", "profile", "rule",
                                                                             "resume", "model", "essay", "unknown")):
         clean = Evidence(**base)
@@ -84,3 +87,15 @@ def test_config_defaults_to_shadow_and_reads_yaml_off():
     assert ConfidenceConfig(mode=False).mode == "off"     # YAML 1.1 reads a bare `off` as false
     with pytest.raises(ValueError):
         ConfidenceConfig(high=0.4, medium=0.5)
+
+
+@pytest.mark.parametrize("answer,option,question,education,more", [
+    ("Yes", "Yes, I already live in Denver", "Can you work from Denver?", False, True),
+    ("Yes", "Yes, I agree", "Do you accept the terms?", False, False),
+    ("No", "No, I do not have a disability and have not had one in the past", "Disability status", False, False),
+    ("Civil Engineering", "Civil Engineering Technology", "Major", True, True),
+    ("Civil Engineering", "Civil Engineering", "Major", True, False),
+    ("Atlanta", "Atlanta, Georgia, United States", "City", False, False),
+])
+def test_an_option_that_claims_more_than_the_answer(answer, option, question, education, more):
+    assert says_more([answer], option, question, education) is more

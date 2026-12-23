@@ -11,13 +11,14 @@ Reasons never contain the question or the answer; on a sensitive question they a
 from __future__ import annotations
 
 import hashlib
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Literal, Protocol
 
 Level = Literal["high", "medium", "low"]
 Source = Literal["saved_exact", "saved_loose", "profile", "rule", "resume", "model", "essay", "unknown"]
-Fit = Literal["exact", "contained", "similar", "first"]   # how the answer landed on one of the form's options
+Fit = Literal["exact", "contained", "extra", "similar", "first"]   # how the answer landed on one of the form's options
 
 # Starting score by source. Tuned on synthetic profiles only (docs/benchmarks/confidence.md).
 BASE: dict[str, float] = {"saved_exact": 0.95, "profile": 0.92, "rule": 0.90, "resume": 0.84, "saved_loose": 0.64,
@@ -48,6 +49,7 @@ class Evidence:
     similarity: float | None = None      # to the question it was saved for
     semantic: bool = False               # measured by the embedding model (else by word hashing: another scale)
     one_topic: bool = False              # matched by topic alone (salary, relatives...), whatever the wording
+    reworded: bool = False               # each question has words the other lacks ("weekends" / "weekdays")
     gap: float | None = None             # to the next-best saved question that has a different answer
     # a model's answer
     direct: bool | None = None           # the cited facts state it (None: no cited fact could be re-read)
@@ -58,6 +60,7 @@ class Evidence:
     fit_similarity: float = 1.0
     dropped: bool = False                # part of a multi-part answer matched no option
     repaired: bool = False               # the first answer matched no option, so another was worked out
+    absent: bool = False                 # a "No" only because the résumé does not mention the skill
     quality: float | None = None         # a written answer's existing quality score
     # what else is known
     conflict: bool = False               # another source allowed for this question says something different
@@ -91,7 +94,7 @@ def assess(ev: Evidence, limits: Limits) -> Confidence:
             limit(weak, "Your saved answers to similar questions disagree")
         elif ev.one_topic:
             doubts.append("Matched by topic, not by wording")
-        elif ev.similarity is not None and ev.similarity >= strong:
+        elif ev.similarity is not None and ev.similarity >= strong and not ev.reworded:
             score = limits.high + 0.04
         else:
             doubts.append("The wording is different from the question you answered")
@@ -115,6 +118,8 @@ def assess(ev: Evidence, limits: Limits) -> Confidence:
             score += 0.1 * (max(0.0, min(1.0, ev.quality)) - 0.5)   # orders essays; never makes one high
         cap = min(cap, held)
 
+    if ev.absent:
+        limit(held, "Your résumé doesn't mention it, which may not mean no")
     if ev.repaired:
         score -= 0.06
         limit(held, "The first answer did not fit the form, so another choice was made")
@@ -122,6 +127,8 @@ def assess(ev: Evidence, limits: Limits) -> Confidence:
         close = ev.fit_similarity >= limits.option_similarity
         limit(held if close else weak, "The form's choice is worded differently" if close
               else "No choice on the form clearly matches")
+    elif ev.fit == "extra":
+        limit(held, "The form's choice says more than your answer does")
     elif ev.fit == "first":
         limit(held, "Several choices fit and the first one was picked")
     if ev.dropped:
@@ -134,6 +141,26 @@ def assess(ev: Evidence, limits: Limits) -> Confidence:
     if ev.sensitive:
         return Confidence(level, score, [] if level == "high" else [SENSITIVE_REASON])
     return Confidence(level, score, (doubts + why) if level != "high" else why)
+
+
+_PLAIN = frozenset("""a an and are as at be been one by can did do does for from had has have i in is it me my of on or our
+so that the this to was we were will with would you your yes no not s t am degree university college agree accept
+acknowledge consent understand confirm""".split())
+
+
+def _words(text: str) -> set[str]:
+    return set(re.findall(r"[a-z0-9]+", text.lower())) - _PLAIN
+
+
+def says_more(answer: Iterable[str], option: str, question: str, education: bool) -> bool:
+    """Whether an option that contains the answer also claims something the answer does not: "Yes, I already live in
+    Denver" for a plain yes, or, for a school, degree or major, any added word (it names a different programme)."""
+    answers = [a for a in answer if a]
+    mine = _words(option)
+    if any(a.strip().lower() in {"yes", "no"} for a in answers):
+        new = mine - _words(question)
+        return bool(mine) and len(new) / len(mine) > 0.5
+    return education and bool(mine - _words(" ".join(answers)))
 
 
 def fingerprint(answer: str, against: Iterable[str]) -> str:

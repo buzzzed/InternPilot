@@ -412,7 +412,7 @@ class QuestionResolver:
         other = [s for s, a in close if self._differs(q, best["answer"], a)]
         return Answer(best["answer"], "kb", basis={
             "source": "saved_loose", "row": best, "similarity": round(best_s, 4), "semantic": self._semantic,
-            "one_topic": cat in SINGLE_TOPIC, "gap": round(best_s - max(other), 4) if other else None}), best
+            "one_topic": cat in SINGLE_TOPIC, "reworded": self._reworded(q.clean, best["question"]), "gap": round(best_s - max(other), 4) if other else None}), best
 
     def _usable(self, q: Question, company: str, rows: list[dict]) -> list[dict]:
         cscope = f"company:{norm_company(company)}" if company else ""
@@ -420,6 +420,11 @@ class QuestionResolver:
         if q.category in {"employer_disclosure", "legal_attestation", "privacy_ack"}:
             usable = [r for r in usable if cscope and r["scope"] == cscope]
         return usable
+
+    @staticmethod
+    def _reworded(a: str, b: str) -> bool:
+        wa, wb = set(qkey(a).split()), set(qkey(b).split())
+        return bool(wa - wb and wb - wa)
 
     @staticmethod
     def _differs(q: Question, a: str, b: str) -> bool:

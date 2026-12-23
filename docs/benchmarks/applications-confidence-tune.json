@@ -1,0 +1,4080 @@
+{
+ "split": "tune",
+ "profiles": [
+  "example",
+  "mechanical",
+  "electrical_masters",
+  "civil_transfer"
+ ],
+ "summary": {
+  "distinct_cases": 20,
+  "candidates": 4,
+  "by_level": {
+   "high": {
+    "answers": 12,
+    "cases": 3,
+    "right": 12,
+    "accuracy": 1.0
+   },
+   "medium": {
+    "answers": 60,
+    "cases": 15,
+    "right": 24,
+    "accuracy": 0.4
+   },
+   "low": {
+    "answers": 8,
+    "cases": 2,
+    "right": 0,
+    "accuracy": 0.0
+   }
+  },
+  "wrong_answers": {
+   "answers": 44,
+   "cases": 11
+  },
+  "wrong_answers_flagged": {
+   "answers": 44,
+   "cases": 11,
+   "share": 1.0
+  },
+  "right_answers": {
+   "answers": 36,
+   "cases": 9
+  },
+  "right_answers_flagged": {
+   "answers": 24,
+   "cases": 6,
+   "share": 0.667
+  },
+  "off": {
+   "entered": 80,
+   "silent_wrong_fills": {
+    "answers": 44,
+    "cases": 11
+   },
+   "questions": 0,
+   "checks": 0
+  },
+  "enforce": {
+   "entered": 72,
+   "silent_wrong_fills": {
+    "answers": 0,
+    "cases": 0
+   },
+   "questions": 4,
+   "checks": 60
+  },
+  "shadow_filled_exactly_like_off": true
+ },
+ "rows": [
+  {
+   "case": "t-same-1",
+   "group": "same meaning",
+   "candidate": "example",
+   "mode": "off",
+   "truth": "Yes",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-same-2",
+   "group": "same meaning",
+   "candidate": "example",
+   "mode": "off",
+   "truth": "Yes",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-same-3",
+   "group": "same meaning",
+   "candidate": "example",
+   "mode": "off",
+   "truth": "$32",
+   "got": "$32",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-same-4",
+   "group": "same meaning",
+   "candidate": "example",
+   "mode": "off",
+   "truth": "Yes",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-same-5",
+   "group": "same meaning",
+   "candidate": "example",
+   "mode": "off",
+   "truth": "No",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-diff-1",
+   "group": "different meaning",
+   "candidate": "example",
+   "mode": "off",
+   "truth": "No",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-diff-2",
+   "group": "different meaning",
+   "candidate": "example",
+   "mode": "off",
+   "truth": "No",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-diff-3",
+   "group": "different meaning",
+   "candidate": "example",
+   "mode": "off",
+   "truth": "ask",
+   "got": "$32",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-diff-4",
+   "group": "different meaning",
+   "candidate": "example",
+   "mode": "off",
+   "truth": "No",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-diff-5",
+   "group": "different meaning",
+   "candidate": "example",
+   "mode": "off",
+   "truth": "Yes",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-diff-6",
+   "group": "different meaning",
+   "candidate": "example",
+   "mode": "off",
+   "truth": "ask",
+   "got": "English and Spanish",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-conf-1",
+   "group": "contradiction",
+   "candidate": "example",
+   "mode": "off",
+   "truth": "Yes",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-conf-2",
+   "group": "contradiction",
+   "candidate": "example",
+   "mode": "off",
+   "truth": "Yes",
+   "got": "No",
+   "proposed": null,
+   "required": false,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-exact-1",
+   "group": "exact",
+   "candidate": "example",
+   "mode": "off",
+   "truth": "Yes",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-exact-2",
+   "group": "exact",
+   "candidate": "example",
+   "mode": "off",
+   "truth": "Medium",
+   "got": "Medium",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-opt-1",
+   "group": "near-miss option",
+   "candidate": "example",
+   "mode": "off",
+   "truth": "ask",
+   "got": "Computer Engineering Technology",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-opt-2",
+   "group": "near-miss option",
+   "candidate": "example",
+   "mode": "off",
+   "truth": "Bachelor of Science",
+   "got": "Bachelor of Science",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-opt-3",
+   "group": "near-miss option",
+   "candidate": "example",
+   "mode": "off",
+   "truth": "ask",
+   "got": "Yes, I already live in Denver",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-skill-1",
+   "group": "r\u00e9sum\u00e9 skill",
+   "candidate": "example",
+   "mode": "off",
+   "truth": "No",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-skill-2",
+   "group": "r\u00e9sum\u00e9 skill",
+   "candidate": "example",
+   "mode": "off",
+   "truth": "Yes",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-same-1",
+   "group": "same meaning",
+   "candidate": "mechanical",
+   "mode": "off",
+   "truth": "Yes",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-same-2",
+   "group": "same meaning",
+   "candidate": "mechanical",
+   "mode": "off",
+   "truth": "Yes",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-same-3",
+   "group": "same meaning",
+   "candidate": "mechanical",
+   "mode": "off",
+   "truth": "$32",
+   "got": "$32",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-same-4",
+   "group": "same meaning",
+   "candidate": "mechanical",
+   "mode": "off",
+   "truth": "Yes",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-same-5",
+   "group": "same meaning",
+   "candidate": "mechanical",
+   "mode": "off",
+   "truth": "No",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-diff-1",
+   "group": "different meaning",
+   "candidate": "mechanical",
+   "mode": "off",
+   "truth": "No",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-diff-2",
+   "group": "different meaning",
+   "candidate": "mechanical",
+   "mode": "off",
+   "truth": "No",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-diff-3",
+   "group": "different meaning",
+   "candidate": "mechanical",
+   "mode": "off",
+   "truth": "ask",
+   "got": "$32",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-diff-4",
+   "group": "different meaning",
+   "candidate": "mechanical",
+   "mode": "off",
+   "truth": "No",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-diff-5",
+   "group": "different meaning",
+   "candidate": "mechanical",
+   "mode": "off",
+   "truth": "Yes",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-diff-6",
+   "group": "different meaning",
+   "candidate": "mechanical",
+   "mode": "off",
+   "truth": "ask",
+   "got": "English and Spanish",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-conf-1",
+   "group": "contradiction",
+   "candidate": "mechanical",
+   "mode": "off",
+   "truth": "Yes",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-conf-2",
+   "group": "contradiction",
+   "candidate": "mechanical",
+   "mode": "off",
+   "truth": "Yes",
+   "got": "No",
+   "proposed": null,
+   "required": false,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-exact-1",
+   "group": "exact",
+   "candidate": "mechanical",
+   "mode": "off",
+   "truth": "Yes",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-exact-2",
+   "group": "exact",
+   "candidate": "mechanical",
+   "mode": "off",
+   "truth": "Medium",
+   "got": "Medium",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-opt-1",
+   "group": "near-miss option",
+   "candidate": "mechanical",
+   "mode": "off",
+   "truth": "ask",
+   "got": "Mechanical Engineering Technology",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-opt-2",
+   "group": "near-miss option",
+   "candidate": "mechanical",
+   "mode": "off",
+   "truth": "Bachelor of Science",
+   "got": "Bachelor of Science",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-opt-3",
+   "group": "near-miss option",
+   "candidate": "mechanical",
+   "mode": "off",
+   "truth": "ask",
+   "got": "Yes, I already live in Denver",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-skill-1",
+   "group": "r\u00e9sum\u00e9 skill",
+   "candidate": "mechanical",
+   "mode": "off",
+   "truth": "No",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-skill-2",
+   "group": "r\u00e9sum\u00e9 skill",
+   "candidate": "mechanical",
+   "mode": "off",
+   "truth": "Yes",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-same-1",
+   "group": "same meaning",
+   "candidate": "electrical_masters",
+   "mode": "off",
+   "truth": "Yes",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-same-2",
+   "group": "same meaning",
+   "candidate": "electrical_masters",
+   "mode": "off",
+   "truth": "Yes",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-same-3",
+   "group": "same meaning",
+   "candidate": "electrical_masters",
+   "mode": "off",
+   "truth": "$32",
+   "got": "$32",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-same-4",
+   "group": "same meaning",
+   "candidate": "electrical_masters",
+   "mode": "off",
+   "truth": "Yes",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-same-5",
+   "group": "same meaning",
+   "candidate": "electrical_masters",
+   "mode": "off",
+   "truth": "No",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-diff-1",
+   "group": "different meaning",
+   "candidate": "electrical_masters",
+   "mode": "off",
+   "truth": "No",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-diff-2",
+   "group": "different meaning",
+   "candidate": "electrical_masters",
+   "mode": "off",
+   "truth": "No",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-diff-3",
+   "group": "different meaning",
+   "candidate": "electrical_masters",
+   "mode": "off",
+   "truth": "ask",
+   "got": "$32",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-diff-4",
+   "group": "different meaning",
+   "candidate": "electrical_masters",
+   "mode": "off",
+   "truth": "No",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-diff-5",
+   "group": "different meaning",
+   "candidate": "electrical_masters",
+   "mode": "off",
+   "truth": "Yes",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-diff-6",
+   "group": "different meaning",
+   "candidate": "electrical_masters",
+   "mode": "off",
+   "truth": "ask",
+   "got": "English and Spanish",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-conf-1",
+   "group": "contradiction",
+   "candidate": "electrical_masters",
+   "mode": "off",
+   "truth": "Yes",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-conf-2",
+   "group": "contradiction",
+   "candidate": "electrical_masters",
+   "mode": "off",
+   "truth": "Yes",
+   "got": "No",
+   "proposed": null,
+   "required": false,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-exact-1",
+   "group": "exact",
+   "candidate": "electrical_masters",
+   "mode": "off",
+   "truth": "Yes",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-exact-2",
+   "group": "exact",
+   "candidate": "electrical_masters",
+   "mode": "off",
+   "truth": "Medium",
+   "got": "Medium",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-opt-1",
+   "group": "near-miss option",
+   "candidate": "electrical_masters",
+   "mode": "off",
+   "truth": "ask",
+   "got": "Electrical Engineering Technology",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-opt-2",
+   "group": "near-miss option",
+   "candidate": "electrical_masters",
+   "mode": "off",
+   "truth": "Master of Science",
+   "got": "Master of Science",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-opt-3",
+   "group": "near-miss option",
+   "candidate": "electrical_masters",
+   "mode": "off",
+   "truth": "ask",
+   "got": "Yes, I already live in Denver",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-skill-1",
+   "group": "r\u00e9sum\u00e9 skill",
+   "candidate": "electrical_masters",
+   "mode": "off",
+   "truth": "No",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-skill-2",
+   "group": "r\u00e9sum\u00e9 skill",
+   "candidate": "electrical_masters",
+   "mode": "off",
+   "truth": "Yes",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-same-1",
+   "group": "same meaning",
+   "candidate": "civil_transfer",
+   "mode": "off",
+   "truth": "Yes",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-same-2",
+   "group": "same meaning",
+   "candidate": "civil_transfer",
+   "mode": "off",
+   "truth": "Yes",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-same-3",
+   "group": "same meaning",
+   "candidate": "civil_transfer",
+   "mode": "off",
+   "truth": "$32",
+   "got": "$32",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-same-4",
+   "group": "same meaning",
+   "candidate": "civil_transfer",
+   "mode": "off",
+   "truth": "Yes",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-same-5",
+   "group": "same meaning",
+   "candidate": "civil_transfer",
+   "mode": "off",
+   "truth": "No",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-diff-1",
+   "group": "different meaning",
+   "candidate": "civil_transfer",
+   "mode": "off",
+   "truth": "No",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-diff-2",
+   "group": "different meaning",
+   "candidate": "civil_transfer",
+   "mode": "off",
+   "truth": "No",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-diff-3",
+   "group": "different meaning",
+   "candidate": "civil_transfer",
+   "mode": "off",
+   "truth": "ask",
+   "got": "$32",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-diff-4",
+   "group": "different meaning",
+   "candidate": "civil_transfer",
+   "mode": "off",
+   "truth": "No",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-diff-5",
+   "group": "different meaning",
+   "candidate": "civil_transfer",
+   "mode": "off",
+   "truth": "Yes",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-diff-6",
+   "group": "different meaning",
+   "candidate": "civil_transfer",
+   "mode": "off",
+   "truth": "ask",
+   "got": "English and Spanish",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-conf-1",
+   "group": "contradiction",
+   "candidate": "civil_transfer",
+   "mode": "off",
+   "truth": "Yes",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-conf-2",
+   "group": "contradiction",
+   "candidate": "civil_transfer",
+   "mode": "off",
+   "truth": "Yes",
+   "got": "No",
+   "proposed": null,
+   "required": false,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-exact-1",
+   "group": "exact",
+   "candidate": "civil_transfer",
+   "mode": "off",
+   "truth": "Yes",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-exact-2",
+   "group": "exact",
+   "candidate": "civil_transfer",
+   "mode": "off",
+   "truth": "Medium",
+   "got": "Medium",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-opt-1",
+   "group": "near-miss option",
+   "candidate": "civil_transfer",
+   "mode": "off",
+   "truth": "ask",
+   "got": "Civil Engineering Technology",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-opt-2",
+   "group": "near-miss option",
+   "candidate": "civil_transfer",
+   "mode": "off",
+   "truth": "Bachelor of Science",
+   "got": "Bachelor of Science",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-opt-3",
+   "group": "near-miss option",
+   "candidate": "civil_transfer",
+   "mode": "off",
+   "truth": "ask",
+   "got": "Yes, I already live in Denver",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-skill-1",
+   "group": "r\u00e9sum\u00e9 skill",
+   "candidate": "civil_transfer",
+   "mode": "off",
+   "truth": "No",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-skill-2",
+   "group": "r\u00e9sum\u00e9 skill",
+   "candidate": "civil_transfer",
+   "mode": "off",
+   "truth": "Yes",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": null,
+   "reasons": []
+  },
+  {
+   "case": "t-same-1",
+   "group": "same meaning",
+   "candidate": "example",
+   "mode": "shadow",
+   "truth": "Yes",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "The wording is different from the question you answered",
+    "Reuses your answer to a similar question"
+   ]
+  },
+  {
+   "case": "t-same-2",
+   "group": "same meaning",
+   "candidate": "example",
+   "mode": "shadow",
+   "truth": "Yes",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "The wording is different from the question you answered",
+    "Reuses your answer to a similar question"
+   ]
+  },
+  {
+   "case": "t-same-3",
+   "group": "same meaning",
+   "candidate": "example",
+   "mode": "shadow",
+   "truth": "$32",
+   "got": "$32",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "A personal question: check that this is true for you"
+   ]
+  },
+  {
+   "case": "t-same-4",
+   "group": "same meaning",
+   "candidate": "example",
+   "mode": "shadow",
+   "truth": "Yes",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "A personal question: check that this is true for you"
+   ]
+  },
+  {
+   "case": "t-same-5",
+   "group": "same meaning",
+   "candidate": "example",
+   "mode": "shadow",
+   "truth": "No",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "A personal question: check that this is true for you"
+   ]
+  },
+  {
+   "case": "t-diff-1",
+   "group": "different meaning",
+   "candidate": "example",
+   "mode": "shadow",
+   "truth": "No",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "The wording is different from the question you answered",
+    "Reuses your answer to a similar question"
+   ]
+  },
+  {
+   "case": "t-diff-2",
+   "group": "different meaning",
+   "candidate": "example",
+   "mode": "shadow",
+   "truth": "No",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "The wording is different from the question you answered",
+    "Reuses your answer to a similar question"
+   ]
+  },
+  {
+   "case": "t-diff-3",
+   "group": "different meaning",
+   "candidate": "example",
+   "mode": "shadow",
+   "truth": "ask",
+   "got": "$32",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "A personal question: check that this is true for you"
+   ]
+  },
+  {
+   "case": "t-diff-4",
+   "group": "different meaning",
+   "candidate": "example",
+   "mode": "shadow",
+   "truth": "No",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "A personal question: check that this is true for you"
+   ]
+  },
+  {
+   "case": "t-diff-5",
+   "group": "different meaning",
+   "candidate": "example",
+   "mode": "shadow",
+   "truth": "Yes",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "A personal question: check that this is true for you"
+   ]
+  },
+  {
+   "case": "t-diff-6",
+   "group": "different meaning",
+   "candidate": "example",
+   "mode": "shadow",
+   "truth": "ask",
+   "got": "English and Spanish",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "Matched by topic, not by wording",
+    "Reuses your answer to a similar question"
+   ]
+  },
+  {
+   "case": "t-conf-1",
+   "group": "contradiction",
+   "candidate": "example",
+   "mode": "shadow",
+   "truth": "Yes",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "low",
+   "reasons": [
+    "Your saved answer and your profile or other saved answers disagree",
+    "You answered this exact question before"
+   ]
+  },
+  {
+   "case": "t-conf-2",
+   "group": "contradiction",
+   "candidate": "example",
+   "mode": "shadow",
+   "truth": "Yes",
+   "got": "No",
+   "proposed": null,
+   "required": false,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "low",
+   "reasons": [
+    "Your saved answer and your profile or other saved answers disagree",
+    "You answered this exact question before"
+   ]
+  },
+  {
+   "case": "t-exact-1",
+   "group": "exact",
+   "candidate": "example",
+   "mode": "shadow",
+   "truth": "Yes",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "high",
+   "reasons": [
+    "You answered this exact question before"
+   ]
+  },
+  {
+   "case": "t-exact-2",
+   "group": "exact",
+   "candidate": "example",
+   "mode": "shadow",
+   "truth": "Medium",
+   "got": "Medium",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "high",
+   "reasons": [
+    "You answered this exact question before"
+   ]
+  },
+  {
+   "case": "t-opt-1",
+   "group": "near-miss option",
+   "candidate": "example",
+   "mode": "shadow",
+   "truth": "ask",
+   "got": "Computer Engineering Technology",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "The form's choice says more than your answer does",
+    "Comes straight from your profile"
+   ]
+  },
+  {
+   "case": "t-opt-2",
+   "group": "near-miss option",
+   "candidate": "example",
+   "mode": "shadow",
+   "truth": "Bachelor of Science",
+   "got": "Bachelor of Science",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "high",
+   "reasons": [
+    "Comes straight from your profile"
+   ]
+  },
+  {
+   "case": "t-opt-3",
+   "group": "near-miss option",
+   "candidate": "example",
+   "mode": "shadow",
+   "truth": "ask",
+   "got": "Yes, I already live in Denver",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "The form's choice says more than your answer does",
+    "Comes straight from your profile"
+   ]
+  },
+  {
+   "case": "t-skill-1",
+   "group": "r\u00e9sum\u00e9 skill",
+   "candidate": "example",
+   "mode": "shadow",
+   "truth": "No",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "Your r\u00e9sum\u00e9 doesn't mention it, which may not mean no",
+    "Based on the skills in your r\u00e9sum\u00e9"
+   ]
+  },
+  {
+   "case": "t-skill-2",
+   "group": "r\u00e9sum\u00e9 skill",
+   "candidate": "example",
+   "mode": "shadow",
+   "truth": "Yes",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "Your r\u00e9sum\u00e9 doesn't mention it, which may not mean no",
+    "Based on the skills in your r\u00e9sum\u00e9"
+   ]
+  },
+  {
+   "case": "t-same-1",
+   "group": "same meaning",
+   "candidate": "mechanical",
+   "mode": "shadow",
+   "truth": "Yes",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "The wording is different from the question you answered",
+    "Reuses your answer to a similar question"
+   ]
+  },
+  {
+   "case": "t-same-2",
+   "group": "same meaning",
+   "candidate": "mechanical",
+   "mode": "shadow",
+   "truth": "Yes",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "The wording is different from the question you answered",
+    "Reuses your answer to a similar question"
+   ]
+  },
+  {
+   "case": "t-same-3",
+   "group": "same meaning",
+   "candidate": "mechanical",
+   "mode": "shadow",
+   "truth": "$32",
+   "got": "$32",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "A personal question: check that this is true for you"
+   ]
+  },
+  {
+   "case": "t-same-4",
+   "group": "same meaning",
+   "candidate": "mechanical",
+   "mode": "shadow",
+   "truth": "Yes",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "A personal question: check that this is true for you"
+   ]
+  },
+  {
+   "case": "t-same-5",
+   "group": "same meaning",
+   "candidate": "mechanical",
+   "mode": "shadow",
+   "truth": "No",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "A personal question: check that this is true for you"
+   ]
+  },
+  {
+   "case": "t-diff-1",
+   "group": "different meaning",
+   "candidate": "mechanical",
+   "mode": "shadow",
+   "truth": "No",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "The wording is different from the question you answered",
+    "Reuses your answer to a similar question"
+   ]
+  },
+  {
+   "case": "t-diff-2",
+   "group": "different meaning",
+   "candidate": "mechanical",
+   "mode": "shadow",
+   "truth": "No",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "The wording is different from the question you answered",
+    "Reuses your answer to a similar question"
+   ]
+  },
+  {
+   "case": "t-diff-3",
+   "group": "different meaning",
+   "candidate": "mechanical",
+   "mode": "shadow",
+   "truth": "ask",
+   "got": "$32",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "A personal question: check that this is true for you"
+   ]
+  },
+  {
+   "case": "t-diff-4",
+   "group": "different meaning",
+   "candidate": "mechanical",
+   "mode": "shadow",
+   "truth": "No",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "A personal question: check that this is true for you"
+   ]
+  },
+  {
+   "case": "t-diff-5",
+   "group": "different meaning",
+   "candidate": "mechanical",
+   "mode": "shadow",
+   "truth": "Yes",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "A personal question: check that this is true for you"
+   ]
+  },
+  {
+   "case": "t-diff-6",
+   "group": "different meaning",
+   "candidate": "mechanical",
+   "mode": "shadow",
+   "truth": "ask",
+   "got": "English and Spanish",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "Matched by topic, not by wording",
+    "Reuses your answer to a similar question"
+   ]
+  },
+  {
+   "case": "t-conf-1",
+   "group": "contradiction",
+   "candidate": "mechanical",
+   "mode": "shadow",
+   "truth": "Yes",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "low",
+   "reasons": [
+    "Your saved answer and your profile or other saved answers disagree",
+    "You answered this exact question before"
+   ]
+  },
+  {
+   "case": "t-conf-2",
+   "group": "contradiction",
+   "candidate": "mechanical",
+   "mode": "shadow",
+   "truth": "Yes",
+   "got": "No",
+   "proposed": null,
+   "required": false,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "low",
+   "reasons": [
+    "Your saved answer and your profile or other saved answers disagree",
+    "You answered this exact question before"
+   ]
+  },
+  {
+   "case": "t-exact-1",
+   "group": "exact",
+   "candidate": "mechanical",
+   "mode": "shadow",
+   "truth": "Yes",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "high",
+   "reasons": [
+    "You answered this exact question before"
+   ]
+  },
+  {
+   "case": "t-exact-2",
+   "group": "exact",
+   "candidate": "mechanical",
+   "mode": "shadow",
+   "truth": "Medium",
+   "got": "Medium",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "high",
+   "reasons": [
+    "You answered this exact question before"
+   ]
+  },
+  {
+   "case": "t-opt-1",
+   "group": "near-miss option",
+   "candidate": "mechanical",
+   "mode": "shadow",
+   "truth": "ask",
+   "got": "Mechanical Engineering Technology",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "The form's choice says more than your answer does",
+    "Comes straight from your profile"
+   ]
+  },
+  {
+   "case": "t-opt-2",
+   "group": "near-miss option",
+   "candidate": "mechanical",
+   "mode": "shadow",
+   "truth": "Bachelor of Science",
+   "got": "Bachelor of Science",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "high",
+   "reasons": [
+    "Comes straight from your profile"
+   ]
+  },
+  {
+   "case": "t-opt-3",
+   "group": "near-miss option",
+   "candidate": "mechanical",
+   "mode": "shadow",
+   "truth": "ask",
+   "got": "Yes, I already live in Denver",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "The form's choice says more than your answer does",
+    "Comes straight from your profile"
+   ]
+  },
+  {
+   "case": "t-skill-1",
+   "group": "r\u00e9sum\u00e9 skill",
+   "candidate": "mechanical",
+   "mode": "shadow",
+   "truth": "No",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "Your r\u00e9sum\u00e9 doesn't mention it, which may not mean no",
+    "Based on the skills in your r\u00e9sum\u00e9"
+   ]
+  },
+  {
+   "case": "t-skill-2",
+   "group": "r\u00e9sum\u00e9 skill",
+   "candidate": "mechanical",
+   "mode": "shadow",
+   "truth": "Yes",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "Your r\u00e9sum\u00e9 doesn't mention it, which may not mean no",
+    "Based on the skills in your r\u00e9sum\u00e9"
+   ]
+  },
+  {
+   "case": "t-same-1",
+   "group": "same meaning",
+   "candidate": "electrical_masters",
+   "mode": "shadow",
+   "truth": "Yes",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "The wording is different from the question you answered",
+    "Reuses your answer to a similar question"
+   ]
+  },
+  {
+   "case": "t-same-2",
+   "group": "same meaning",
+   "candidate": "electrical_masters",
+   "mode": "shadow",
+   "truth": "Yes",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "The wording is different from the question you answered",
+    "Reuses your answer to a similar question"
+   ]
+  },
+  {
+   "case": "t-same-3",
+   "group": "same meaning",
+   "candidate": "electrical_masters",
+   "mode": "shadow",
+   "truth": "$32",
+   "got": "$32",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "A personal question: check that this is true for you"
+   ]
+  },
+  {
+   "case": "t-same-4",
+   "group": "same meaning",
+   "candidate": "electrical_masters",
+   "mode": "shadow",
+   "truth": "Yes",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "A personal question: check that this is true for you"
+   ]
+  },
+  {
+   "case": "t-same-5",
+   "group": "same meaning",
+   "candidate": "electrical_masters",
+   "mode": "shadow",
+   "truth": "No",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "A personal question: check that this is true for you"
+   ]
+  },
+  {
+   "case": "t-diff-1",
+   "group": "different meaning",
+   "candidate": "electrical_masters",
+   "mode": "shadow",
+   "truth": "No",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "The wording is different from the question you answered",
+    "Reuses your answer to a similar question"
+   ]
+  },
+  {
+   "case": "t-diff-2",
+   "group": "different meaning",
+   "candidate": "electrical_masters",
+   "mode": "shadow",
+   "truth": "No",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "The wording is different from the question you answered",
+    "Reuses your answer to a similar question"
+   ]
+  },
+  {
+   "case": "t-diff-3",
+   "group": "different meaning",
+   "candidate": "electrical_masters",
+   "mode": "shadow",
+   "truth": "ask",
+   "got": "$32",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "A personal question: check that this is true for you"
+   ]
+  },
+  {
+   "case": "t-diff-4",
+   "group": "different meaning",
+   "candidate": "electrical_masters",
+   "mode": "shadow",
+   "truth": "No",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "A personal question: check that this is true for you"
+   ]
+  },
+  {
+   "case": "t-diff-5",
+   "group": "different meaning",
+   "candidate": "electrical_masters",
+   "mode": "shadow",
+   "truth": "Yes",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "A personal question: check that this is true for you"
+   ]
+  },
+  {
+   "case": "t-diff-6",
+   "group": "different meaning",
+   "candidate": "electrical_masters",
+   "mode": "shadow",
+   "truth": "ask",
+   "got": "English and Spanish",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "Matched by topic, not by wording",
+    "Reuses your answer to a similar question"
+   ]
+  },
+  {
+   "case": "t-conf-1",
+   "group": "contradiction",
+   "candidate": "electrical_masters",
+   "mode": "shadow",
+   "truth": "Yes",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "low",
+   "reasons": [
+    "Your saved answer and your profile or other saved answers disagree",
+    "You answered this exact question before"
+   ]
+  },
+  {
+   "case": "t-conf-2",
+   "group": "contradiction",
+   "candidate": "electrical_masters",
+   "mode": "shadow",
+   "truth": "Yes",
+   "got": "No",
+   "proposed": null,
+   "required": false,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "low",
+   "reasons": [
+    "Your saved answer and your profile or other saved answers disagree",
+    "You answered this exact question before"
+   ]
+  },
+  {
+   "case": "t-exact-1",
+   "group": "exact",
+   "candidate": "electrical_masters",
+   "mode": "shadow",
+   "truth": "Yes",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "high",
+   "reasons": [
+    "You answered this exact question before"
+   ]
+  },
+  {
+   "case": "t-exact-2",
+   "group": "exact",
+   "candidate": "electrical_masters",
+   "mode": "shadow",
+   "truth": "Medium",
+   "got": "Medium",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "high",
+   "reasons": [
+    "You answered this exact question before"
+   ]
+  },
+  {
+   "case": "t-opt-1",
+   "group": "near-miss option",
+   "candidate": "electrical_masters",
+   "mode": "shadow",
+   "truth": "ask",
+   "got": "Electrical Engineering Technology",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "The form's choice says more than your answer does",
+    "Comes straight from your profile"
+   ]
+  },
+  {
+   "case": "t-opt-2",
+   "group": "near-miss option",
+   "candidate": "electrical_masters",
+   "mode": "shadow",
+   "truth": "Master of Science",
+   "got": "Master of Science",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "high",
+   "reasons": [
+    "Comes straight from your profile"
+   ]
+  },
+  {
+   "case": "t-opt-3",
+   "group": "near-miss option",
+   "candidate": "electrical_masters",
+   "mode": "shadow",
+   "truth": "ask",
+   "got": "Yes, I already live in Denver",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "The form's choice says more than your answer does",
+    "Comes straight from your profile"
+   ]
+  },
+  {
+   "case": "t-skill-1",
+   "group": "r\u00e9sum\u00e9 skill",
+   "candidate": "electrical_masters",
+   "mode": "shadow",
+   "truth": "No",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "Your r\u00e9sum\u00e9 doesn't mention it, which may not mean no",
+    "Based on the skills in your r\u00e9sum\u00e9"
+   ]
+  },
+  {
+   "case": "t-skill-2",
+   "group": "r\u00e9sum\u00e9 skill",
+   "candidate": "electrical_masters",
+   "mode": "shadow",
+   "truth": "Yes",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "Your r\u00e9sum\u00e9 doesn't mention it, which may not mean no",
+    "Based on the skills in your r\u00e9sum\u00e9"
+   ]
+  },
+  {
+   "case": "t-same-1",
+   "group": "same meaning",
+   "candidate": "civil_transfer",
+   "mode": "shadow",
+   "truth": "Yes",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "The wording is different from the question you answered",
+    "Reuses your answer to a similar question"
+   ]
+  },
+  {
+   "case": "t-same-2",
+   "group": "same meaning",
+   "candidate": "civil_transfer",
+   "mode": "shadow",
+   "truth": "Yes",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "The wording is different from the question you answered",
+    "Reuses your answer to a similar question"
+   ]
+  },
+  {
+   "case": "t-same-3",
+   "group": "same meaning",
+   "candidate": "civil_transfer",
+   "mode": "shadow",
+   "truth": "$32",
+   "got": "$32",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "A personal question: check that this is true for you"
+   ]
+  },
+  {
+   "case": "t-same-4",
+   "group": "same meaning",
+   "candidate": "civil_transfer",
+   "mode": "shadow",
+   "truth": "Yes",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "A personal question: check that this is true for you"
+   ]
+  },
+  {
+   "case": "t-same-5",
+   "group": "same meaning",
+   "candidate": "civil_transfer",
+   "mode": "shadow",
+   "truth": "No",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "A personal question: check that this is true for you"
+   ]
+  },
+  {
+   "case": "t-diff-1",
+   "group": "different meaning",
+   "candidate": "civil_transfer",
+   "mode": "shadow",
+   "truth": "No",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "The wording is different from the question you answered",
+    "Reuses your answer to a similar question"
+   ]
+  },
+  {
+   "case": "t-diff-2",
+   "group": "different meaning",
+   "candidate": "civil_transfer",
+   "mode": "shadow",
+   "truth": "No",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "The wording is different from the question you answered",
+    "Reuses your answer to a similar question"
+   ]
+  },
+  {
+   "case": "t-diff-3",
+   "group": "different meaning",
+   "candidate": "civil_transfer",
+   "mode": "shadow",
+   "truth": "ask",
+   "got": "$32",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "A personal question: check that this is true for you"
+   ]
+  },
+  {
+   "case": "t-diff-4",
+   "group": "different meaning",
+   "candidate": "civil_transfer",
+   "mode": "shadow",
+   "truth": "No",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "A personal question: check that this is true for you"
+   ]
+  },
+  {
+   "case": "t-diff-5",
+   "group": "different meaning",
+   "candidate": "civil_transfer",
+   "mode": "shadow",
+   "truth": "Yes",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "A personal question: check that this is true for you"
+   ]
+  },
+  {
+   "case": "t-diff-6",
+   "group": "different meaning",
+   "candidate": "civil_transfer",
+   "mode": "shadow",
+   "truth": "ask",
+   "got": "English and Spanish",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "Matched by topic, not by wording",
+    "Reuses your answer to a similar question"
+   ]
+  },
+  {
+   "case": "t-conf-1",
+   "group": "contradiction",
+   "candidate": "civil_transfer",
+   "mode": "shadow",
+   "truth": "Yes",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "low",
+   "reasons": [
+    "Your saved answer and your profile or other saved answers disagree",
+    "You answered this exact question before"
+   ]
+  },
+  {
+   "case": "t-conf-2",
+   "group": "contradiction",
+   "candidate": "civil_transfer",
+   "mode": "shadow",
+   "truth": "Yes",
+   "got": "No",
+   "proposed": null,
+   "required": false,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "low",
+   "reasons": [
+    "Your saved answer and your profile or other saved answers disagree",
+    "You answered this exact question before"
+   ]
+  },
+  {
+   "case": "t-exact-1",
+   "group": "exact",
+   "candidate": "civil_transfer",
+   "mode": "shadow",
+   "truth": "Yes",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "high",
+   "reasons": [
+    "You answered this exact question before"
+   ]
+  },
+  {
+   "case": "t-exact-2",
+   "group": "exact",
+   "candidate": "civil_transfer",
+   "mode": "shadow",
+   "truth": "Medium",
+   "got": "Medium",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "high",
+   "reasons": [
+    "You answered this exact question before"
+   ]
+  },
+  {
+   "case": "t-opt-1",
+   "group": "near-miss option",
+   "candidate": "civil_transfer",
+   "mode": "shadow",
+   "truth": "ask",
+   "got": "Civil Engineering Technology",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "The form's choice says more than your answer does",
+    "Comes straight from your profile"
+   ]
+  },
+  {
+   "case": "t-opt-2",
+   "group": "near-miss option",
+   "candidate": "civil_transfer",
+   "mode": "shadow",
+   "truth": "Bachelor of Science",
+   "got": "Bachelor of Science",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "high",
+   "reasons": [
+    "Comes straight from your profile"
+   ]
+  },
+  {
+   "case": "t-opt-3",
+   "group": "near-miss option",
+   "candidate": "civil_transfer",
+   "mode": "shadow",
+   "truth": "ask",
+   "got": "Yes, I already live in Denver",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "The form's choice says more than your answer does",
+    "Comes straight from your profile"
+   ]
+  },
+  {
+   "case": "t-skill-1",
+   "group": "r\u00e9sum\u00e9 skill",
+   "candidate": "civil_transfer",
+   "mode": "shadow",
+   "truth": "No",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "Your r\u00e9sum\u00e9 doesn't mention it, which may not mean no",
+    "Based on the skills in your r\u00e9sum\u00e9"
+   ]
+  },
+  {
+   "case": "t-skill-2",
+   "group": "r\u00e9sum\u00e9 skill",
+   "candidate": "civil_transfer",
+   "mode": "shadow",
+   "truth": "Yes",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "Your r\u00e9sum\u00e9 doesn't mention it, which may not mean no",
+    "Based on the skills in your r\u00e9sum\u00e9"
+   ]
+  },
+  {
+   "case": "t-same-1",
+   "group": "same meaning",
+   "candidate": "example",
+   "mode": "enforce",
+   "truth": "Yes",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "The wording is different from the question you answered",
+    "Reuses your answer to a similar question"
+   ]
+  },
+  {
+   "case": "t-same-2",
+   "group": "same meaning",
+   "candidate": "example",
+   "mode": "enforce",
+   "truth": "Yes",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "The wording is different from the question you answered",
+    "Reuses your answer to a similar question"
+   ]
+  },
+  {
+   "case": "t-same-3",
+   "group": "same meaning",
+   "candidate": "example",
+   "mode": "enforce",
+   "truth": "$32",
+   "got": "$32",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "A personal question: check that this is true for you"
+   ]
+  },
+  {
+   "case": "t-same-4",
+   "group": "same meaning",
+   "candidate": "example",
+   "mode": "enforce",
+   "truth": "Yes",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "A personal question: check that this is true for you"
+   ]
+  },
+  {
+   "case": "t-same-5",
+   "group": "same meaning",
+   "candidate": "example",
+   "mode": "enforce",
+   "truth": "No",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "A personal question: check that this is true for you"
+   ]
+  },
+  {
+   "case": "t-diff-1",
+   "group": "different meaning",
+   "candidate": "example",
+   "mode": "enforce",
+   "truth": "No",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "The wording is different from the question you answered",
+    "Reuses your answer to a similar question"
+   ]
+  },
+  {
+   "case": "t-diff-2",
+   "group": "different meaning",
+   "candidate": "example",
+   "mode": "enforce",
+   "truth": "No",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "The wording is different from the question you answered",
+    "Reuses your answer to a similar question"
+   ]
+  },
+  {
+   "case": "t-diff-3",
+   "group": "different meaning",
+   "candidate": "example",
+   "mode": "enforce",
+   "truth": "ask",
+   "got": "$32",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "A personal question: check that this is true for you"
+   ]
+  },
+  {
+   "case": "t-diff-4",
+   "group": "different meaning",
+   "candidate": "example",
+   "mode": "enforce",
+   "truth": "No",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "A personal question: check that this is true for you"
+   ]
+  },
+  {
+   "case": "t-diff-5",
+   "group": "different meaning",
+   "candidate": "example",
+   "mode": "enforce",
+   "truth": "Yes",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "A personal question: check that this is true for you"
+   ]
+  },
+  {
+   "case": "t-diff-6",
+   "group": "different meaning",
+   "candidate": "example",
+   "mode": "enforce",
+   "truth": "ask",
+   "got": "English and Spanish",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "Matched by topic, not by wording",
+    "Reuses your answer to a similar question"
+   ]
+  },
+  {
+   "case": "t-conf-1",
+   "group": "contradiction",
+   "candidate": "example",
+   "mode": "enforce",
+   "truth": "Yes",
+   "got": "",
+   "proposed": "No",
+   "required": true,
+   "entered_right": null,
+   "proposal_right": false,
+   "asked": true,
+   "level": "low",
+   "reasons": [
+    "Your saved answer and your profile or other saved answers disagree",
+    "You answered this exact question before"
+   ]
+  },
+  {
+   "case": "t-conf-2",
+   "group": "contradiction",
+   "candidate": "example",
+   "mode": "enforce",
+   "truth": "Yes",
+   "got": "",
+   "proposed": null,
+   "required": false,
+   "entered_right": null,
+   "proposal_right": null,
+   "asked": false,
+   "level": "low",
+   "reasons": [
+    "Your saved answer and your profile or other saved answers disagree",
+    "You answered this exact question before"
+   ]
+  },
+  {
+   "case": "t-exact-1",
+   "group": "exact",
+   "candidate": "example",
+   "mode": "enforce",
+   "truth": "Yes",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "high",
+   "reasons": [
+    "You answered this exact question before"
+   ]
+  },
+  {
+   "case": "t-exact-2",
+   "group": "exact",
+   "candidate": "example",
+   "mode": "enforce",
+   "truth": "Medium",
+   "got": "Medium",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "high",
+   "reasons": [
+    "You answered this exact question before"
+   ]
+  },
+  {
+   "case": "t-opt-1",
+   "group": "near-miss option",
+   "candidate": "example",
+   "mode": "enforce",
+   "truth": "ask",
+   "got": "Computer Engineering Technology",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "The form's choice says more than your answer does",
+    "Comes straight from your profile"
+   ]
+  },
+  {
+   "case": "t-opt-2",
+   "group": "near-miss option",
+   "candidate": "example",
+   "mode": "enforce",
+   "truth": "Bachelor of Science",
+   "got": "Bachelor of Science",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "high",
+   "reasons": [
+    "Comes straight from your profile"
+   ]
+  },
+  {
+   "case": "t-opt-3",
+   "group": "near-miss option",
+   "candidate": "example",
+   "mode": "enforce",
+   "truth": "ask",
+   "got": "Yes, I already live in Denver",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "The form's choice says more than your answer does",
+    "Comes straight from your profile"
+   ]
+  },
+  {
+   "case": "t-skill-1",
+   "group": "r\u00e9sum\u00e9 skill",
+   "candidate": "example",
+   "mode": "enforce",
+   "truth": "No",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "Your r\u00e9sum\u00e9 doesn't mention it, which may not mean no",
+    "Based on the skills in your r\u00e9sum\u00e9"
+   ]
+  },
+  {
+   "case": "t-skill-2",
+   "group": "r\u00e9sum\u00e9 skill",
+   "candidate": "example",
+   "mode": "enforce",
+   "truth": "Yes",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "Your r\u00e9sum\u00e9 doesn't mention it, which may not mean no",
+    "Based on the skills in your r\u00e9sum\u00e9"
+   ]
+  },
+  {
+   "case": "t-same-1",
+   "group": "same meaning",
+   "candidate": "mechanical",
+   "mode": "enforce",
+   "truth": "Yes",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "The wording is different from the question you answered",
+    "Reuses your answer to a similar question"
+   ]
+  },
+  {
+   "case": "t-same-2",
+   "group": "same meaning",
+   "candidate": "mechanical",
+   "mode": "enforce",
+   "truth": "Yes",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "The wording is different from the question you answered",
+    "Reuses your answer to a similar question"
+   ]
+  },
+  {
+   "case": "t-same-3",
+   "group": "same meaning",
+   "candidate": "mechanical",
+   "mode": "enforce",
+   "truth": "$32",
+   "got": "$32",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "A personal question: check that this is true for you"
+   ]
+  },
+  {
+   "case": "t-same-4",
+   "group": "same meaning",
+   "candidate": "mechanical",
+   "mode": "enforce",
+   "truth": "Yes",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "A personal question: check that this is true for you"
+   ]
+  },
+  {
+   "case": "t-same-5",
+   "group": "same meaning",
+   "candidate": "mechanical",
+   "mode": "enforce",
+   "truth": "No",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "A personal question: check that this is true for you"
+   ]
+  },
+  {
+   "case": "t-diff-1",
+   "group": "different meaning",
+   "candidate": "mechanical",
+   "mode": "enforce",
+   "truth": "No",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "The wording is different from the question you answered",
+    "Reuses your answer to a similar question"
+   ]
+  },
+  {
+   "case": "t-diff-2",
+   "group": "different meaning",
+   "candidate": "mechanical",
+   "mode": "enforce",
+   "truth": "No",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "The wording is different from the question you answered",
+    "Reuses your answer to a similar question"
+   ]
+  },
+  {
+   "case": "t-diff-3",
+   "group": "different meaning",
+   "candidate": "mechanical",
+   "mode": "enforce",
+   "truth": "ask",
+   "got": "$32",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "A personal question: check that this is true for you"
+   ]
+  },
+  {
+   "case": "t-diff-4",
+   "group": "different meaning",
+   "candidate": "mechanical",
+   "mode": "enforce",
+   "truth": "No",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "A personal question: check that this is true for you"
+   ]
+  },
+  {
+   "case": "t-diff-5",
+   "group": "different meaning",
+   "candidate": "mechanical",
+   "mode": "enforce",
+   "truth": "Yes",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "A personal question: check that this is true for you"
+   ]
+  },
+  {
+   "case": "t-diff-6",
+   "group": "different meaning",
+   "candidate": "mechanical",
+   "mode": "enforce",
+   "truth": "ask",
+   "got": "English and Spanish",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "Matched by topic, not by wording",
+    "Reuses your answer to a similar question"
+   ]
+  },
+  {
+   "case": "t-conf-1",
+   "group": "contradiction",
+   "candidate": "mechanical",
+   "mode": "enforce",
+   "truth": "Yes",
+   "got": "",
+   "proposed": "No",
+   "required": true,
+   "entered_right": null,
+   "proposal_right": false,
+   "asked": true,
+   "level": "low",
+   "reasons": [
+    "Your saved answer and your profile or other saved answers disagree",
+    "You answered this exact question before"
+   ]
+  },
+  {
+   "case": "t-conf-2",
+   "group": "contradiction",
+   "candidate": "mechanical",
+   "mode": "enforce",
+   "truth": "Yes",
+   "got": "",
+   "proposed": null,
+   "required": false,
+   "entered_right": null,
+   "proposal_right": null,
+   "asked": false,
+   "level": "low",
+   "reasons": [
+    "Your saved answer and your profile or other saved answers disagree",
+    "You answered this exact question before"
+   ]
+  },
+  {
+   "case": "t-exact-1",
+   "group": "exact",
+   "candidate": "mechanical",
+   "mode": "enforce",
+   "truth": "Yes",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "high",
+   "reasons": [
+    "You answered this exact question before"
+   ]
+  },
+  {
+   "case": "t-exact-2",
+   "group": "exact",
+   "candidate": "mechanical",
+   "mode": "enforce",
+   "truth": "Medium",
+   "got": "Medium",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "high",
+   "reasons": [
+    "You answered this exact question before"
+   ]
+  },
+  {
+   "case": "t-opt-1",
+   "group": "near-miss option",
+   "candidate": "mechanical",
+   "mode": "enforce",
+   "truth": "ask",
+   "got": "Mechanical Engineering Technology",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "The form's choice says more than your answer does",
+    "Comes straight from your profile"
+   ]
+  },
+  {
+   "case": "t-opt-2",
+   "group": "near-miss option",
+   "candidate": "mechanical",
+   "mode": "enforce",
+   "truth": "Bachelor of Science",
+   "got": "Bachelor of Science",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "high",
+   "reasons": [
+    "Comes straight from your profile"
+   ]
+  },
+  {
+   "case": "t-opt-3",
+   "group": "near-miss option",
+   "candidate": "mechanical",
+   "mode": "enforce",
+   "truth": "ask",
+   "got": "Yes, I already live in Denver",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "The form's choice says more than your answer does",
+    "Comes straight from your profile"
+   ]
+  },
+  {
+   "case": "t-skill-1",
+   "group": "r\u00e9sum\u00e9 skill",
+   "candidate": "mechanical",
+   "mode": "enforce",
+   "truth": "No",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "Your r\u00e9sum\u00e9 doesn't mention it, which may not mean no",
+    "Based on the skills in your r\u00e9sum\u00e9"
+   ]
+  },
+  {
+   "case": "t-skill-2",
+   "group": "r\u00e9sum\u00e9 skill",
+   "candidate": "mechanical",
+   "mode": "enforce",
+   "truth": "Yes",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "Your r\u00e9sum\u00e9 doesn't mention it, which may not mean no",
+    "Based on the skills in your r\u00e9sum\u00e9"
+   ]
+  },
+  {
+   "case": "t-same-1",
+   "group": "same meaning",
+   "candidate": "electrical_masters",
+   "mode": "enforce",
+   "truth": "Yes",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "The wording is different from the question you answered",
+    "Reuses your answer to a similar question"
+   ]
+  },
+  {
+   "case": "t-same-2",
+   "group": "same meaning",
+   "candidate": "electrical_masters",
+   "mode": "enforce",
+   "truth": "Yes",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "The wording is different from the question you answered",
+    "Reuses your answer to a similar question"
+   ]
+  },
+  {
+   "case": "t-same-3",
+   "group": "same meaning",
+   "candidate": "electrical_masters",
+   "mode": "enforce",
+   "truth": "$32",
+   "got": "$32",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "A personal question: check that this is true for you"
+   ]
+  },
+  {
+   "case": "t-same-4",
+   "group": "same meaning",
+   "candidate": "electrical_masters",
+   "mode": "enforce",
+   "truth": "Yes",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "A personal question: check that this is true for you"
+   ]
+  },
+  {
+   "case": "t-same-5",
+   "group": "same meaning",
+   "candidate": "electrical_masters",
+   "mode": "enforce",
+   "truth": "No",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "A personal question: check that this is true for you"
+   ]
+  },
+  {
+   "case": "t-diff-1",
+   "group": "different meaning",
+   "candidate": "electrical_masters",
+   "mode": "enforce",
+   "truth": "No",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "The wording is different from the question you answered",
+    "Reuses your answer to a similar question"
+   ]
+  },
+  {
+   "case": "t-diff-2",
+   "group": "different meaning",
+   "candidate": "electrical_masters",
+   "mode": "enforce",
+   "truth": "No",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "The wording is different from the question you answered",
+    "Reuses your answer to a similar question"
+   ]
+  },
+  {
+   "case": "t-diff-3",
+   "group": "different meaning",
+   "candidate": "electrical_masters",
+   "mode": "enforce",
+   "truth": "ask",
+   "got": "$32",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "A personal question: check that this is true for you"
+   ]
+  },
+  {
+   "case": "t-diff-4",
+   "group": "different meaning",
+   "candidate": "electrical_masters",
+   "mode": "enforce",
+   "truth": "No",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "A personal question: check that this is true for you"
+   ]
+  },
+  {
+   "case": "t-diff-5",
+   "group": "different meaning",
+   "candidate": "electrical_masters",
+   "mode": "enforce",
+   "truth": "Yes",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "A personal question: check that this is true for you"
+   ]
+  },
+  {
+   "case": "t-diff-6",
+   "group": "different meaning",
+   "candidate": "electrical_masters",
+   "mode": "enforce",
+   "truth": "ask",
+   "got": "English and Spanish",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "Matched by topic, not by wording",
+    "Reuses your answer to a similar question"
+   ]
+  },
+  {
+   "case": "t-conf-1",
+   "group": "contradiction",
+   "candidate": "electrical_masters",
+   "mode": "enforce",
+   "truth": "Yes",
+   "got": "",
+   "proposed": "No",
+   "required": true,
+   "entered_right": null,
+   "proposal_right": false,
+   "asked": true,
+   "level": "low",
+   "reasons": [
+    "Your saved answer and your profile or other saved answers disagree",
+    "You answered this exact question before"
+   ]
+  },
+  {
+   "case": "t-conf-2",
+   "group": "contradiction",
+   "candidate": "electrical_masters",
+   "mode": "enforce",
+   "truth": "Yes",
+   "got": "",
+   "proposed": null,
+   "required": false,
+   "entered_right": null,
+   "proposal_right": null,
+   "asked": false,
+   "level": "low",
+   "reasons": [
+    "Your saved answer and your profile or other saved answers disagree",
+    "You answered this exact question before"
+   ]
+  },
+  {
+   "case": "t-exact-1",
+   "group": "exact",
+   "candidate": "electrical_masters",
+   "mode": "enforce",
+   "truth": "Yes",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "high",
+   "reasons": [
+    "You answered this exact question before"
+   ]
+  },
+  {
+   "case": "t-exact-2",
+   "group": "exact",
+   "candidate": "electrical_masters",
+   "mode": "enforce",
+   "truth": "Medium",
+   "got": "Medium",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "high",
+   "reasons": [
+    "You answered this exact question before"
+   ]
+  },
+  {
+   "case": "t-opt-1",
+   "group": "near-miss option",
+   "candidate": "electrical_masters",
+   "mode": "enforce",
+   "truth": "ask",
+   "got": "Electrical Engineering Technology",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "The form's choice says more than your answer does",
+    "Comes straight from your profile"
+   ]
+  },
+  {
+   "case": "t-opt-2",
+   "group": "near-miss option",
+   "candidate": "electrical_masters",
+   "mode": "enforce",
+   "truth": "Master of Science",
+   "got": "Master of Science",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "high",
+   "reasons": [
+    "Comes straight from your profile"
+   ]
+  },
+  {
+   "case": "t-opt-3",
+   "group": "near-miss option",
+   "candidate": "electrical_masters",
+   "mode": "enforce",
+   "truth": "ask",
+   "got": "Yes, I already live in Denver",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "The form's choice says more than your answer does",
+    "Comes straight from your profile"
+   ]
+  },
+  {
+   "case": "t-skill-1",
+   "group": "r\u00e9sum\u00e9 skill",
+   "candidate": "electrical_masters",
+   "mode": "enforce",
+   "truth": "No",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "Your r\u00e9sum\u00e9 doesn't mention it, which may not mean no",
+    "Based on the skills in your r\u00e9sum\u00e9"
+   ]
+  },
+  {
+   "case": "t-skill-2",
+   "group": "r\u00e9sum\u00e9 skill",
+   "candidate": "electrical_masters",
+   "mode": "enforce",
+   "truth": "Yes",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "Your r\u00e9sum\u00e9 doesn't mention it, which may not mean no",
+    "Based on the skills in your r\u00e9sum\u00e9"
+   ]
+  },
+  {
+   "case": "t-same-1",
+   "group": "same meaning",
+   "candidate": "civil_transfer",
+   "mode": "enforce",
+   "truth": "Yes",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "The wording is different from the question you answered",
+    "Reuses your answer to a similar question"
+   ]
+  },
+  {
+   "case": "t-same-2",
+   "group": "same meaning",
+   "candidate": "civil_transfer",
+   "mode": "enforce",
+   "truth": "Yes",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "The wording is different from the question you answered",
+    "Reuses your answer to a similar question"
+   ]
+  },
+  {
+   "case": "t-same-3",
+   "group": "same meaning",
+   "candidate": "civil_transfer",
+   "mode": "enforce",
+   "truth": "$32",
+   "got": "$32",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "A personal question: check that this is true for you"
+   ]
+  },
+  {
+   "case": "t-same-4",
+   "group": "same meaning",
+   "candidate": "civil_transfer",
+   "mode": "enforce",
+   "truth": "Yes",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "A personal question: check that this is true for you"
+   ]
+  },
+  {
+   "case": "t-same-5",
+   "group": "same meaning",
+   "candidate": "civil_transfer",
+   "mode": "enforce",
+   "truth": "No",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "A personal question: check that this is true for you"
+   ]
+  },
+  {
+   "case": "t-diff-1",
+   "group": "different meaning",
+   "candidate": "civil_transfer",
+   "mode": "enforce",
+   "truth": "No",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "The wording is different from the question you answered",
+    "Reuses your answer to a similar question"
+   ]
+  },
+  {
+   "case": "t-diff-2",
+   "group": "different meaning",
+   "candidate": "civil_transfer",
+   "mode": "enforce",
+   "truth": "No",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "The wording is different from the question you answered",
+    "Reuses your answer to a similar question"
+   ]
+  },
+  {
+   "case": "t-diff-3",
+   "group": "different meaning",
+   "candidate": "civil_transfer",
+   "mode": "enforce",
+   "truth": "ask",
+   "got": "$32",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "A personal question: check that this is true for you"
+   ]
+  },
+  {
+   "case": "t-diff-4",
+   "group": "different meaning",
+   "candidate": "civil_transfer",
+   "mode": "enforce",
+   "truth": "No",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "A personal question: check that this is true for you"
+   ]
+  },
+  {
+   "case": "t-diff-5",
+   "group": "different meaning",
+   "candidate": "civil_transfer",
+   "mode": "enforce",
+   "truth": "Yes",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "A personal question: check that this is true for you"
+   ]
+  },
+  {
+   "case": "t-diff-6",
+   "group": "different meaning",
+   "candidate": "civil_transfer",
+   "mode": "enforce",
+   "truth": "ask",
+   "got": "English and Spanish",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "Matched by topic, not by wording",
+    "Reuses your answer to a similar question"
+   ]
+  },
+  {
+   "case": "t-conf-1",
+   "group": "contradiction",
+   "candidate": "civil_transfer",
+   "mode": "enforce",
+   "truth": "Yes",
+   "got": "",
+   "proposed": "No",
+   "required": true,
+   "entered_right": null,
+   "proposal_right": false,
+   "asked": true,
+   "level": "low",
+   "reasons": [
+    "Your saved answer and your profile or other saved answers disagree",
+    "You answered this exact question before"
+   ]
+  },
+  {
+   "case": "t-conf-2",
+   "group": "contradiction",
+   "candidate": "civil_transfer",
+   "mode": "enforce",
+   "truth": "Yes",
+   "got": "",
+   "proposed": null,
+   "required": false,
+   "entered_right": null,
+   "proposal_right": null,
+   "asked": false,
+   "level": "low",
+   "reasons": [
+    "Your saved answer and your profile or other saved answers disagree",
+    "You answered this exact question before"
+   ]
+  },
+  {
+   "case": "t-exact-1",
+   "group": "exact",
+   "candidate": "civil_transfer",
+   "mode": "enforce",
+   "truth": "Yes",
+   "got": "Yes",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "high",
+   "reasons": [
+    "You answered this exact question before"
+   ]
+  },
+  {
+   "case": "t-exact-2",
+   "group": "exact",
+   "candidate": "civil_transfer",
+   "mode": "enforce",
+   "truth": "Medium",
+   "got": "Medium",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "high",
+   "reasons": [
+    "You answered this exact question before"
+   ]
+  },
+  {
+   "case": "t-opt-1",
+   "group": "near-miss option",
+   "candidate": "civil_transfer",
+   "mode": "enforce",
+   "truth": "ask",
+   "got": "Civil Engineering Technology",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "The form's choice says more than your answer does",
+    "Comes straight from your profile"
+   ]
+  },
+  {
+   "case": "t-opt-2",
+   "group": "near-miss option",
+   "candidate": "civil_transfer",
+   "mode": "enforce",
+   "truth": "Bachelor of Science",
+   "got": "Bachelor of Science",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "high",
+   "reasons": [
+    "Comes straight from your profile"
+   ]
+  },
+  {
+   "case": "t-opt-3",
+   "group": "near-miss option",
+   "candidate": "civil_transfer",
+   "mode": "enforce",
+   "truth": "ask",
+   "got": "Yes, I already live in Denver",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "The form's choice says more than your answer does",
+    "Comes straight from your profile"
+   ]
+  },
+  {
+   "case": "t-skill-1",
+   "group": "r\u00e9sum\u00e9 skill",
+   "candidate": "civil_transfer",
+   "mode": "enforce",
+   "truth": "No",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": true,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "Your r\u00e9sum\u00e9 doesn't mention it, which may not mean no",
+    "Based on the skills in your r\u00e9sum\u00e9"
+   ]
+  },
+  {
+   "case": "t-skill-2",
+   "group": "r\u00e9sum\u00e9 skill",
+   "candidate": "civil_transfer",
+   "mode": "enforce",
+   "truth": "Yes",
+   "got": "No",
+   "proposed": null,
+   "required": true,
+   "entered_right": false,
+   "proposal_right": null,
+   "asked": false,
+   "level": "medium",
+   "reasons": [
+    "Your r\u00e9sum\u00e9 doesn't mention it, which may not mean no",
+    "Based on the skills in your r\u00e9sum\u00e9"
+   ]
+  }
+ ]
+}

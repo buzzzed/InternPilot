@@ -14,7 +14,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from ..agents.confidence import Confidence, Evidence, Fit, assess, fingerprint
+from ..agents.confidence import Confidence, Evidence, Fit, assess, fingerprint, says_more
 from ..agents.evidence import project_response
 from ..agents.profile import ALL_US_LOCATIONS, NON_US_LOCATION, Answer, ProfileAgent, match_option
 from ..agents.resolver import CHECK, CHOICE_KINDS, NEVER_LLM, PERSONAL, Question, QuestionResolver, _real_options
@@ -351,6 +351,7 @@ class FormFiller:
         self._ev: Evidence | None = None
         self._conf: Confidence | None = None
         self._held = False
+        self._ans: Answer | None = None
         self._seen: list[str] = []
         self._chosen: str | None = None
         self._other_value: str | None = None  # what "Other" stood for in the latest choice we answered with it
@@ -502,7 +503,7 @@ class FormFiller:
             yn = self.ra.experience_yes_no(label)
             if yn:
                 self._mark("rag", q, "skills on the resume")
-                return Answer(yn, "rule", [yn], {"source": "resume"}), None
+                return Answer(yn, "rule", [yn], {"source": "resume", "absent": yn == "No"}), None
 
         if not req:
             return None, None  # optional and not settled by verified facts: leave it blank
@@ -547,7 +548,7 @@ class FormFiller:
 
     def _weigh(self, ans: Answer, f: dict, job: Job, repaired: bool = False) -> bool:
         """Work out how sure this answer is before it is entered. False: withhold it (enforce mode, low)."""
-        self._ev, self._conf, self._held, self._chosen = None, None, False, None
+        self._ev, self._conf, self._held, self._chosen, self._ans = None, None, False, None, ans
         self._seen = _real_options(f.get("options") or [])
         if self.conf is None or f["kind"] == "file":
             return True
@@ -576,6 +577,11 @@ class FormFiller:
     def _approve(self, options: list[str], chosen: str, fit: Fit, alike: float, dropped: bool = False) -> bool:
         """Called with the option about to be picked, before it is clicked: a radio button cannot be unpicked."""
         self._seen, self._chosen = _real_options(options), chosen
+        if fit == "contained" and self._ans is not None and self._q is not None:
+            values = self._ans.value if isinstance(self._ans.value, list) else [self._ans.value]
+            if says_more([*values, *(self._ans.candidates or [])], chosen, self._q.clean,
+                         self._q.category == "education"):
+                fit = "extra"
         return self._judge(fit=fit, fit_similarity=alike, dropped=dropped)
 
     def _ask_label(self, f: dict) -> str:
@@ -820,7 +826,7 @@ class FormFiller:
             hits = [x for x in found if x]
             if not hits:
                 return None
-            worst = min(hits, key=lambda x: ({"similar": 0, "first": 1, "contained": 2, "exact": 3}[x[1]], x[2]))
+            worst = min(hits, key=lambda x: ({"similar": 0, "first": 1, "extra": 2, "contained": 3, "exact": 4}[x[1]], x[2]))
             chosen = list(dict.fromkeys(x[0] for x in hits))
             if not self._approve(f["options"], ", ".join(chosen), worst[1], worst[2], len(hits) < len(wanted)):
                 return None
