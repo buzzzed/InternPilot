@@ -719,11 +719,12 @@ class Database:
         return self._row_to_question(rows[0]) if rows else None
 
     def dismiss_questions(self, job_id: str, keep: set[str] | None = None) -> int:
-        """Close a job's open questions (e.g. the job turned out to be ineligible), except those in `keep`."""
+        """Close a job's open questions (e.g. the job turned out to be ineligible), except those in `keep`. An answer
+        that was only proposed ("Check this") goes with the question: nobody gave it."""
         q = update(pending_questions).where(pending_questions.c.job_id == job_id, pending_questions.c.status == "open")
         if keep:
             q = q.where(pending_questions.c.question.not_in(list(keep)))
-        return self._exec(q.values(status="dismissed")).rowcount
+        return self._exec(q.values(status="dismissed", answer=None)).rowcount
 
     def open_question_count(self, job_id: str) -> int:
         q = select(func.count().label("n")).select_from(pending_questions).where(

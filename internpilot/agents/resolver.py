@@ -315,13 +315,6 @@ def _stated(value: str, texts: list[str]) -> bool:
                if not re.search(r"\(inferred|\b(no|not|never|none|without)\b", t, re.I))
 
 
-@dataclass
-class MemoryMatch:
-    answer: Answer
-    row: dict
-    exact: bool
-
-
 class QuestionResolver:
     """Shared by every application worker (one per process); holds no per-application state."""
 
@@ -412,7 +405,8 @@ class QuestionResolver:
         other = [s for s, a in close if self._differs(q, best["answer"], a)]
         return Answer(best["answer"], "kb", basis={
             "source": "saved_loose", "row": best, "similarity": round(best_s, 4), "semantic": self._semantic,
-            "one_topic": cat in SINGLE_TOPIC, "reworded": self._reworded(q.clean, best["question"]), "gap": round(best_s - max(other), 4) if other else None}), best
+            "one_topic": cat in SINGLE_TOPIC, "reworded": self._reworded(q.clean, best["question"]),
+            "gap": round(best_s - max(other), 4) if other else None}), best
 
     def _usable(self, q: Question, company: str, rows: list[dict]) -> list[dict]:
         cscope = f"company:{norm_company(company)}" if company else ""

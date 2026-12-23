@@ -7,6 +7,7 @@ decides a value for each field from verified sources and enters it.
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
@@ -23,6 +24,8 @@ from ..agents.writing import pending_reason
 from ..config import ConfidenceConfig
 from ..db import qkey
 from ..models import Job
+
+log = logging.getLogger(__name__)
 
 SCAN_JS = r"""
 () => {
@@ -552,6 +555,14 @@ class FormFiller:
         self._seen = _real_options(f.get("options") or [])
         if self.conf is None or f["kind"] == "file":
             return True
+        try:
+            self._ev = self._gather(ans, f, job, repaired)
+        except Exception as e:  # noqa: BLE001 - scoring must never cost a fill; unknown evidence is "Check this"
+            log.warning("confidence evidence failed: %s", type(e).__name__)   # the message could quote an answer
+            self._ev = Evidence(repaired=repaired, sensitive=self._personal)
+        return self._judge()
+
+    def _gather(self, ans: Answer, f: dict, job: Job, repaired: bool) -> Evidence:
         known: dict[str, Any] = dict(ans.basis or {})
         row = known.pop("row", None) or {}
         known.setdefault("source", ans.source if ans.source in {"profile", "rule"} else "unknown")
@@ -563,8 +574,7 @@ class FormFiller:
                                            f.get("section", ""), job.source)
             ev = replace(ev, conflict=bool(against), confirmed=known["source"] == "saved_exact" and
                          (row.get("context") or "") == fingerprint(str(row.get("answer") or ""), against))
-        self._ev = ev
-        return self._judge()
+        return ev
 
     def _judge(self, **found: Any) -> bool:
         if self._ev is None or self.conf is None:

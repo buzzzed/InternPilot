@@ -119,4 +119,28 @@ describe("Submission receipt", () => {
     expect(panel.queryByRole("article")).toBeNull();
     expect(fetchMock.mock.calls.filter(([path]) => String(path).startsWith("/api/explorer"))).toHaveLength(1);
   });
+
+  it.each([
+    ["enforce", "An automatic Submit pauses until you confirm."],
+    ["shadow", "This is a trial: nothing was held back or changed."],
+  ] as const)("shows which answers are marked Check this, and why (%s)", async (mode, note) => {
+    const dry: ApplicationView = { ...attempt, status: "dry_run_ok", dry_run: true, answers: { "Can you travel?": "Yes", Email: "a@example.test" },
+      answer_sources: { "Can you travel?": "kb", Email: "profile" },
+      evidence: { confidence: { mode, answers: [
+        { question: "Can you travel?", level: "medium", score: 0.6, reasons: ["The question was worded differently"], required: true, action: "check" },
+        { question: "Email", level: "high", score: 0.92, reasons: ["From your profile"], required: true, action: "fill" },
+      ] } } };
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const path = String(input);
+      if (path === "/api/applications/7") return Response.json({ job: { ...job, status: "dry_run_ok", url: "https://example.test" }, application: dry, questions: [], applications: [dry] });
+      if (path.startsWith("/api/applications/page")) return Response.json({ items: [{ ...dry, ...job, id: 7, job_status: "dry_run_ok" }] });
+      return Response.json({ items: [] });
+    });
+    render(<QueryClientProvider client={client()}><MemoryRouter initialEntries={["/applications?app=7"]}><Applications /></MemoryRouter></QueryClientProvider>);
+    const panel = within(await screen.findByRole("dialog"));
+    expect(await panel.findByText(`1 answer is marked Check this. ${note}`)).toBeVisible();
+    expect(panel.getAllByText("Check this")).toHaveLength(1);
+    expect(panel.getByText(/The question was worded differently/)).toBeVisible();
+    expect(panel.queryByText(/0\.6|60%|From your profile/)).toBeNull();
+  });
 });

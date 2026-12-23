@@ -204,6 +204,16 @@ def test_a_confirmed_multiple_choice_answer_keeps_every_choice(pa, db):  # noqa:
     assert ticked == ["Austin, TX", "Seattle, WA"]
 
 
+@pytest.mark.parametrize("mode", ["shadow", "enforce"])
+def test_a_scoring_error_never_costs_a_fill(pa, db, mode, monkeypatch, caplog):  # noqa: F811
+    loosely_saved(db)
+    ff = make(pa, db, mode=mode)
+    monkeypatch.setattr(ff.resolver, "rivals", lambda *a, **k: 1 / 0)
+    rep, form, _ = fill(ff, select(LOOSE, YN))
+    assert form["q"] == "Yes" and not rep.errors
+    assert verdicts(rep)[LOOSE] == ("medium", "check")      # not known to be right, so not treated as high
+
+
 # ------------------------------------------------------------------ confirming
 def test_confirm_then_edit(pa, db):  # noqa: F811
     text = "Are you able to relocate?"
@@ -242,6 +252,14 @@ def test_confirming_one_wording_does_not_answer_another(pa, db):  # noqa: F811
         ids.append(db.add_question(PendingQuestion(job_id=j.id, question=text, reason="check", answer="$30/hour")).id)
     res.remember(ids[0], "$30/hour", "Acme", "Desired salary?", "text", [])
     assert [q.id for q in db.list_questions("open")] == [ids[2]]
+
+
+def test_a_dismissed_check_forgets_the_proposed_answer(pa, db):  # noqa: F811
+    j = job()
+    db.save_job(j)
+    q = db.add_question(PendingQuestion(job_id=j.id, question="Any relatives here?", reason="check", answer="No"))
+    assert db.dismiss_questions(j.id) == 1
+    assert next(x for x in db.list_questions("dismissed") if x.id == q.id).answer is None
 
 
 def test_nothing_settles_a_check_question_but_the_person(container):

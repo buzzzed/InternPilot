@@ -1,0 +1,105 @@
+{
+ "what": "Ordinary benchmark forms, round one, 2026-12-23; see confidence.md",
+ "sets": {
+  "tuning": {
+   "profiles": [
+    "civil_transfer",
+    "electrical_masters",
+    "example",
+    "mechanical"
+   ],
+   "applications": 16,
+   "off": {
+    "field_accuracy": 0.9277,
+    "missed_fields": 20,
+    "questions_total": 19,
+    "dry_run_completion_after_answers": 1.0,
+    "confidence": {
+     "answers_by_level": {},
+     "checks": 0,
+     "checks_per_application": 0.0,
+     "asked_because_low": 0,
+     "questions_per_application": 1.19,
+     "right_answers_flagged": 0,
+     "silent_wrong_fills": 4
+    },
+    "checks_per_application_all_rounds": 0.0
+   },
+   "enforce": {
+    "field_accuracy": 0.9277,
+    "missed_fields": 20,
+    "questions_total": 19,
+    "dry_run_completion_after_answers": 1.0,
+    "confidence": {
+     "answers_by_level": {
+      "high": {
+       "correct": 228,
+       "unmatched": 4
+      },
+      "medium": {
+       "correct": 7,
+       "wrong": 4
+      }
+     },
+     "checks": 11,
+     "checks_per_application": 0.69,
+     "asked_because_low": 0,
+     "questions_per_application": 1.19,
+     "right_answers_flagged": 7,
+     "silent_wrong_fills": 0
+    },
+    "checks_per_application_all_rounds": 0.81
+   }
+  },
+  "held_out": {
+   "profiles": [
+    "aerospace",
+    "biomedical",
+    "chemical",
+    "mechanical_freshman_no_experience"
+   ],
+   "applications": 16,
+   "off": {
+    "field_accuracy": 0.9277,
+    "missed_fields": 20,
+    "questions_total": 24,
+    "dry_run_completion_after_answers": 1.0,
+    "confidence": {
+     "answers_by_level": {},
+     "checks": 0,
+     "checks_per_application": 0.0,
+     "asked_because_low": 0,
+     "questions_per_application": 1.5,
+     "right_answers_flagged": 0,
+     "silent_wrong_fills": 4
+    },
+    "checks_per_application_all_rounds": 0.0
+   },
+   "enforce": {
+    "field_accuracy": 0.9277,
+    "missed_fields": 20,
+    "questions_total": 24,
+    "dry_run_completion_after_answers": 1.0,
+    "confidence": {
+     "answers_by_level": {
+      "high": {
+       "correct": 224,
+       "unmatched": 4
+      },
+      "medium": {
+       "correct": 3,
+       "wrong": 4
+      }
+     },
+     "checks": 7,
+     "checks_per_application": 0.44,
+     "asked_because_low": 0,
+     "questions_per_application": 1.5,
+     "right_answers_flagged": 3,
+     "silent_wrong_fills": 0
+    },
+    "checks_per_application_all_rounds": 0.44
+   }
+  }
+ }
+}

@@ -523,7 +523,9 @@ def confidence_summary(apps: list[dict]) -> dict:
             "asked_because_low": sum(x["action"] == "ask" for r in first for x in r.get("confidence", [])),
             "questions_per_application": round(sum(r["questions"] for r in first) / n, 2),
             "right_answers_flagged": sum(levels.get(k, {}).get("correct", 0) for k in ("medium", "low")),
-            "silent_wrong_fills": levels.get("high", {}).get("wrong", 0)}
+            # With confidence off nothing is flagged, so every wrong fill is silent.
+            "silent_wrong_fills": levels.get("high", {}).get("wrong", 0) if levels else
+            sum(row["verdict"] == "wrong" for r in first for row in r["rows"])}
 
 
 def summarize(apps: list[dict], rec: list[dict]) -> dict:

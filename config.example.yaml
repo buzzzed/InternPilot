@@ -46,6 +46,17 @@ application:
   headless: true
   resume_path: data/resume.pdf
   attestations: use_kb      # 'pause' to always ask before certifying anything
+  confidence:               # how sure InternPilot must be of each answer (docs/benchmarks/confidence.md)
+    mode: shadow            # off: not computed. shadow: recorded with the application, changes nothing.
+                            # enforce: low answers are asked (required) or left blank (optional), and an automatic
+                            # Submit waits until you confirm every "Check this" answer. Dry runs continue.
+    # Scores only rank answers, they are not probabilities. They can add a pause, never remove one.
+    high: 0.80              # at or above: fill it
+    medium: 0.50            # at or above: fill it and mark it "Check this". Below: low
+    loose_semantic: 0.96    # a saved answer to a similar question counts as strong from this similarity up
+    loose_lexical: 0.92     # the same, when matching.embedder is word hashing (a different scale)
+    loose_gap: 0.08         # another saved answer that differs and is this close behind makes it low
+    option_similarity: 0.70 # a form choice less like your answer than this makes it low
 
 llm:
   provider: anthropic       # or 'none' for fully deterministic operation

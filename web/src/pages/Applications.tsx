@@ -194,7 +194,7 @@ function Detail({ d }: { d: JobDetail }) {
       {nFlagged > 0 && !settled && (
         <p className="mb-2 text-[12.5px] text-ink-2">
           {nFlagged === 1 ? "1 answer is" : `${nFlagged} answers are`} marked Check this. {conf!.mode === "enforce"
-            ? "An automatic Submit pauses and asks you to confirm them first."
+            ? "An automatic Submit pauses until you confirm."
             : "This is a trial: nothing was held back or changed."}
         </p>
       )}
