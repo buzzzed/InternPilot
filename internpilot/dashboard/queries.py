@@ -544,6 +544,18 @@ def applications_page(db, status: list[str] | None = None, offset: int = 0, limi
 
 # ------------------------------------------------------------------ human action center
 
+def to_confirm(q: dict, evidence: dict | None = None) -> dict[str, Any]:
+    """A "Check this" question (decision 081): the answer InternPilot has, and why it wants the person to look."""
+    from ..agents.resolver import CHECK, PERSONAL, categorize
+
+    if q["reason"] != CHECK:
+        return {}
+    found = [a for a in ((evidence or {}).get("confidence") or {}).get("answers") or []
+             if (a.get("asked_as") or a.get("question")) == q["question"] and a.get("level") in {"medium", "low"}]
+    return {"proposed": q.get("answer") or "", "why": found[-1]["reasons"] if found else [],
+            "sensitive": categorize(q["question"]) in PERSONAL}
+
+
 def attention(db) -> dict[str, Any]:  # noqa: ANN001
     J = jobs.c
     cols = [J.id, J.company, J.title, J.status, J.lifecycle, J.apply_url, J.score, J.retry_count, J.next_attempt_at,
@@ -560,19 +572,21 @@ def attention(db) -> dict[str, Any]:  # noqa: ANN001
         return out
 
     P = pending_questions.c
-    qrows = db._all(select(P.id, P.job_id, P.question, P.field_type, P.options, P.reason, P.created_at, J.company,
+    qrows = db._all(select(P.id, P.job_id, P.question, P.field_type, P.options, P.reason, P.answer, P.created_at, J.company,
                            J.title, J.status).select_from(pending_questions.join(jobs, J.id == P.job_id))
                     # Only jobs actually paused on answers: a submitted, skipped or CAPTCHA-blocked job's old
                     # questions are not something to act on.
                     .where(P.status == "open", J.status == JobStatus.NEEDS_INPUT.value)
                     .order_by(J.company, P.id).limit(500))
     groups: dict[str, dict] = {}
+    checked = db.latest_applications(list({q["job_id"] for q in qrows if q["reason"] == "check"}))
     for q in qrows:
         g = groups.setdefault(q["job_id"], {"job_id": q["job_id"], "company": q["company"], "title": q["title"],
                                             "status": q["status"], "questions": []})
         g["questions"].append({"id": q["id"], "question": q["question"], "field_type": q["field_type"],
                                "options": json.loads(q["options"] or "[]"), "reason": q["reason"],
-                               "sensitive": q["reason"] in {"sensitive", "attestation"}})
+                               "sensitive": q["reason"] in {"sensitive", "attestation"},
+                               **to_confirm(q, checked[q["job_id"]].evidence if q["job_id"] in checked else None)})
     # Answers InternPilot wrote for the same applications (agents/writing/backlog.py), shown with the questions
     # still waiting so the person sees everything that will be typed. Never confused with their own answers.
     if groups:
@@ -808,7 +822,7 @@ def questionnaire(db, resolver) -> list[dict[str, Any]]:  # noqa: ANN001
     from ..agents.resolver import Question, scope_for
 
     P, J = pending_questions.c, jobs.c
-    rows = db._all(select(P.id, P.job_id, P.question, P.field_type, P.options, P.reason, J.company)
+    rows = db._all(select(P.id, P.job_id, P.question, P.field_type, P.options, P.reason, P.answer, J.company)
                    .select_from(pending_questions.join(jobs, J.id == P.job_id))
                    .where(P.status == "open", J.status == JobStatus.NEEDS_INPUT.value).order_by(P.id))
     groups: list[dict[str, Any]] = []
@@ -816,11 +830,12 @@ def questionnaire(db, resolver) -> list[dict[str, Any]]:  # noqa: ANN001
         q = Question(r["question"], r["field_type"], json.loads(r["options"] or "[]"))
         scope = scope_for(q.category, r["company"] or "", question=r["question"])
         home = next((g for g in groups if g["category"] == q.category and g["scope"] == scope
+                     and g.get("proposed") == to_confirm(r).get("proposed")
                      and resolver.same_group(q, g["_q"], r["reason"], g["reason"])), None)
         if home is None:
             home = {"_q": q, "id": r["id"], "question": r["question"], "field_type": r["field_type"],
                     "options": q.options, "reason": r["reason"], "category": q.category, "scope": scope,
-                    "count": 0, "companies": [], "job_ids": [], "question_ids": []}
+                    "count": 0, "companies": [], "job_ids": [], "question_ids": [], **to_confirm(r)}
             groups.append(home)
         home["count"] += 1
         home["question_ids"].append(r["id"])

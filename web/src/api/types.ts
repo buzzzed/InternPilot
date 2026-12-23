@@ -184,8 +184,20 @@ export interface ApplicationView {
   evidence?: SubmitEvidence;
 }
 
+export interface AnswerConfidence {
+  question: string;
+  level: "high" | "medium" | "low" | "not_scored";
+  score: number | null;
+  reasons: string[];
+  required: boolean;
+  /** What enforce mode does with it: fill, mark "Check this", ask you, or leave blank. */
+  action: "fill" | "check" | "ask" | "blank";
+}
+
 /** Auto Submit's record for one attempt: who authorized it, the pre-submit checks, and what confirmed it. */
 export interface SubmitEvidence {
+  /** How sure InternPilot was of each answer. `level` ranks answers; the score is never shown as a percentage. */
+  confidence?: { mode: "shadow" | "enforce"; answers: AnswerConfidence[] };
   authorization?: { batch_id: string; source: string; authorized_at: string };
   posting?: { ok?: boolean; role_on_page?: boolean; company_on_page?: boolean; same_site?: boolean; url?: string };
   checks?: { at: string; passed: boolean; problems: { kind: string; message: string }[] };
@@ -313,7 +325,9 @@ export interface QuestionGroup {
   company: string;
   title: string;
   status: JobStatus;
-  questions: Array<{ id: number; question: string; field_type: string; options: string[]; reason: string; sensitive: boolean; suggestion?: string }>;
+  questions: Array<{ id: number; question: string; field_type: string; options: string[]; reason: string; sensitive: boolean; suggestion?: string;
+    /** reason "check": the answer InternPilot has, and why it wants you to look at it. */
+    proposed?: string; why?: string[] }>;
   /** Answers InternPilot wrote from verified facts for this application (labelled as written by AI). */
   written?: Array<{ id: number; question: string; answer: string; source: "ai" }>;
   /** Every open question waits on the AI writer (an outage): nothing for the person to do. */

@@ -173,6 +173,7 @@ class Application(BaseModel):
     #               "verification": {kinds, confirmation, message, url, receipt}}
     evidence: dict = Field(default_factory=dict)
     resume_path: str | None = Field(default=None, exclude=True)  # the file this attempt attaches (not stored)
+    checks: list = Field(default_factory=list, exclude=True)     # answers to confirm before a live Submit (not stored)
 
 
 class PendingQuestion(BaseModel):
@@ -182,7 +183,7 @@ class PendingQuestion(BaseModel):
     question: str
     field_type: str = "text"
     options: list[str] = Field(default_factory=list)
-    reason: str = "unknown"   # unknown | sensitive | attestation | upload
+    reason: str = "unknown"   # unknown | sensitive | attestation | upload | check (confirm the answer held in `answer`)
     answer: str | None = None
     status: str = "open"      # open | answered | dismissed
     created_at: datetime = Field(default_factory=utcnow)

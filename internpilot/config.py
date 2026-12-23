@@ -8,10 +8,10 @@ from __future__ import annotations
 import os
 import re
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class RunwayConfig(BaseModel):
@@ -88,6 +88,33 @@ class MatchingConfig(BaseModel):
     llm_reviews_per_pass: int = 40
 
 
+class ConfidenceConfig(BaseModel):
+    """How sure InternPilot must be about an answer (decision 081; internpilot/agents/confidence.py). Scores rank
+    answers, they are not probabilities. Confidence only adds caution: no value here bypasses a check or a gate."""
+    # off: not computed. shadow: recorded, nothing changes. enforce: low answers are asked (required) or left blank
+    # (optional), and an automatic Submit waits until the person confirms every answer below high.
+    mode: Literal["off", "shadow", "enforce"] = "shadow"
+    high: float = Field(default=0.80, ge=0, le=1)      # at or above: fill it
+    medium: float = Field(default=0.50, ge=0, le=1)    # at or above: fill it and mark it "Check this"; below: low
+    # A saved answer to a similar question is strong evidence from this similarity up. Two scales: the embedding
+    # model's and word hashing's (matching.embedder) are not comparable.
+    loose_semantic: float = Field(default=0.96, ge=0, le=1)
+    loose_lexical: float = Field(default=0.92, ge=0, le=1)
+    loose_gap: float = Field(default=0.08, ge=0, le=1)          # a different saved answer this close makes it low
+    option_similarity: float = Field(default=0.70, ge=0, le=1)  # a form choice less like the answer than this makes it low
+
+    @field_validator("mode", mode="before")
+    @classmethod
+    def _yaml_off(cls, v: Any) -> Any:
+        return "off" if v is False else v   # YAML reads a bare `off` as false
+
+    @model_validator(mode="after")
+    def _ordered(self) -> ConfidenceConfig:
+        if self.medium > self.high:
+            raise ValueError("application.confidence.medium must not be above high")
+        return self
+
+
 class ApplicationConfig(BaseModel):
     auto_submit: bool = False      # master switch for real submissions
     dry_run: bool = True           # fill forms, screenshot, never click submit
@@ -103,6 +130,7 @@ class ApplicationConfig(BaseModel):
     # Tailored résumés (decision 078): "approved" attaches a version the person approved for that job; "auto" makes
     # and attaches one per job from the verified profile; "off" always attaches resume_path.
     tailor: Literal["off", "approved", "auto"] = "approved"
+    confidence: ConfidenceConfig = Field(default_factory=ConfidenceConfig)
     page_timeout_ms: int = 30_000
     max_form_steps: int = 12
     attestations: Literal["pause", "use_kb"] = "use_kb"

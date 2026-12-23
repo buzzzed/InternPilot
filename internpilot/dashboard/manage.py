@@ -256,8 +256,8 @@ def profile_view(c) -> dict[str, Any]:  # noqa: ANN001
     try:
         open_q = [{"id": q["id"], "question": q["question"], "field_type": q["field_type"], "options": q["options"],
                    "applications": len(q["job_ids"]), "companies": q["companies"], "category": q["category"],
-                   "reason": q["reason"], "sensitive": q["reason"] in {"sensitive", "attestation"},
-                   "scope": q["scope"]}
+                   "reason": q["reason"], "sensitive": q.get("sensitive", q["reason"] in {"sensitive", "attestation"}),
+                   "scope": q["scope"], **{k: q[k] for k in ("proposed", "why") if k in q}}
                   for q in queries.questionnaire(c.db, c.application.resolver)]
     except Exception:  # noqa: BLE001 - the checklist must not fail because of a paused application
         open_q = []

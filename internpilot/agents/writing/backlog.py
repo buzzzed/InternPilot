@@ -38,7 +38,7 @@ def _is_written_question(row: dict[str, Any]) -> bool:
                  "credentials", "eeo", "employment_history", "heard_about", "referral", "compensation", "relatives",
                  "legal_attestation", "privacy_ack", "background", "criminal", "offers", "accommodation",
                  "employer_disclosure", "gpa"}
-    if row["reason"] in {"attestation", "sensitive", "upload"} or json.loads(row["options"] or "[]"):
+    if row["reason"] in {"attestation", "sensitive", "upload", "check"} or json.loads(row["options"] or "[]"):
         return False
     cat = categorize(row["question"] or "")
     if row["field_type"] in TEXT_KINDS:

@@ -125,7 +125,7 @@ function groupedQuestions(groups: QuestionGroup[]) {
   const sets = new Map<string, QuestionGroup[]>();
   for (const group of groups) {
     const key = JSON.stringify([group.company || group.job_id, group.questions.map(q =>
-      [q.question, q.field_type, q.options, q.reason, q.suggestion])]);
+      [q.question, q.field_type, q.options, q.reason, q.suggestion, q.proposed])]);
     const list = sets.get(key) ?? [];
     list.push(group);
     sets.set(key, list);

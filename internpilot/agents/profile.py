@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from ..db import Database, qkey
 from ..embeddings import SYNONYMS, cosine, embed, similarity
+from .confidence import Fit
 
 
 class Address(BaseModel):
@@ -234,6 +235,7 @@ class Answer:
     value: str | list[str]
     source: str           # profile | kb | rule
     candidates: list[str] | None = None  # alternative option phrasings for matching
+    basis: dict[str, Any] | None = field(default=None, compare=False)  # evidence for agents/confidence.py
 
 
 YES = ["Yes", "Y", "True"]
@@ -875,6 +877,13 @@ class ProfileAgent:
 
 def choose_option(options: list[str], answer: Answer | str) -> str | None:
     """Pick the dropdown/radio option that best expresses `answer`."""
+    m = match_option(options, answer)
+    return m[0] if m else None
+
+
+def match_option(options: list[str], answer: Answer | str) -> tuple[str, Fit, float] | None:
+    """The option that best expresses `answer`, how it matched (exact | contained | similar | first of several that
+    contain it) and how alike the two are."""
     if isinstance(answer, str):
         answer = Answer(answer, "rule")
     opts = [o for o in options if o and o.strip() and not re.match(r"(?i)^(select|choose|--|please select)", o.strip())]
@@ -889,13 +898,13 @@ def choose_option(options: list[str], answer: Answer | str) -> str | None:
     for w in wanted:  # exact
         for o in opts:
             if n(o) == n(w):
-                return o
+                return o, "exact", 1.0
     for w in wanted:  # yes/no prefix
         nw = n(w)
         if nw in {"yes", "no"}:
             hits = [o for o in opts if n(o).split()[:1] == [nw]]
             if len(hits) == 1:
-                return hits[0]
+                return hits[0], "contained", 1.0
             if hits:
                 # Several qualified answers ("Yes, I already live nearby" / "Yes, I will relocate"): a bare Yes
                 # cannot choose between them truthfully, so the caller reasons over the options instead.
@@ -904,10 +913,12 @@ def choose_option(options: list[str], answer: Answer | str) -> str | None:
         nw = n(w)
         if len(nw) < 3:
             continue
-        for o in opts:
-            no = n(o)
-            if nw in no or (len(no) >= 4 and no in nw):
-                return o
+        inside = [o for o in opts if nw in n(o) or (len(n(o)) >= 4 and n(o) in nw)]
+        if inside:
+            o, no = inside[0], n(inside[0])
+            if f" {nw} " not in f" {no} " and f" {no} " not in f" {nw} ":
+                return o, "similar", similarity(o, w)   # part of a word only ("male" inside "female")
+            return o, "contained" if len(inside) == 1 else "first", 1.0
     yn = {"yes", "no", "true", "false", "y", "n"}
     if all(n(w) in yn or n(w).split()[:1] in (["yes"], ["no"]) for w in wanted) and \
             not any(n(o).split()[:1] in (["yes"], ["no"]) or n(o) in yn for o in opts):
@@ -919,4 +930,4 @@ def choose_option(options: list[str], answer: Answer | str) -> str | None:
         s = max(similarity(o, w) for w in wanted)
         if s > best_s:
             best, best_s = o, s
-    return best if best_s >= 0.45 else None
+    return (best, "similar", best_s) if best is not None and best_s >= 0.45 else None

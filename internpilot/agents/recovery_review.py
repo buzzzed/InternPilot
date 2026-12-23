@@ -31,7 +31,7 @@ from sqlalchemy import select, update
 from ..db import _iso
 from ..models import JobStatus, utcnow
 from ..schema import applications, jobs, pending_questions, submit_authorizations, submit_intents
-from .resolver import NEVER_LLM, Question
+from .resolver import CHECK, NEVER_LLM, Question
 
 # Before 6010d16 Ashby's "Application submission is unavailable at this time" was recorded as a missing form.
 LEGACY_NO_FORM = re.compile(r"^\s*no application form found\s*$", re.I)
@@ -72,6 +72,8 @@ def answerable_now(c, question: str, field_type: str, options: list[str], compan
     """Where a paused question's answer would come from today (verified memory, profile rules, résumé skills), or
     None if it still needs the person. Deterministic: no model, no browser. `reason` is why it was asked: a
     question stored as sensitive or an attestation is settled only by the person's own saved answer."""
+    if reason == CHECK:
+        return None  # InternPilot already had an answer and was not sure of it: only the person settles that
     res, pa = c.application.resolver, c.profile
     q = Question(question, field_type, list(options or []), True)
     if res.memory(q, company):

@@ -9,15 +9,18 @@ from __future__ import annotations
 import asyncio
 import re
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
+from typing import Any
 
+from ..agents.confidence import Confidence, Evidence, Fit, assess, fingerprint
 from ..agents.evidence import project_response
-from ..agents.profile import ALL_US_LOCATIONS, NON_US_LOCATION, Answer, ProfileAgent, choose_option
-from ..agents.resolver import CHOICE_KINDS, NEVER_LLM, Question, QuestionResolver, _real_options
+from ..agents.profile import ALL_US_LOCATIONS, NON_US_LOCATION, Answer, ProfileAgent, match_option
+from ..agents.resolver import CHECK, CHOICE_KINDS, NEVER_LLM, PERSONAL, Question, QuestionResolver, _real_options
 from ..agents.responses import ResponseAgent
 from ..agents.writing import pending_reason
+from ..config import ConfidenceConfig
 from ..db import qkey
 from ..models import Job
 
@@ -249,6 +252,7 @@ class Pending:
     field_type: str
     options: list[str]
     reason: str
+    proposed: str | None = None   # reason "check": the answer InternPilot has and is not sure of
 
 
 @dataclass
@@ -259,6 +263,14 @@ class FillReport:
     skipped: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
     trace: list[dict] = field(default_factory=list)  # how each field was resolved (autonomy metrics)
+    confidence: list[dict] = field(default_factory=list)   # one entry per answer (decision 081); never its value
+    checks: list[Pending] = field(default_factory=list)    # entered, and marked "Check this"
+
+    def add(self, more: FillReport) -> None:
+        self.filled.update(more.filled)
+        self.sources.update(more.sources)
+        for name in ("errors", "pending", "trace", "confidence", "checks"):
+            getattr(self, name).extend(getattr(more, name))
 
     @property
     def blocked(self) -> bool:
@@ -322,7 +334,7 @@ async def settle(page, quiet_ms: int = 500, max_ms: int = 1500) -> None:
 class FormFiller:
     def __init__(self, profile: ProfileAgent, responses: ResponseAgent, resume_path: str,
                  attestation_policy: str = "use_kb", cover_letter_factory: Callable[[], Path | None] | None = None,
-                 resolver: QuestionResolver | None = None):
+                 resolver: QuestionResolver | None = None, confidence: ConfidenceConfig | None = None):
         self.pa = profile
         self.ra = responses
         self.resume = resume_path
@@ -331,6 +343,16 @@ class FormFiller:
         self._cover: Path | None = None
         self.resolver = resolver or QuestionResolver(profile, responses, responses.db, getattr(responses, "llm", None))
         self._last: dict = {}  # stage/category/detail of the latest decision, for the trace
+        # Confidence (decision 081): None when switched off. `_ev` is the evidence for the answer being entered,
+        # `_conf` the verdict on it, `_held` that a low one was withheld just before it went in.
+        self.conf = confidence if confidence is not None and confidence.mode != "off" else None
+        self._q: Question | None = None
+        self._personal = False
+        self._ev: Evidence | None = None
+        self._conf: Confidence | None = None
+        self._held = False
+        self._seen: list[str] = []
+        self._chosen: str | None = None
         self._other_value: str | None = None  # what "Other" stood for in the latest choice we answered with it
 
     def _mark(self, stage: str, q: Question | None = None, detail: str = "") -> None:
@@ -346,6 +368,7 @@ class FormFiller:
         req = bool(f.get("required"))
         lab = label.lower()
         self._mark("blank")
+        self._q, self._personal = None, False
 
         # Optional follow-ups ("If yes, what type of sponsorship?", "If you selected Other…") only apply to
         # answers we did not give; leaving them blank is the truthful choice.
@@ -389,6 +412,7 @@ class FormFiller:
                      f.get("maxlength"))
         res = self.resolver
         cls = self.ra.classify(label)
+        self._q, self._personal = q, cls in {"sensitive", "attestation"} or q.category in PERSONAL
         legal = cls == "attestation" or q.category in {"legal_attestation", "privacy_ack"}
 
         # Some portals render choices only when opened. Capture them before early stops, including notices.
@@ -398,18 +422,20 @@ class FormFiller:
             peek = None
 
         if kind == "checkbox":  # single checkbox
-            mem = res.memory(q, job.company)
+            mem = res.memory(q, job.company, self._enforcing)
             if legal:
                 if mem and self.attest == "use_kb":
                     self._mark("memory", q)
                     v = str(mem[0].value).lower()
                     return Answer("true" if v.startswith(("y", "i agree", "agree", "true", "i acknowledge",
-                                                          "acknowledge", "accept")) else "false", "kb"), None
+                                                          "acknowledge", "accept")) else "false", "kb",
+                                  basis=mem[0].basis), None
                 self._mark("human" if req else "blank", q, "attestation")
                 return None, (Pending(label, kind, ["Yes", "No"], "attestation") if req else None)
             if mem:
                 self._mark("memory", q)
-                return Answer("true" if str(mem[0].value).lower().startswith("y") else "false", "kb"), None
+                return Answer("true" if str(mem[0].value).lower().startswith("y") else "false", "kb",
+                              basis=mem[0].basis), None
             ans = self.pa.answer(raw_label, kind, job.company, section=sec, source=job.source,
                                  use_kb=False)
             if ans:
@@ -419,7 +445,7 @@ class FormFiller:
             return None, (Pending(label, kind, ["Yes", "No"], "unknown") if req else None)
 
         # 1-2. verified memory (exact, then the same question worded differently)
-        mem = res.memory(q, job.company)
+        mem = res.memory(q, job.company, self._enforcing)
         if mem and not (legal and self.attest != "use_kb"):
             self._mark("memory", q, f"verified answer: {mem[1]['question'][:120]}")
             return mem[0], None
@@ -476,7 +502,7 @@ class FormFiller:
             yn = self.ra.experience_yes_no(label)
             if yn:
                 self._mark("rag", q, "skills on the resume")
-                return Answer(yn, "rule", [yn]), None
+                return Answer(yn, "rule", [yn], {"source": "resume"}), None
 
         if not req:
             return None, None  # optional and not settled by verified facts: leave it blank
@@ -497,10 +523,11 @@ class FormFiller:
             if draft.ok and draft.text:
                 if draft.source == "saved":
                     self._mark("memory", q, "your saved answer")
-                    return Answer(draft.text, "kb"), None
+                    return Answer(draft.text, "kb", basis={"source": "saved_exact"}), None
                 self._mark("llm", q, f"written answer ({draft.kind}, {draft.source}, quality "
                                      f"{draft.quality.get('overall', '')})")
-                return Answer(draft.text, "llm"), None
+                return Answer(draft.text, "llm", basis={"source": "essay",
+                                                        "quality": draft.quality.get("overall")}), None
             self._mark("human", q, f"{draft.status}: {draft.reason[:160]}")
             return None, Pending(label, kind, q.options, pending_reason(draft))
 
@@ -512,6 +539,87 @@ class FormFiller:
             return ans2, None
         self._mark("human", q, why)
         return None, Pending(label, kind, q.options, "no_matching_option" if hint is not None else "unknown")
+
+    # ------------------------------------------------------------ confidence (decision 081)
+    @property
+    def _enforcing(self) -> bool:
+        return self.conf is not None and self.conf.mode == "enforce"
+
+    def _weigh(self, ans: Answer, f: dict, job: Job, repaired: bool = False) -> bool:
+        """Work out how sure this answer is before it is entered. False: withhold it (enforce mode, low)."""
+        self._ev, self._conf, self._held, self._chosen = None, None, False, None
+        self._seen = _real_options(f.get("options") or [])
+        if self.conf is None or f["kind"] == "file":
+            return True
+        known: dict[str, Any] = dict(ans.basis or {})
+        row = known.pop("row", None) or {}
+        known.setdefault("source", ans.source if ans.source in {"profile", "rule"} else "unknown")
+        ev = Evidence(**known, repaired=repaired, sensitive=self._personal)
+        q = self._q
+        if q is not None and ans.source == "kb" and isinstance(ans.value, str) and known["source"] != "unknown":
+            value = {"true": "Yes", "false": "No"}.get(ans.value, ans.value) if f["kind"] == "checkbox" else ans.value
+            against = self.resolver.rivals(q, value, job.company, row.get("scope") or "general", row.get("qkey") or "",
+                                           f.get("section", ""), job.source)
+            ev = replace(ev, conflict=bool(against), confirmed=known["source"] == "saved_exact" and
+                         (row.get("context") or "") == fingerprint(str(row.get("answer") or ""), against))
+        self._ev = ev
+        return self._judge()
+
+    def _judge(self, **found: Any) -> bool:
+        if self._ev is None or self.conf is None:
+            return True
+        self._ev = replace(self._ev, **found)
+        self._conf = assess(self._ev, self.conf)
+        self._held = self._enforcing and self._conf.level == "low"
+        return not self._held
+
+    def _approve(self, options: list[str], chosen: str, fit: Fit, alike: float, dropped: bool = False) -> bool:
+        """Called with the option about to be picked, before it is clicked: a radio button cannot be unpicked."""
+        self._seen, self._chosen = _real_options(options), chosen
+        return self._judge(fit=fit, fit_similarity=alike, dropped=dropped)
+
+    def _ask_label(self, f: dict) -> str:
+        return self._q.label if self._q is not None else f.get("label") or ""
+
+    def _record(self, rep: FillReport, f: dict, ans: Answer, entered: str | None) -> None:
+        """Keep the verdict with the application: the question, level, score and reasons, never the answer."""
+        if self.conf is None:
+            return
+        label = f.get("label") or ""
+        if f["kind"] == "file":
+            rep.confidence.append({"question": label, "level": "not_scored", "score": None, "reasons": [],
+                                   "required": bool(f.get("required")), "action": "fill"})
+            return
+        c = self._conf
+        if c is None:
+            return
+        required = bool(f.get("required"))
+        action = {"high": "fill", "medium": "check"}.get(c.level) or ("ask" if required else "blank")
+        item = {"question": label, "level": c.level, "score": c.score, "reasons": c.reasons, "required": required,
+                "action": action}
+        if self._ask_label(f) != label:
+            item["asked_as"] = self._ask_label(f)
+        rep.confidence.append(item)
+        if entered is not None and c.level != "high":
+            rep.checks.append(self._to_confirm(f, ans))
+
+    def _to_confirm(self, f: dict, ans: Answer) -> Pending:
+        """The question the person confirms. It proposes the whole answer (`filled` keeps a shortened one)."""
+        value = self._chosen or (", ".join(ans.value) if isinstance(ans.value, list) else str(ans.value))
+        if f["kind"] == "checkbox":
+            value = "Yes" if value == "true" else "No"
+        return Pending(self._ask_label(f), f["kind"], ["Yes", "No"] if f["kind"] == "checkbox" else self._seen, CHECK,
+                       value)
+
+    def _withhold(self, rep: FillReport, f: dict, ans: Answer) -> None:
+        """A low answer in enforce mode: ask when the form requires one, else leave the field blank."""
+        self._record(rep, f, ans, None)
+        if f.get("required"):
+            rep.pending.append(self._to_confirm(f, ans))
+            self._trace(rep, f, "pending")
+        else:
+            rep.skipped.append(f.get("label") or "")
+            self._trace(rep, f, "blank")
 
     # ------------------------------------------------------------ entering values
     async def fill(self, page, job: Job, fields: list[dict]) -> FillReport:
@@ -552,14 +660,19 @@ class FormFiller:
                 self._trace(rep, f, "blank")
                 continue
             try:
+                if not self._weigh(ans, f, job):
+                    self._withhold(rep, f, ans)
+                    continue
                 entered = await self._enter(page, f, ans)
-                if entered is None and f["kind"] in CHOICE_KINDS:
+                if entered is None and f["kind"] in CHOICE_KINDS and not self._held:
                     # The answer matched none of the options: read the real options and reason about them
                     # (e.g. Computer Engineering -> "Electrical and Computer Engineering") before asking.
                     fixed = await self._repair(page, f, job, ans, ctx, peek)
                     if fixed is not None:
                         entered, ans = fixed
-                if entered is None:
+                if self._held:
+                    self._withhold(rep, f, ans)
+                elif entered is None:
                     if f.get("required"):
                         rep.pending.append(Pending(label, f["kind"], await peek(), "no_matching_option"))
                         self._mark("human", Question(label, f["kind"]), self._last.get("detail", "no option fits"))
@@ -570,6 +683,7 @@ class FormFiller:
                 else:
                     rep.filled[label] = entered
                     rep.sources[label] = ans.source
+                    self._record(rep, f, ans, entered)
                     self._trace(rep, f, "filled")
                     if f["kind"] in CHOICE_KINDS and isinstance(ans.value, str):
                         chose_other = re.match(r"(?i)\s*other\b", entered) and not re.match(r"(?i)\s*other\b", ans.value)
@@ -634,6 +748,9 @@ class FormFiller:
         if better is None:
             self._last = {**self._last, "detail": why[:300]}
             return None
+        if not self._weigh(better, {**f, "options": opts}, job, repaired=True):
+            self._chosen = ", ".join(better.value) if isinstance(better.value, list) else better.value
+            return None
         entered = await self._enter(page, {**f, "options": f.get("options") or opts}, better)
         if entered is None:
             return None
@@ -667,8 +784,16 @@ class FormFiller:
                   and not re.match(r"(?i)^(select|choose|--|please)", o)]
             if not us:
                 return None
+            picked_first = kind != "checkbox_group" and len(us) > 1
             ans = Answer(us if kind == "checkbox_group" else us[0], ans.source)
+        else:
+            picked_first = False
         loc = page.locator(sel(f["id"]))
+        if kind in {"select", "buttons", "radio"}:
+            m = match_option(f["options"], ans)
+            if m is None or not self._approve(f["options"], m[0], "first" if picked_first else m[1], m[2]):
+                return None
+            opt = m[0]
         if kind == "file":
             await loc.set_input_files(str(ans.value))
             await settle(page)  # let resume-parsing portals finish re-rendering
@@ -679,38 +804,45 @@ class FormFiller:
                 await self._check(loc)
             return "checked" if want else "unchecked"
         if kind == "select":
-            opt = choose_option(f["options"], ans)
-            if not opt:
-                return None
             await loc.select_option(label=opt)
             return opt
         if kind == "buttons":
-            opt = choose_option(f["options"], ans)
-            if not opt:
-                return None
             await page.locator(sel(f["option_ids"][f["options"].index(opt)])).click()
             return opt
         if kind == "radio":
-            opt = choose_option(f["options"], ans)
-            if not opt:
-                return None
             idx = f["options"].index(opt)
             await self._check(page.locator(sel(f["option_ids"][idx])))
             return opt
         if kind == "checkbox_group":
-            wanted = ans.value if isinstance(ans.value, list) else [ans.value]
-            chosen = []
-            for w in wanted:
-                opt = choose_option(f["options"], Answer(w, ans.source, ans.candidates))
-                if opt:
-                    await self._check(page.locator(sel(f["option_ids"][f["options"].index(opt)])))
-                    chosen.append(opt)
-            return ", ".join(chosen) or None
+            wanted = ans.value if isinstance(ans.value, list) else \
+                self._split(f["options"], ans.value) if self._enforcing else [ans.value]
+            found = [match_option(f["options"], Answer(w, ans.source, ans.candidates)) for w in wanted]
+            hits = [x for x in found if x]
+            if not hits:
+                return None
+            worst = min(hits, key=lambda x: ({"similar": 0, "first": 1, "contained": 2, "exact": 3}[x[1]], x[2]))
+            chosen = list(dict.fromkeys(x[0] for x in hits))
+            if not self._approve(f["options"], ", ".join(chosen), worst[1], worst[2], len(hits) < len(wanted)):
+                return None
+            for opt in chosen:
+                await self._check(page.locator(sel(f["option_ids"][f["options"].index(opt)])))
+            return ", ".join(chosen)
         if kind == "combobox":
             return await self._combobox(page, loc, ans)
         value = str(ans.value)
         await loc.fill(value)
         return value if len(value) < 120 else value[:117] + "..."
+
+    @staticmethod
+    def _split(options: list[str], value: str) -> list[str]:
+        """A saved multi-choice answer ("Austin, TX, Seattle, WA") as the options it names, when they account for
+        all of it; anything else is one answer."""
+        named: list[str] = []
+        rest = value
+        for o in sorted((o for o in options if o.strip()), key=len, reverse=True):
+            if o in rest:
+                rest, named = rest.replace(o, "", 1), [*named, o]
+        return named if named and not rest.strip(" ,;") else [value]
 
     @staticmethod
     async def _check(loc) -> None:
@@ -741,8 +873,8 @@ class FormFiller:
             texts = [t.strip() for t in await opts.all_inner_texts()] if await opts.count() else []
             if texts:
                 break
-        opt = choose_option(texts, ans) if texts and len(texts) <= 60 else None
-        if not opt:
+        hit = match_option(texts, ans) if texts and len(texts) <= 60 else None
+        if not hit:
             # Long or async lists: type each candidate to filter, then match.
             wanted = ([ans.value] if isinstance(ans.value, str) else list(ans.value)) + (ans.candidates or [])
             for w in dict.fromkeys(str(x) for x in wanted):
@@ -750,14 +882,15 @@ class FormFiller:
                 await page.wait_for_timeout(900)
                 opts = await self._options_for(page, loc)
                 texts = [t.strip() for t in await opts.all_inner_texts()]
-                opt = choose_option(texts, ans) if texts else None
-                if opt:
+                hit = match_option(texts, ans) if texts else None
+                if hit:
                     break
             else:
                 await loc.fill("")
-        if not opt:
+        if not hit or not self._approve(texts, *hit):
             await page.keyboard.press("Escape")
             return None
+        opt = hit[0]
         assert opts is not None  # an option was chosen, so the menu was read
         await opts.nth(texts.index(opt)).click()
         await page.wait_for_timeout(150)

@@ -142,6 +142,10 @@ function Detail({ d }: { d: JobDetail }) {
   const resume = entries.find(([k, v]) => /resume|\bcv\b/i.test(k) || (src[k] === "profile" && /\.pdf$/i.test(v)));
   const cover = entries.find(([k]) => /cover letter/i.test(k));
   const ai = entries.filter(([k]) => src[k] === "llm");
+  const conf = a.evidence?.confidence;
+  const flagged = new Map((conf?.answers ?? []).filter((c) => c.level === "medium" || c.level === "low").map((c) => [c.question, c]));
+  const settled = conf?.mode === "enforce" && ["submitted", "uncertain"].includes(a.status);
+  const nFlagged = entries.filter(([k]) => flagged.has(k)).length;
   const open = d.questions.filter((q) => q.status === "open");
   return (
     <div className="[overflow-wrap:anywhere]">
@@ -187,16 +191,25 @@ function Detail({ d }: { d: JobDetail }) {
       </>}
 
       <H>What InternPilot entered{entries.length ? ` · ${entries.length} fields` : ""}{ai.length ? ` · ${ai.length} written by AI` : ""}</H>
+      {nFlagged > 0 && !settled && (
+        <p className="mb-2 text-[12.5px] text-ink-2">
+          {nFlagged === 1 ? "1 answer is" : `${nFlagged} answers are`} marked Check this. {conf!.mode === "enforce"
+            ? "An automatic Submit pauses and asks you to confirm them first."
+            : "This is a trial: nothing was held back or changed."}
+        </p>
+      )}
       {entries.length ? (
         <div className="divide-y divide-white/[0.06] overflow-hidden rounded-[12px] bg-white/[0.03]">
           {entries.map(([k, v]) => {
             const s = SOURCE[src[k] ?? ""];
+            const c = settled ? undefined : flagged.get(k);
             return (
               <div key={k} className={cx("grid grid-cols-[minmax(0,0.9fr)_minmax(0,1.3fr)] gap-3 px-3.5 py-2.5 text-[13px]", s?.ai && "bg-white/[0.03]")}>
                 <div className="min-w-0 text-ink-3">{k}</div>
                 <div className="min-w-0">
                   <div className="whitespace-pre-wrap break-words text-ink">{v}</div>
                   {s && <div className={cx("mt-0.5 inline-flex items-center gap-1 text-[11px]", s.ai ? "text-ink-2" : "text-ink-3")}>{s.ai && <Icon.Sparkle size={11} />}{s.label}</div>}
+                  {c && <div className="mt-1 text-[12px] text-ink-2"><span className="mr-1.5 inline-flex items-center gap-1 rounded-[7px] border border-warn/40 px-1.5 text-[10.5px] leading-[18px] text-warn-ink"><Icon.Alert size={10} />Check this</span>{c.reasons.join(". ")}.</div>}
                 </div>
               </div>
             );

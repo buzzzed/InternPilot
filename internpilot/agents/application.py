@@ -113,9 +113,10 @@ def required_empty(fields: list[dict]) -> list[dict]:
 
 
 def presubmit_problems(job: Job, app: Application, profile: ProfileAgent, resume_path: str,
-                       fields: list[dict], posting: dict | None) -> list[tuple[str, str]]:
+                       fields: list[dict], posting: dict | None,
+                       confirm_answers: bool = False) -> list[tuple[str, str]]:
     """Every reason not to press Submit now, as (kind, message). Pure apart from reading the resume file.
-    kinds: posting | resume | profile | required | answers."""
+    kinds: posting | resume | profile | required | answers | confidence (only with `confirm_answers`)."""
     out: list[tuple[str, str]] = []
     if not posting or not posting.get("ok"):
         why = "the page never showed this role" if posting and not posting.get("role_on_page") else \
@@ -170,6 +171,14 @@ def presubmit_problems(job: Job, app: Application, profile: ProfileAgent, resume
             out.append(("answers", f"'{label[:60]}' contains placeholder text"))
         elif src != "profile" and (why := stale_date(label, value)):
             out.append(("answers", why))
+    if confirm_answers and app.answers:   # decision 081: only an answer known to be high goes out unconfirmed
+        verdicts: dict[str, set[str]] = {}
+        for i in (app.evidence.get("confidence") or {}).get("answers") or []:
+            if i.get("action") in {"fill", "check"}:
+                verdicts.setdefault(i["question"], set()).add(i["level"])
+        n = sum(not verdicts.get(label) or bool(verdicts[label] - {"high", "not_scored"}) for label in app.answers)
+        if n:
+            out.append(("confidence", f"{n} answer(s) marked \"Check this\" need your confirmation"))
     return out
 
 
@@ -392,7 +401,7 @@ class ApplicationAgent:
         filler = FormFiller(self.pa, self.ra, app.resume_path or self.s.application.resume_path,
                             self.s.application.attestations,
                             cover_letter_factory=lambda: self.ra.cover_letter(job, self.s.data_path / "generated"),
-                            resolver=self.resolver)
+                            resolver=self.resolver, confidence=self.s.application.confidence)
         total = FillReport()
         steps = 0
         posting: dict | None = None
@@ -476,17 +485,18 @@ class ApplicationAgent:
                     break
                 seen |= {f["id"] for f in extra}
                 more = await filler.fill(page, job, extra)
-                rep.filled.update(more.filled)
-                rep.sources.update(more.sources)
-                rep.errors += more.errors
-                rep.pending += more.pending
-                rep.trace += more.trace
+                rep.add(more)
             self._log_trace(job, app, rep)
             total.filled.update(rep.filled)
             total.sources.update(rep.sources)
             total.errors += rep.errors
+            total.confidence += rep.confidence
+            total.checks += rep.checks
             app.answers = total.filled
             app.answer_sources = total.sources
+            app.checks = total.checks
+            if filler.conf is not None:
+                app.evidence["confidence"] = {"mode": filler.conf.mode, "answers": total.confidence}
             self.db.save_application(app)
             self.db.checkpoint(job.id, app.id, Lifecycle.FORM_COMPLETION,
                                f"step {steps}: {len(total.filled)} filled, {len(rep.pending)} open")
@@ -874,7 +884,7 @@ class ApplicationAgent:
         """Run every pre-submit check; pause this application (never the batch) on the first kind that fails."""
         fields = await page.evaluate(SCAN_JS)
         problems = presubmit_problems(job, app, self.pa, app.resume_path or self.s.application.resume_path, fields,
-                                      posting)
+                                      posting, self.s.application.confidence.mode == "enforce")
         body = ""
         try:  # the form itself (and what it embeds or links to), not the job description around it
             body = (await page.evaluate(FORM_TEXT_JS))[:20000]
@@ -906,15 +916,21 @@ class ApplicationAgent:
             raise Outcome(AppStatus.FAILED, f"duplicate: {detail}")
         if "authorization" in kinds:
             raise Outcome(AppStatus.DRY_RUN_OK, f"filled, not submitted: {detail}")
-        if kinds == {"required"}:
-            # Something required is still blank: ask for it like any open question; answering resumes the job.
+        if kinds <= {"required", "confidence"} and not (human and "confidence" in kinds) and \
+                ("required" in kinds or app.checks):
+            # Something required is still blank, or an answer is marked "Check this": ask like any open question;
+            # answering the last one resumes the job with the same authorization.
+            for p in app.checks if "confidence" in kinds else []:
+                self.db.add_question(PendingQuestion(job_id=job.id, application_id=app.id, question=p.question,
+                                                     field_type=p.field_type, options=p.options, reason=p.reason,
+                                                     answer=p.proposed))
             for f in required_empty(fields):
                 self.db.add_question(PendingQuestion(job_id=job.id, application_id=app.id,
                                                      question=f.get("label") or "Required field",
                                                      field_type=f.get("kind", "text"),
                                                      options=f.get("options") or [], reason="unknown"))
             raise Outcome(AppStatus.NEEDS_INPUT, detail)
-        if human and kinds <= {"manual", "assessment", "posting", "profile", "answers"}:
+        if human and kinds <= {"manual", "assessment", "posting", "profile", "answers", "confidence"}:
             # The person is at the window: they look the form over (or do the assessment) and press Submit.
             app.evidence["person_submits"] = True
             self.db.log(f"{job.company}: {detail}. Review the form and press Submit yourself", "application",
@@ -1101,7 +1117,8 @@ class ApplicationAgent:
         self.db.dismiss_questions(job.id, keep=still)
         for p in rep.pending:
             self.db.add_question(PendingQuestion(job_id=job.id, application_id=app.id, question=p.question,
-                                                 field_type=p.field_type, options=p.options, reason=p.reason))
+                                                 field_type=p.field_type, options=p.options, reason=p.reason,
+                                                 answer=p.proposed))
 
     def _finish(self, job: Job, app: Application, status: AppStatus, detail: str,
                 job_status: JobStatus | None = None) -> Application:

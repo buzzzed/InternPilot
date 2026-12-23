@@ -39,7 +39,8 @@ from ..llm import CachedPrompt, LLMUnavailable
 from ..models import Job, norm_company
 from ..rag.compress import relevant_excerpt
 from ..security import sanitize_untrusted, validate_generated_answer, wrap_untrusted
-from .profile import ALL_US_LOCATIONS, DECLINE, NO, YES, Answer, ProfileAgent, choose_option
+from .confidence import fingerprint
+from .profile import ALL_US_LOCATIONS, DECLINE, NO, YES, Answer, ProfileAgent, choose_option, match_option
 
 # ------------------------------------------------------------------ categories and their reuse policy
 
@@ -97,6 +98,11 @@ NEVER_LLM = {"employer_disclosure", "compensation", "relatives", "legal_attestat
              "referral", "accommodation", "eeo"}
 # Work-authorization facts reach the model only for these questions, and only after the local rules failed.
 SENSITIVE_LLM = {"work_auth", "clearance"}
+# Confidence (decision 081): reasons on these are one fixed sentence, and nothing about the answer is recorded.
+PERSONAL = NEVER_LLM | SENSITIVE_LLM
+CHECK = "check"   # pending_questions.reason: InternPilot has an answer and wants the person to confirm it
+# A saved answer may differ from the profile on purpose here (a preferred name, how you heard about one employer).
+OWN_WORDING = {"contact", "heard_about", "motivation", "personal"}
 # Verified answers that go stale.
 EXPIRES_DAYS = {"offers": 30}
 
@@ -285,6 +291,37 @@ def verified_memory(profile: ProfileAgent, db: Database | None) -> list[dict]:
     return out
 
 
+def _contradict(a: str, b: Answer, options: list[str]) -> bool:
+    """Whether two answers to the same question cannot both be true. Only clear cases count: they pick different
+    options, one says yes and the other no, or they are different numbers. Differently worded text does not."""
+    if b.value in ("", None, []) or b.value == ALL_US_LOCATIONS or not isinstance(b.value, str):
+        return False
+    if _yes_no_like(Answer(a, "kb")) and _yes_no_like(b) and a.strip().lower()[:1] != b.value.strip().lower()[:1]:
+        return True
+    if options:
+        ma, mb = match_option(options, Answer(a, "kb")), match_option(options, b)
+        return bool(ma and mb and ma[0] != mb[0] and "similar" not in (ma[1], mb[1]))
+    num = r"\s*-?\d+(\.\d+)?\s*"
+    return bool(re.fullmatch(num, a) and re.fullmatch(num, b.value)) and float(a) != float(b.value)
+
+
+def _stated(value: str, texts: list[str]) -> bool:
+    """The answer's own words appear in one cited fact, and that fact is neither inferred nor negative. A bare yes or
+    no is always a conclusion."""
+    words = re.findall(r"[a-z0-9.+#]+", value.lower())
+    if not words or words[0] in {"yes", "no", "true", "false", "none", "n"}:
+        return False
+    return any(set(words) <= set(re.findall(r"[a-z0-9.+#]+", t.lower())) for t in texts
+               if not re.search(r"\(inferred|\b(no|not|never|none|without)\b", t, re.I))
+
+
+@dataclass
+class MemoryMatch:
+    answer: Answer
+    row: dict
+    exact: bool
+
+
 class QuestionResolver:
     """Shared by every application worker (one per process); holds no per-application state."""
 
@@ -325,7 +362,9 @@ class QuestionResolver:
         opts = _real_options(q.options)
         return not opts or choose_option(opts, Answer(value, "kb")) is not None
 
-    def memory(self, q: Question, company: str) -> tuple[Answer, dict] | None:
+    def memory(self, q: Question, company: str, specific_first: bool = False) -> tuple[Answer, dict] | None:
+        """The saved answer to this question. `answer.basis` says how closely it matched (agents/confidence.py).
+        `specific_first`: an answer saved for this employer wins over a general one to the same question."""
         rows = self._memory_rows()
         if not rows:
             return None
@@ -336,20 +375,20 @@ class QuestionResolver:
                 if (company and row["scope"] == f"company:{norm_company(company)}"
                         and qkey(row["question"]) == qkey(q.clean)
                         and _parse_date(row["answer"]) == date.today().timetuple()[:3]):
-                    return Answer(row["answer"], "kb"), row
+                    return Answer(row["answer"], "kb", basis={"source": "saved_exact", "row": row}), row
             return None
-        cscope = f"company:{norm_company(company)}" if company else ""
         key = qkey(q.clean)
-        usable = [r for r in rows if r["scope"] == "general" and r.get("reusable", 1) or r["scope"] == cscope]
-        if q.category in {"employer_disclosure", "legal_attestation", "privacy_ack"}:
-            usable = [r for r in usable if cscope and r["scope"] == cscope]
+        usable = self._usable(q, company, rows)
+        if specific_first:
+            usable.sort(key=lambda r: r["scope"] == "general")
         for r in usable:  # exact
             if qkey(r["question"]) == key and self._fits(q, r["answer"]):
-                return Answer(r["answer"], "kb"), r
+                return Answer(r["answer"], "kb", basis={"source": "saved_exact", "row": r}), r
         cat = q.category
         if cat in {"other", "contact", "eeo", "employer_disclosure", "legal_attestation", "privacy_ack"} or re.match(r"(education|employment): ", q.clean, re.I):
             return None  # too varied to match loosely (or one history block's entry): exact matches only
         best, best_s = None, -1.0
+        close: list[tuple[float, str]] = []
         for r in usable:
             if r["category"] != cat or r["legacy"]:
                 continue
@@ -358,14 +397,57 @@ class QuestionResolver:
             if q.asks_yes_no() != _yes_no_like(Answer(r["answer"], "kb")):
                 continue
             s = self.similarity(q.clean, r["question"])
-            if s > best_s and self._fits(q, r["answer"]):
+            fits = self._fits(q, r["answer"])
+            if fits:
+                close.append((s, r["answer"]))
+            if s > best_s and fits:
                 best, best_s = r, s
         if best is None:
             return None
         # One-topic categories hold a single standing answer, so the category match carries the decision; word
         # hashing cannot see that "compensation" and "salary" mean the same thing, so it adds no threshold there.
         threshold = (0.55 if self._semantic else 0.0) if cat in SINGLE_TOPIC else (0.90 if self._semantic else 0.80)
-        return (Answer(best["answer"], "kb"), best) if best_s >= threshold else None
+        if best_s < threshold:
+            return None
+        other = [s for s, a in close if self._differs(q, best["answer"], a)]
+        return Answer(best["answer"], "kb", basis={
+            "source": "saved_loose", "row": best, "similarity": round(best_s, 4), "semantic": self._semantic,
+            "one_topic": cat in SINGLE_TOPIC, "gap": round(best_s - max(other), 4) if other else None}), best
+
+    def _usable(self, q: Question, company: str, rows: list[dict]) -> list[dict]:
+        cscope = f"company:{norm_company(company)}" if company else ""
+        usable = [r for r in rows if r["scope"] == "general" and r.get("reusable", 1) or r["scope"] == cscope]
+        if q.category in {"employer_disclosure", "legal_attestation", "privacy_ack"}:
+            usable = [r for r in usable if cscope and r["scope"] == cscope]
+        return usable
+
+    @staticmethod
+    def _differs(q: Question, a: str, b: str) -> bool:
+        opts = _real_options(q.options)
+        if opts:
+            return choose_option(opts, Answer(a, "kb")) != choose_option(opts, Answer(b, "kb"))
+        if _yes_no_like(Answer(a, "kb")) and _yes_no_like(Answer(b, "kb")):
+            return a.strip().lower()[:1] != b.strip().lower()[:1]
+        return qkey(a) != qkey(b)
+
+    def rivals(self, q: Question, value: str, company: str, scope: str = "general", key: str = "",
+               section: str = "", source: str = "") -> list[str]:
+        """What contradicts the saved answer `value` (stored under `key` for `scope`): other saved answers to exactly
+        this question, and the profile's own answer. Only sources this question may already be answered from. An
+        answer saved for one employer overrides a general one on purpose, so that pair is not a contradiction."""
+        opts = _real_options(q.options)
+        out = [r["answer"] for r in self._usable(q, company, self._memory_rows())
+               if qkey(r["question"]) == qkey(q.clean) and not (r.get("qkey") == key and r["scope"] == scope)
+               and not (scope != "general" and r["scope"] == "general")
+               and _contradict(value, Answer(r["answer"], "kb"), opts)]
+        if q.category == "employer_disclosure" or q.category in OWN_WORDING or q.kind == "textarea":
+            return out
+        label = re.sub(r"^(Education|Employment): ", "", q.label)
+        section = section or (m.group(1).lower() if (m := re.match(r"(Education|Employment): ", q.label)) else "")
+        said = self.pa.answer(label, q.kind, company, section=section, source=source, use_kb=False)
+        if said is not None and self.plausible(q, said) and _contradict(value, said, opts):
+            out.append(str(said.value))
+        return out
 
     # ------------------------------------------------------------ 3. rule plausibility
     def plausible(self, q: Question, ans: Answer) -> bool:
@@ -428,7 +510,7 @@ class QuestionResolver:
         policy = self.db.kb_get("standing gpa fallback")
         if policy and re.match(r"\s*(yes|use)", policy, re.I) and prev and prev[0].gpa:
             g = prev[0].gpa
-            return Resolution(Answer(g, "kb", [g, f"{float(g):.1f}"]), "memory",
+            return Resolution(Answer(g, "kb", [g, f"{float(g):.1f}"], {"source": "saved_exact"}), "memory",
                               note=f"your standing choice: report {prev[0].school} GPA when no N/A option exists")
         return Resolution(None, "human", "gpa", note="required GPA field with no truthful option")
 
@@ -615,7 +697,10 @@ class QuestionResolver:
         cands = None
         if isinstance(value, str) and q.kind in CHOICE_KINDS and not opts:
             cands = YES if value.lower().startswith("yes") else NO if value.lower().startswith("no") else None
-        return True, Answer(value, "llm", cands), out.why[:200]
+        parts = value if isinstance(value, list) else [value]
+        basis = {"source": "model", "cached": cached, "options_seen": bool(opts) or q.kind not in CHOICE_KINDS,
+                 "direct": all(_stated(v, texts) for v in parts) if texts else None}
+        return True, Answer(value, "llm", cands, basis), out.why[:200]
 
     # ------------------------------------------------------------ learning from your answers
     def equivalent(self, a: Question, b: Question) -> bool:
@@ -635,6 +720,8 @@ class QuestionResolver:
         return s >= threshold
 
     def same_group(self, a: Question, b: Question, reason_a: str, reason_b: str) -> bool:
+        if CHECK in (reason_a, reason_b) and qkey(a.clean) != qkey(b.clean):
+            return False   # confirming one wording says nothing about another: that is what was in doubt
         return (a.kind == b.kind and reason_a == reason_b and set(a.options) == set(b.options)
                 and self.equivalent(a, b))
 
@@ -644,7 +731,10 @@ class QuestionResolver:
         (any employer for general answers, the same employer for scoped ones). Returns the affected job ids."""
         cat = categorize(question)
         scope = scope_for(cat, company, answer, question)
-        pq = self.db.answer_question(qid, answer, category=cat, scope=scope, reusable=scope == "general")
+        against = self.rivals(Question(question, field_type, options), answer, company, scope,
+                              self.db.kb_key(question, scope))
+        pq = self.db.answer_question(qid, answer, category=cat, scope=scope, reusable=scope == "general",
+                                     context=fingerprint(answer, against))
         if pq is None:
             return []
         self.pa.invalidate_kb()

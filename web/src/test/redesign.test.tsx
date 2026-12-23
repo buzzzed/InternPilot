@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
@@ -156,6 +156,43 @@ describe("Needs Attention", () => {
     expect(field).toHaveValue("Two examples");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(requests.mock.calls.filter(([url]) => url === "/api/questions/9")).toHaveLength(1));
+  });
+
+  const checking = (proposed: string, options: string[]): AttentionData => ({
+    ...emptyAttention,
+    questions: [{
+      job_id: "j1", company: "Acme", title: "Firmware Intern", status: "needs_input",
+      questions: [{ id: 8, question: "Can you work weekends?", field_type: "select", options, reason: "check", sensitive: false,
+        proposed, why: ["The wording is different from the question you answered"] }],
+    }],
+    counts: { ...emptyAttention.counts, questions: 1 },
+  });
+
+  it("shows a Check this answer with its reason, and confirms it as it stands", async () => {
+    const fetchMock = mockApi({ "/api/attention": () => checking("Yes", ["Yes", "No"]), "/api/questions/8": () => ({ ok: true, resumed: [] }) });
+    wrap(<Attention />);
+    const group = await screen.findByRole("group", { name: "Can you work weekends?" });
+    expect(screen.getByText("Check this")).toBeInTheDocument();
+    expect(within(group).getByText("Yes")).toBeInTheDocument();
+    expect(within(group).getByText(/Why it was flagged: The wording is different/)).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/\d%/);
+    await userEvent.click(within(group).getByRole("button", { name: "Confirm answer" }));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u) === "/api/questions/8")).toBe(true));
+    const [, init] = fetchMock.mock.calls.find(([u]) => String(u) === "/api/questions/8")!;
+    expect(JSON.parse(String(init!.body))).toEqual({ answer: "Yes" });
+  });
+
+  it("lets a Check this answer be changed, starting from what InternPilot had", async () => {
+    const fetchMock = mockApi({ "/api/attention": () => checking("Yes", ["Yes", "No"]), "/api/questions/8": () => ({ ok: true, resumed: [] }) });
+    wrap(<Attention />);
+    await userEvent.click(await screen.findByRole("button", { name: "Change it" }));
+    const field = screen.getByLabelText("Can you work weekends?");
+    expect(field).toHaveValue("Yes");
+    await userEvent.selectOptions(field, "No");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u) === "/api/questions/8")).toBe(true));
+    const [, init] = fetchMock.mock.calls.find(([u]) => String(u) === "/api/questions/8")!;
+    expect(JSON.parse(String(init!.body))).toEqual({ answer: "No" });
   });
 
   it("explains a question and saves the answer to the server", async () => {

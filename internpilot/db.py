@@ -664,14 +664,14 @@ class Database:
     # ------------------------------------------------------------ pending questions
     def add_question(self, pq: PendingQuestion) -> PendingQuestion:
         with self._tx() as conn:
-            existing = conn.execute(select(pending_questions.c.id).where(
+            existing = conn.execute(select(pending_questions.c.id, pending_questions.c.reason).where(
                 pending_questions.c.job_id == pq.job_id, pending_questions.c.question == pq.question,
                 pending_questions.c.status == "open")).first()
             if existing:
                 pq.id = existing.id
-                if pq.options:
+                if pq.options or pq.answer is not None or existing.reason == "check":
                     conn.execute(update(pending_questions).where(pending_questions.c.id == existing.id)
-                                 .values(options=json.dumps(pq.options), field_type=pq.field_type,
+                                 .values(options=json.dumps(pq.options), field_type=pq.field_type, answer=pq.answer,
                                          reason=pq.reason, application_id=pq.application_id))
                 return pq
             pq.id = conn.execute(pending_questions.insert(), dict(
@@ -694,7 +694,7 @@ class Database:
         return [self._row_to_question(r) for r in rows]
 
     def answer_question(self, qid: int, answer: str, category: str | None = None, scope: str = "general",
-                        reusable: bool = True) -> PendingQuestion | None:
+                        reusable: bool = True, context: str = "") -> PendingQuestion | None:
         rows = self._all(select(pending_questions).where(pending_questions.c.id == qid))
         if not rows:
             return None
@@ -714,7 +714,7 @@ class Database:
                 return None
             # Only QuestionResolver.remember may propagate across postings after checking scope and options.
         # Every answer a human gives becomes verified knowledge (reusable where its category allows).
-        self.kb_put(question, answer, source="user", category=category, scope=scope, reusable=reusable)
+        self.kb_put(question, answer, source="user", category=category, scope=scope, reusable=reusable, context=context)
         rows = self._all(select(pending_questions).where(pending_questions.c.id == qid))
         return self._row_to_question(rows[0]) if rows else None
 

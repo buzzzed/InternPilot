@@ -61,8 +61,8 @@ def resolve_open_questions(db, profile) -> dict[str, int]:  # noqa: ANN001
     touched: set[str] = set()
     for q in db.list_questions("open"):
         job = db.get_job(q.job_id)
-        if job is None or job.status != JobStatus.NEEDS_INPUT or q.reason in ("attestation", "upload"):
-            continue  # an attestation is always the user's to make
+        if job is None or job.status != JobStatus.NEEDS_INPUT or q.reason in ("attestation", "upload", "check"):
+            continue  # an attestation, or an answer waiting to be confirmed, is always the user's to settle
         if q.field_type == "textarea" or q.reason == "sensitive" or categorize(q.question) in NEVER_LLM:
             continue  # A keyword in a written response or disclosure does not establish its answer.
         try:
