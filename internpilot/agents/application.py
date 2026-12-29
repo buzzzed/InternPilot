@@ -171,7 +171,7 @@ def presubmit_problems(job: Job, app: Application, profile: ProfileAgent, resume
             out.append(("answers", f"'{label[:60]}' contains placeholder text"))
         elif src != "profile" and (why := stale_date(label, value)):
             out.append(("answers", why))
-    if confirm_answers and app.answers:   # decision 081: only an answer known to be high goes out unconfirmed
+    if confirm_answers and app.answers:   # decision 082: only an answer known to be high goes out unconfirmed
         verdicts: dict[str, set[str]] = {}
         for i in (app.evidence.get("confidence") or {}).get("answers") or []:
             if i.get("action") in {"fill", "check"}:

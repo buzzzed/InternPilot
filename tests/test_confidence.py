@@ -1,4 +1,4 @@
-"""Per-answer confidence (decision 081): the pure scoring rules."""
+"""Per-answer confidence (decision 082): the pure scoring rules."""
 import dataclasses
 
 import pytest

@@ -89,7 +89,7 @@ class MatchingConfig(BaseModel):
 
 
 class ConfidenceConfig(BaseModel):
-    """How sure InternPilot must be about an answer (decision 081; internpilot/agents/confidence.py). Scores rank
+    """How sure InternPilot must be about an answer (decision 082; internpilot/agents/confidence.py). Scores rank
     answers, they are not probabilities. Confidence only adds caution: no value here bypasses a check or a gate."""
     # off: not computed. shadow: recorded, nothing changes. enforce: low answers are asked (required) or left blank
     # (optional), and an automatic Submit waits until the person confirms every answer below high.

@@ -98,7 +98,7 @@ NEVER_LLM = {"employer_disclosure", "compensation", "relatives", "legal_attestat
              "referral", "accommodation", "eeo"}
 # Work-authorization facts reach the model only for these questions, and only after the local rules failed.
 SENSITIVE_LLM = {"work_auth", "clearance"}
-# Confidence (decision 081): reasons on these are one fixed sentence, and nothing about the answer is recorded.
+# Confidence (decision 082): reasons on these are one fixed sentence, and nothing about the answer is recorded.
 PERSONAL = NEVER_LLM | SENSITIVE_LLM
 CHECK = "check"   # pending_questions.reason: InternPilot has an answer and wants the person to confirm it
 # A saved answer may differ from the profile on purpose here (a preferred name, how you heard about one employer).

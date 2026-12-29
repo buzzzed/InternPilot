@@ -15,6 +15,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from ..agents import standing
 from ..agents.confidence import Confidence, Evidence, Fit, assess, fingerprint, says_more
 from ..agents.evidence import project_response
 from ..agents.profile import ALL_US_LOCATIONS, NON_US_LOCATION, Answer, ProfileAgent, match_option
@@ -266,7 +267,7 @@ class FillReport:
     skipped: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
     trace: list[dict] = field(default_factory=list)  # how each field was resolved (autonomy metrics)
-    confidence: list[dict] = field(default_factory=list)   # one entry per answer (decision 081); never its value
+    confidence: list[dict] = field(default_factory=list)   # one entry per answer (decision 082); never its value
     checks: list[Pending] = field(default_factory=list)    # entered, and marked "Check this"
 
     def add(self, more: FillReport) -> None:
@@ -346,7 +347,7 @@ class FormFiller:
         self._cover: Path | None = None
         self.resolver = resolver or QuestionResolver(profile, responses, responses.db, getattr(responses, "llm", None))
         self._last: dict = {}  # stage/category/detail of the latest decision, for the trace
-        # Confidence (decision 081): None when switched off. `_ev` is the evidence for the answer being entered,
+        # Confidence (decision 082): None when switched off. `_ev` is the evidence for the answer being entered,
         # `_conf` the verdict on it, `_held` that a low one was withheld just before it went in.
         self.conf = confidence if confidence is not None and confidence.mode != "off" else None
         self._q: Question | None = None
@@ -427,6 +428,11 @@ class FormFiller:
 
         if kind == "checkbox":  # single checkbox
             mem = res.memory(q, job.company, self._enforcing)
+            if not mem and not (legal and self.attest != "use_kb"):
+                st = self._standing(q, job)
+                if st:
+                    self._mark("memory", q, f"your answer for every employer ({st[1]})")
+                    return st[0], None
             if legal:
                 if mem and self.attest == "use_kb":
                     self._mark("memory", q)
@@ -453,6 +459,16 @@ class FormFiller:
         if mem and not (legal and self.attest != "use_kb"):
             self._mark("memory", q, f"verified answer: {mem[1]['question'][:120]}")
             return mem[0], None
+        # 2b. the person's answers for every employer (decision 080), only rules they turned on
+        if not (legal and self.attest != "use_kb"):
+            st = self._standing(q, job)
+            if st and kind == "combobox" and not _real_options(q.options) and peek is not None:
+                q.options = _real_options(await peek())   # choose among the form's real choices, or leave it to you
+                peek = None
+                st = self._standing(q, job)
+            if st:
+                self._mark("memory", q, f"your answer for every employer ({st[1]})")
+                return st[0], None
 
         # Never reuse a stale date or ask a model to infer the clock. A bare Date may be a birth,
         # employment or education date and is only automatic in an explicit signing context.
@@ -544,7 +560,12 @@ class FormFiller:
         self._mark("human", q, why)
         return None, Pending(label, kind, q.options, "no_matching_option" if hint is not None else "unknown")
 
-    # ------------------------------------------------------------ confidence (decision 081)
+    def _standing(self, q: Question, job: Job) -> tuple[Answer, str] | None:
+        """The person's answer for every employer (decision 080), with the rule that gave it."""
+        got = standing.answer(self.resolver.db, q, job.company, [e.company for e in self.pa.p.experience])
+        return (replace(got[0], basis={"source": "standing"}), got[1]) if got else None
+
+    # ------------------------------------------------------------ confidence (decision 082)
     @property
     def _enforcing(self) -> bool:
         return self.conf is not None and self.conf.mode == "enforce"

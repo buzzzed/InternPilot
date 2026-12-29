@@ -169,6 +169,10 @@ export function Login() {
   return (
     <AuthShell title="Welcome back" sub="Sign in to your InternPilot beta account.">
       {params.get("identity") === "failed" && <Notice>Sign-in didn’t finish. Choose the Google account that matches your active beta email, or sign in another way.</Notice>}
+      <p className="mb-4 text-[13px] leading-relaxed text-ink-2">
+        We use cookies to sign you in and protect your account.{" "}
+        <Link to="/privacy" className="text-champagne underline underline-offset-2">Privacy and cookies</Link>
+      </p>
       <SignInMethods onGoogle={setGoogle} />
       {google && <button className="mb-3 w-full text-sm underline" aria-expanded={showEmail || !!email}
         onClick={() => setShowEmail(true)}>Use email and password instead</button>}

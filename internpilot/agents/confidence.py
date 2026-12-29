@@ -1,4 +1,4 @@
-"""How sure InternPilot is about one answer it is entering (decision 081).
+"""How sure InternPilot is about one answer it is entering (decision 082).
 
 Pure: evidence in, a level with plain-English reasons out. Nothing here reads the database, the page or a model, and
 nothing asks a model how sure it is. The score only ranks answers against each other. It is not a probability, so it
@@ -17,15 +17,16 @@ from dataclasses import dataclass, field
 from typing import Literal, Protocol
 
 Level = Literal["high", "medium", "low"]
-Source = Literal["saved_exact", "saved_loose", "profile", "rule", "resume", "model", "essay", "unknown"]
+Source = Literal["saved_exact", "saved_loose", "profile", "rule", "standing", "resume", "model", "essay", "unknown"]
 Fit = Literal["exact", "contained", "extra", "similar", "first"]   # how the answer landed on one of the form's options
 
 # Starting score by source. Tuned on synthetic profiles only (docs/benchmarks/confidence.md).
-BASE: dict[str, float] = {"saved_exact": 0.95, "profile": 0.92, "rule": 0.90, "resume": 0.84, "saved_loose": 0.64,
+BASE: dict[str, float] = {"saved_exact": 0.95, "profile": 0.92, "rule": 0.90, "standing": 0.90, "resume": 0.84, "saved_loose": 0.64,
                           "model": 0.64, "essay": 0.60, "unknown": 0.55}
 SAID: dict[str, str] = {
     "saved_exact": "You answered this exact question before", "profile": "Comes straight from your profile",
-    "rule": "Follows from facts in your profile", "resume": "Based on the skills in your résumé",
+    "rule": "Follows from facts in your profile",
+    "standing": "You set this answer for every employer", "resume": "Based on the skills in your résumé",
     "saved_loose": "Reuses your answer to a similar question",
     "model": "Worked out by AI from your verified facts", "essay": "Written by AI from your verified facts",
     "unknown": "Where this answer came from was not recorded"}

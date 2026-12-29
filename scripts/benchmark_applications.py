@@ -14,7 +14,7 @@ Two parts:
   slow forms, crashed tabs, a crash after Submit, quiet confirmations, CAPTCHAs, sign-in walls, closed postings,
   duplicate listings). Each must end in the right state, and nothing may be submitted twice.
 
-**Confidence** (decision 081) is measured with `--confidence-mode off|shadow|enforce` on the forms above, and with
+**Confidence** (decision 082) is measured with `--confidence-mode off|shadow|enforce` on the forms above, and with
 `--hard tune|held_out`, which fills the constructed cases in sim_portal/hard_cases.py in all three modes and compares
 them. Thresholds were tuned on the `tune` questions with the TUNING profiles only:
 

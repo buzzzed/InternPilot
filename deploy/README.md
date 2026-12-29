@@ -92,7 +92,13 @@ OPENAI_API_KEY=...
 GEMINI_API_KEY=...
 ```
 
-Only these keys reach the agents (never the gateway's own secrets). Admin -> Health -> AI shows which provider is in use
+**Owner keys above are reserved for the administrator.** Other hosted accounts default to deterministic mode.
+If you want to sponsor AI usage, create separate provider projects with their own billing limits and set
+`INTERNPILOT_BETA_ANTHROPIC_API_KEY`, `INTERNPILOT_BETA_OPENAI_API_KEY` or `INTERNPILOT_BETA_GEMINI_API_KEY`
+in the server environment. Values matching an owner key are ignored. Restart the gateway and agents after changes.
+Managed accounts share a rolling limit of 120 paid starts per minute per gateway, with 20 per account.
+Restarting the gateway resets that window. Existing daily and monthly spending checks still apply.
+Admin -> Health -> AI shows which provider is in use
 and which keys are present. Recruiter research uses the model's own web search on Anthropic; on OpenAI and Gemini it
 searches with the person's Brave Search key and the model only chooses among those results.
 

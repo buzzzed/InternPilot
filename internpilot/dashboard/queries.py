@@ -545,7 +545,7 @@ def applications_page(db, status: list[str] | None = None, offset: int = 0, limi
 # ------------------------------------------------------------------ human action center
 
 def to_confirm(q: dict, evidence: dict | None = None) -> dict[str, Any]:
-    """A "Check this" question (decision 081): the answer InternPilot has, and why it wants the person to look."""
+    """A "Check this" question (decision 082): the answer InternPilot has, and why it wants the person to look."""
     from ..agents.resolver import CHECK, PERSONAL, categorize
 
     if q["reason"] != CHECK:

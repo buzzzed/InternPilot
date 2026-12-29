@@ -1,4 +1,4 @@
-"""Hard form questions with an answer key, for scoring confidence (decision 081).
+"""Hard form questions with an answer key, for scoring confidence (decision 082).
 
 The ordinary benchmark forms hold no wrong fills, so they can show only what confidence costs. These cases are built
 to go wrong: a saved answer to a question that merely looks the same, an old saved answer that contradicts the

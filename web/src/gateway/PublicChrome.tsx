@@ -80,7 +80,7 @@ export function PublicFooter({ signedIn = false }: { signedIn?: boolean }) {
             </>
           )}
           <Link to="/terms" className="text-ink-2 hover:text-ink">Beta terms</Link>
-          <Link to="/privacy" className="text-ink-2 hover:text-ink">Privacy</Link>
+          <Link to="/privacy" className="text-ink-2 hover:text-ink">Privacy and cookies</Link>
         </nav>
       </div>
     </footer>

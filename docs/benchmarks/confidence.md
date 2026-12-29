@@ -1,6 +1,6 @@
 # Per-answer confidence: what it catches and what it costs (2026-12-23)
 
-Decision 081. Mode is `shadow` by default: verdicts are recorded, nothing changes. Data:
+Decision 082. Mode is `shadow` by default: verdicts are recorded, nothing changes. Data:
 `applications-confidence-tune.json`, `applications-confidence-held-out.json`, `applications-confidence-ordinary.json`.
 
     python scripts/benchmark_applications.py --hard held_out --label confidence-held-out   # about 15 s

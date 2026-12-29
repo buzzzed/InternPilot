@@ -40,3 +40,20 @@ htmlcov/
 
 # Auto-continuation registry (machine-local session ids; scripts/autocontinue.py)
 .continuation/
+
+# Local development, nested checkouts and unpublished planning material
+node_modules/
+.claude/worktrees/
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.sqlite3
+*.db-wal
+*.db-shm
+*.har
+/docs/InternPilot-pitch.pptx
+/docs/_pitch_build.js
+/reports/
+/research_notes/

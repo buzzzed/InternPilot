@@ -1,0 +1,7 @@
+release gate for 1b13e658cfe0 (2026-12-17T23:03:30Z)
+records    PASS  0s  records OK (Alembic head 0013_cost_platform)
+ruff       PASS  0s  All checks passed!
+mypy       PASS  11s  Success: no issues found in 133 source files
+backend    PASS  1197s  762 passed, 6 skipped, 1 deselected in 1193.23s (0:19:53)
+web        PASS  12s  ✓ built in 481ms
+extension  PASS  1s  ℹ duration_ms 84.403791

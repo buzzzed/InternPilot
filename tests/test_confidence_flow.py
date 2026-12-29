@@ -1,4 +1,4 @@
-"""Confidence end to end (decision 081): the evidence each source gives, what the form filler does with it, and the
+"""Confidence end to end (decision 082): the evidence each source gives, what the form filler does with it, and the
 live Submit it holds. No model is called: model answers are mocked, so real model accuracy is not measured here."""
 import asyncio
 import json
@@ -8,6 +8,7 @@ from conftest import dashboard_client, live_apply
 from playwright.async_api import async_playwright
 from test_candidate_intelligence import StubLLM, fid, job, pa, transfer_profile  # noqa: F401 - fixtures
 
+from internpilot.agents import standing
 from internpilot.agents.confidence import SENSITIVE_REASON
 from internpilot.agents.recovery_review import answerable_now
 from internpilot.agents.resolver import Question, QuestionResolver
@@ -214,6 +215,18 @@ def test_a_scoring_error_never_costs_a_fill(pa, db, mode, monkeypatch, caplog): 
     assert verdicts(rep)[LOOSE] == ("medium", "check")      # not known to be right, so not treated as high
 
 
+def test_an_answer_for_every_employer_is_high_unless_the_profile_contradicts_it(pa, db):  # noqa: F811
+    standing.save(db, {"no_ties": {"on": True}, "summer_onsite": {"on": True}, "privacy_ack": {"on": True}})
+    ties, move = "Do you have any relatives employed by this company?", "Are you willing to relocate for the summer internship?"
+    box = '<label><input type="checkbox" id="p" value="ok" required>I acknowledge the applicant privacy notice</label>'
+    rep, form, ticked = fill(make(pa, db), select(ties, YN) + select(move, YN, name="m") + box)
+    assert (form["q"], form["m"], ticked) == ("No", "Yes", ["ok"]) and not rep.checks and not rep.pending
+    assert {i["level"] for i in rep.confidence} == {"high"} and len(rep.confidence) == 3
+    pa.p.work_authorization.willing_to_relocate = False
+    rep, form, _ = fill(make(pa, db), select(move, YN))
+    assert form["q"] == "" and verdicts(rep)[move] == ("low", "ask") and rep.pending[0].reason == "check"
+
+
 # ------------------------------------------------------------------ confirming
 def test_confirm_then_edit(pa, db):  # noqa: F811
     text = "Are you able to relocate?"
@@ -273,6 +286,8 @@ def test_nothing_settles_a_check_question_but_the_person(container):
     assert answerable_now(c, "Are you able to relocate?", "select", YN, "Acme", "check") is None
     assert not _is_written_question({"question": "Tell us about yourself", "field_type": "textarea", "options": "[]",
                                      "reason": "check"})
+    standing.save(c.db, {"summer_onsite": {"on": True}})
+    assert standing.answer_waiting(c.db) == 0
     assert c.db.open_question_count("k1") == 1
 
 
