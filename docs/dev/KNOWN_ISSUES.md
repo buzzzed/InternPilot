@@ -4,7 +4,7 @@ Keep entries short: symptom, cause, status. Mark fixed ones ~~struck~~ with the 
 month. A "lesson" goes here only once it was verified (a test, a measured run), not on suspicion.
 
 ## Open
-- Essays: "From AcmeU, I want to learn..." was rejected on every tier (paid, then discarded). Fixed in `writing/verify.py` on main, not deployed.
+- Essays: "From AcmeU, I want to learn..." was rejected on every tier (paid, then discarded). Fixed in `internpilot/agents/writing/verify.py` on main, not deployed.
 - Without model credit, essays are local drafts close to the résumé's wording (verified, labelled Written by AI); the next fill after credit returns rewrites them. A "not on your résumé" question goes to the person with the generic reason.
 - Production root volume had 1.3 GB available on 2026-12-16. Preserve rollbacks and encrypted backups. Review old image retention before a dependency rebuild.
 - ~~Posting numbers could pass as applicant results.~~ 13dfa7a verifies claims against applicant records, preserves units and rechecks cached prose. Unsupported rewordings may need review.
@@ -21,8 +21,7 @@ month. A "lesson" goes here only once it was verified (a test, a measured run), 
 - Landlock and private Xvfb verified on 999185c. Shared host UID and unsandboxed Chromium remain limitations.
 - `agents/matching.py` treats mixed titles like BS/MS/PhD as PhD-only and a missing degree as undergraduate.
   Test mixed and unknown credentials alongside explicit graduate-only requirements.
-- Anthropic credit ran out twice (2026-12-06, 2026-12-16); restored 2026-12-29. When it is out, model calls fall back to
-  templates or the person, and Admin › Health names the cause.
+- Anthropic credit ran out twice (2026-12-06, 2026-12-16); restored 2026-12-29. When it is out, calls fall back to templates or the person.
 - **Workday** forms untested past the Cloudflare check: they need account creation, which is never automated.
 - **Outlook** blocked by the school tenant's admin-consent requirement for `Mail.Read`; Gmail
   is the mailbox in use.
