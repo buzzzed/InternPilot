@@ -6,6 +6,9 @@ on:
     paths-ignore: ["docs/**", "**/*.md", "DEVELOPMENT_PROGRESS.md"]
   pull_request:
     paths-ignore: ["docs/**", "**/*.md", "DEVELOPMENT_PROGRESS.md"]
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true

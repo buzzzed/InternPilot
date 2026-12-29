@@ -190,3 +190,33 @@ def test_plans_set_monthly_allowance_and_ai_caps(beta):
     assert admin.patch(f"/gw/admin/users/{uid}", json={"plan": "enterprise"}).status_code == 400
     users = admin.get("/gw/admin/users").json()
     assert next(u for u in users if u["id"] == uid)["entitlement"]["plan"] == "economy"
+
+
+def test_beta_never_inherits_owner_provider_keys(beta, monkeypatch):
+    cells, uid, _, _ = beta
+    user = cells.store.user(uid)
+    names = ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY")
+    for name in names:
+        monkeypatch.setenv(name, "owner")
+        monkeypatch.delenv("INTERNPILOT_BETA_" + name, raising=False)
+    monkeypatch.setenv("INTERNPILOT_BETA_OPENAI_API_KEY", "owner")
+    env = cells.env(user, 8765, "test")
+    assert env["INTERNPILOT_LLM"] == "none" and set(names).isdisjoint(env)
+    monkeypatch.setenv("INTERNPILOT_BETA_GEMINI_API_KEY", "dedicated")
+    env = cells.env(user, 8765, "test")
+    assert {k: env[k] for k in names if k in env} == {"GEMINI_API_KEY": "dedicated"}
+
+
+def test_paid_burst_limits_and_expiry(beta):
+    cells, uid, _, _ = beta
+    with ThreadPoolExecutor(6) as pool:
+        ok = list(pool.map(lambda i: cells._admit(uid, (1, str(i)), 0.0001), range(24)))
+    assert sum(ok) == 20
+    with channel_for(cells, uid) as ch:
+        ch.sendall(b"0.0001\n")
+        assert ch.recv(1) == b"N"
+    with cells.spend_lock:
+        assert all(cells._take_paid_slot(str(i)) for i in range(100))
+        assert not cells._take_paid_slot("another")
+        cells._paid_starts = type(cells._paid_starts)((t - 61, u) for t, u in cells._paid_starts)
+        assert cells._take_paid_slot(uid)

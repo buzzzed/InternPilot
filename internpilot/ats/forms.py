@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
+from ..agents import standing
 from ..agents.evidence import project_response
 from ..agents.profile import ALL_US_LOCATIONS, NON_US_LOCATION, Answer, ProfileAgent, choose_option
 from ..agents.resolver import CHOICE_KINDS, NEVER_LLM, Question, QuestionResolver, _real_options
@@ -399,6 +400,11 @@ class FormFiller:
 
         if kind == "checkbox":  # single checkbox
             mem = res.memory(q, job.company)
+            if not mem and not (legal and self.attest != "use_kb"):
+                st = standing.answer(res.db, q, job.company, [e.company for e in self.pa.p.experience])
+                if st:
+                    self._mark("memory", q, f"your answer for every employer ({st[1]})")
+                    return st[0], None
             if legal:
                 if mem and self.attest == "use_kb":
                     self._mark("memory", q)
@@ -423,6 +429,17 @@ class FormFiller:
         if mem and not (legal and self.attest != "use_kb"):
             self._mark("memory", q, f"verified answer: {mem[1]['question'][:120]}")
             return mem[0], None
+        # 2b. the person's answers for every employer (decision 080), only rules they turned on
+        if not (legal and self.attest != "use_kb"):
+            worked = [e.company for e in self.pa.p.experience]
+            st = standing.answer(res.db, q, job.company, worked)
+            if st and kind == "combobox" and not _real_options(q.options) and peek is not None:
+                q.options = _real_options(await peek())   # choose among the form's real choices, or leave it to you
+                peek = None
+                st = standing.answer(res.db, q, job.company, worked)
+            if st:
+                self._mark("memory", q, f"your answer for every employer ({st[1]})")
+                return st[0], None
 
         # Never reuse a stale date or ask a model to infer the clock. A bare Date may be a birth,
         # employment or education date and is only automatic in an explicit signing context.

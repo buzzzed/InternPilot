@@ -421,7 +421,7 @@ class LLM:
             self._gw_sock = None
             raise LLMUnavailable("Budget service unavailable") from exc
         if reply != f"Y {rid}":
-            raise BudgetExceeded("platform", "Shared daily budget reached")
+            raise BudgetExceeded("platform", "Shared spending or request limit reached")
         try:
             yield settle
         except BaseException as exc:

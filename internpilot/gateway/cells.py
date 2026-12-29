@@ -46,7 +46,8 @@ log = logging.getLogger(__name__)
 # Do not pass the gateway environment (mail, setup credentials, deployment keys) to children.
 _RUNTIME = ("PATH", "LANG", "LC_ALL", "TZ", "DISPLAY", "XAUTHORITY", "PLAYWRIGHT_BROWSERS_PATH",
             "SSL_CERT_FILE", "SSL_CERT_DIR", "PYTHONUNBUFFERED", "INTERNPILOT_LOG_LEVEL", "INTERNPILOT_LOG_FORMAT")
-_AGENT = ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "INTERNPILOT_LLM", "INTERNPILOT_LLM_PROFILE",
+_PROVIDER_KEYS = ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY")
+_AGENT = (*_PROVIDER_KEYS, "INTERNPILOT_LLM", "INTERNPILOT_LLM_PROFILE",
           "INTERNPILOT_LLM_FAILOVER", "INTERNPILOT_GMAIL_CLIENT_ID", "INTERNPILOT_OUTLOOK_CLIENT_ID",
           "INTERNPILOT_OUTLOOK_TENANT")
 
@@ -155,6 +156,7 @@ class CellManager:
         self.cells: dict[str, Cell] = {}
         self.lock = threading.RLock()
         self.spend_lock = threading.Lock()
+        self._paid_starts: deque[tuple[float, str]] = deque()
         self._billing_active = False
         # Concurrent paid-call reservations (protocol "R/S/U", see _permit_calls): (channel, id) -> (user, USD).
         self._reserved: dict[tuple[int, str], tuple[str, float]] = {}
@@ -258,6 +260,15 @@ class CellManager:
     def env(self, user: dict[str, Any], port: int, secret: str) -> dict[str, str]:
         d = self.folder(user["id"])
         env = _child_env(d, agent=True)
+        # A public deployment must never lend the owner's provider credentials to a beta account.
+        if user["role"] != "admin":
+            for name in _PROVIDER_KEYS:
+                env.pop(name, None)
+                value = os.getenv("INTERNPILOT_BETA_" + name, "").strip()
+                if value and all(value != os.getenv(k, "").strip() for k in _PROVIDER_KEYS):
+                    env[name] = value
+            if not any(name in env for name in _PROVIDER_KEYS):
+                env["INTERNPILOT_LLM"] = "none"
         env.update({
             "INTERNPILOT_CONFIG": str(self._fix_paths(d)),
             "INTERNPILOT_DASHBOARD_HOST": "127.0.0.1", "INTERNPILOT_DASHBOARD_PORT": str(port),
@@ -732,6 +743,16 @@ class CellManager:
             return None
         return self._scan[0] + self._since_scan, self._scan[1] + self._since_scan
 
+    def _take_paid_slot(self, uid: str) -> bool:
+        """Rolling minute shared by all managed channels. Called under spend_lock after dollar checks."""
+        now = time.monotonic()
+        while self._paid_starts and self._paid_starts[0][0] <= now - 60:
+            self._paid_starts.popleft()
+        if len(self._paid_starts) >= 120 or sum(owner == uid for _, owner in self._paid_starts) >= 20:
+            return False
+        self._paid_starts.append((now, uid))
+        return True
+
     def _admit(self, uid: str, key: tuple[int, str], estimate: float) -> bool:
         """Admit one paid call if recorded spend + every reservation in flight + this estimate fits the person's
         daily and monthly caps and the platform's daily and 30-day budgets. Holds spend_lock only for the check."""
@@ -754,6 +775,8 @@ class CellManager:
             plat = self._platform_totals()
             if plat is None or not plat[0] + everyone + estimate < float(st["monthly_ai_usd_platform"]) \
                     or plat[1] + everyone + estimate > float(st["daily_ai_usd_platform"]):
+                return False
+            if key in self._reserved or not self._take_paid_slot(uid):
                 return False
             self._reserved[key] = (uid, estimate)
             return True
@@ -814,7 +837,7 @@ class CellManager:
             now = time.time()
             today = self.usage(uid, now - now % 86400)["ai_usd"]
             if (not pol or pol["hold"] or today is None or not 0 < estimate < math.inf
-                    or today + estimate > pol["caps"]["llm.daily_budget_usd"]):
+                    or today + estimate > pol["caps"]["llm.daily_budget_usd"] or not self._take_paid_slot(uid)):
                 channel.sendall(b"N")
                 return True
             self._billing_active = True

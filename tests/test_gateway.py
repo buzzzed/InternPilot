@@ -959,3 +959,15 @@ def test_browser_memory_accounts_for_shared_pages_and_rss_fallback(monkeypatch):
     restricted = SimpleNamespace(memory_full_info=denied, memory_info=lambda: SimpleNamespace(rss=50 * 1048576))
     monkeypatch.setattr(cells, "_tree", lambda pid: [shared, shared, restricted])
     assert cells._rss_mb(1) == 450
+
+
+def test_forget_browser_expires_signin_cookies_and_session(gw):
+    c, _ = make_admin(gw)
+    for name in ("__Host-ip_flow", "__Host-ip_google_device"):
+        c.cookies.set(name, "fixture", domain="testserver.local", path="/")
+    r = c.post("/gw/logout?forget_browser=true", json={})
+    assert r.status_code == 200
+    assert len(r.headers.get_list("set-cookie")) == 3
+    assert all("Max-Age=0" in h and "Secure" in h and "HttpOnly" in h for h in r.headers.get_list("set-cookie"))
+    assert not list(c.cookies)
+    assert c.get("/gw/me").json()["user"] is None

@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlparse
 
-from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile, WebSocket
+from fastapi import Body, FastAPI, File, HTTPException, Query, Request, UploadFile, WebSocket
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -885,6 +885,25 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
         if cache["key"] != key or time.time() - cache["at"] > 60:
             cache.update(key=key, at=time.time(), value=queries.analytics(db, db.usage_summary()))
         return cache["value"]
+
+    @app.get("/api/standing-answers")
+    def standing_answers():
+        from ..agents import standing
+
+        worked = [e.company for e in c.profile.p.experience]
+        return {"rules": standing.load(db), "asked": standing.impact(db, worked)}
+
+    @app.put("/api/standing-answers")
+    def save_standing_answers(body: dict[str, Any] = Body(...)):  # noqa: B008
+        """Answers for every employer (decision 080): the person's own rules, each off until they turn it on."""
+        from ..agents import standing
+
+        worked = [e.company for e in c.profile.p.experience]
+        rules = standing.save(db, body)
+        closed = standing.answer_waiting(db, worked)
+        db.log("Answers for every employer: " + (", ".join(k for k, v in rules.items() if v.get("on")) or "all off")
+               + (f"; answered {closed} waiting question(s)" if closed else ""), "dashboard")
+        return {"rules": rules, "asked": standing.impact(db, worked), "answered": closed}
 
     @app.get("/api/outcomes")
     def outcomes_report():

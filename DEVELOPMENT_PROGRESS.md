@@ -2112,3 +2112,5 @@ Codex built the dialog, screencast offer and observe-only after-Submit wait (unc
   detection, uncertain intent on every unproven exit, reserved slot for known-challenge hosts, viewer stays connected when
   minimized. Security review: 3 findings fixed. Live 59dd5ca. Limits: synthetic portals only. Next: one real authorized run.
 
+
+- **2026-12-16, Codex: Application writing (070).** Live 13dfa7a, health and file hashes verified. Shared evidence, exact changes and local draft comparisons. Writing tests use synthetic profiles and stub inference. No real applications.

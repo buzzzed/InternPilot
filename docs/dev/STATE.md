@@ -1,6 +1,6 @@
 # State, tasks and handoff
 
-Checkpoint: `b44810c` (2026-12-17). `scripts/check_records.py` lists every commit after it.
+Checkpoint: `03a5fa5` (2026-12-29). `scripts/check_records.py` lists every commit after it.
 
 ## Where things stand
 | Area | State | Evidence |
@@ -37,6 +37,7 @@ Checkpoint: `b44810c` (2026-12-17). `scripts/check_records.py` lists every commi
 - Memory and reliability (2026-12-10): `db.py` KB methods, `agents/resolver.py` memory, records in `docs/dev/`.
 
 ## Next step
+- Deploy and verify hosted cookie controls and separate beta provider credentials before offering sponsored calls. No live agent restart in this update.
 - Live 95a763c (2026-12-18, 076–079 and the capacity fix; health 200, no log errors). Accounts migrate to 0014 at their next agent start. The backup fix below reaches the server with the next release.
 - Owner-only, blocking a wider beta (`docs/LAUNCH_READINESS.md`): an AI key with credit and a spending limit (Anthropic, or OpenAI/Gemini via `INTERNPILOT_LLM_PROFILE`), SMTP, admin MFA, backup key off the server, GitHub Actions billing; for 50 testers, a 2 vCPU / 4 GB server (`docs/startup/CAPACITY.md`).
 - With an owner-approved API budget: `scripts/benchmark_models.py` and `scripts/benchmark_writing.py --model`; until then cost numbers are repricing projections, not measured savings.
@@ -92,8 +93,8 @@ Not measured: LLM answer accuracy, latency and cost of model calls, because the 
 ## Handoff log (newest first, keep 5)
 Format: **date, session: objective.** Changes · Files · Tests · Limits · Next.
 
+- **2026-12-29, Codex: publication and access controls (080–081).** Standing answers, owner key separation, burst controls, cookie removal, privacy notice and deployment workflow guards. Targeted Python tests passed (134 plus 3 cookie checks with overlap), 107 web tests, Ruff, mypy and frontend build passed. Verified privacy and sign-out on desktop and mobile in an isolated local gateway. No paid requests or real submissions.
 - **2026-12-17, Claude Code: audit at 1b13e65, working features (076–079).** Credits and one-time trial; OpenAI/Gemini for managed agents and provider-neutral research; résumé tailoring with coverage, PDF/DOCX and versions (attachment hash-checked); outcomes feedback loop; live timeline; opt-in daily email; background runs free their slot (measured: 27 s work held 15 min). Files: `internpilot/{tailoring,gateway/digest,dashboard/outcomes}.py`, `docs/startup/CAPACITY.md`. Tests above. Limits: no paid model run or benchmark (no approved budget), OpenAI/Gemini against mocks, capacity is a model from one account's data. Next: deploy, owner items.
 - **2026-12-16, Claude Code: startup directive, first slice (073–075).** Referrals tab (exact employer match; referrer fields never the candidate's), Daily Flight Report, cost platform merged (57e82e9), Stripe test-mode billing + Economy/Business/First Class plans (live keys refused), `docs/startup/`. Security review: 6 findings fixed (f0b07a4). Plugins enabled in `.claude/settings.json`. Not done: deploy, model benchmarks (no credit), résumé tailoring. Next: deploy with owner, Stripe test account + prices, tailoring.
 - **2026-12-16, Claude Code: AI cost platform (072).** Provider-neutral inference (`internpilot/inference/`), tiered router, reserved budgets (in process and gateway R, S and U), migration 0013, plans, `internpilot/costs.py` + admin Costs tab, essays on the router with core answers, `scripts/benchmark_models.py`. Baseline (real local DB, Dec 1–16): $3.23 over 254 calls, 85% of routine operations without a model, $0.0141 AI per completed application. Limits: no credit, so tier pass rates are assumptions; form-plan agent not built (resolve was 0.2% of spend). Next: merge, deploy on a yes, paid benchmark within an approved budget.
 - **2026-12-16, Claude Code: Essays write themselves (071).** `internpilot/agents/writing/` wired into forms, recovery, supervisor and Needs Attention (Written by AI). Private-copy backlog: 6 open essays → 5 written locally, 1 to the person; Needs Attention 11 → 10 items. Security review: 6 findings fixed (posting tools bound to employer clauses, built ≠ led, authorization withdrawn whenever AI answers are recorded, sanitized company/title, stale answers reopen, side-effect-free preview). Limits: no credit, so no model output measured. Next: merge, ask to deploy, model benchmark.
-- **2026-12-16, Codex: Application writing (070).** Live 13dfa7a, health and file hashes verified. Shared evidence, exact changes and local draft comparisons. Writing tests use synthetic profiles and stub inference. No real applications.

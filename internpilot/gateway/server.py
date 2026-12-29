@@ -360,10 +360,13 @@ def create_app(root: Path, master_key: str | None = None, public_url: str | None
         return resp
 
     @app.post("/gw/logout")
-    def logout(request: Request):
+    def logout(request: Request, forget_browser: bool = False):
         accounts.sign_out(request.cookies.get(cookie))
         resp = JSONResponse({"ok": True})
         resp.delete_cookie(cookie, path="/", secure=secure, httponly=True, samesite="lax")
+        if forget_browser:
+            for name in ("__Host-ip_flow", "__Host-ip_google_device"):
+                resp.delete_cookie(name, path="/", secure=True, httponly=True, samesite="lax")
         return resp
 
     @app.post("/gw/invite/check")
