@@ -131,7 +131,9 @@ def test_attention_lists_only_jobs_waiting_on_answers_and_counts_items(container
     att = dashboard_client(c).get("/api/attention").json()
     assert [g["job_id"] for g in att["questions"]] == [waiting.id]
     assert att["counts"]["questions"] == 3
-    assert att["counts"]["items"] == 2  # one job with questions + one verification
+    assert att["counts"]["items"] == 1  # the verification: open questions wait in Profile (decision 083)
+    c.settings.application.autonomy = "ask"
+    assert dashboard_client(c).get("/api/attention").json()["counts"]["items"] == 2
 
 
 # ------------------------------------------------------------------ discover without applying

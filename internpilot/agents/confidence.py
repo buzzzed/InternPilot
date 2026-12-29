@@ -17,18 +17,20 @@ from dataclasses import dataclass, field
 from typing import Literal, Protocol
 
 Level = Literal["high", "medium", "low"]
-Source = Literal["saved_exact", "saved_loose", "profile", "rule", "standing", "resume", "model", "essay", "unknown"]
+Source = Literal["saved_exact", "saved_loose", "profile", "rule", "standing", "resume", "model", "essay", "assumed",
+                 "unknown"]
 Fit = Literal["exact", "contained", "extra", "similar", "first"]   # how the answer landed on one of the form's options
 
 # Starting score by source. Tuned on synthetic profiles only (docs/benchmarks/confidence.md).
 BASE: dict[str, float] = {"saved_exact": 0.95, "profile": 0.92, "rule": 0.90, "standing": 0.90, "resume": 0.84, "saved_loose": 0.64,
-                          "model": 0.64, "essay": 0.60, "unknown": 0.55}
+                          "model": 0.64, "essay": 0.60, "assumed": 0.70, "unknown": 0.55}
 SAID: dict[str, str] = {
     "saved_exact": "You answered this exact question before", "profile": "Comes straight from your profile",
     "rule": "Follows from facts in your profile",
     "standing": "You set this answer for every employer", "resume": "Based on the skills in your résumé",
     "saved_loose": "Reuses your answer to a similar question",
     "model": "Worked out by AI from your verified facts", "essay": "Written by AI from your verified facts",
+    "assumed": "Not stated in your profile, so InternPilot gave the usual answer",
     "unknown": "Where this answer came from was not recorded"}
 SENSITIVE_REASON = "A personal question: check that this is true for you"
 
@@ -59,10 +61,12 @@ class Evidence:
     # how it was entered
     fit: Fit = "exact"
     fit_similarity: float = 1.0
+    overstated: bool = False             # the form's choice claims a fact the answer does not ("Yes, I already live there")
     dropped: bool = False                # part of a multi-part answer matched no option
     repaired: bool = False               # the first answer matched no option, so another was worked out
     absent: bool = False                 # a "No" only because the résumé does not mention the skill
     quality: float | None = None         # a written answer's existing quality score
+    note: str = ""                       # why an assumed answer was given (never the question or the answer)
     # what else is known
     conflict: bool = False               # another source allowed for this question says something different
     confirmed: bool = False              # the person settled exactly this answer against exactly that conflict
@@ -119,6 +123,8 @@ def assess(ev: Evidence, limits: Limits) -> Confidence:
             score += 0.1 * (max(0.0, min(1.0, ev.quality)) - 0.5)   # orders essays; never makes one high
         cap = min(cap, held)
 
+    if ev.source == "assumed" and ev.note:
+        doubts.append(ev.note)
     if ev.absent:
         limit(held, "Your résumé doesn't mention it, which may not mean no")
     if ev.repaired:
@@ -128,6 +134,8 @@ def assess(ev: Evidence, limits: Limits) -> Confidence:
         close = ev.fit_similarity >= limits.option_similarity
         limit(held if close else weak, "The form's choice is worded differently" if close
               else "No choice on the form clearly matches")
+    elif ev.overstated:
+        limit(weak, "The form's choice claims something your profile does not say")
     elif ev.fit == "extra":
         limit(held, "The form's choice says more than your answer does")
     elif ev.fit == "first":
@@ -162,6 +170,20 @@ def says_more(answer: Iterable[str], option: str, question: str, education: bool
         new = mine - _words(question)
         return bool(mine) and len(new) / len(mine) > 0.5
     return education and bool(mine - _words(" ".join(answers)))
+
+
+_CLAIMS = re.compile(r"\b(already|currently)\b|\b(live|reside|local|based)\b|\b(do not|don'?t) (need|require)\b|\bi have\b|"
+                     r"\bwithout (assistance|relocat\w+|housing)", re.I)
+_OTHER_PROGRAMME = {"technology", "technician", "pre", "minor", "education", "management", "associate"}
+
+
+def overstates(answer: Iterable[str], option: str, question: str, major: bool) -> bool:
+    """Of the options that say more than the answer (says_more), the ones that would be untrue to pick: a yes that also
+    states where you live or what you do not need, and a major that is another programme ("Engineering Technology")."""
+    answers = [a for a in answer if a]
+    if any(a.strip().lower() in {"yes", "no"} for a in answers):
+        return any(m.group(0).lower() not in question.lower() for m in _CLAIMS.finditer(option))
+    return major and bool((_words(option) - _words(" ".join(answers))) & _OTHER_PROGRAMME)
 
 
 def fingerprint(answer: str, against: Iterable[str]) -> str:

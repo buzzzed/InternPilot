@@ -152,6 +152,7 @@ def _ask(c, j, question, field_type="text", options=None):
 
 def test_recovery_rechecks_legacy_failures_as_dry_runs_and_never_touches_possible_submissions(container):
     c, db = container, container.db
+    c.settings.application.autonomy = "ask"      # the pause-and-resume path (decision 083 answers this itself)
     legacy = _old(c, "legacyco", JobStatus.QUEUED_REVIEW, AppStatus.FAILED, "no application form found")
     db.authorize([legacy.id], "old-batch", "test")
     uncertain = _old(c, "unsureco", JobStatus.SUBMIT_UNCERTAIN, AppStatus.UNCERTAIN, "no confirmation")

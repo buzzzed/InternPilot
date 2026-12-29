@@ -91,9 +91,11 @@ class MatchingConfig(BaseModel):
 class ConfidenceConfig(BaseModel):
     """How sure InternPilot must be about an answer (decision 082; internpilot/agents/confidence.py). Scores rank
     answers, they are not probabilities. Confidence only adds caution: no value here bypasses a check or a gate."""
-    # off: not computed. shadow: recorded, nothing changes. enforce: low answers are asked (required) or left blank
-    # (optional), and an automatic Submit waits until the person confirms every answer below high.
-    mode: Literal["off", "shadow", "enforce"] = "shadow"
+    # off: not computed. shadow: recorded, nothing changes. auto: a low answer is never entered; another source is
+    # tried (profile, model, standard answer) and what was less certain is listed on the application (decision 083).
+    # enforce: low answers are asked (required) or left blank (optional), and an automatic Submit waits until the
+    # person confirms every answer below high.
+    mode: Literal["off", "shadow", "auto", "enforce"] = "auto"
     high: float = Field(default=0.80, ge=0, le=1)      # at or above: fill it
     medium: float = Field(default=0.50, ge=0, le=1)    # at or above: fill it and mark it "Check this"; below: low
     # A saved answer to a similar question is strong evidence from this similarity up. Two scales: the embedding
@@ -131,6 +133,10 @@ class ApplicationConfig(BaseModel):
     # and attaches one per job from the verified profile; "off" always attaches resume_path.
     tailor: Literal["off", "approved", "auto"] = "approved"
     confidence: ConfidenceConfig = Field(default_factory=ConfidenceConfig)
+    # full: answer everything the profile settles, including "not on my profile means no" and the statements every
+    # applicant accepts; only checks, sign-ins and a short list of legal and private questions reach the person
+    # (agents/autonomy.py, decision 083). ask: put every question without a stated answer to the person.
+    autonomy: Literal["full", "ask"] = "full"
     page_timeout_ms: int = 30_000
     max_form_steps: int = 12
     attestations: Literal["pause", "use_kb"] = "use_kb"

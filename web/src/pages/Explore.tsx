@@ -412,7 +412,7 @@ function Fact({ k, v }: { k: string; v: string | null | undefined }) {
   );
 }
 
-const ATTENTION = new Set(["needs_input", "needs_human", "needs_login", "submit_uncertain"]);
+const ATTENTION = new Set(["needs_human", "needs_login", "submit_uncertain"]);
 
 /** The first line of an error, short enough to read (tracebacks and installer banners stay in Diagnostics). */
 export function shortError(e: string | null | undefined): string {
@@ -427,6 +427,8 @@ export function NextStep({ status, error, retryAt }: { status: string; error?: s
   let body: React.ReactNode = null;
   if (ATTENTION.has(status)) {
     body = <>This application is waiting for you. <Link to="/attention" className={link}>Resolve it in Needs Attention</Link></>;
+  } else if (status === "needs_input") {
+    body = <>Paused on a question only you can answer. <Link to="/profile?section=answers" className={link}>Answer it in Profile</Link></>;
   } else if (status === "dry_run_ok") {
     body = <>Every field was filled on the employer's form; Submit was not pressed (dry run). <Link to="/applications" className={link}>See what was entered</Link></>;
   } else if (status === "submitted") {
@@ -434,7 +436,7 @@ export function NextStep({ status, error, retryAt }: { status: string; error?: s
   } else if (status === "retry_scheduled") {
     body = <>The last attempt didn't finish{error ? ` (${shortError(error)})` : ""}. The agent tries again{retryAt ? ` ${datetime(retryAt)}` : " shortly"}; nothing was submitted.</>;
   } else if (status === "failed") {
-    body = <>The application couldn't be completed{error ? `: ${shortError(error)}` : ""}. Nothing was submitted. <Link to="/attention" className={link}>Retry or skip it in Needs Attention</Link></>;
+    body = <>The application couldn't be completed{error ? `: ${shortError(error)}` : ""}. Nothing was submitted. <Link to="/applications?show=failed" className={link}>Retry or skip it in Applications</Link></>;
   } else if (status === "queued_auto" || status === "applying") {
     body = <>In the queue. The agent fills it while running; the Agent menu at the top shows whether it is.</>;
   }

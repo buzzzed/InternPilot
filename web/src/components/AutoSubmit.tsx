@@ -33,8 +33,7 @@ export function AutoSubmitSwitch({ detailed = false }: { detailed?: boolean }) {
             With Auto Submit on, pressing Apply (here, in Explore, or in the Chrome side panel) authorizes exactly those
             internships. Before each Submit the agent checks the employer and role, your resume, your profile fields,
             every required field and its written answers, then verifies the confirmation and saves it. CAPTCHAs,
-            sign-ins, attestations it has no answer for, assessments and anything uncertain wait for you in Needs
-            Attention while the rest continue. Turning it off withdraws anything not yet submitted.
+            sign-ins, assessments and unconfirmed submissions wait for you in Needs Attention while the rest continue. Turning it off withdraws anything not yet submitted.
           </p>
         )}
       </div>

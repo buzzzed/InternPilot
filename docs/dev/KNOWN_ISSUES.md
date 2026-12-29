@@ -4,6 +4,8 @@ Keep entries short: symptom, cause, status. Mark fixed ones ~~struck~~ with the 
 month. A "lesson" goes here only once it was verified (a test, a measured run), not on suspicion.
 
 ## Open
+- **Assumed answers can be wrong (083).** A No for something true but missing from the profile is typed and marked, not asked. Hard synthetic cases: every wrong answer was marked, none high. Keep the profile complete; check marked answers before Apply.
+- Seen on the live server 2026-12-30, not fixed: repeated click timeouts on one `<a target=…>` apply link, `document.body` null while reading a page, "too many form steps", and a required field with no label.
 - Without model credit, essays are local drafts close to the résumé's wording (verified, labelled Written by AI); the next fill after credit returns rewrites them. A "not on your résumé" question goes to the person with the generic reason.
 - Production root volume had 1.3 GB available on 2026-12-16. Preserve rollbacks and encrypted backups. Review old image retention before a dependency rebuild.
 - ~~Posting numbers could pass as applicant results.~~ 13dfa7a verifies claims against applicant records, preserves units and rechecks cached prose. Unsupported rewordings may need review.
@@ -11,8 +13,6 @@ month. A "lesson" goes here only once it was verified (a test, a measured run), 
 - ~~Mesa shader caches prevented backups.~~ 7e85b68 excludes user runtime caches from database scans and archives. Quote multi-host alias values in the server environment for restore drills.
 - ~~Identical wording propagated before employer scope checks.~~ 7ecea16 moves propagation into the resolver and captures lazy dropdown choices. Existing dry runs with missing options can use `refresh_missing_choices(db)` for a count and `apply=True` once on request. Only never-authorized, never-challenged dry runs qualify.
 - ~~Apply returned to review after a long scoring pass.~~ c04046b guards stale writes and retains eligible authorized queue entries. Old requests stay in review.
-- ~~Gmail test teardown disposed SQLite during first sync.~~ bccdaa6 waits for completion in both synthetic sign-in cases.
-- ~~Wrong display test path in the gate.~~ Fixed in 1415bf0. Older reports may include the headed test even when notes said excluded. Verify it separately with a display.
 - Pre-deploy backup can abort before switching releases if a tenant directory changes during archiving.
   Observed 2026-12-13. Retrying the release with a fresh backup succeeded. Preserve the backup check.
 - Admin MFA enforced from ce322cb. Confirm owner enrollment, recovery-code storage and fresh sign-in.

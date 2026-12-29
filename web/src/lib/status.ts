@@ -18,7 +18,7 @@ const VIEW: Record<string, StatusView> = {
   running: { label: "Applying", tone: "accent" },
   dry_run_ok: { label: "Filled · not submitted", tone: "info" },
   submitted: { label: "Submitted", tone: "good" },
-  needs_input: { label: "Needs you", tone: "warn" },
+  needs_input: { label: "Paused", tone: "neutral" },
   needs_human: { label: "Needs you", tone: "warn" },
   needs_login: { label: "Sign-in needed", tone: "warn" },
   submit_uncertain: { label: "Unconfirmed", tone: "warn" },
@@ -47,8 +47,8 @@ export const STATUS_GROUPS: Array<{ value: string; label: string; statuses: JobS
 // What a single Apply button can act on (mirrors APPLY_PICKED in the dashboard API; the server decides).
 export const APPLYABLE = new Set<string>(["queued_review", "skipped", "rejected", "failed", "dry_run_ok", "new"]);
 
-/** Applications waiting on the person (one per job): sign-ins, verifications, jobs with open questions,
- * unconfirmed submissions, failures. The server counts them; older servers did not, so sum as a fallback. */
+/** Applications waiting on the person (one per job): human checks, sign-ins and unconfirmed submissions, plus open
+ * questions and failures for an account that asked to be asked. The server counts them; older servers did not, so sum as a fallback. */
 export function attentionCount(c: Record<string, number> | undefined): number {
   if (!c) return 0;
   if (typeof c.items === "number") return c.items;

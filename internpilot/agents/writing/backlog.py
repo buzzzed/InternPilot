@@ -43,7 +43,7 @@ def _is_written_question(row: dict[str, Any]) -> bool:
     cat = categorize(row["question"] or "")
     if row["field_type"] in TEXT_KINDS:
         return cat not in fact_like
-    return row["field_type"] == "text" and cat == "motivation"
+    return row["field_type"] in {"text", "input"} and cat == "motivation"
 
 
 def sweep(db, responses, *, limit: int = 8, apply: bool = True, allow_model: bool = True) -> dict[str, int]:  # noqa: ANN001

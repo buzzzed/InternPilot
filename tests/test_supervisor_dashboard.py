@@ -32,6 +32,7 @@ def test_agent_queued_jobs_are_never_submitted_without_an_apply_click(container,
 
 def test_full_cycle(container, submissions):
     c = container
+    c.settings.application.autonomy = "ask"      # the pause-and-resume path (decision 083 answers this itself)
     _live(c)
     out = _discover_then_apply_all(c)
     assert out["discovery"]["fetched"] == 12 and out["discovery"]["duplicates"] == 1

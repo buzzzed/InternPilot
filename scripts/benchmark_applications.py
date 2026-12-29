@@ -101,6 +101,8 @@ def settings_for(tmp: Path, confidence: str = "shadow") -> Settings:
     s.application.page_timeout_ms = 15_000
     s.application.human_wait_minutes = 1
     s.application.confidence.mode = confidence  # type: ignore[assignment]
+    # "auto" is measured as it ships: with InternPilot settling questions itself (decision 083). The other modes ask.
+    s.application.autonomy = "full" if confidence == "auto" else "ask"
     s.llm.provider = "none"
     s.matching.embedder = "hashing"
     s.discovery.directory = s.discovery.community = False
@@ -274,7 +276,9 @@ def run_hard(name: str, split: str, mode: str) -> list[dict]:
                     f"<option>{escape(o)}</option>" for o in options) + "</select>") if options else f"<input id=q {req}>"
                 await page.set_content(f"<form><label for=q>{escape(case.question)}</label>{box}</form>")
                 filler = FormFiller(c.profile, c.responses, "resume.pdf", resolver=c.application.resolver,
-                                    confidence=c.settings.application.confidence)
+                                    confidence=c.settings.application.confidence,
+                                    autonomous=c.settings.application.autonomy == "full",
+                                    targets=c.settings.targets)
                 job = Job(source="bench", company="Hard Case Co", title="Engineering Intern (Summer 2027)")
                 rep = await filler.fill(page, job, await page.evaluate(SCAN_JS))
                 got = await page.evaluate("() => document.getElementById('q').value")
@@ -308,7 +312,7 @@ def run_hard(name: str, split: str, mode: str) -> list[dict]:
 
 def summarize_hard(rows: list[dict]) -> dict:
     """Counts are answers over all candidates; `cases` counts distinct questions, the honest sample size."""
-    by = {m: [r for r in rows if r["mode"] == m] for m in ("off", "shadow", "enforce")}
+    by = {m: [r for r in rows if r["mode"] == m] for m in ("off", "shadow", "enforce", "auto")}
 
     def pair(rs: list[dict]) -> dict[str, int]:
         return {"answers": len(rs), "cases": len({r["case"] for r in rs})}
@@ -336,6 +340,15 @@ def summarize_hard(rows: list[dict]) -> dict:
                                               and (m == "off" or r["level"] == "high")]),
                   "questions": sum(r["asked"] for r in rs),
                   "checks": 0 if m == "off" else sum(bool(r["got"]) and r["level"] == "medium" for r in rs)}
+    # Nothing is asked here that InternPilot can settle, so an answer only the person has (ASK) is counted on its own.
+    rs = by["auto"]
+    out["auto"] = {"entered": sum(bool(r["got"]) for r in rs), "right": sum(bool(r["entered_right"]) for r in rs),
+                   "wrong": pair([r for r in rs if r["got"] and not r["entered_right"] and r["truth"] != "ask"]),
+                   "wrong_unflagged": pair([r for r in rs if r["got"] and not r["entered_right"]
+                                            and r["truth"] != "ask" and r["level"] == "high"]),
+                   "assumed": pair([r for r in rs if r["got"] and r["truth"] == "ask"]),
+                   "assumed_unflagged": pair([r for r in rs if r["got"] and r["truth"] == "ask" and r["level"] == "high"]),
+                   "questions": sum(r["asked"] for r in rs)}
     same = [(a["got"], a["asked"]) == (b["got"], b["asked"]) for a, b in zip(by["off"], by["shadow"], strict=True)]
     out["shadow_filled_exactly_like_off"] = all(same)
     return out
@@ -344,14 +357,14 @@ def summarize_hard(rows: list[dict]) -> dict:
 def main_hard(split: str, names: list[str], out: Path) -> int:
     from concurrent.futures import ProcessPoolExecutor
 
-    jobs = [(n, split, m) for m in ("off", "shadow", "enforce") for n in names]
+    jobs = [(n, split, m) for m in ("off", "shadow", "enforce", "auto") for n in names]
     with ProcessPoolExecutor(max_workers=4) as pool:
         rows = [r for part in pool.map(run_hard, *zip(*jobs, strict=True)) for r in part]
     res = {"split": split, "profiles": names, "summary": summarize_hard(rows), "rows": rows}
     out.write_text(json.dumps(res, indent=1, default=str))
     print(json.dumps(res["summary"], indent=1))
     for r in rows:
-        if r["mode"] == "shadow" and r["candidate"] == names[0]:
+        if r["mode"] == "auto" and r["candidate"] == names[0]:
             print(f"  {r['case']:<10} {str(r['level']):<7} got={r['got'][:30]!r:<34} want={r['truth'][:22]!r:<24} "
                   f"{'asked' if r['asked'] else 'right' if r['entered_right'] else 'WRONG' if r['got'] else 'blank'}")
     print(f"wrote {out}")
@@ -577,7 +590,7 @@ def main() -> int:
     ap.add_argument("--out", default=None)
     ap.add_argument("--recovery-only", action="store_true",
                     help="run only the recovery cases and replace them in an existing result file")
-    ap.add_argument("--confidence-mode", choices=["off", "shadow", "enforce"], default="shadow")
+    ap.add_argument("--confidence-mode", choices=["off", "shadow", "enforce", "auto"], default="auto")
     ap.add_argument("--hard", choices=["tune", "held_out"], help="only the hard confidence cases, in every mode")
     a = ap.parse_args()
     if a.hard:

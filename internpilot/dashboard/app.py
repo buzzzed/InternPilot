@@ -726,7 +726,7 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
         from ..agents.evidence import project_response
         from ..agents.responses import NO_AI_POLICY
 
-        out = queries.attention(db)
+        out = queries.attention(db, asks=c.settings.application.autonomy == "ask")
         for group in out["questions"]:
             job = db.get_job(group["job_id"])
             if not job or NO_AI_POLICY.search(job.description or ""):
@@ -995,12 +995,12 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
         """Everything the toolbar popup, badge and notifications need, in one small request."""
         att = attention_view()
         items = []
-        for kind in ("verification", "authentication", "uncertain", "failed"):
+        for kind in ("verification", "authentication", "uncertain", *(("failed",) if att["asks"] else ())):
             for j in att[kind]:
                 la = j.get("last_application") or {}
                 items.append({"job_id": j["id"], "kind": kind, "company": j["company"], "title": j["title"],
                               "detail": (redactor().text(la.get("error") or "") or "")[:160]})
-        for g in att["questions"]:
+        for g in att["questions"] if att["asks"] else ():
             items.append({"job_id": g["job_id"], "kind": "questions", "company": g["company"], "title": g["title"],
                           "detail": f"{len(g['questions'])} question(s) to answer"})
         for e in att["emails"]:  # employer emails that ask something of you (codes are never sent to the extension)

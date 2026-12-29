@@ -97,6 +97,7 @@ def rows(page: Page):
 
 def test_dashboard_drives_a_dry_run_end_to_end(container):
     c = container
+    c.settings.application.autonomy = "ask"      # answering a question in the page is part of this journey
     assert c.settings.application.dry_run and not c.settings.application.auto_submit
     c.settings.discovery.interval_minutes = 60
     c.supervisor.set_mode("paused")

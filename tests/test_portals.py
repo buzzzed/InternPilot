@@ -64,8 +64,21 @@ def test_lever_landing_then_apply(container, submissions):
     assert data["name"] == "Alex Rivera" and data["py"] == "Yes"
 
 
+def test_multistep_is_finished_without_asking_and_says_what_it_accepted(container, submissions):
+    """"I certify this is accurate" is a statement every applicant accepts: no pause, and the receipt marks it."""
+    c = container
+    base = c.settings.discovery.fixture_url.rsplit("/api", 1)[0]
+    j = mkjob(c, base, "/multi/3", title="Firmware Engineering Intern, Summer 2027", company="Siliconix")
+    app = live_apply(c, j)
+    assert app.status == AppStatus.SUBMITTED, app.error
+    assert len(submissions()) == 1 and not c.db.list_questions("open")
+    seen = next(i for i in app.evidence["confidence"]["answers"] if "certify" in i["question"].lower())
+    assert seen["level"] == "medium" and seen["reasons"]
+
+
 def test_multistep_pauses_on_attestation_then_resumes(container, submissions):
     c = container
+    c.settings.application.autonomy = "ask"      # the pause-and-resume path (decision 083 answers this itself)
     base = c.settings.discovery.fixture_url.rsplit("/api", 1)[0]
     j = mkjob(c, base, "/multi/3", title="Firmware Engineering Intern, Summer 2027", company="Siliconix")
     app = live_apply(c, j)

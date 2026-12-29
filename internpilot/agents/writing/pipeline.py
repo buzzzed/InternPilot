@@ -50,6 +50,11 @@ _GENERIC_TOPICS = {"test", "testing", "tests", "design", "designs", "data", "sup
                    "prototype", "prototypes", "student", "students", "course", "competition", "results"}
 
 VERSION = "essay-1"
+# A shared phrase built on one of these is a scrap of a sentence ("across both"), not something to work on.
+_CONNECTIVE = {"across", "both", "each", "every", "between", "within", "through", "using", "used", "while", "than", "then",
+               "into", "over", "under", "after", "before", "during", "per", "via", "without", "against", "more", "most",
+               "less", "least", "other", "another", "all", "any", "new", "one", "two", "three", "also", "such", "its",
+               "their", "our", "your", "real", "well", "many", "several", "including", "based"}
 ACCEPT = 0.5    # minimum quality.overall for an answer to be typed into a form (measured: scripts/benchmark_writing.py)
 
 NO_AI_POLICY = re.compile(
@@ -492,6 +497,14 @@ class EssayWriter:
                 claims.append(verify.Claim(prefix + candidate.quantify(a.fact).rstrip(".") + ".", [a.id]))
             return self._finish(claims, items, facts, brief, q, job, it, "local")
         lead = chosen[0]
+        topic = self._topic(brief, pool, job)
+        if it.kind in {"why_company", "why_role"} and topic:
+            # "Why us?" is answered first and backed up after, not the other way round.
+            name = job.company.capitalize() if job.company.islower() else job.company   # a board's slug ("acme")
+            owner = name + ("'" if name.endswith("s") else "'s")
+            subject = f"{topic} work" if len(topic.split()) == 1 else f"work on {topic}"
+            claims.append(verify.Claim(f"I'd like to join {owner} {subject} because it connects to what I have "
+                                       "already built.", []))
         first = lead.evidence.sentence()
         first = self._framed(lead, first)
         claims.append(verify.Claim(first, [lead.id]))
@@ -503,8 +516,7 @@ class EssayWriter:
             text = other.evidence.sentence()
             text = self._framed(other, text)
             claims.append(verify.Claim(text, [other.id]))
-        topic = self._topic(brief, pool, job)
-        if it.kind in {"why_company", "why_role", "cover_letter"} and topic:
+        if it.kind == "cover_letter" and topic:
             owner = job.company + ("'" if job.company.endswith("s") else "'s")
             claims.append(verify.Claim(f"I'd like to bring that experience to {owner} work on {topic}.", []))
         elif it.kind == "goals" and topic:
@@ -513,7 +525,7 @@ class EssayWriter:
         elif it.kind == "alternative" and facts.get("P5"):
             claims.append(verify.Claim("I'd look for the same kind of work: " +
                                        facts["P5"].split(": ", 1)[1].rstrip(".") + ".", ["P5"]))
-        elif it.kind in {"why_company", "why_role", "goals", "alternative"}:
+        elif it.kind in {"why_company", "why_role", "goals", "alternative"} and not topic:
             return Draft(None, "person", "your reasons for this employer are not documented and the posting gives "
                          "no specific work to connect to", it.kind)
         return self._finish(claims, items, facts, brief, q, job, it, "local")
@@ -553,7 +565,8 @@ class EssayWriter:
             for n in (3, 2):
                 for i in range(len(found) - n + 1):
                     phrase = " ".join(found[i:i + n])
-                    if len(terms(phrase)) == n and phrase in posting and brief.claimable(phrase):
+                    if len(terms(phrase)) == n and phrase in posting and brief.claimable(phrase) and \
+                            not _CONNECTIVE & set(found[i:i + n]):
                         return phrase
         raw = " ".join((job.title + " " + (job.description or "")).split())
         lead = set(pool[0].skills) if pool else set()

@@ -80,7 +80,7 @@ def answerable_now(c, question: str, field_type: str, options: list[str], compan
         return "saved answer"
     cls = c.responses.classify(question)
     if q.category in NEVER_LLM or cls in {"sensitive", "attestation"} or reason in {"sensitive", "attestation"}:
-        return None  # only a saved answer the person gave settles these
+        return _settled(c, q, company, job)  # only the person's saved answer settles these, or decision 083
     from .writing.backlog import _is_written_question
 
     if _is_written_question({"question": question, "field_type": field_type, "reason": reason,
@@ -89,7 +89,7 @@ def answerable_now(c, question: str, field_type: str, options: list[str], compan
         # The plan is a preview, so no model call here: the application writes the final text when it runs.
         if job is not None and c.responses.write(question, job, allow_model=False, preview=True).ok:
             return AI_WRITTEN
-        return None
+        return _settled(c, q, company, job)
     ans = pa.answer(question, field_type, company, use_kb=False)
     if ans is not None and ans.value not in ("", None) and res.plausible(q, ans):
         return "profile"
@@ -98,7 +98,67 @@ def answerable_now(c, question: str, field_type: str, options: list[str], compan
         return "profile"
     if cls == "experience_yn" and c.responses.experience_yes_no(question):
         return "résumé skills"
-    return None
+    return _settled(c, q, company, job)
+
+
+def _settled(c, q: Question, company: str, job=None) -> str | None:  # noqa: ANN001
+    """What InternPilot settles instead of asking (agents/autonomy.py), when the account lets it."""
+    from . import autonomy
+
+    settings = getattr(c, "settings", None)
+    if settings is None or settings.application.autonomy != "full":
+        return None
+    got = autonomy.settle(q, c.profile, c.db, company, getattr(job, "title", "") or "",
+                          getattr(job, "description", "") or "", settings.targets)
+    return "profile" if got is not None else None
+
+
+RECHECK_KEY = "autonomy_recheck"   # job id -> "<rules version>:<profile fingerprint>" of its last automatic re-check
+
+
+def recheck_paused(db, agent, *, limit: int = 40) -> int:  # noqa: ANN001
+    """Applications paused on questions InternPilot would no longer ask (decision 083) go back in the queue, as dry
+    runs with any Submit authorization withdrawn: the form is read again and answered, and stops at Submit until the
+    person presses Apply. `agent` is the ApplicationAgent. Each is re-checked once per version of the rules, and
+    again after a profile change; a question only the person can answer is asked again and stays."""
+    from . import autonomy
+
+    cfg = agent.s
+    if cfg.application.autonomy != "full":
+        return 0
+    try:
+        seen: dict[str, str] = json.loads(db.get_state(RECHECK_KEY) or "{}")
+    except ValueError:
+        seen = {}
+    version = f"{autonomy.VERSION}:{getattr(agent.pa, 'fingerprint', '')}"
+    J, P = jobs.c, pending_questions.c
+    waiting = db._all(select(J.id, J.company, J.title, J.status).where(J.status == JobStatus.NEEDS_INPUT.value,
+                                                                     J.closed_at.is_(None))
+                      .order_by(J.score.desc().nulls_last(), J.id))
+    keep = {r["id"]: seen[r["id"]] for r in waiting if r["id"] in seen}
+    n = 0
+    for r in waiting:
+        if n >= limit:
+            break
+        if keep.get(r["id"]) == version:
+            continue
+        qs = db._all(select(P.question, P.field_type, P.options, P.reason).where(P.job_id == r["id"], P.status == "open"))
+        mine = [q for q in qs if q["reason"] in {"upload", "ai_restricted"} or autonomy.person_only(
+            Question(q["question"], q["field_type"], json.loads(q["options"] or "[]"), True), agent.pa)]
+        if not qs or len(mine) == len(qs):
+            continue    # nothing here that a second look would settle
+        step = Step(r["id"], r["company"] or "", r["title"] or "", r["status"], "recheck_dry_run",
+                    "InternPilot can answer what it was paused on now. Re-checked as a dry run (filled, stopped at "
+                    "Submit).")
+        if _requeue_dry_run(db, step):
+            keep[r["id"]] = version
+            n += 1
+    if n or keep != seen:
+        db.set_state(RECHECK_KEY, json.dumps(keep))
+    if n:
+        db.log(f"Re-checking {n} paused application(s) as dry runs: their questions can be answered from your profile now",
+               "recovery", data={"rechecked": n})
+    return n
 
 
 def _intents(db, job_ids: list[str]) -> dict[str, set[str]]:  # noqa: ANN001

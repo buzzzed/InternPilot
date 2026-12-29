@@ -42,7 +42,7 @@ function Who({ company, title, icon }: { company: string; title: string; icon: R
   return (
     <div className="flex min-w-0 items-center gap-3">
       <span className="relative shrink-0">
-        <CompanyLogo company={company} size={40} />
+        <CompanyLogo company={company} size={40} className="bg-panel" />
         <span className="absolute -bottom-1 -right-1 flex size-[18px] items-center justify-center rounded-full bg-[#ffafb2] text-[#37232a] [&_svg]:size-[11px]">{icon}</span>
       </span>
       <div className="min-w-0">
@@ -244,6 +244,18 @@ function RecoveryCard() {
   );
 }
 
+/** What is parked without being urgent: a fact only the person has, and applications that could not be finished. */
+function Elsewhere({ paused, failed }: { paused: number; failed: number }) {
+  if (!paused && !failed) return null;
+  const link = "inline-flex min-h-6 items-center text-ink underline underline-offset-2";
+  return (
+    <div className="mx-auto max-w-xl space-y-1 px-4 pb-8 pt-5 text-center text-[13px] leading-relaxed text-ink-2">
+      {paused > 0 && <p>{paused === 1 ? "1 application is" : `${paused} applications are`} parked on a legal or private question InternPilot won't answer for you. <Link to="/profile?section=answers" className={link}>Answer in Profile</Link></p>}
+      {failed > 0 && <p>{failed === 1 ? "1 application" : `${failed} applications`} couldn't be finished on the employer's site. <Link to="/applications?show=failed" className={link}>Review in Applications</Link></p>}
+    </div>
+  );
+}
+
 export default function Attention() {
   const a = useAttention();
   useFocusJob(Boolean(a.data));
@@ -253,23 +265,27 @@ export default function Attention() {
   const total = attentionCount(d.counts);
   const writerWaiting = d.questions.filter((g) => g.waiting_on_writer).length;
   const retrying = d.retries ?? [];
+  const asks = d.asks !== false;
+  const elsewhere = asks ? null
+    : <Elsewhere paused={d.questions.length - writerWaiting} failed={d.failed.length} />;
   if (!total && !d.emails?.length) {
-    return <><div className="mx-auto max-w-3xl px-4 pt-8 md:px-8"><RecoveryCard /></div><EmptyState title="You're all caught up." icon={<Icon.Check size={20} />}>Nothing needs you right now. Applications keep running in the background.{retrying.length ? ` ${retrying.length} ${retrying.length === 1 ? "is" : "are"} retrying automatically after a temporary portal problem.` : ""}{writerWaiting ? ` ${writerWaiting} ${writerWaiting === 1 ? "waits" : "wait"} for AI writing to come back, then ${writerWaiting === 1 ? "continues" : "continue"} by itself.` : ""}</EmptyState></>;
+    return <>{asks && <div className="mx-auto max-w-3xl px-4 pt-8 md:px-8"><RecoveryCard /></div>}<EmptyState title="You're all caught up." icon={<Icon.Check size={20} />}>Nothing needs you right now. Applications keep running in the background.{retrying.length ? ` ${retrying.length} ${retrying.length === 1 ? "is" : "are"} retrying automatically after a temporary portal problem.` : ""}{writerWaiting ? ` ${writerWaiting} ${writerWaiting === 1 ? "waits" : "wait"} for AI writing to come back, then ${writerWaiting === 1 ? "continues" : "continue"} by itself.` : ""}</EmptyState>{elsewhere}</>;
   }
   return (
     <div className="pb-10">
       <PageHeader title="Needs Attention" sub={`${total} item${total === 1 ? "" : "s"} waiting for you.`}>
-        {d.questions.length > 0 && <Link to="/profile?section=answers"
+        {asks && d.questions.length > 0 && <Link to="/profile?section=answers"
           className="inline-flex min-h-11 items-center rounded-md border border-line-strong bg-panel px-3 text-sm text-ink hover:underline">
           Answer questions in Profile
         </Link>}
       </PageHeader>
-      <div className="mx-4 md:mx-8"><RecoveryCard /></div>
+      {asks && <div className="mx-4 md:mx-8"><RecoveryCard /></div>}
       <div className="space-y-4">
       <Section title="Unconfirmed submissions" count={d.uncertain.length}>{d.uncertain.map((j) => <JobItem key={j.id} j={j} kind="uncertain" />)}</Section>
       <Section title="From your email" count={d.emails?.length ?? 0}>{(d.emails ?? []).map((e) => <EmailItem key={e.id} e={e} />)}</Section>
       <Section title="Sign in to continue" count={d.authentication.length}>{d.authentication.map((j) => <JobItem key={j.id} j={j} kind="authentication" />)}</Section>
       <Section title="Complete verification" count={d.verification.length}>{d.verification.map((j) => <JobItem key={j.id} j={j} kind="verification" />)}</Section>
+      {asks && <>
       <Section title="Answer to continue" count={d.questions.length}>{groupedQuestions(d.questions).map(group => <QuestionItem key={group[0]!.job_id} group={group} />)}</Section>
 
       <Section title="Application failed" count={d.failed.length}>{d.failed.map((j) => <JobItem key={j.id} j={j} kind="failed" />)}</Section>
@@ -279,7 +295,9 @@ export default function Attention() {
           <div className="mt-1.5 pl-[52px] text-[12.5px] text-ink-3">{j.stop ? `${j.stop.why} ${j.stop.next}` : "Retrying automatically."}</div>
         </div>
       ))}</Section>
+      </>}
       </div>
+      {elsewhere}
     </div>
   );
 }

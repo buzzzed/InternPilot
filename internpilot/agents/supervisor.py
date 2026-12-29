@@ -143,6 +143,7 @@ class Supervisor:
         if discover:
             self.db.set_state("last_discovery", str(time.time()))
         self._write_waiting_answers()
+        self._recheck_paused()
         self._requeue_answered()
         if apply:
             self.db.set_state("activity", "applying")
@@ -206,7 +207,10 @@ class Supervisor:
             return {}
 
         def on_result(job, app) -> None:
-            if app.status.value in {"needs_human", "needs_login", "needs_input", "uncertain"}:
+            waits = {"needs_human", "needs_login", "uncertain"}
+            if self.s.application.autonomy != "full":
+                waits.add("needs_input")   # otherwise a rare question waits quietly in Profile
+            if app.status.value in waits:
                 notify("InternPilot needs you", f"{job.company}: {app.error or app.status.value}"[:180])
 
         pool = WorkerPool(self.s, self.db, self.application, halted=self._halted, on_result=on_result)
@@ -241,6 +245,15 @@ class Supervisor:
             sweep(self.db, ra)
         except Exception as e:  # noqa: BLE001 - writing must never stop the cycle
             self.db.log(f"Written-answer sweep error: {type(e).__name__}: {e}", "writing", "error")
+
+    def _recheck_paused(self) -> None:
+        """Applications paused on questions InternPilot now answers itself: filled again, never submitted."""
+        from .recovery_review import recheck_paused
+
+        try:
+            recheck_paused(self.db, self.application)
+        except Exception as e:  # noqa: BLE001 - tidying old pauses must never stop the cycle
+            self.db.log(f"Re-check of paused applications failed: {type(e).__name__}: {e}", "recovery", "error")
 
     def _requeue_answered(self) -> None:
         """Jobs paused on questions go back in the queue once every question is answered."""

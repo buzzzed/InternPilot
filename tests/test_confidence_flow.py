@@ -60,7 +60,7 @@ def verdicts(rep):
 LOOSE = ("Will you be able to work overtime hours on weekends and public holidays during the summer season if "
          "required?")
 NEAR = LOOSE.replace("and public", "or bank")
-OPPOSITE = LOOSE.replace("weekends", "weekdays")     # as close as NEAR by its words, and a different question
+OPPOSITE = LOOSE.replace("overtime", "standard")     # as close as NEAR by its words, and a different question
 
 
 def test_exact_and_loose_saved_answers_report_how_they_matched(pa, db):  # noqa: F811

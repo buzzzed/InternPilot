@@ -554,7 +554,7 @@ class ProfileAgent:
             # Only a referral the person confirmed for this employer is a "Yes"; with none recorded it is "No".
             return Answer("Yes", "profile", YES) if ref else Answer("No", "rule", NO)
         if has(r"(who|name of (the )?(person|employee)) (referred|that referred|who referred)") or (
-                has(r"referr") and has(r"\bname\b", r"\bfirst\b", r"\blast\b", r"e-?mail", r"phone", r"contact",
+                has(r"\breferr") and has(r"\bname\b", r"\bfirst\b", r"\blast\b", r"e-?mail", r"phone", r"contact",
                                        r"\btitle\b", r"position", r"department", r"relationship", r"\bwho\b")):
             # A field about the referrer. Never fall through to identity rules (the candidate's own details).
             if ref is None:
@@ -697,7 +697,7 @@ class ProfileAgent:
         # "Please provide your permanent address (city, state, zip code). We use this ... for relocation assistance":
         # an address to type, not a relocation question.
         if has(r"\b(permanent|home|mailing|residential|physical) address\b") and not YES_NO_START.match(lab) \
-                and field_type in {"text", "textarea", "combobox"} and addr.city:
+                and field_type in {"text", "input", "textarea", "combobox"} and addr.city:
             region = " ".join(x for x in (addr.state_abbr or addr.state, addr.zip) if x)
             if has(r"city,? state") or not addr.street:
                 return Answer(", ".join(x for x in (addr.city, region) if x), "profile")
@@ -719,7 +719,8 @@ class ProfileAgent:
                 return _yn(wa.willing_onsite)
         if has(r"relocat"):
             return _yn(wa.willing_to_relocate)
-        if has(r"18 years", r"at least 18", r"over 18", r"legal age"):
+        if has(r"18 years", r"at least 18", r"over 18", r"legal age", r"(over|above|reached) the age of (18|eighteen)",
+               r"\b18\b.{0,12}\b(or older|or over|and over)"):
             return _yn(wa.over_18)
 
         # --- education

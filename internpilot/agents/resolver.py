@@ -63,7 +63,7 @@ CATEGORY_RULES: list[tuple[str, re.Pattern[str]]] = [(c, re.compile(p, re.I)) fo
                   r"u\.?s\.? person|export control|\bitar\b|\bear\b|green card|permanent resident|embargoed"),
     ("clearance", r"clearance|polygraph|security\+|secret\b"),
     ("credentials", r"certification|certificate|licen[cs]e"),
-    ("languages", r"\blanguages?\b|fluent|proficien\w* in (english|spanish|french|german|mandarin)"),
+    ("languages", r"(?<!programming )(?<!coding )(?<!scripting )(?<!software )\blanguages?\b|fluent|proficien\w* in (english|spanish|french|german|mandarin)"),
     ("marketing", r"newsletter|marketing (emails?|communications)|\bsms\b|text messages?|talent community|"
                   r"receive (updates|news|emails)|job alerts"),
     ("accommodation", r"\baccommodations?\b(?!.{0,30}(housing|relocation))"),
@@ -112,6 +112,36 @@ def categorize(label: str) -> str:
         if rx.search(label or ""):
             return cat
     return "other"
+
+
+# Details that make two similar-looking questions different ones: a number (15% / 75% travel, 10 / 38 weeks), the
+# season, the shift, or asking about the past ("ever failed a drug test") rather than consent to one.
+_DETAILS = {"season": r"spring|summer|fall|autumn|winter", "shift": r"\b(?:day|night|evening|morning|overnight|swing)s?\b(?= ?shifts?)",
+            "days": r"weekends?|weekdays?", "rate": r"hour(?:ly)?|annual(?:ly)?|year(?:ly)?|month(?:ly)?|week(?:ly)?"}
+_PAST = re.compile(r"\b(ever|fail(ed)?|disqualif\w*|refused|previous(ly)?|did you|last job|have you (been|had|taken))\b", re.I)
+_ABOUT = re.compile(r"government|official|politic|federal|military|competitor|vendor|supplier|client", re.I)
+
+
+def same_details(category: str, a: str, b: str) -> bool:
+    """Whether a saved answer to `b` can answer `a`, beyond the two sharing a topic. Only what both state is compared,
+    so leaving a detail out is not a difference; asking about the past is always different from asking for consent."""
+    a, b = a.lower(), b.lower()
+    na, nb = _numbers(a), _numbers(b)
+    if na and nb and na != nb:
+        return False
+    for name, rx in _DETAILS.items():
+        if name == "rate" and category != "compensation":
+            continue
+        fa = {re.sub(r"(ly|s)$", "", m).replace("annual", "year").replace("autumn", "fall") for m in re.findall(rx, a)}
+        fb = {re.sub(r"(ly|s)$", "", m).replace("annual", "year").replace("autumn", "fall") for m in re.findall(rx, b)}
+        if fa and fb and fa.isdisjoint(fb):
+            return False
+    if category in {"background", "compensation"} and bool(_PAST.search(a)) != bool(_PAST.search(b)):
+        return False
+    if category == "relatives" and set(_ABOUT.findall(a)) != set(_ABOUT.findall(b)):
+        return False
+    return not (category == "languages" and bool(re.search(r"how (many|long)|years", a)) != bool(
+        re.search(r"how (many|long)|years", b)))
 
 
 def scope_for(category: str, company: str, answer: str = "", question: str = "") -> str:
@@ -387,7 +417,7 @@ class QuestionResolver:
                 continue
             # A yes/no question takes only a yes/no answer and the other way round ("English" never answers
             # "Are you fluent in Spanish?").
-            if q.asks_yes_no() != _yes_no_like(Answer(r["answer"], "kb")):
+            if q.asks_yes_no() != _yes_no_like(Answer(r["answer"], "kb")) or not same_details(cat, q.clean, r["question"]):
                 continue
             s = self.similarity(q.clean, r["question"])
             fits = self._fits(q, r["answer"])
@@ -457,6 +487,8 @@ class QuestionResolver:
         opts = _real_options(q.options)
         if opts and q.kind in CHOICE_KINDS - {"checkbox_group"}:
             return choose_option(opts, ans) is not None
+        if opts and q.kind == "checkbox_group" and _yes_no_like(ans) and choose_option(opts, ans) is None:
+            return False     # "Are you able to work from our office?" over a list of offices wants an office
         v = ans.value if isinstance(ans.value, str) else " ".join(ans.value)
         if q.asks_yes_no() and not opts and not _yes_no_like(ans):
             # A dropdown whose options load only when opened ("Are you Hispanic/Latino?" on Greenhouse) may still
@@ -499,7 +531,7 @@ class QuestionResolver:
             return Resolution(Answer(na[0], "profile"), "profile", note="no GPA established yet at the current school")
         if not q.required:
             return Resolution(None, "blank", note="no GPA established yet; optional field left blank")
-        if q.kind in {"text", "textarea"} and not opts:
+        if q.kind in {"text", "input", "textarea"} and not opts:
             p = prev[0] if prev and prev[0].gpa else None
             text = (f"N/A - first semester at {cur.school} (transferred from {p.school}, GPA {p.gpa}/4.00)"
                     if p else f"N/A - no GPA established yet at {cur.school}")
@@ -538,8 +570,10 @@ class QuestionResolver:
         sig = "|".join(sorted(o.strip().lower() for o in _real_options(q.options)))
         return scope, f"{q.kind}|{qkey(q.clean)}|{sig}"
 
-    def reason(self, q: Question, job: Job, hint: Answer | None = None) -> tuple[Answer | None, str]:
-        """Ask the model. Returns (answer or None, why). Never raises."""
+    def reason(self, q: Question, job: Job, hint: Answer | None = None,
+               autonomous: bool = False) -> tuple[Answer | None, str]:
+        """Ask the model. Returns (answer or None, why). Never raises. `autonomous` (decision 083): the profile is
+        taken as complete, so what it does not mention is a "No" rather than a question for the person."""
         if q.category in NEVER_LLM or self.llm is None:
             return None, "not for the model"
         if WILLING_CLEARANCE.search(q.clean) and not self.pa.facts.find("work_auth.clearance_willing"):
@@ -572,7 +606,7 @@ class QuestionResolver:
         posting = relevant_excerpt(job.description or "", q_clean + " " + job.title, 900)
         hint_line = (f"A keyword rule suggested {hint.value!r} but it did not fit this field; it may be wrong.\n"
                      if hint is not None and hint.value not in ("", None) else "")
-        limit = q.maxlength or (300 if q.kind == "text" else 600)
+        limit = q.maxlength or (300 if q.kind in {"text", "input"} else 600)
         # Date and facts are stable across every field of every form today: the provider's prompt cache serves them.
         prompt = CachedPrompt(
             f"Today is {date.today():%B %-d, %Y}.\n{self.pa.facts.block(sensitive=q.category in SENSITIVE_LLM)}\n",
@@ -624,9 +658,15 @@ class QuestionResolver:
             "at most a short parenthetical, e.g. 'N/A (full-time student)'.\n"
             f"- Free-text answers: plain and brief (at most {limit} characters), first person where natural.\n"
             "- fact_ids: every id ([F#] or [V#]) the answer depends on; required for decision=answer."
+            + ("\n- The candidate has confirmed that <candidate> is complete. This overrides the needs_human rules above: "
+               "if it does not mention a tie, job, credential, skill, restriction or past event, the answer is No (or "
+               "None, or N/A) with the closest fact id, or no id when there is none. A question about being willing, "
+               "able or available to do this job is Yes unless a fact says otherwise. Use needs_human only for a "
+               "legal waiver, criminal history, a private number, or a specific number or date no fact gives."
+               if autonomous else "")
         )
         # A cheap-tier answer that fails the same deterministic validation used below escalates one tier.
-        kw = ({"validate": lambda o: self._validate(q, o, vids, job)[0]}
+        kw = ({"validate": lambda o: self._validate(q, o, vids, job, autonomous=autonomous)[0]}
               if getattr(self.llm, "supports_validation", False) else {})
         try:
             out = self.llm.structured("resolve", prompt, Resolved, max_tokens=1200, **kw)
@@ -634,14 +674,14 @@ class QuestionResolver:
             return None, f"model unavailable ({e})"
         except Exception as e:  # noqa: BLE001 - a malformed response must not stop the application
             return None, f"model error ({type(e).__name__})"
-        ok, ans, why = self._validate(q, out, vids, job)
-        if ok:
+        ok, ans, why = self._validate(q, out, vids, job, autonomous=autonomous)
+        if ok and not (ans is not None and (ans.basis or {}).get("absent")):   # a "No" for want of a fact is not kept
             self.db.answer_cache_put(scope, ckey, out.model_dump_json(),
                                      getattr(self.llm, "model_for", lambda p: "")("resolve"))
         return (ans if ok else None), why
 
     def _validate(self, q: Question, out: Resolved, vids: dict[str, str], job: Job,
-                  cached: bool = False) -> tuple[bool, Answer | None, str]:
+                  cached: bool = False, autonomous: bool = False) -> tuple[bool, Answer | None, str]:
         if out.decision == "leave_blank":
             return (False, None, "model: leave blank") if q.required else (True, None, "left blank")
         if out.decision != "answer":
@@ -656,7 +696,9 @@ class QuestionResolver:
                 texts.append(vids[i])
             elif not (cached and i.startswith("V")):
                 return False, None, f"cited unknown fact {i}"
-        if not texts and not cached:
+        # With the profile taken as complete, "No" needs no fact behind it; anything else still does.
+        absent = autonomous and not texts and bool(re.match(r"\s*(no|none|n/?a|not applicable)\b", out.answer, re.I))
+        if not texts and not cached and not absent:
             return False, None, "no supporting facts cited"
         opts = _real_options(q.options)
         if q.kind == "checkbox_group" and opts:
@@ -699,6 +741,8 @@ class QuestionResolver:
         parts = value if isinstance(value, list) else [value]
         basis = {"source": "model", "cached": cached, "options_seen": bool(opts) or q.kind not in CHOICE_KINDS,
                  "direct": all(_stated(v, texts) for v in parts) if texts else None}
+        if absent:
+            basis = {"source": "assumed", "absent": True}
         return True, Answer(value, "llm", cands, basis), out.why[:200]
 
     # ------------------------------------------------------------ learning from your answers
@@ -711,7 +755,7 @@ class QuestionResolver:
             return True
         if a.category in {"other", "contact", "eeo", "employer_disclosure", "legal_attestation", "privacy_ack"}:
             return False
-        if a.asks_yes_no() != b.asks_yes_no():
+        if a.asks_yes_no() != b.asks_yes_no() or not same_details(a.category, a.clean, b.clean):
             return False
         s = self.similarity(a.clean, b.clean)
         threshold = (0.55 if self._semantic else 0.0) if a.category in SINGLE_TOPIC else \

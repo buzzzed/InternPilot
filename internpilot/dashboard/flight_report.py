@@ -52,7 +52,7 @@ def flight_report(db, hours: int = 24) -> dict[str, Any]:  # noqa: ANN001
                        .order_by(E.received_at.desc()).limit(5))
 
     att = attention(db)["counts"]
-    review = sum(int(v or 0) for v in att.values())
+    review = int(att["items"])
     minutes = (submitted + prepared) * MANUAL_MINUTES_PER_APPLICATION
 
     actions: list[dict[str, str]] = []

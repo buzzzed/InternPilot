@@ -556,7 +556,10 @@ def to_confirm(q: dict, evidence: dict | None = None) -> dict[str, Any]:
             "sensitive": categorize(q["question"]) in PERSONAL}
 
 
-def attention(db) -> dict[str, Any]:  # noqa: ANN001
+def attention(db, asks: bool = False) -> dict[str, Any]:  # noqa: ANN001
+    """What waits on the person. Only a step InternPilot must not or cannot do counts as an item: a CAPTCHA or other
+    check, a sign-in, a submission nobody confirmed (decision 083). Open questions and failures are still listed, for
+    Profile and Applications, without being called urgent. `asks`: the account wants to be asked (autonomy: ask)."""
     J = jobs.c
     cols = [J.id, J.company, J.title, J.status, J.lifecycle, J.apply_url, J.score, J.retry_count, J.next_attempt_at,
             J.ats]
@@ -616,8 +619,9 @@ def attention(db) -> dict[str, Any]:  # noqa: ANN001
     out["counts"]["sensitive"] = sum(1 for g in groups.values() for q in g["questions"] if q["sensitive"])
     # Applications waiting on the person (one per job, whatever the number of questions): the nav badge,
     # the extension badge and notifications use this.
-    out["counts"]["items"] = sum(len(out[k]) for k in ("authentication", "verification", "uncertain", "failed")) + \
-        sum(not g["waiting_on_writer"] for g in groups.values())
+    out["asks"] = asks
+    out["counts"]["items"] = sum(len(out[k]) for k in ("authentication", "verification", "uncertain")) + (
+        len(out["failed"]) + sum(not g["waiting_on_writer"] for g in groups.values()) if asks else 0)
     out["counts"]["questions"] = sum(q["reason"] != "writing_unavailable" for g in groups.values()
                                      for q in g["questions"])
     return out

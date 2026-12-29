@@ -30,7 +30,9 @@ The code, tests and git history are the source of truth. If a record disagrees w
 - Commit `data/`, `config.yaml`, `.env`, résumés, credentials, cookies, receipts or application records.
 - Turn off `dry_run`, turn on Auto Submit, submit a real application or send a recruiter message without the user's
   explicit go-ahead in chat. Tests keep real submissions and messages off.
-- Invent candidate facts or answers. A missing fact goes to the person, never to a guess.
+- Invent candidate facts. By the owner's rule (2026-12-30, decision 083) a yes/no question about something the profile
+  does not mention is a No, and standard consents are accepted. Keep both only in `internpilot/agents/autonomy.py`, marked on
+  the application. What its `person_only` lists goes to the person, never to a guess.
 - Bypass a CAPTCHA or bot check, or type an emailed or one-time code. Park the application for the person.
 - Enable Runway (its terms forbid automated access), automate LinkedIn, or query Workday career sites.
 - Put secrets, tokens or personal details (names, emails, phone numbers, company-specific applications) in

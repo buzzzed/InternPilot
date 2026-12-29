@@ -101,6 +101,10 @@ function General() {
         <Row label="Daily application limit" help="The most applications submitted in a day.">
           <NumberField label="Daily application limit" value={num("application", "max_per_day")} onChange={set("application", "max_per_day")} min={0} max={100} suffix="per day" />
         </Row>
+        <Row label="Questions on forms" help="Answer for me: anything not on your profile is No, and standard consents are accepted. Every such answer is marked on the application. CAPTCHAs, sign-ins and legal waivers always wait for you.">
+          <Select label="Questions on forms" value={String(get("application", "autonomy") ?? "full")} onChange={set("application", "autonomy")}
+            options={[{ value: "full", label: "Answer for me" }, { value: "ask", label: "Ask me when unsure" }]} />
+        </Row>
         <Row label="Tailored résumés" help="Made from your verified profile only: skills and bullets reordered for each job, nothing added. Review any version in a job's Résumé tab.">
           <Select label="Tailored résumés" value={String(get("application", "tailor") ?? "approved")} onChange={set("application", "tailor")}
             options={[{ value: "approved", label: "Use versions I approve" }, { value: "auto", label: "Auto-tailor every application" }, { value: "off", label: "Always my uploaded résumé" }]} />

@@ -19,7 +19,7 @@ const ENDED: Record<string, string> = {
   dry_run_ok: "Finished as a dry run: everything is filled and saved, nothing was submitted.",
   needs_human: "The window closed before the check was finished. It's still in Needs Attention.",
   needs_login: "The window closed before signing in. It's still in Needs Attention.",
-  needs_input: "The form has questions only you can answer. They're in Needs Attention.",
+  needs_input: "The form has questions only you can answer. They're in Profile, under Saved answers.",
 };
 
 export default function Verify({ embeddedJob }: { embeddedJob?: string }) {

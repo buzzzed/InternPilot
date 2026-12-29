@@ -61,6 +61,23 @@ describe("Needs Attention", () => {
     expect(await screen.findByText("You're all caught up.")).toBeInTheDocument();
   });
 
+  it("keeps parked questions and failures out of the way when InternPilot answers for the person", async () => {
+    const paused = { job_id: "q1", company: "Acme", title: "Firmware Intern", status: "needs_input",
+      questions: [{ id: 1, question: "Do you agree to arbitration?", field_type: "select", options: ["Yes", "No"], reason: "attestation", sensitive: true }] };
+    const captcha = { id: "c1", company: "Beta", title: "Robotics Intern",
+      stop: { kind: "verify", title: "Human check needed", why: "A CAPTCHA stopped the form.", need: "Open the browser.", next: "" } };
+    const failed = { ...captcha, id: "f1", title: "Broken Intern" };
+    mockApi({ "/api/attention": () => ({ ...emptyAttention, asks: false, questions: [paused], verification: [captcha], failed: [failed],
+      counts: { ...emptyAttention.counts, items: 1 } }) });
+    wrap(<Attention />);
+    expect(await screen.findByText("1 item waiting for you.")).toBeVisible();
+    expect(screen.getByText("A CAPTCHA stopped the form.")).toBeVisible();
+    expect(screen.queryByText("Do you agree to arbitration?")).not.toBeInTheDocument();
+    expect(screen.queryByText("Broken Intern")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Answer in Profile" })).toHaveAttribute("href", "/profile?section=answers");
+    expect(screen.getByRole("link", { name: "Review in Applications" })).toHaveAttribute("href", "/applications?show=failed");
+  });
+
   it("offers to pick up older stopped applications as dry runs, and only runs them on a click", async () => {
     const plan = { actionable: 1, rechecks: 1, steps: [
       { job_id: "j9", company: "Acme", title: "Test Intern", status: "queued_review", action: "recheck_dry_run",

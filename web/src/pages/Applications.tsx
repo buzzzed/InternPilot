@@ -1,6 +1,6 @@
 import { useEffect, useRef, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { useApplication, useApplications, useDraftDisplay, useExplorer, useOverview } from "../api/queries";
+import { useApplication, useApplications, useDraftDisplay, useExplorer, useJobAction, useOverview } from "../api/queries";
 import type { AppRow, ApplicationView, JobDetail, StopReason } from "../api/types";
 import * as Icon from "../components/icons";
 import { CompanyLogo, useCompanyName } from "../components/CompanyLogo";
@@ -14,12 +14,13 @@ import { Button, cx, Drawer, ErrorState, Loading } from "../components/ui";
 import { ago, datetime, duration } from "../lib/format";
 
 // Grouped by where each application stands now (the job's status), showing each job's latest attempt.
-type Filter = "all" | "queued" | "applying" | "attention" | "submitted" | "uncertain" | "failed" | "filled";
+type Filter = "all" | "queued" | "applying" | "attention" | "paused" | "submitted" | "uncertain" | "failed" | "filled";
 const FILTERS: Record<Filter, { label: string; jobs: string[] }> = {
   all: { label: "All", jobs: [] },
   queued: { label: "Queued", jobs: ["queued_auto", "retry_scheduled"] },
   applying: { label: "Applying", jobs: ["applying"] },
-  attention: { label: "Needs Attention", jobs: ["needs_input", "needs_human", "needs_login"] },
+  attention: { label: "Needs Attention", jobs: ["needs_human", "needs_login"] },
+  paused: { label: "Paused on a question", jobs: ["needs_input"] },
   submitted: { label: "Submitted", jobs: ["submitted"] },
   uncertain: { label: "Submission Uncertain", jobs: ["submit_uncertain"] },
   failed: { label: "Failed", jobs: ["failed", "expired"] },
@@ -67,7 +68,9 @@ function StopText({ stop, link }: { stop: StopReason; link?: boolean }) {
   return (
     <>
       {stop.why}
-      {stop.need && <span className="mt-1 block text-ink">{stop.need}{link && <> <Link to="/attention" className="underline underline-offset-2">Open Needs Attention</Link>.</>}</span>}
+      {stop.need && <span className="mt-1 block text-ink">{stop.need}{link && (stop.kind === "questions"
+        ? <> <Link to="/profile?section=answers" className="underline underline-offset-2">Answer in Profile</Link>.</>
+        : <> <Link to="/attention" className="underline underline-offset-2">Open Needs Attention</Link>.</>)}</span>}
       {stop.next && <span className="mt-1 block text-ink-3">{stop.next}</span>}
     </>
   );
@@ -94,12 +97,25 @@ function Banner({ a, stop }: { a: ApplicationView; stop?: StopReason }) {
   if (s === "running") return box("bg-white/[0.05] text-ink-2", <Icon.Play />, "In progress", "The agent is filling this application now.");
   if (has && stop.kind === "retrying") return box("bg-white/[0.05] text-ink-2", <Icon.Retry />, stop.title, <StopText stop={stop} />);
   return box("bg-bad/[0.1] text-bad-ink", <Icon.Alert />, has ? stop.title : s === "expired" ? "Posting closed" : "Failed",
-    has ? <StopText stop={stop} link={Boolean(stop.need)} /> : a.error ?? "No details recorded.");
+    has ? <StopText stop={stop} /> : a.error ?? "No details recorded.");
 }
 
 const KIND: Record<string, string> = {
   confirmation_message: "Confirmation message on the page", reference_number: "Reference number", confirmation_page: "Confirmation page address",
 };
+
+/** A failed application's way forward, beside the reason it failed. */
+function FailedActions({ id }: { id: string }) {
+  const act = useJobAction();
+  const go = (action: string) => act.mutate({ id, action });
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-2">
+      <Button variant="accent" disabled={act.isPending} onClick={() => go("retry")}><Icon.Retry size={13} /> Retry</Button>
+      <Button variant="ghost" disabled={act.isPending} onClick={() => go("skip")}>Skip</Button>
+      {act.error ? <ErrorState error={act.error} /> : null}
+    </div>
+  );
+}
 
 /** What authorized a live submit, the checks run before it, and what confirmed it (Auto Submit's record). */
 function Evidence({ a }: { a: ApplicationView }) {
@@ -158,6 +174,7 @@ function Detail({ d }: { d: JobDetail }) {
           </div>
         </div>
         <Banner a={a} stop={d.stop} />
+        {j.status === "failed" && <FailedActions id={j.id} />}
       </ApplicationReceipt>
 
       <dl className="mt-5 grid grid-cols-[min(38%,120px)_minmax(0,1fr)] gap-x-3 gap-y-2 text-[13px]">
@@ -195,6 +212,7 @@ function Detail({ d }: { d: JobDetail }) {
         <p className="mb-2 text-[12.5px] text-ink-2">
           {nFlagged === 1 ? "1 answer is" : `${nFlagged} answers are`} marked Check this. {conf!.mode === "enforce"
             ? "An automatic Submit pauses until you confirm."
+            : conf!.mode === "auto" ? "Nothing is waiting on you: these are the answers InternPilot worked out itself, with why."
             : "This is a trial: nothing was held back or changed."}
         </p>
       )}
@@ -282,8 +300,11 @@ function ApplicationSheet({ id, onClose }: { id: number | null; onClose: () => v
 }
 
 export default function Applications() {
-  const [filter, setFilter] = useState<Filter>("all");
   const [params, setParams] = useSearchParams();
+  const [filter, setFilter] = useState<Filter>(() => {
+    const show = params.get("show");
+    return show && show in FILTERS ? show as Filter : "all";
+  });
   const openId = params.get("app") ? Number(params.get("app")) : null;
   const [cleared, setCleared] = useState(false);
   const drafts = useDraftDisplay();

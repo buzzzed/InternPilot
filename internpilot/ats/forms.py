@@ -15,12 +15,13 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from ..agents import standing
-from ..agents.confidence import Confidence, Evidence, Fit, assess, fingerprint, says_more
+from ..agents import autonomy, standing
+from ..agents.confidence import Confidence, Evidence, Fit, assess, fingerprint, overstates, says_more
 from ..agents.evidence import project_response
 from ..agents.profile import ALL_US_LOCATIONS, NON_US_LOCATION, Answer, ProfileAgent, match_option
 from ..agents.resolver import CHECK, CHOICE_KINDS, NEVER_LLM, PERSONAL, Question, QuestionResolver, _real_options
 from ..agents.responses import ResponseAgent
+from ..agents.writing import intent as intents
 from ..agents.writing import pending_reason
 from ..config import ConfidenceConfig
 from ..db import qkey
@@ -238,6 +239,21 @@ BUTTONS_JS = r"""
 BLOCK_PART_RX = re.compile(r"^\W*(start|end|from|to)( date)?\W*(month|year)?\b|^\W*(company( name)?|employer|title|"
                            r"job title|position|school|degree|discipline|major|gpa)\W*$", re.I)
 
+MAJOR_RX = re.compile(r"\bmajor|field of study|discipline|area of study|course of study", re.I)
+
+# A written question nothing on file answers -> the question whose true answer comes closest.
+_CHALLENGE = "What is the most difficult technical challenge you have worked through, and what did you change?"
+_NEAREST = {"personal_story": _CHALLENGE, "leadership": "Describe a technical project you built and owned.",
+            "teamwork": "Describe a technical project you built.", "not_on_resume": "Describe a technical project you are proud of.",
+            "accomplishment": _CHALLENGE, "other": "Describe a technical project you are proud of.",
+            **dict.fromkeys(("why_company", "why_role", "goals", "alternative"), "Describe a technical project you built.")}
+# What opens the fallback for a "why" question, when the posting names no work to point at. True of any applicant.
+_OPENING = {"why_company": "I'd like this internship because I want to put the engineering work I have done so far to use on "
+                           "a production team.",
+            "goals": "My goal is to build on the work I have done so far in a production setting, alongside experienced "
+                     "engineers."}
+_OPENING |= {"why_role": _OPENING["why_company"], "alternative": _OPENING["goals"]}
+
 SUBMIT_RX = re.compile(r"^(submit|submit application|submit my application|send application|apply|apply now|"
                        r"complete application|finish|submit & apply|"
                        # "Continue to submit" may send the application: it is a Submit, behind every Submit gate.
@@ -338,7 +354,8 @@ async def settle(page, quiet_ms: int = 500, max_ms: int = 1500) -> None:
 class FormFiller:
     def __init__(self, profile: ProfileAgent, responses: ResponseAgent, resume_path: str,
                  attestation_policy: str = "use_kb", cover_letter_factory: Callable[[], Path | None] | None = None,
-                 resolver: QuestionResolver | None = None, confidence: ConfidenceConfig | None = None):
+                 resolver: QuestionResolver | None = None, confidence: ConfidenceConfig | None = None,
+                 autonomous: bool = False, targets: Any = None):
         self.pa = profile
         self.ra = responses
         self.resume = resume_path
@@ -346,6 +363,8 @@ class FormFiller:
         self.cover_factory = cover_letter_factory
         self._cover: Path | None = None
         self.resolver = resolver or QuestionResolver(profile, responses, responses.db, getattr(responses, "llm", None))
+        self.autonomous = autonomous   # settle what would otherwise be asked (agents/autonomy.py, decision 083)
+        self.targets = targets         # search preferences (config.TargetsConfig): places and interests
         self._last: dict = {}  # stage/category/detail of the latest decision, for the trace
         # Confidence (decision 082): None when switched off. `_ev` is the evidence for the answer being entered,
         # `_conf` the verdict on it, `_held` that a low one was withheld just before it went in.
@@ -366,6 +385,35 @@ class FormFiller:
     # ------------------------------------------------------------ decisions
     async def decide(self, f: dict, job: Job, context: list[str] | None = None,
                      peek: Callable[[], Awaitable[list[str]]] | None = None) -> tuple[Answer | None, Pending | None]:
+        """The answer to one field, or the question to put to the person. When autonomous, a question is put to them
+        only if nothing they have told InternPilot can settle it and it is not theirs alone to decide."""
+        ans, pend = await self._decide(f, job, context, peek)
+        if pend is None or not self.autonomous:
+            return ans, pend
+        settled = await self._settle(pend, f, job, peek)
+        return (settled, None) if settled is not None else (None, pend)
+
+    async def _settle(self, pend: Pending, f: dict, job: Job,
+                      peek: Callable[[], Awaitable[list[str]]] | None = None) -> Answer | None:
+        """The last step before asking: agents/autonomy.py. A written answer, an upload and an employer's own rule
+        against AI answers are not its business."""
+        if f["kind"] == "file" or pend.reason in {"upload", "writing_unavailable", "ai_restricted"} or (
+                self.attest != "use_kb" and pend.reason == "attestation"):
+            return None
+        opts = _real_options(pend.options if f["kind"] != "checkbox" else [])
+        if not opts and f["kind"] in CHOICE_KINDS and peek is not None:
+            opts = _real_options(await peek())
+        q = Question(pend.question, f["kind"], opts, bool(f.get("required")), f.get("section", ""),
+                     self._q.context if self._q is not None else [], f.get("maxlength"))
+        got = autonomy.settle(q, self.pa, self.resolver.db, job.company, job.title, job.description or "",
+                              self.targets)
+        if got is None:
+            return None
+        self._mark("rule", q, f"settled without asking ({got.how}): {got.why}")
+        return replace(got.answer, basis={"source": "rule"} if got.how == "fact" else {"source": "assumed", "note": got.why})
+
+    async def _decide(self, f: dict, job: Job, context: list[str] | None = None,
+                      peek: Callable[[], Awaitable[list[str]]] | None = None) -> tuple[Answer | None, Pending | None]:
         """Resolve one field through the hierarchy in agents/resolver.py: verified memory, profile rules,
         academic rules, retrieval, LLM reasoning, and only then the person."""
         label = f.get("label") or ""
@@ -472,7 +520,7 @@ class FormFiller:
 
         # Never reuse a stale date or ask a model to infer the clock. A bare Date may be a birth,
         # employment or education date and is only automatic in an explicit signing context.
-        if kind in {"text", "date"} and not sec and (
+        if kind in {"text", "input", "date"} and not sec and (
             re.fullmatch(r"\W*(today[’']?s|current) date\W*", lab)
             or (re.fullmatch(r"\W*date\W*", lab) and any(
                 re.fullmatch(r"\W*(electronic |applicant )?signature\W*", other, re.I) for other in q.context))
@@ -531,7 +579,12 @@ class FormFiller:
         # Paragraph fields get written answers unless they ask for a plain fact; one-line "why" fields too.
         fact_like = {"education", "contact", "availability", "work_auth", "location", "languages", "clearance",
                      "credentials", "eeo", "employment_history", "heard_about", "referral"}
-        if (kind == "textarea" and q.category not in fact_like) or (kind == "text" and q.category == "motivation"):
+        line = kind in {"text", "input"}
+        essay = (kind == "textarea" and q.category not in fact_like) or (line and q.category == "motivation")
+        if not essay and self.autonomous and cls == "open" and (line or kind == "textarea") and not _real_options(q.options):
+            # "This role is in New York. What excites you about it?" is an essay that mentions a place.
+            essay = not q.asks_yes_no() and (q.category not in fact_like or intents.classify(q.clean) != "other")
+        if essay:
             if re.search(r"cover letter", lab) and not req:
                 return None, None
             max_words, max_chars, bullets = _limits(label, f.get("maxlength"))
@@ -548,12 +601,26 @@ class FormFiller:
                                      f"{draft.quality.get('overall', '')})")
                 return Answer(draft.text, "llm", basis={"source": "essay",
                                                         "quality": draft.quality.get("overall")}), None
+            if self.autonomous and draft.kind in _NEAREST and pending_reason(draft) != "ai_restricted":
+                # Nothing on file answers it as worded ("a time you failed"). The nearest true story does better than
+                # stopping: real work, real difficulty, nothing invented. It is marked for a look like every essay.
+                near = await asyncio.to_thread(self.ra.write, _NEAREST[draft.kind], job, max_words, max_chars, bullets,
+                                               f.get("maxlength"))
+                if near.ok and near.text:
+                    self._mark("llm", q, f"nearest documented story ({near.kind}, {near.source})")
+                    text = near.text
+                    if (opening := _OPENING.get(draft.kind)) and not bullets:
+                        whole = f"{opening} {text}"
+                        room = min(x for x in (max_chars, f.get("maxlength"), 100_000) if x)
+                        fits = len(whole) <= room and len(whole.split()) <= (max_words or 10_000)
+                        text = whole if fits else text
+                    return Answer(text, "llm", basis={"source": "essay", "quality": 0.0}), None
             self._mark("human", q, f"{draft.status}: {draft.reason[:160]}")
             return None, Pending(label, kind, q.options, pending_reason(draft))
 
         if kind in CHOICE_KINDS and not _real_options(q.options) and peek is not None:
             q.options = await peek()
-        ans2, why = await asyncio.to_thread(res.reason, q, job, hint)
+        ans2, why = await asyncio.to_thread(res.reason, q, job, hint, self.autonomous)
         if ans2 is not None:
             self._mark("llm", q, why)
             return ans2, None
@@ -568,7 +635,8 @@ class FormFiller:
     # ------------------------------------------------------------ confidence (decision 082)
     @property
     def _enforcing(self) -> bool:
-        return self.conf is not None and self.conf.mode == "enforce"
+        """Low answers are withheld (auto and enforce)."""
+        return self.conf is not None and self.conf.mode in {"auto", "enforce"}
 
     def _weigh(self, ans: Answer, f: dict, job: Job, repaired: bool = False) -> bool:
         """Work out how sure this answer is before it is entered. False: withhold it (enforce mode, low)."""
@@ -586,6 +654,8 @@ class FormFiller:
     def _gather(self, ans: Answer, f: dict, job: Job, repaired: bool) -> Evidence:
         known: dict[str, Any] = dict(ans.basis or {})
         row = known.pop("row", None) or {}
+        if known.get("source") == "assumed" and self._personal:
+            known.pop("note", None)      # a reason on a personal question is one fixed sentence
         known.setdefault("source", ans.source if ans.source in {"profile", "rule"} else "unknown")
         ev = Evidence(**known, repaired=repaired, sensitive=self._personal)
         q = self._q
@@ -608,12 +678,14 @@ class FormFiller:
     def _approve(self, options: list[str], chosen: str, fit: Fit, alike: float, dropped: bool = False) -> bool:
         """Called with the option about to be picked, before it is clicked: a radio button cannot be unpicked."""
         self._seen, self._chosen = _real_options(options), chosen
-        if fit == "contained" and self._ans is not None and self._q is not None:
+        over = False
+        if fit in {"contained", "first"} and self._ans is not None and self._q is not None:
             values = self._ans.value if isinstance(self._ans.value, list) else [self._ans.value]
-            if says_more([*values, *(self._ans.candidates or [])], chosen, self._q.clean,
-                         self._q.category == "education"):
-                fit = "extra"
-        return self._judge(fit=fit, fit_similarity=alike, dropped=dropped)
+            values = [*values, *(self._ans.candidates or [])]
+            if says_more(values, chosen, self._q.clean, self._q.category == "education"):
+                fit = "extra" if fit == "contained" else fit
+                over = overstates(values, chosen, self._q.clean, bool(MAJOR_RX.search(self._q.clean)))
+        return self._judge(fit=fit, fit_similarity=alike, dropped=dropped, overstated=over)
 
     def _ask_label(self, f: dict) -> str:
         return self._q.label if self._q is not None else f.get("label") or ""
@@ -698,7 +770,11 @@ class FormFiller:
                 continue
             try:
                 if not self._weigh(ans, f, job):
-                    self._withhold(rep, f, ans)
+                    again = await self._rethink(page, f, job, ans, ctx, peek)
+                    if again is None:
+                        self._withhold(rep, f, ans)
+                    else:
+                        self._filled(rep, f, *again)
                     continue
                 entered = await self._enter(page, f, ans)
                 if entered is None and f["kind"] in CHOICE_KINDS and not self._held:
@@ -707,6 +783,11 @@ class FormFiller:
                     fixed = await self._repair(page, f, job, ans, ctx, peek)
                     if fixed is not None:
                         entered, ans = fixed
+                if entered is None and f["kind"] != "file":
+                    again = await self._rethink(page, f, job, ans, ctx, peek)
+                    if again is not None:
+                        self._filled(rep, f, *again)
+                        continue
                 if self._held:
                     self._withhold(rep, f, ans)
                 elif entered is None:
@@ -718,20 +799,61 @@ class FormFiller:
                         rep.skipped.append(label)
                         self._trace(rep, f, "blank")
                 else:
-                    rep.filled[label] = entered
-                    rep.sources[label] = ans.source
-                    self._record(rep, f, ans, entered)
-                    self._trace(rep, f, "filled")
-                    if f["kind"] in CHOICE_KINDS and isinstance(ans.value, str):
-                        chose_other = re.match(r"(?i)\s*other\b", entered) and not re.match(r"(?i)\s*other\b", ans.value)
-                        if chose_other:  # kept until the next "Other": the follow-up may be scanned later
-                            self._other_value = ans.value
+                    self._filled(rep, f, entered, ans)
             except Exception as e:  # noqa: BLE001
                 rep.errors.append(f"{label}: {type(e).__name__}: {str(e)[:150]}")
                 if f.get("required"):
                     rep.pending.append(Pending(label, f["kind"], f.get("options", []), "fill_error"))
                     self._trace(rep, f, "pending")
         return rep
+
+    def _filled(self, rep: FillReport, f: dict, entered: str, ans: Answer) -> None:
+        label = f.get("label") or f"field {f['id']}"
+        rep.filled[label] = entered
+        rep.sources[label] = ans.source
+        self._record(rep, f, ans, entered)
+        self._trace(rep, f, "filled")
+        if f["kind"] in CHOICE_KINDS and isinstance(ans.value, str):
+            chose_other = re.match(r"(?i)\s*other\b", entered) and not re.match(r"(?i)\s*other\b", ans.value)
+            if chose_other:  # kept until the next "Other": the follow-up may be scanned later
+                self._other_value = ans.value
+
+    async def _rethink(self, page, f: dict, job: Job, ans: Answer, ctx: list[str],
+                       peek: Callable[[], Awaitable[list[str]]]) -> tuple[str, Answer] | None:
+        """The answer was too doubtful to enter, or matched no choice (decision 083). Try what else is known, best
+        source first, and enter the first that holds up: the profile, the model, then the standard answer. The
+        verdict on the first answer stays in place when nothing does."""
+        if not self.autonomous or (self.conf is not None and self.conf.mode == "enforce") or self._q is None:
+            return None
+        before = (self._ev, self._conf, self._held, self._chosen, self._ans, self._seen)
+        opts = _real_options(f.get("options") or []) or (await peek() if f["kind"] in CHOICE_KINDS else [])
+        q = replace(self._q, options=opts)
+        tries: list[Answer] = []
+        # An answer saved for this employer was given with this form in mind; the profile does not overrule it.
+        scoped = ((ans.basis or {}).get("row") or {}).get("scope", "general") != "general"
+        if ans.source == "kb" and not scoped:
+            label = re.sub(r"^(Education|Employment): ", "", q.label)
+            said = self.pa.answer(label, q.kind, job.company, section=f.get("section", ""), source=job.source, use_kb=False)
+            if said is not None and self.resolver.plausible(q, said):
+                tries.append(replace(said, basis={"source": "profile"}))
+        if q.category not in NEVER_LLM and self._last.get("stage") != "llm":
+            thought, _ = await asyncio.to_thread(self.resolver.reason, q, job, ans, True)
+            if thought is not None:
+                tries.append(thought)
+        settled = await self._settle(Pending(q.label, f["kind"], opts, "unknown"), f, job, peek)
+        if settled is not None:
+            tries.append(settled)
+        for a in tries:
+            if a.value == ans.value and a.source == ans.source:
+                continue
+            if not self._weigh(a, {**f, "options": opts}, job, repaired=True):
+                continue
+            entered = await self._enter(page, {**f, "options": f.get("options") or opts}, a)
+            if entered is not None:
+                self._last = {**self._last, "detail": f"second look: {self._last.get('detail', '')}"[:300]}
+                return entered, a
+        self._ev, self._conf, self._held, self._chosen, self._ans, self._seen = before
+        return None
 
     def _trace(self, rep: FillReport, f: dict, outcome: str) -> None:
         label = f.get("label") or ""
@@ -781,7 +903,7 @@ class FormFiller:
                      f.get("maxlength"))
         if q.category in NEVER_LLM:
             return None
-        better, why = await asyncio.to_thread(self.resolver.reason, q, job, ans)
+        better, why = await asyncio.to_thread(self.resolver.reason, q, job, ans, self.autonomous)
         if better is None:
             self._last = {**self._last, "detail": why[:300]}
             return None

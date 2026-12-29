@@ -45,9 +45,14 @@ application:
   min_seconds_between: 60
   headless: true
   resume_path: data/resume.pdf
+  autonomy: full            # full: what your profile doesn't mention is a No and standard consents are accepted;
+                            # legal waivers, criminal history, ID numbers and CAPTCHAs always wait for you.
+                            # ask: every question without a stated answer is put to you.
   attestations: use_kb      # 'pause' to always ask before certifying anything
   confidence:               # how sure InternPilot must be of each answer (docs/benchmarks/confidence.md)
-    mode: shadow            # off: not computed. shadow: recorded with the application, changes nothing.
+    mode: auto              # auto: a low answer is worked out again from the next best source, and left out only
+                            # when nothing holds up; doubtful answers are marked on the application, not asked.
+                            # off: not computed. shadow: recorded with the application, changes nothing.
                             # enforce: low answers are asked (required) or left blank (optional), and an automatic
                             # Submit waits until you confirm every "Check this" answer. Dry runs continue.
     # Scores only rank answers, they are not probabilities. They can add a pause, never remove one.

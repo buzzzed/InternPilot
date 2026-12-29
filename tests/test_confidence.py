@@ -82,8 +82,8 @@ def test_a_confirmation_belongs_to_one_answer_and_one_conflict():
     assert "yes" not in f
 
 
-def test_config_defaults_to_shadow_and_reads_yaml_off():
-    assert ApplicationConfig().confidence.mode == "shadow"
+def test_config_defaults_to_auto_and_reads_yaml_off():
+    assert ApplicationConfig().confidence.mode == "auto"
     assert ConfidenceConfig(mode=False).mode == "off"     # YAML 1.1 reads a bare `off` as false
     with pytest.raises(ValueError):
         ConfidenceConfig(high=0.4, medium=0.5)

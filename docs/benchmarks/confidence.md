@@ -1,6 +1,6 @@
 # Per-answer confidence: what it catches and what it costs (2026-12-23)
 
-Decision 082. Mode is `shadow` by default: verdicts are recorded, nothing changes. Data:
+Decision 082. Measured when the default was `shadow`; since 083 it is `auto` (last section). Data:
 `applications-confidence-tune.json`, `applications-confidence-held-out.json`, `applications-confidence-ordinary.json`.
 
     python scripts/benchmark_applications.py --hard held_out --label confidence-held-out   # about 15 s
@@ -63,3 +63,25 @@ Keep `shadow` for now, then switch to `enforce` **before** Auto Submit is ever t
 one check per application and only ever adds a pause. First read the shadow verdicts from about 20 real dry runs
 (Applications › an application): enforce if the high answers are right and the checks look worth making. If skill
 questions dominate the checks, add the missing skills to the profile rather than loosening the rule.
+
+## Auto mode with `autonomy: full` (decision 083, 2026-12-30)
+Rerun of the same synthetic cases, no model calls. These cases were read while the rules were being fixed, so the
+held-out set is **no longer held out**: treat it as a regression check, not a measure of unseen forms.
+
+| | tuning cases | held-out cases |
+|---|---|---|
+| Answers entered | 66 of 80 | 72 of 80 |
+| Wrong answers entered | 16 (4 cases) | 12 (3 cases) |
+| Wrong and not marked | 0 | 0 |
+| Questions asked | 14 | 8 |
+
+Every remaining wrong answer is a true fact missing from the synthetic profile (a relative in government, PyTorch).
+That is the price of the owner's rule that what the profile does not mention is a No.
+
+Ordinary forms, 8 candidates × 4 portals, first attempt: 0.34 questions per application (1.19 and 1.50 before, on the
+two halves), none unnecessary, no unmarked wrong answer, 1.59 marked answers per application. 25 of 32 reached Submit
+without a question. The old answer key counts as wrong 39 marked answers it wanted asked (essays, relatives, over 18,
+a privacy statement).
+
+Replay of 114 distinct real questions from the owner's history, no model: asked 57 before, 3 after. The three have no
+recorded choices or no label.

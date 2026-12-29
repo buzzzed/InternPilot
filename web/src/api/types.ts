@@ -197,7 +197,7 @@ export interface AnswerConfidence {
 /** Auto Submit's record for one attempt: who authorized it, the pre-submit checks, and what confirmed it. */
 export interface SubmitEvidence {
   /** How sure InternPilot was of each answer. `level` ranks answers; the score is never shown as a percentage. */
-  confidence?: { mode: "shadow" | "enforce"; answers: AnswerConfidence[] };
+  confidence?: { mode: "shadow" | "auto" | "enforce"; answers: AnswerConfidence[] };
   authorization?: { batch_id: string; source: string; authorized_at: string };
   posting?: { ok?: boolean; role_on_page?: boolean; company_on_page?: boolean; same_site?: boolean; url?: string };
   checks?: { at: string; passed: boolean; problems: { kind: string; message: string }[] };
@@ -343,6 +343,8 @@ export interface Attention {
   failed: AttentionJob[];
   retries: AttentionJob[];
   emails?: MailEmail[];
+  /** false: only checks, sign-ins and unconfirmed submissions wait here. Absent on servers before decision 083. */
+  asks?: boolean;
   counts: Record<string, number>;
 }
 

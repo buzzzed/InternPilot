@@ -51,7 +51,7 @@ def stop_reason(status: str, app: dict[str, Any] | None = None, *, ats: str | No
         n = questions or 1
         return out("questions", "Waiting for your answers",
                    "One answer needs your review." if n == 1 else f"{n} answers need your review.",
-                   "Check the details below. Employer-specific answers stay with that employer.",
+                   "Answer it once in Profile. Employer-specific answers stay with that employer.",
                    "The form resumes after you save the last answer.")
     if status == "needs_login":
         return out("sign_in", "Sign-in needed",

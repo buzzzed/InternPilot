@@ -401,7 +401,8 @@ class ApplicationAgent:
         filler = FormFiller(self.pa, self.ra, app.resume_path or self.s.application.resume_path,
                             self.s.application.attestations,
                             cover_letter_factory=lambda: self.ra.cover_letter(job, self.s.data_path / "generated"),
-                            resolver=self.resolver, confidence=self.s.application.confidence)
+                            resolver=self.resolver, confidence=self.s.application.confidence,
+                            autonomous=self.s.application.autonomy == "full", targets=self.s.targets)
         total = FillReport()
         steps = 0
         posting: dict | None = None

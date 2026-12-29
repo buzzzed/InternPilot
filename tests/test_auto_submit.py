@@ -68,6 +68,7 @@ def _skip_unpicked_queue(c, keep: set[str]) -> None:
 
 def test_apply_click_submits_verifies_pauses_resumes_and_keeps_evidence(scored, submissions):
     c = scored
+    c.settings.application.autonomy = "ask"      # the pause-and-resume path (decision 083 answers this itself)
     api = dashboard_client(c)
     _dry_run_then_switch_on(c, api)
     gh, lever, multi, captcha = (_by_path(c, p) for p in ("/gh/1", "/lever/2", "/multi/3", "/captcha/4"))
