@@ -8,6 +8,8 @@ profile facts). This module then checks each sentence deterministically:
 * claims about the candidate's past work ("I built...", "my project cut...") must cite evidence and share its
   content; a technical term, tool or proper noun must appear in the cited evidence, the profile facts, or (when the
   sentence is about the employer) the employer's own text;
+* a sentence that only says what the applicant wants to learn next ("From Acme's program, I want to learn...") is not
+  about their past: it may use the question's and the posting's own terms, but never refer back to experience;
 * ownership: "led", "owned", "founded", "managed", "mentored" need a cited fact that says so; contributions stay
   contributions;
 * no unsupported superlatives ("first", "only", "best", "award-winning") and no feelings attributed to past events;
@@ -46,6 +48,14 @@ _SUPERLATIVE = re.compile(r"\b(first|only|best|award[- ]winning|world[- ]class|r
                           r"single[- ]handedly|alone|entirely (by myself|on my own))\b", re.I)
 _FEELING = re.compile(r"\b(I|we) (loved|enjoyed|was proud|felt|was thrilled|was excited|was fascinated|"
                       r"fell in love|was inspired)\b", re.I)
+# A wish to learn something, with nothing about the past: an opening that names only a place ("From AcmeU, "), then
+# "I want to learn ...". Any word that refers back to the applicant's own experience disqualifies it.
+_GOAL = re.compile(r"^(?P<place>(?:From|At|Through|During) [^,]{1,60}, )?(?P<wish>I(?: also| really)?(?: want| hope)|"
+                   r"I(?:'d|’d| would)(?: also| really)? like) to (?:also )?"
+                   r"(?:learn|understand|see how|find out|get better at)\b(?P<rest>.*)$", re.S)
+_LOOKS_BACK = re.compile(r"\b(I|I've|I'd|me|my|mine|myself|we|our|already|again|keep|continu\w*|deepen\w*|"
+                         r"expand\w*|existing|previous\w*|since|after|beyond|having|years?|experience|background|"
+                         r"expertise|knowledge|because|building (?:up)?on)\b|[,;:(–—]\s*(?:\w+ly )?\w+(?:ing|ed)\b", re.I)
 _TECHNICAL = re.compile(r"\b(?:[A-Z]{2,}[0-9]*s?|[A-Z][a-z]+[A-Z]\w*|\w+\+\+|\w+#|[A-Z]\w*\d\w*|\d+-bit)\b")
 _GENERIC_CAPS = {"I", "I'm", "I've", "I'd", "My", "The", "This", "That", "These", "It", "In", "On", "At", "For",
                  "With", "When", "While", "After", "Before", "Because", "As", "And", "But", "Then", "Now", "Each",
@@ -102,6 +112,16 @@ def _employer_clause(s: str, company: str) -> int:
                   r"(?:work|focus|products?|platforms?|stack|systems?|projects?|mission|use|tools?|teams?|roadmap|"
                   r"research|fleet|customers|engineering|infrastructure)\b", s, re.I)
     return m.start() if m else -1
+
+
+def _goal_start(s: str) -> int:
+    """Where "I want to learn ..." starts in a sentence that is only about what comes next, or -1."""
+    m = _GOAL.match(s)
+    if not m or _LOOKS_BACK.search(m["rest"].replace("’", "'")):
+        return -1
+    if re.search(r"\b[a-z]+ing\b", m["place"] or "") or _LOOKS_BACK.search(m["place"] or ""):
+        return -1                                   # "From building services, I want to learn ..." is about the past
+    return m.start("wish")
 
 
 def _position(token: str, s: str) -> int:
@@ -162,7 +182,8 @@ def check(claims: list[Claim], items: dict[str, Accomplishment], profile_facts: 
         basis = " ".join([items[i].fact + " " + items[i].evidence.tech + " " + items[i].title for i in cited
                           if i in items] + [profile_facts[i] for i in cited if i in profile_facts])
         derived = " ".join(m.text for i in cited if i in items for m in items[i].metrics)
-        is_claim = bool(_CLAIM.search(s)) and not re.match(r"^(I('d| would) like|I want|I hope|I'm (interested|"
+        goal = _goal_start(s)
+        is_claim = goal < 0 and bool(_CLAIM.search(s)) and not re.match(r"^(I('d| would) like|I want|I hope|I'm (interested|"
                                                            r"looking)|I am (interested|looking)|I'd (welcome|enjoy))",
                                                            s, re.I)
         if is_claim:
@@ -187,6 +208,12 @@ def check(claims: list[Claim], items: dict[str, Accomplishment], profile_facts: 
         employer_skills = kb().skills_in(employer_text)
         missing = [t for t in _tech_tokens(s) if not _present(t, own_text, candidate_skills) and
                    not (_present(t, employer_text, employer_skills) and employer_side(_position(t, s)))]
+        if goal >= 0:
+            # In a goal, the employer's terms are what the applicant wants to learn. Its opening may only name the
+            # employer or something the question itself names ("From AcmeU, ").
+            named = question + "\n" + company
+            missing = [t for t in missing if not (_present(t, employer_text, employer_skills) if _position(t, s) >= goal
+                                                  else _present(t, named, set()))]
         if missing:
             problems.append(f"'{s[:60]}…' names something no fact supports: {', '.join(sorted(missing)[:3])}")
             continue

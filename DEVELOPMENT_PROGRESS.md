@@ -2114,3 +2114,8 @@ Codex built the dialog, screencast offer and observe-only after-Submit wait (unc
 
 
 - **2026-12-16, Codex: Application writing (070).** Live 13dfa7a, health and file hashes verified. Shared evidence, exact changes and local draft comparisons. Writing tests use synthetic profiles and stub inference. No real applications.
+
+## Handoffs moved from STATE.md (2026-12-30)
+
+- **2026-12-16, Claude Code: AI cost platform (072).** Provider-neutral inference (`internpilot/inference/`), tiered router, reserved budgets (in process and gateway R, S and U), migration 0013, plans, `internpilot/costs.py` + admin Costs tab, essays on the router with core answers, `scripts/benchmark_models.py`. Baseline (real local DB, Dec 1–16): $3.23 over 254 calls, 85% of routine operations without a model, $0.0141 AI per completed application. Limits: no credit, so tier pass rates are assumptions; form-plan agent not built (resolve was 0.2% of spend). Next: merge, deploy on a yes, paid benchmark within an approved budget.
+- **2026-12-16, Claude Code: Essays write themselves (071).** `internpilot/agents/writing/` wired into forms, recovery, supervisor and Needs Attention (Written by AI). Private-copy backlog: 6 open essays → 5 written locally, 1 to the person; Needs Attention 11 → 10 items. Security review: 6 findings fixed (posting tools bound to employer clauses, built ≠ led, authorization withdrawn whenever AI answers are recorded, sanitized company/title, stale answers reopen, side-effect-free preview). Limits: no credit, so no model output measured. Next: merge, ask to deploy, model benchmark.
