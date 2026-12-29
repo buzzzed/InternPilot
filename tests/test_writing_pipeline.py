@@ -216,6 +216,39 @@ def test_a_goal_sentence_never_carries_a_claim(items, text):
     assert not _goal_ok(items, text, "E1")
 
 
+def test_the_prompt_names_the_skills_the_applicant_has_not_shown(pa, db):
+    """The checker refuses these, so the model hears about them before it writes, not after three paid drafts."""
+    prompts = []
+
+    def answer(purpose, prompt):
+        if purpose == "employer_brief":
+            return {"priorities": [], "mission": ""}
+        prompts.append(prompt)
+        return {"decision": "answer", "why": "", "sentences": [
+            {"text": "I built a Raspberry Pi robot that streams readings to a FastAPI dashboard.", "evidence": ["E1"]},
+            {"text": "I want to learn Kubernetes.", "evidence": []}]}
+    ResponseAgent(pa, db, StubLLM(answer)).write(
+        "What do you hope to learn in this internship?", job("We run Python services on Kubernetes and Terraform."))
+    line = next(x for x in prompts[0].splitlines() if "does not show these" in x)
+    assert "kubernetes" in line and "terraform" in line
+    assert "python" not in line            # shown by the evidence, so free to use
+
+
+@pytest.mark.parametrize("text", [
+    "On my own, I built a Raspberry Pi robot.",
+    "I built a Raspberry Pi robot by myself.",
+    "I independently built a Raspberry Pi robot.",
+    "I built a Raspberry Pi robot as a solo project.",
+    "I was the sole developer who built a Raspberry Pi robot.",
+])
+def test_working_alone_is_a_claim_the_evidence_must_make(items, text):
+    b = company.brief(job("You will work independently on Python services."))      # the posting's word is not proof
+    assert not verify.check([verify.Claim(text, ["E1"])], items, {}, b, "Why us?", "Acme Robotics").ok
+    facts = {"P9": "SensorBot was a solo project, built on my own, independently and by myself, as sole developer."}
+    said = verify.check([verify.Claim(text, ["E1", "P9"])], items, facts, b, "Why us?", "Acme Robotics")
+    assert said.ok, said.problems
+
+
 def test_building_something_is_not_leading_it(items):
     b = _brief()
     led = verify.check([verify.Claim("I led the SensorBot project.", ["E1"])], items, {}, b, "Lead?", "Acme Robotics")

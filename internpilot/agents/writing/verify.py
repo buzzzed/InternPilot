@@ -12,6 +12,7 @@ profile facts). This module then checks each sentence deterministically:
   name the program, and the posting's tools as the plain thing to learn, but never refer back to experience;
 * ownership: "led", "owned", "founded", "managed", "mentored" need a cited fact that says so; contributions stay
   contributions;
+* working alone ("on my own", "independently") needs a cited fact that says so;
 * no unsupported superlatives ("first", "only", "best", "award-winning") and no feelings attributed to past events;
 * employer phrases must be the employer's own words (EmployerBrief.claimable).
 
@@ -46,6 +47,8 @@ _LEAD_EVIDENCE = re.compile(r"\b(led|lead|owned|managed|founded|co-founded|found
 _SUPERLATIVE = re.compile(r"\b(first|only|best|award[- ]winning|world[- ]class|record[- ]breaking|unprecedented|"
                           r"top \d+|#1|number one|industry[- ]leading|state[- ]of[- ]the[- ]art|never before|"
                           r"single[- ]handedly|alone|entirely (by myself|on my own))\b", re.I)
+# Having done it alone is a fact about who did the work; the posting's "work independently" never proves it.
+_ALONE = re.compile(r"\b(on my own|by myself|independently|solo|sole(?:ly)?|single[- ]handedly|without (?:any )?help)\b", re.I)
 _FEELING = re.compile(r"\b(I|we) (loved|enjoyed|was proud|felt|was thrilled|was excited|was fascinated|"
                       r"fell in love|was inspired)\b", re.I)
 # "I want to learn ...", optionally opened by a place ("From AcmeU, "). Any word that refers back to the applicant's
@@ -190,6 +193,19 @@ def _present(token: str, haystack: str, skills: set[str]) -> bool:
     return bool(base) and base != t and bool(re.search(r"(?<![a-z0-9])" + re.escape(base) + r"(?![a-z0-9])", h))
 
 
+def _candidate_text(items: dict[str, Accomplishment], profile_facts: dict[str, str]) -> str:
+    return " ".join(a.fact + " " + a.evidence.tech + " " + a.title for a in items.values()) + " " + \
+        " ".join(profile_facts.values())
+
+
+def unshown_skills(items: dict[str, Accomplishment], profile_facts: dict[str, str], employer: EmployerBrief,
+                   question: str) -> list[str]:
+    """Skills the posting or question names that no fact of the applicant's shows. check() refuses them outside a
+    plain wish to learn them, so the prompt lists them up front. Names come from the knowledge base, not the posting."""
+    shown = kb().skills_in(_candidate_text(items, profile_facts))
+    return sorted(kb().skills_in(employer.source_text + "\n" + question) - shown)
+
+
 def check(claims: list[Claim], items: dict[str, Accomplishment], profile_facts: dict[str, str],
           employer: EmployerBrief, question: str, company: str) -> Verdict:
     problems: list[str] = []
@@ -197,8 +213,7 @@ def check(claims: list[Claim], items: dict[str, Accomplishment], profile_facts: 
     all_profile = " ".join(profile_facts.values())
     profile_skills = kb().skills_in(all_profile)
     employer_text = employer.source_text + "\n" + question + "\n" + company
-    candidate_text = " ".join(a.fact + " " + a.evidence.tech + " " + a.title for a in items.values()) + " " + \
-        all_profile
+    candidate_text = _candidate_text(items, profile_facts)
     candidate_skills = profile_skills | kb().skills_in(candidate_text)
     for c in claims:
         s = " ".join(c.text.split()).lstrip("-•* ").strip()
@@ -260,6 +275,10 @@ def check(claims: list[Claim], items: dict[str, Accomplishment], profile_facts: 
                 continue
             if _LEAD_WORDS.search(s) and not _LEAD_EVIDENCE.search(basis):
                 problems.append(f"'{s[:60]}…' claims leadership or ownership the evidence does not show")
+                continue
+            alone = _ALONE.search(s)
+            if alone and not _ALONE.search(basis):
+                problems.append(f"'{s[:60]}…' says the work was done alone ('{alone.group(0)}'), which no fact shows")
                 continue
             if re.search(r"\b(helped|assisted|contributed|supported|participated)\b", basis, re.I) and \
                     re.search(r"\b(I (built|designed|led|owned|created|architected))\b", s) and \
