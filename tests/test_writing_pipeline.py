@@ -160,6 +160,62 @@ def test_the_postings_tools_and_numbers_never_become_the_candidates(items):
     assert ok("I built a Raspberry Pi robot that streams readings to a FastAPI dashboard.", ["E1"])
 
 
+GOAL_QUESTION = "In your own words, what do you want to get out of the AcmeU Internship program?"
+GOAL_POSTING = "We write object-oriented Kotlin on Kubernetes. Top Secret clearance and a PhD are a plus."
+
+
+def _goal_ok(items, text, *ev):
+    b = company.EmployerBrief("Acme Robotics", "Software Intern", source_text=GOAL_POSTING)
+    return verify.check([verify.Claim(text, list(ev))], items, {}, b, GOAL_QUESTION, "Acme Robotics").ok
+
+
+@pytest.mark.parametrize("text", [
+    "From AcmeU, I want to learn how a team designs systems that people use every day.",
+    "From AcmeU, I want to learn how a team plans, builds and tests its work with customers.",
+    "I also want to learn object-oriented design.",
+    "I'd like to learn Kotlin at Acme Robotics.",
+    "I'd like to learn how Acme Robotics uses Kotlin and Kubernetes.",
+    "I hope to learn Kotlin from engineers who write it every day.",
+])
+def test_goal_sentences_may_name_the_program_and_what_they_want_to_learn(items, text):
+    """The prompt promises the model that a sentence about what comes next needs no evidence."""
+    assert _goal_ok(items, text)
+
+
+@pytest.mark.parametrize("text", [
+    "From AcmeU, I want to learn Terraform.",                      # nobody named it
+    "At Globex, I want to learn how teams work.",
+    "Through Kotlin, I want to learn how teams work.",
+    "From leading Kotlin migrations, I want to learn how teams scale.",
+    "After building Kotlin services, I want to learn how a team designs systems.",
+    "I want to learn more about the Kotlin services I built.",
+    "I want to build on my Kotlin experience.",
+    "I want to keep improving at Kotlin.",
+    "I want to get better at Kotlin.",
+    "I want to learn Kotlin better.",
+    "I want to learn Kubernetes, having run it in production.",
+    "I want to learn Kubernetes with a strong Kotlin foundation.",
+    "I want to learn Kubernetes as a Kotlin developer.",
+    "I want to learn Kubernetes and bring strong Kotlin skills to the team.",
+    "I want to learn how teams work and have shipped Kotlin.",
+    "I want to learn how teams work; Kotlin is a strength.",
+    "I want to learn how teams work. Kotlin is second nature.",
+    "I want to learn how teams work with an active Top Secret clearance.",
+    "I want to learn how Kubernetes differs from the clusters run last summer.",
+    "I want to learn Kubernetes on top of Kotlin.",
+    "I want to learn Kubernetes given fluency in Kotlin.",
+    "I want to learn Kubernetes from a Kotlin perspective.",
+    "I want to learn Kubernetes coming from Kotlin.",
+    "I want to learn Kubernetes and Kotlin came easily.",
+    "I want to learn how PhD researchers use Kotlin.",
+    "I want to learn what separates good Kotlin from the Kotlin in class projects.",
+    "I used Kotlin at AcmeU.",
+])
+def test_a_goal_sentence_never_carries_a_claim(items, text):
+    assert not _goal_ok(items, text)
+    assert not _goal_ok(items, text, "E1")
+
+
 def test_building_something_is_not_leading_it(items):
     b = _brief()
     led = verify.check([verify.Claim("I led the SensorBot project.", ["E1"])], items, {}, b, "Lead?", "Acme Robotics")

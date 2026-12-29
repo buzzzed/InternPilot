@@ -341,6 +341,8 @@ class EssayWriter:
             "- Keep who did what: 'helped' or 'contributed' never becomes 'led' or 'built'. Never claim a tool, "
             "course, employer, award or skill the evidence does not show. The posting describes the employer, not "
             "the applicant.\n"
+            "- To name a tool the evidence does not show, write only a plain sentence like 'I want to learn X.' Never "
+            "'get better at X', and add nothing else to that sentence.\n"
             "- Use the employer's own words for its work, and only where your evidence connects to it.\n"
             f"{style.guidance(w.voice, w.tone, w.avoid, w.samples)}\n"
             "Output decision=answer with the sentences in order. Output decision=needs_person only if the evidence "
