@@ -18,6 +18,7 @@ from conftest import dashboard_client
 from test_mail import CONFIRM, GH_CODE, DictTokens, applied
 
 from internpilot.container import build
+from internpilot.db import Database
 from internpilot.llm import FakeLLM
 from internpilot.mail import Mail, MailError
 from internpilot.mail.gmail import html_to_text, to_graph_shape
@@ -280,3 +281,98 @@ def test_receipt_import_is_read_only_and_does_not_move_sync_cursor(c, g):
     assert len(rows) == 1 and rows[0]["company"] == "Example"
     assert rows[0]["location"] == "Austin, TX"
     assert not c.db.get_state("mail_watermark") and not c.notes and not c.db.list_jobs()
+
+
+# ------------------------------------------------------------------ hosted accounts: one shared Google connection
+def _managed(c, monkeypatch, ready=True):
+    from internpilot.mail import service
+
+    monkeypatch.setattr(service, "is_tenant", lambda: True)
+    c.settings.public_url = "https://pilot.example.test"
+    if ready:
+        monkeypatch.setenv("INTERNPILOT_GMAIL_CLIENT_ID", GOOGLE_ID)
+    else:
+        monkeypatch.delenv("INTERNPILOT_GMAIL_CLIENT_SECRET", raising=False)
+        c.settings.mail.google_client_id = ""
+
+
+def test_a_hosted_account_connects_without_a_google_project_of_its_own(c, g, monkeypatch):
+    client = dashboard_client(c)          # the signed-in browser, as the gateway forwards it
+    _managed(c, monkeypatch)
+    st = c.mail.status()
+    assert st["managed"] and st["configured"] and not st["connected"] and st["google_client_id"] is None
+    r = client.post("/api/mail/gmail-secret", json={"client_secret": "GOCSPX-someone-elses"})
+    assert r.status_code == 403                                   # the shared connection isn't theirs to change
+    assert c.mail.connect()["sign_in"]["auth_url"].startswith("https://accounts.google.com/")
+
+
+def test_a_hosted_account_is_told_when_gmail_is_not_ready(c, monkeypatch):
+    _managed(c, monkeypatch, ready=False)
+    monkeypatch.setattr("internpilot.secrets.get_secret", lambda *a: None)
+    st = c.mail.status()
+    assert st["managed"] and not st["configured"]
+    with pytest.raises(MailError) as e:
+        c.mail.connect()
+    assert "administrator" in e.value.detail and "OAuth client" not in e.value.detail
+
+
+def test_sign_in_without_the_gmail_permission_is_not_a_connection(c, g):
+    """Google lets people untick the Gmail box and still returns a token."""
+    real = c.mail.http._transport.handler
+
+    def unticked(req):
+        r = real(req)
+        if req.url.host == "oauth2.googleapis.com":
+            return httpx.Response(200, json={**r.json(), "scope": "openid email"})
+        return r
+    c.mail.http = httpx.Client(transport=httpx.MockTransport(unticked))
+    c.settings.public_url = "https://pilot.example.test"
+    q = {k: v[0] for k, v in parse_qs(urlparse(c.mail.connect()["sign_in"]["auth_url"]).query).items()}
+    assert c.mail.gmail_callback({"code": "CODE", "state": q["state"]})
+    wait_for(lambda: (c.mail.status()["sign_in"] or {}).get("state") == "error")
+    assert "box" in c.mail.status()["sign_in"]["message"] and not c.mail.connected()
+
+
+def test_two_people_connect_their_own_inboxes_through_one_google_client(tmp_path, monkeypatch):
+    """The client is shared; the sign-in, the token, the account and the emails are not."""
+    from internpilot.config import Settings
+
+    people = {}
+    for who in ("ada", "ben"):
+        google = FakeGoogle()
+        email = f"{who}@gmail.example"
+
+        def handler(req, google=google, email=email, who=who):
+            r = google.handler(req)
+            if req.url.host == "oauth2.googleapis.com":
+                return httpx.Response(200, json={**r.json(), "refresh_token": f"RT-{who}", "id_token": id_token(email)})
+            return r
+        google.add(f"m-{who}", "Example Careers <noreply@example.com>", f"Thank you for applying to {who.title()} Labs",
+                   f"We received your application for the Intern position at {who.title()} Labs.")
+        root = tmp_path / who
+        root.mkdir()
+        s = Settings(data_dir=str(root), db_path=str(root / "i.db"), public_url="https://pilot.example.test")
+        s.mail.provider, s.mail.google_client_id = "gmail", GOOGLE_ID
+        monkeypatch.setenv("INTERNPILOT_GMAIL_CLIENT_SECRET", "GOCSPX-test-secret")
+        box = Mail(s, Database(s.db_path), None, http=httpx.Client(transport=httpx.MockTransport(handler)),
+                   tokens=DictTokens(), notifier=lambda t, m: None, sleep=lambda x: None)
+        monkeypatch.setattr(box, "_safe_sync", lambda: None)
+        people[who] = box
+    ada, ben = people["ada"], people["ben"]
+    try:
+        state = {w: parse_qs(urlparse(b.connect()["sign_in"]["auth_url"]).query)["state"][0] for w, b in people.items()}
+        assert not ben.gmail_callback({"code": "CODE", "state": state["ada"]})     # Ada's sign-in can't land on Ben
+        for w, b in people.items():
+            assert b.gmail_callback({"code": "CODE", "state": state[w]})
+            wait_for(b.connected)
+            wait_for(lambda b=b: b.status()["sign_in"] is None)
+            b.sync()
+        for w, b in people.items():
+            assert b.tokens.get() == f"RT-{w}" and b.status()["account"] == f"{w}@gmail.example"
+            assert [f"{w.title()} Labs" in e["subject"] for e in b.recent(10)] == [True]
+        ada.disconnect()
+        assert not ada.connected() and ben.connected()
+    finally:
+        for b in people.values():
+            b.cancel_sign_in()
+            b.db.close()
