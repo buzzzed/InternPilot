@@ -14,6 +14,7 @@ export interface MailSignIn {
 export interface MailStatus {
   provider: "outlook" | "gmail";
   label: string;
+  managed: boolean; // hosted: InternPilot owns the Google connection; people only sign in to their own inbox
   google_client_id: string | null;
   has_google_secret: boolean;
   configured: boolean;

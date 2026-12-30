@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import secrets
 import threading
 import time
@@ -35,8 +36,9 @@ from ..notify import notify
 from ..schema import applications, jobs, outreach_contacts
 from ..schema import emails as E
 from ..security import sanitize_untrusted
+from ..tenant import is_tenant
 from .classify import ACTIONABLE, APP_RX, ATS_DOMAINS, YOUR_APP_RX, EmailLabel, classify, llm_prompt, strong_subject
-from .gmail import GmailClient, LoopbackReceiver, pkce_pair
+from .gmail import GMAIL_SCOPE, GmailClient, LoopbackReceiver, pkce_pair
 from .graph import GraphClient, GraphError, account_from_id_token, explain
 from .match import Match, Matcher
 
@@ -171,7 +173,15 @@ class Mail:
         except Exception:  # noqa: BLE001 - no keychain here
             return None
 
+    @property
+    def managed(self) -> bool:
+        """The Google connection is the service's, not this person's: they only sign in to their own mailbox."""
+        return is_tenant() or bool(self.s.public_url and self.gmail and os.environ.get("INTERNPILOT_GMAIL_CLIENT_ID")
+                                   and os.environ.get(GMAIL_SECRET[0]))
+
     def set_gmail_secret(self, value: str) -> dict[str, Any]:
+        if self.managed:
+            raise MailError(403, "InternPilot's Google connection is managed by the administrator")
         value = (value or "").strip()
         if not 8 <= len(value) <= 200 or any(c.isspace() for c in value):
             raise MailError(422, "That doesn't look like a Google OAuth client secret")
@@ -209,7 +219,8 @@ class Mail:
         if sign_in:
             sign_in.pop("device_code", None)
         return {
-            "provider": self.cfg.provider, "label": self.label, "google_client_id": self.cfg.google_client_id or None,
+            "provider": self.cfg.provider, "label": self.label, "managed": self.managed,
+            "google_client_id": None if self.managed else self.cfg.google_client_id or None,
             "has_google_secret": bool(self.gmail and self.gmail_secret()),
             "configured": self.configured(), "connected": self.connected(), "tenant": self.cfg.tenant,
             "account": self.db.get_state("mail_account") or None,
@@ -245,6 +256,8 @@ class Mail:
         return self.status()
 
     def _connect_gmail(self) -> dict[str, Any]:
+        if not self.configured() and self.managed:
+            raise MailError(409, "Gmail isn't available on this site yet. The administrator has to turn it on.")
         if not self.configured():
             raise MailError(409, "Add the client ID and client secret of your Google OAuth client (Desktop app) first")
         state = secrets_token()
@@ -299,6 +312,12 @@ class Mail:
             msg = str(e) if isinstance(e, GraphError) else f"Couldn't reach Google: {type(e).__name__}"
             self._finish_sign_in(gen, "error", msg)
             self.db.log(f"Gmail sign-in failed: {msg}", "mail", "warn")
+            return
+        if body.get("scope") and GMAIL_SCOPE not in str(body["scope"]).split():
+            # Google's page lets people untick the Gmail box and still finishes the sign-in.
+            self._finish_sign_in(gen, "error", "Google didn't give permission to read Gmail. Connect again and tick the "
+                                               "box for viewing your email messages.")
+            self.db.log("Gmail sign-in finished without the Gmail permission", "mail", "warn")
             return
         self._signed_in(gen, body)
 
@@ -389,8 +408,8 @@ class Mail:
         try:
             body = self.client().refresh(refresh)
         except GraphError as e:
-            if e.code in {"invalid_grant", "interaction_required"}:
-                self.tokens.delete()  # revoked, expired or password changed: sign in again
+            if e.code in {"invalid_grant", "interaction_required", "unauthorized_client"}:
+                self.tokens.delete()  # revoked, expired, password or OAuth client changed: sign in again
                 self.db.set_state("mail_account", "")
                 raise MailError(401, f"{self.label} needs you to connect again. {e}") from e
             raise MailError(502, str(e)) from e
