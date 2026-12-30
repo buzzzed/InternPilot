@@ -68,12 +68,14 @@ class PoolStats:
 class WorkerPool:
     def __init__(self, settings: Settings, db: Database, application: ApplicationAgent,
                  halted: Callable[[], bool] = lambda: False,
-                 on_result: Callable[[Job, object], None] | None = None):
+                 on_result: Callable[[Job, object], None] | None = None,
+                 pacing: dict[str, dict[str, float]] | None = None):
         self.s = settings
         self.db = db
         self.app = application
         self.halted = halted
         self.on_result = on_result
+        self.pacing = {} if pacing is None else pacing  # shared by consecutive pools, so spacing never restarts
         self.stats = PoolStats()
         self.slots: dict[int, dict] = {}
         self.domains_in_use: dict[str, int] = defaultdict(int)
@@ -114,8 +116,8 @@ class WorkerPool:
         live_ids: set[str] = set()  # jobs holding a daily-cap slot: authorized for a live submit
         submit_lock = asyncio.Lock()
         host_locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
-        host_started: dict[str, float] = {}
-        last_submit = {"t": 0.0}
+        host_started = self.pacing.setdefault("host_started", {})
+        last_submit = self.pacing.setdefault("last_submit", {"t": 0.0})
 
         async def gate() -> None:
             async with submit_lock:

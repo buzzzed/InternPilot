@@ -1,0 +1,8 @@
+{
+  "script": "scripts/benchmark_concurrent_discovery.py",
+  "date": "2026-12-30",
+  "synthetic": "stub source, scorer and application; real supervisor, discovery ingest, worker pool and SQLite; median of 5 cycles",
+  "setup": {"queued": 6, "new": 4, "workers": 2, "discovery_s": 3.0, "apply_s": 0.5},
+  "before_f6fa2a2": {"first_application_s": 3.05, "queued_done_s": 5.07, "cycle_s": 5.58},
+  "after": {"first_application_s": 0.02, "queued_done_s": 1.54, "cycle_s": 4.06}
+}

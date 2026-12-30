@@ -5,9 +5,11 @@ Policy enforced here (not by any LLM):
   * auto-submit / dry-run switches
   * pause / resume / stop from the dashboard, plus an emergency-stop file
   * jobs blocked on a question resume automatically once you answer it
+  * one application pool at a time; it may work on already-queued jobs while discovery and scoring run (089)
 """
 from __future__ import annotations
 
+import functools
 import json
 import os
 import threading
@@ -21,7 +23,7 @@ from ..models import JobStatus
 from ..notify import notify
 from .application import ApplicationAgent
 from .discovery import DiscoveryAgent
-from .matching import MatchingAgent
+from .matching import MATCH_VERSION, MatchingAgent
 
 APPLY_READY = [JobStatus.QUEUED_AUTO.value]
 
@@ -38,6 +40,8 @@ class Supervisor:
         self.human_runner = human_runner
         self._human_lock = threading.Lock()
         self._human_active: set[str] = set()
+        self._pool_lock = threading.Lock()  # one application pool at a time (one agent process per tenant: agent_lock)
+        self._pacing: dict[str, dict[str, float]] = {}  # submit and host spacing, kept from one pool to the next
         self.sleep = sleep
         self._wake = threading.Event()
         # Process shutdown (SIGTERM, Ctrl+C): like an emergency stop for this process only. Nothing is persisted,
@@ -51,6 +55,17 @@ class Supervisor:
         # Emergency stop reaches applications already in flight (checked before each form step and Submit).
         application.halted = lambda: self.shutdown.is_set() or self.db.get_state("halt_inflight") == "1"
         matching.stopping = self.shutdown.is_set  # scoring stops between batches on shutdown
+        # Discovery reads a posting, then saves the whole row. Holding the database lock across each such step keeps a
+        # worker's claim or outcome from landing in between and being overwritten (the job would be applied to twice).
+        for step in ("ingest", "_confirm_open", "_close_missing"):
+            setattr(discovery, step, self._atomic(getattr(discovery, step)))
+
+    def _atomic(self, step: Callable) -> Callable:
+        @functools.wraps(step)
+        def locked(*args, **kw):
+            with self.db._lock:
+                return step(*args, **kw)
+        return locked
 
     # ------------------------------------------------------------ controls
     @property
@@ -134,23 +149,48 @@ class Supervisor:
             self.reloader()
         self.heartbeat()
         self.db.set_state("activity", "discovering")
-        if discover:
-            out["discovery"] = self.discovery.run()
-        if self._halted():
-            return out
-        self.db.set_state("activity", "scoring")
-        out["scoring"] = self.matching.score_pending()
-        if discover:
-            self.db.set_state("last_discovery", str(time.time()))
+        early: dict[str, int] = {}
+        applying = self._apply_in_background(early) if discover and apply and self._can_overlap() else None
+        try:
+            if discover:
+                out["discovery"] = self.discovery.run()
+            if self._halted():
+                return out
+            self.db.set_state("activity", "scoring")
+            out["scoring"] = self.matching.score_pending()
+            if discover:
+                self.db.set_state("last_discovery", str(time.time()))
+        finally:
+            if applying is not None:
+                self.db.set_state("activity", "applying")
+                applying.join()
+                out["applied"] = early
         self._write_waiting_answers()
         self._recheck_paused()
         self._requeue_answered()
         if apply:
             self.db.set_state("activity", "applying")
-            out["applied"] = self.apply_queue()
+            late = self.apply_queue()  # what this pass discovered, and answered questions
+            out["applied"] = {k: early.get(k, 0) + late.get(k, 0) for k in {**early, **late}}
         self.db.set_state("activity", "idle")
         self.db.set_state("last_cycle", str(time.time()))
         return out
+
+    def _can_overlap(self) -> bool:
+        """Queued jobs may be applied to during discovery, except when their scores predate the current rules (they are
+        re-scored first), or when discovery is a quick local copy of the shared catalog (nothing to wait for)."""
+        return not self.s.discovery.catalog_db and self.db.get_state("match_version") == MATCH_VERSION
+
+    def _apply_in_background(self, outcomes: dict[str, int]) -> threading.Thread:
+        def run() -> None:
+            try:
+                outcomes.update(self.apply_queue())
+            except Exception as e:  # noqa: BLE001 - discovery carries on; the jobs stay queued for the next pass
+                self.db.log(f"Applying error: {type(e).__name__}: {e}", "supervisor", "error")
+
+        t = threading.Thread(target=run, name="applying", daemon=True)
+        t.start()
+        return t
 
     def discover_and_score(self, full: bool = False) -> dict:
         """Find and score new postings without applying to anything (the Discover button). Runs even while
@@ -199,7 +239,16 @@ class Supervisor:
         return False
 
     def apply_queue(self) -> dict:
-        """Apply to every queued job through the async worker pool (one shared Chromium)."""
+        """Apply to every queued job through the async worker pool (one shared Chromium). One pool at a time: while
+        another is active this does nothing, and the jobs stay queued."""
+        if not self._pool_lock.acquire(blocking=False):
+            return {}
+        try:
+            return self._run_pool()
+        finally:
+            self._pool_lock.release()
+
+    def _run_pool(self) -> dict:
         self.recover()
         self.promote_due_retries()
         queue = self.db.list_jobs(status=APPLY_READY, order="score DESC", limit=500)
@@ -213,7 +262,8 @@ class Supervisor:
             if app.status.value in waits:
                 notify("InternPilot needs you", f"{job.company}: {app.error or app.status.value}"[:180])
 
-        pool = WorkerPool(self.s, self.db, self.application, halted=self._halted, on_result=on_result)
+        pool = WorkerPool(self.s, self.db, self.application, halted=self._halted, on_result=on_result,
+                          pacing=self._pacing)
         return pool.run(queue)
 
     def recover(self) -> dict:
