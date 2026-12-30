@@ -4,7 +4,7 @@ Keep entries short: symptom, cause, status. Mark fixed ones ~~struck~~ with the 
 month. A "lesson" goes here only once it was verified (a test, a measured run), not on suspicion.
 
 ## Open
-- **Malformed answer rate unknown (088).** Unreadable Claude answers used to vanish unbilled and unretried; on branch claude/baml-phase1 they are recorded as `unparsed` and escalate, so recorded AI spend can rise. BAML prints a fixed "Failed to parse JSON object" line to stderr that can't be turned off (no answer text in it).
+- **Malformed answer rate unknown (088).** Unreadable Claude answers used to vanish unbilled and unretried; they are now recorded as `unparsed` and escalate, so recorded AI spend can rise. BAML prints a fixed "Failed to parse JSON object" line to stderr that can't be turned off (no answer text in it).
 - **Assumed answers can be wrong (083).** A No for something true but missing from the profile is typed and marked, not asked. Hard synthetic cases: every wrong answer was marked, none high. Keep the profile complete; check marked answers before Apply.
 - Seen on the live server 2026-12-30, not fixed: repeated click timeouts on one `<a target=…>` apply link, `document.body` null while reading a page, "too many form steps", and a required field with no label.
 - ~~Goal essays rejected on every tier.~~ 4b0bf7b lists unshown skills in the prompt; medical-device and FDA wording still often fails.

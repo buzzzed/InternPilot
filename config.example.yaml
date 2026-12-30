@@ -73,7 +73,7 @@ llm:
   cache: true                     # identical prompts are answered from the local cache
   compress_context: true          # send only requirement lines / question-relevant sentences
   daily_budget_usd: 3.0
-  # baml: repair                  # proof of concept, form questions only; needs baml-py==0.226.3 (docs/benchmarks/baml.md)
+  baml: repair                    # BAML reads a malformed form answer before a dearer model is paid; off to disable
 
 mail:                             # read-only Gmail or Outlook (Settings > Email); off until you connect
   provider: outlook               # gmail or outlook

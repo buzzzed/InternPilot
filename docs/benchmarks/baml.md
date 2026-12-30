@@ -1,8 +1,8 @@
 # BAML on one workflow: answering form questions (2026-12-30, decision 088)
 
-**Verdict: it works, stays off by default, and should not be expanded yet.** The useful gain came from fixing how our
-own Anthropic adapter handled unreadable answers. BAML adds a small saving on top, and only if models often return
-malformed answers, which nobody has measured.
+**Verdict: on by default for form questions (owner's decision, 2026-12-30), and not expanded yet.** Most of the gain
+came from fixing how our own Anthropic adapter handled unreadable answers. BAML adds a small saving on top, and only
+if models often return malformed answers, which nobody has measured. `llm.baml: off` turns it off.
 
 Scope: `QuestionResolver.reason`, the model step for form questions the rules can't settle. With `llm.baml: repair`,
 an answer that finished but that Pydantic can't parse is read by BAML before a dearer model is paid. The router,
@@ -53,7 +53,7 @@ takes about 0.2 ms. The first use loads the package in about 75 ms and adds abou
 1. Measure the need. Answers that can't be read now have their own status, `unparsed` (this includes answers cut off
    or refused, so it is an upper limit):
    `SELECT status, COUNT(*) FROM llm_usage WHERE purpose = 'resolve' GROUP BY status`
-2. If it is rare, remove BAML and keep the fix. If it is common on OpenAI, Gemini or a local model, turn `repair` on
-   for this workflow there first.
+   An answer BAML repaired counts as `ok`; each one also logs "Read a malformed resolve answer without another model call".
+2. If it is rare, remove BAML and keep the fix. If it is common, consider one more workflow.
 3. Essays gain least and risk most: their text goes to employers word for word.
 4. `baml-py` v0 (0.226.3) is in maintenance; BAML's main line is now a different, pre-1.0 language. Plan for no fixes.

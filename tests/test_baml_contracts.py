@@ -132,15 +132,15 @@ def test_anything_lost_changed_or_unfinished_is_refused(text):
 
 
 # ------------------------------------------------------------------ inside the router
-def test_off_by_default_and_a_malformed_answer_escalates_as_before(db):
+def test_with_repair_off_a_malformed_answer_escalates_as_before(db):
     good = '{"decision":"answer","answer":"Yes","fact_ids":["F1"]}'
-    llm, mock = make(db, MALFORMED, good)
+    llm, mock = make(db, MALFORMED, good, baml="off")
     assert llm.structured("resolve", "p", Resolved).answer == "Yes"
     assert [(r["tier"], r["status"]) for r in rows(db)] == [(1, "unparsed"), (2, "ok")]
 
 
-def test_repair_saves_the_second_paid_call_and_still_runs_the_validator(db):
-    llm, mock = make(db, MALFORMED, baml="repair")
+def test_repair_is_on_by_default_saves_the_second_paid_call_and_still_runs_the_validator(db):
+    llm, mock = make(db, MALFORMED)
     seen = []
     out = llm.structured("resolve", "p", Resolved, validate=lambda o: seen.append(o.answer) or True)
     assert out.answer == "Yes" and seen == ["Yes"]
@@ -231,6 +231,30 @@ def test_without_the_package_everything_falls_back_to_pydantic(db, monkeypatch):
         assert [r["status"] for r in rows(db)] == ["ok", "unparsed", "ok"]
     finally:
         bc._load.cache_clear()
+
+
+@pytest.mark.parametrize("error,expected", [(BaseException, None), (RuntimeError, None),
+                                            (KeyboardInterrupt, KeyboardInterrupt), (SystemExit, SystemExit)])
+def test_a_crash_inside_baml_is_an_unreadable_answer_but_a_stop_request_gets_through(monkeypatch, error, expected):
+    """A Rust panic arrives as a BaseException subclass (pyo3's PanicException), which `except Exception` misses."""
+    class Runtime:
+        def create_context_manager(self):
+            return None
+
+        def parse_llm_response(self, *a):
+            raise error("boom")
+
+    monkeypatch.setattr(bc, "_load", lambda: (Runtime(), None))
+    if expected:
+        with pytest.raises(expected):
+            bc.repair(Resolved, MALFORMED)
+    else:
+        assert bc.repair(Resolved, MALFORMED) is None
+
+
+def test_the_shipped_install_includes_the_package():
+    """The Docker image and run.sh install requirements.txt only; without the package `repair` does nothing."""
+    assert re.search(r"^baml-py==", (ROOT / "requirements.txt").read_text(), re.M)
 
 
 def test_concurrent_reads_do_not_mix_answers():

@@ -1,6 +1,6 @@
 """BAML as a second reader of the model's answers to form questions (decision 088, docs/benchmarks/baml.md).
 
-A proof of concept for one workflow, `QuestionResolver.reason`. BAML (https://github.com/BoundaryML/baml, the v0
+On by default (`llm.baml`) for one workflow, `QuestionResolver.reason`. BAML (https://github.com/BoundaryML/baml, the v0
 `baml-py` runtime) reads JSON that a strict parser rejects, which can save paying a dearer model to ask again.
 
 * **It never sends anything.** `internpilot.llm.LLM` makes every request, so tiers, budgets, caching, retries and
@@ -12,7 +12,7 @@ A proof of concept for one workflow, `QuestionResolver.reason`. BAML (https://gi
   off, picks one of two answers, and drops list items it cannot read. Any of those could put something the model did
   not say into an application, so `_same_words` accepts a reading only when it accounts for every word of the JSON.
 
-The package is optional. Without it, or with `llm.baml: off`, nothing here runs. It is loaded on first use (about
+Without the package, or with `llm.baml: off`, Pydantic reads alone. It is loaded on first use (about
 30 MB of memory), not at start.
 """
 from __future__ import annotations
@@ -37,6 +37,13 @@ class _Read(BaseModel, extra="allow"):
     """Holds whatever BAML read until the real Pydantic model validates it."""
 
 
+def _reraise_exit(e: BaseException) -> None:
+    """A panic in BAML's Rust code reaches Python as a BaseException that `except Exception` misses. It must not end
+    an application, but a request to stop must still get through."""
+    if isinstance(e, (KeyboardInterrupt, SystemExit, GeneratorExit)):
+        raise e
+
+
 @lru_cache(maxsize=1)
 def _load() -> tuple[Any, Any] | None:
     """(runtime, module BAML looks its classes up in), or None when the package is missing or unusable."""
@@ -47,7 +54,8 @@ def _load() -> tuple[Any, Any] | None:
         # stderr for some unreadable answers whatever the level; it holds no answer text.
         set_log_level("OFF")
         runtime = BamlRuntime.from_files("baml_src", {f"baml_src/{SOURCE.name}": SOURCE.read_text()}, {})
-    except Exception as e:  # noqa: BLE001 - optional: any problem here means the Pydantic path
+    except BaseException as e:  # noqa: BLE001 - optional: any problem here means the Pydantic path
+        _reraise_exit(e)
         log.warning("BAML unavailable (%s); structured answers use Pydantic only", type(e).__name__)
         return None
     classes = types.ModuleType("internpilot_baml_types")
@@ -87,7 +95,8 @@ def repair(schema: type[T], text: str) -> T | None:
         return schema.model_validate(data)
     except (ValidationError, ValueError):
         return None
-    except Exception as e:  # noqa: BLE001 - BamlError and anything else: the answer stays unreadable
+    except BaseException as e:  # noqa: BLE001 - BamlError and anything else: the answer stays unreadable
+        _reraise_exit(e)
         log.debug("BAML could not read an answer (%s)", type(e).__name__)
         return None
 
