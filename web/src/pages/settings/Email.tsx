@@ -101,6 +101,17 @@ function GmailSetup({ s }: { s: MailStatus }) {
   );
 }
 
+/** Hosted accounts: nothing to set up, so say what happens next and who can help. */
+function GmailHint() {
+  return (
+    <ul className="list-disc space-y-1 pl-5 text-[12.5px] text-ink-3">
+      <li>Choose the Gmail account you apply with, and tick the box that lets InternPilot view your email messages.</li>
+      <li>Google may say it hasn't verified the app. If you trust this beta, choose Advanced, then continue.</li>
+      <li>If Google says access is blocked, ask the administrator to add your Gmail address. School accounts may also need the school's approval.</li>
+    </ul>
+  );
+}
+
 function GoogleSignIn({ url, expires }: { url: string; expires?: number }) {
   const cancel = useMailCancel();
   const mins = expires ? Math.max(0, Math.round((expires * 1000 - Date.now()) / 60000)) : null;
@@ -149,16 +160,18 @@ export default function Email() {
     <div>
       <div className="mb-8">
         <h1 className="font-display text-[40px] leading-none">Email</h1>
-        <p className="mt-2 max-w-2xl text-[14px] text-ink-2">Connect Gmail or Outlook so InternPilot notices application confirmations, rejections, interview invitations and verification codes, and links each one to its application.</p>
+        <p className="mt-2 max-w-2xl text-[14px] text-ink-2">{s.managed ? "Connect your own Gmail" : "Connect Gmail or Outlook"} so InternPilot notices application confirmations, rejections, interview invitations and verification codes, and links each one to its application.</p>
       </div>
 
-      <Panel title={s.label} actions={s.connected ? (
+      <Panel title={s.managed && !s.configured ? "Inbox" : s.label} actions={s.connected ? (
         <div className="flex gap-2">
           <Button disabled={sync.isPending} onClick={() => sync.mutate()}><Icon.Retry size={13} /> {sync.isPending ? "Syncing…" : "Sync now"}</Button>
           <Button variant="ghost" disabled={disconnect.isPending} onClick={() => disconnect.mutate()}>Disconnect</Button>
         </div>
-      ) : <ProviderSwitch s={s} />}>
-        {!s.configured ? (s.provider === "gmail" ? <GmailSetup s={s} /> : <Setup tenant={s.tenant} />) : s.connected ? (
+      ) : s.managed ? null : <ProviderSwitch s={s} />}>
+        {!s.configured && s.managed ? (
+          <p className="text-[13px] text-ink-2">Connecting an inbox isn't available here yet. The administrator has to turn it on; there's nothing for you to set up.</p>
+        ) : !s.configured ? (s.provider === "gmail" ? <GmailSetup s={s} /> : <Setup tenant={s.tenant} />) : s.connected ? (
           <div className="space-y-1.5 text-[13px]">
             <div className="flex items-center gap-2 text-ink"><span className="text-good">✓</span> Connected{s.account ? <> as <span className="font-medium">{s.account}</span></> : null}</div>
             <div className="text-ink-2">Last checked {s.last_sync ? ago(s.last_sync * 1000) : "not yet"}{s.last_result ? ` · ${s.last_result.listed} new message(s), ${s.last_result.stored} about applications${s.last_result.updated ? `, ${s.last_result.updated} status update(s)` : ""}` : ""}</div>
@@ -170,9 +183,10 @@ export default function Email() {
             {s.last_error && <div className="text-[13px] text-warn">{s.last_error}</div>}
             <div className="flex items-center gap-3">
               <Button variant="primary" disabled={connect.isPending} onClick={() => connect.mutate()}>Connect {s.label}</Button>
-              {s.provider === "outlook" ? <span className="text-[12px] text-ink-3">Tenant: <span className="font-mono">{s.tenant}</span></span>
+              {s.managed ? null : s.provider === "outlook" ? <span className="text-[12px] text-ink-3">Tenant: <span className="font-mono">{s.tenant}</span></span>
                 : <span className="text-[12px] text-ink-3">Client: <span className="font-mono">{(s.google_client_id ?? "").split("-")[0]}…</span></span>}
             </div>
+            {s.managed && s.provider === "gmail" && <GmailHint />}
           </div>
         )}
         {(connect.error || sync.error || disconnect.error) && <div className="mt-3"><ErrorState error={connect.error ?? sync.error ?? disconnect.error} /></div>}
@@ -180,13 +194,13 @@ export default function Email() {
 
       <Panel title="What InternPilot reads">
         <p className="text-[13px] leading-relaxed text-ink-2">{s.reads}</p>
-        <p className="mt-2 text-[12px] text-ink-3">Permissions requested: {s.scopes.join(", ")}. The sign-in token is kept in your macOS Keychain and never written to a file. Email text is treated as untrusted: InternPilot never follows instructions in an email.</p>
+        <p className="mt-2 text-[12px] text-ink-3">Permissions requested: {s.scopes.join(", ")}. {s.managed ? "The sign-in token is encrypted and kept in your account only." : "The sign-in token is kept in your macOS Keychain and never written to a file."} Email text is treated as untrusted: InternPilot never follows instructions in an email.</p>
       </Panel>
 
       <Panel title="Recent emails about your applications">
         {emails.isLoading ? <Loading rows={3} /> : emails.data?.length ? (
           <div className="divide-y divide-white/[0.06]">{emails.data.map((e) => <EmailRow key={e.id} e={e} />)}</div>
-        ) : <p className="text-[13px] text-ink-3">{s.connected ? "None yet. New employer emails appear here within a few minutes." : `Connect ${s.label} to see them here.`}</p>}
+        ) : <p className="text-[13px] text-ink-3">{s.connected ? "None yet. New employer emails appear here within a few minutes." : s.managed && !s.configured ? "They appear here once an inbox is connected." : `Connect ${s.label} to see them here.`}</p>}
       </Panel>
     </div>
   );
