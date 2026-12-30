@@ -431,6 +431,29 @@ def test_cell_environment_is_isolated(gw, tmp_path, monkeypatch):
         cells.folder("../" + a["id"])
 
 
+def test_every_account_gets_the_services_gmail_client_or_none(gw, monkeypatch):
+    """One Google client for the service; a typo in it turns Gmail off and never stops an agent."""
+    from internpilot.config import load_settings
+    from internpilot.gateway.cells import gmail_client
+
+    admin, _ = make_admin(gw)
+    a = register(gw, invite(admin)["token"], "mail-a@example.org").get("/gw/me").json()["user"]
+    user, owner = gw.state.store.user(a["id"]), gw.state.store.user_by_email("owner@example.org")
+    good = "123456789012-abcdefghijklmnopqrstuvwxyz012345.apps.googleusercontent.com"
+    names = ("INTERNPILOT_GMAIL_CLIENT_ID", "INTERNPILOT_GMAIL_CLIENT_SECRET")
+    for cid, secret, on in ((good, "GOCSPX-synthetic", True), (good, "", False), ("", "GOCSPX-synthetic", False),
+                            ("typo", "GOCSPX-synthetic", False), (good, "two words", False)):
+        for k, v in zip(names, (cid, secret), strict=True):
+            monkeypatch.setenv(k, v)
+        for who in (user, owner):
+            env = gw.state.cells.env(who, 9001, "s")
+            assert [env.get(k) for k in names] == ([cid, secret] if on else [None, None])
+        assert bool(gmail_client()) is on
+    monkeypatch.setenv(names[0], good)
+    s = load_settings(gw.state.cells.env(user, 9001, "s")["INTERNPILOT_CONFIG"])
+    assert s.mail.provider == "gmail" and s.mail.google_client_id == good
+
+
 def test_owner_data_moves_into_the_admin_account(tmp_path):
     """The single-user server's files go to users/<id>/ under the administrator created at /setup; secrets are
     re-encrypted to that account's own key; discovery settings go to the catalog; a rerun changes nothing."""

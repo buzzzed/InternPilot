@@ -98,7 +98,15 @@ searches with the person's Brave Search key and the model only chooses among tho
 
 ## Gmail on the server
 
-The Gmail sign-in you already have moves with your data, so nothing needs to be redone. A new Gmail sign-in made
-from the website returns to `https://DOMAIN/api/mail/gmail/callback`, which needs a Google OAuth client of type
-**Web application** with that redirect URI. A "Desktop app" client only allows 127.0.0.1. While the Google app is
-in Testing mode, Google ends the sign-in after 7 days. Publishing the app (Audience → Publish app) stops that.
+One Google OAuth client serves every account; each person signs in to their own inbox, and their token stays in their
+own `secrets.enc`. Set it up once:
+
+1. In the Google Cloud project: enable the Gmail API, then create a client of type **Web application** with the redirect
+   URI `https://DOMAIN/api/mail/gmail/callback`. A "Desktop app" client can't be used here. Keep it separate from the
+   client used for Continue with Google.
+2. On your Mac, run `scripts/set_gmail_client.sh`. It asks for the client ID and secret, checks both with Google, stores
+   them in `/srv/internpilot/.env` (`INTERNPILOT_GMAIL_CLIENT_ID`, `INTERNPILOT_GMAIL_CLIENT_SECRET`) and restarts the
+   app. If either is missing or malformed, Gmail is off for everyone and agents still start.
+3. Audience: in **Testing**, only listed test users can connect and Google ends each sign-in after 7 days. **Publish app**
+   removes both limits, but people see Google's "unverified app" notice and the project is capped at 100 users in total
+   until Google verifies it (`gmail.readonly` is a restricted scope, which also needs a security assessment).
