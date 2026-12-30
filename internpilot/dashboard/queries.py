@@ -122,9 +122,9 @@ def overview(db, settings, started_at: float | None, heartbeat: float | None) ->
         J.score.is_not(None), J.status.not_in(NOT_ELIGIBLE)))["v"]
     since24 = _iso(_now() - timedelta(hours=24))
     n24 = db._one(select(func.count().label("n")).select_from(applications).where(
-        A.finished_at >= since24, A.status != "running"))["n"]
+        A.finished_at >= since24, A.status.not_in(("running", "cancelled"))))["n"]
     recent = db._all(select(A.started_at, A.finished_at).where(A.finished_at.is_not(None))
-                     .order_by(A.id.desc()).limit(500))
+                     .where(A.status != "cancelled").order_by(A.id.desc()).limit(500))
     durs = [d for d in (_seconds(r["started_at"], r["finished_at"]) for r in recent) if d is not None]
     spend = db._one(select(func.coalesce(func.sum(U.cost_usd), 0).label("c"),
                            func.coalesce(func.sum(U.input_tokens + U.output_tokens), 0).label("t")))
@@ -254,13 +254,15 @@ def jobs_page(db, q: str | None = None, status: list[str] | None = None, lifecyc
     key = col.desc().nulls_last() if desc else col.asc().nulls_first()
     rows = db._all(page_q.order_by(key, J.id).offset(max(0, offset)).limit(max(1, min(limit, 200))))
     items = []
+    cancelled = db.cancelled_ids()
     for r in rows:
         e = explain(r)
         items.append({**{k: v for k, v in r.items() if k not in {"explanation", "score_breakdown", "match"}},
                       "matched": e["matched"], "missing": e["missing"], "rejections": e["rejections"],
                       "priority": e["priority"], "conflicts": e.get("conflicts", []),
                       "uncertain": e.get("uncertain", []), "eligibility": e.get("eligibility"),
-                      "related": e.get("related", [])})
+                      "related": e.get("related", []),
+                      "cancelling": r["status"] == JobStatus.APPLYING.value and r["id"] in cancelled})
     facets = {
         "status": {r["status"]: r["n"] for r in db._all(select(J.status, func.count().label("n")).group_by(J.status))},
         "ats": {r["ats"] or "unknown": r["n"] for r in db._all(select(J.ats, func.count().label("n")).group_by(J.ats))},
@@ -373,23 +375,27 @@ def _job_filters(f: Filters) -> list:
 def apply_candidates(db, allowed: set[str], ids: list[str] | None = None, q: str | None = None,  # noqa: ANN001
                      status: list[str] | None = None, ats: list[str] | None = None,
                      min_score: float | None = None, cap: int = 2000,
-                     f: Filters | None = None) -> tuple[list[str], dict[str, int]]:
+                     f: Filters | None = None, skip: set[str] | None = None) -> tuple[list[str], dict[str, int]]:
     """Jobs an Apply action would queue: the given ids, or everything matching the filters, limited to the statuses
-    in `allowed`. Returns (ids to queue, counts of the rest by status) so the caller can say what was left out."""
+    in `allowed`, without the ones in `skip` (cancelled by the person). Returns (ids to queue, counts of the rest by
+    status) so the caller can say what was left out."""
     J = jobs.c
     f = f or Filters(q=q, status=status, ats=ats, min_score=min_score)
     cond = [J.id.in_(ids)] if ids is not None else _job_filters(f)
     rows = db._all(select(J.id, J.status).where(and_(*cond)).order_by(J.score.desc().nulls_last(), J.id)
                    if cond else select(J.id, J.status).order_by(J.score.desc().nulls_last(), J.id))
-    take = [r["id"] for r in rows if r["status"] in allowed][:cap]
+    skip = skip or set()
+    take = [r["id"] for r in rows if r["status"] in allowed and r["id"] not in skip][:cap]
     rest: dict[str, int] = {}
     for r in rows:
-        if r["status"] not in allowed:
-            rest[r["status"]] = rest.get(r["status"], 0) + 1
+        why = r["status"] if r["status"] not in allowed else "cancelled" if r["id"] in skip else None
+        if why:
+            rest[why] = rest.get(why, 0) + 1
     return take, rest
 
 
 BATCH_ACTIVE = {JobStatus.QUEUED_AUTO.value, JobStatus.APPLYING.value, JobStatus.RETRY_SCHEDULED.value}
+SENT = {JobStatus.SUBMITTED.value, JobStatus.SUBMIT_UNCERTAIN.value}
 NEEDS_YOU = {JobStatus.NEEDS_INPUT.value, JobStatus.NEEDS_HUMAN.value, JobStatus.NEEDS_LOGIN.value,
              JobStatus.SUBMIT_UNCERTAIN.value}
 
@@ -397,18 +403,27 @@ NEEDS_YOU = {JobStatus.NEEDS_INPUT.value, JobStatus.NEEDS_HUMAN.value, JobStatus
 def batch_progress(db, ids: list[str]) -> dict[str, Any]:  # noqa: ANN001
     """How far the current Apply batch has got: done = no longer queued or being applied."""
     if not ids:
-        return {"total": 0, "done": 0, "active": 0, "submitted": 0, "filled": 0, "needs_you": 0, "failed": 0, "other": 0}
+        return {"total": 0, "done": 0, "active": 0, "submitted": 0, "filled": 0, "needs_you": 0, "failed": 0,
+                "cancelled": 0, "cancelling": 0, "other": 0}
     J = jobs.c
     st: dict[str, int] = {}
+    marked = db.cancelled_ids()
+    cancelled = cancelling = 0
     for i in range(0, len(ids), 500):
-        for r in db._all(select(J.status, func.count().label("n")).where(J.id.in_(ids[i:i + 500])).group_by(J.status)):
-            st[r["status"]] = st.get(r["status"], 0) + r["n"]
+        for r in db._all(select(J.id, J.status).where(J.id.in_(ids[i:i + 500]))):
+            if r["id"] in marked and r["status"] not in SENT:
+                if r["status"] not in BATCH_ACTIVE:
+                    cancelled += 1
+                    continue
+                cancelling += 1
+            st[r["status"]] = st.get(r["status"], 0) + 1
     active = sum(n for k, n in st.items() if k in BATCH_ACTIVE)
-    total = sum(st.values())
+    total = sum(st.values()) + cancelled
     out = {"total": total, "done": total - active, "active": active,
            "submitted": st.get(JobStatus.SUBMITTED.value, 0), "filled": st.get(JobStatus.DRY_RUN_OK.value, 0),
-           "needs_you": sum(n for k, n in st.items() if k in NEEDS_YOU), "failed": st.get(JobStatus.FAILED.value, 0)}
-    out["other"] = out["done"] - out["submitted"] - out["filled"] - out["needs_you"] - out["failed"]
+           "needs_you": sum(n for k, n in st.items() if k in NEEDS_YOU), "failed": st.get(JobStatus.FAILED.value, 0),
+           "cancelled": cancelled, "cancelling": cancelling}
+    out["other"] = out["done"] - out["submitted"] - out["filled"] - out["needs_you"] - out["failed"] - cancelled
     return out
 
 
@@ -444,6 +459,7 @@ def job_detail(db, job_id: str) -> dict[str, Any] | None:  # noqa: ANN001
         return None
     r = rows[0]
     job = db._row_to_job(r).model_dump(mode="json")
+    job["cancelling"] = r["status"] == JobStatus.APPLYING.value and db.cancel_requested(job_id)
     qs = db._all(select(pending_questions).where(pending_questions.c.job_id == job_id).order_by(pending_questions.c.id))
     for q in qs:
         q["options"] = json.loads(q["options"] or "[]")
@@ -482,6 +498,8 @@ def application_detail(db, app_id: int) -> dict[str, Any] | None:  # noqa: ANN00
     latest = max((x["id"] for x in detail.get("applications", [])), default=a.id) == a.id
     st = str(job.get("status")) if latest and job.get("status") else \
         {"uncertain": "submit_uncertain", "running": "applying"}.get(a.status.value, a.status.value)
+    if a.status.value == "cancelled" and st not in BATCH_ACTIVE | SENT:
+        st = "cancelled"  # the job is back where it was; this attempt ended because the person cancelled it
     detail["stop"] = stop_reason(st, detail["application"], ats=a.ats,
                                  questions=sum(q["status"] == "open" for q in detail.get("questions", [])),
                                  next_attempt_at=job.get("next_attempt_at"), retry_count=job.get("retry_count") or 0)
@@ -537,7 +555,9 @@ def applications_page(db, status: list[str] | None = None, offset: int = 0, limi
         q, cq = (q.where(J.status.in_(job_status), A.id.in_(latest)),
                  cq.where(J.status.in_(job_status), A.id.in_(latest)))
     rows = db._all(q.order_by(A.id.desc()).offset(offset).limit(min(limit, 200)))
+    marked = db.cancelled_ids()
     for r in rows:
+        r["cancelling"] = r["job_status"] == JobStatus.APPLYING.value and r["job_id"] in marked
         r["duration_s"] = _seconds(r["started_at"], r["finished_at"])
     return {"total": db._one(cq)["n"], "items": rows, **summary}
 
@@ -674,8 +694,10 @@ def analytics(db, usage_summary: dict) -> dict[str, Any]:  # noqa: ANN001
     rej = _hist([r["score"] for r in scored if r["status"] in NOT_ELIGIBLE], edges, labels)
     score_dist = [{"bin": e["bin"], "eligible": e["count"], "ineligible": r["count"]} for e, r in zip(elig, rej, strict=True)]
 
-    outcomes = {r["status"]: r["n"] for r in db._all(select(A.status, func.count().label("n")).group_by(A.status))}
-    finished = db._all(select(A.started_at, A.finished_at, A.ats, A.status).where(A.finished_at.is_not(None))
+    outcomes = {r["status"]: r["n"] for r in db._all(select(A.status, func.count().label("n"))
+                                                      .where(A.status != "cancelled").group_by(A.status))}
+    finished = db._all(select(A.started_at, A.finished_at, A.ats, A.status).where(A.finished_at.is_not(None),
+                                                                                       A.status != "cancelled")
                        .order_by(A.id.desc()).limit(2000))
     durs = [(r, _seconds(r["started_at"], r["finished_at"])) for r in finished]
     dedges = [0, 15, 30, 60, 120, 300, 900, 1e9]

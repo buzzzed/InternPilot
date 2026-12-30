@@ -174,9 +174,11 @@ class WorkerPool:
                 if job is _DONE:
                     self.slots[idx] = {}
                     return
-                if self.halted():
+                cancelled = self.db.settle_cancelled(job.id)  # the person changed their mind while it waited here
+                if cancelled or self.halted():
                     # Paused / stopped while this job waited in the queue: hand it back untouched.
-                    self.db.set_job_status(job.id, JobStatus.QUEUED_AUTO, reason="agent halted before start")
+                    if not cancelled:
+                        self.db.set_job_status(job.id, JobStatus.QUEUED_AUTO, reason="agent halted before start")
                     reserved["month"] -= 1
                     released.set()
                     if job.id in live_ids:
@@ -214,7 +216,8 @@ class WorkerPool:
                     self.stats.crashed += 1
                     self.db.log(f"worker {idx} crashed on {job.company}: {type(e).__name__}: {e}", "workers", "error",
                                 job.id)
-                    if (cur := self.db.get_job(job.id)) and cur.status == JobStatus.APPLYING:
+                    if not self.db.settle_cancelled(job.id) and (cur := self.db.get_job(job.id)) \
+                            and cur.status == JobStatus.APPLYING:
                         self.db.set_job_status(job.id, JobStatus.FAILED)
                 finally:
                     self.stats.busy -= 1

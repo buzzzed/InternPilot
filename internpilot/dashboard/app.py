@@ -105,6 +105,12 @@ class ExtApplyIn(BaseModel):
     preview: bool = False
 
 
+class CancelIn(BaseModel):
+    """Cancel these applications, or (batch=True) everything the current Apply batch has not finished."""
+    ids: list[str] | None = Field(None, max_length=2000)
+    batch: bool = False
+
+
 class AutoSubmitIn(BaseModel):
     on: bool
 
@@ -213,6 +219,7 @@ class GmailSecretIn(BaseModel):
     client_secret: str = Field(min_length=8, max_length=200)
 
 
+TOO_LATE = "Submit was already clicked for this application, so it can't be cancelled."
 RESUME_ACTIONS = {"approve", "retry", "not_submitted"}
 EMAIL_LABEL = {"needs_attention": "Needs your attention", "interview": "Interview invitation",
                "assessment": "Assessment invitation", "recruiter_response": "Recruiter reply"}
@@ -526,6 +533,11 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
         if not j:
             raise HTTPException(404)
         a = body.action
+        if a == "skip" and j.status == JobStatus.APPLYING:
+            # A worker is filling this form: changing the status alone would not stop it before Submit.
+            if cancel_jobs([job_id], "one", "dashboard: skip")["too_late"]:
+                raise HTTPException(409, TOO_LATE)
+            return {"ok": True, "status": db.get_job(job_id).status.value}
         target = {"approve": JobStatus.QUEUED_AUTO, "retry": JobStatus.QUEUED_AUTO,
                   "not_submitted": JobStatus.QUEUED_AUTO, "mark_submitted": JobStatus.SUBMITTED,
                   "skip": JobStatus.SKIPPED}.get(a)
@@ -616,7 +628,8 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
             ids, rest = queries.apply_candidates(db, allowed, ids=body.ids[:2000])
         else:
             allowed = APPLY_ALL | ({JobStatus.DRY_RUN_OK.value} if live else set())
-            ids, rest = queries.apply_candidates(db, allowed, f=body.filters())
+            # One the person cancelled by itself is not swept up again here; its own Apply button brings it back.
+            ids, rest = queries.apply_candidates(db, allowed, f=body.filters(), skip=db.cancelled_ids("one"))
         already = sum(1 for i in ids if (j := db.get_job(i)) and j.status == JobStatus.QUEUED_AUTO)
         out = {"count": len(ids), "already_queued": already, "excluded": rest, "live": live, "auto_submit": live,
                "mode": c.supervisor.mode, "agent_alive": _alive()}
@@ -659,6 +672,27 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
         if ids:
             resume_work()
         return out
+
+    def cancel_jobs(ids: list[str], how: str, source: str) -> dict[str, list[str]]:
+        out: dict[str, list[str]] = {"cancelled": [], "stopping": [], "too_late": [], "not_active": []}
+        for jid in dict.fromkeys(ids):
+            out[db.cancel_application(jid, how)].append(jid)
+        n = len(out["cancelled"]) + len(out["stopping"])
+        if n or out["too_late"]:
+            db.log(f"User cancelled {n} application(s)" + (f"; {len(out['too_late'])} already clicked Submit"
+                                                           if out["too_late"] else ""), "dashboard",
+                   job_id=ids[0] if len(ids) == 1 else None, data={"count": n, "source": source})
+        return out
+
+    @app.post("/api/apply/cancel")
+    def cancel_apply(body: CancelIn, source: str = "dashboard"):
+        """Cancel applications before they are submitted (decision 084). A queued one stops at once; one being filled
+        stops at its next check, and from the moment this returns its Submit can no longer be clicked. One whose
+        Submit was already clicked is reported as `too_late` and left alone."""
+        if body.batch == (body.ids is not None):
+            raise HTTPException(400, "send ids or batch, not both")
+        ids = batch_ids() if body.batch else body.ids or []
+        return cancel_jobs(ids, "all" if body.batch else "one", source)
 
     @app.get("/api/batch")
     def batch():
@@ -1103,7 +1137,7 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
         if sts is None:
             raise HTTPException(400, "view must be open or eligible")
         page = queries.jobs_page(db, q=q, status=sts, sort="score", desc=True, limit=limit)
-        keep = ("id", "company", "title", "location", "score", "status", "ats", "posted_at", "priority")
+        keep = ("id", "company", "title", "location", "score", "status", "ats", "posted_at", "priority", "cancelling")
         return {"total": page["total"], "items": [{k: r.get(k) for k in keep} for r in page["items"]],
                 "live": is_live(), "mode": c.supervisor.mode, "agent_alive": _alive()}
 
@@ -1117,6 +1151,11 @@ def create_app(container, poll_s: float = 1.0, logo_fetch=None, outreach_keys=No
         if not body.preview:
             db.log(f"Apply from the Chrome side panel ({out['count']})", "dashboard", data={"count": out["count"]})
         return out
+
+    @app.post("/api/ext/apply/cancel")
+    def ext_cancel(body: CancelIn):
+        """The side panel's Cancel: the same as the dashboard's."""
+        return cancel_apply(body, source="side panel")
 
     @app.post("/api/ext/auto-submit")
     def ext_auto_submit(body: AutoSubmitIn):

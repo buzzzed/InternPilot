@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Link, Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { outreachQuery } from "./api/outreach";
-import { useAttention, useBatch, useControl, useOverview } from "./api/queries";
+import { useAttention, useBatch, useCancelApply, useControl, useOverview } from "./api/queries";
 import type { Batch } from "./api/types";
 import * as Icon from "./components/icons";
 import { Dot, MenuItem, Popover } from "./components/kit";
@@ -12,7 +12,7 @@ import { Wordmark } from "./components/Logo";
 import { cx, ErrorState, Loading } from "./components/ui";
 import { useLive } from "./lib/LiveProvider";
 import type { ConnectionStatus } from "./lib/live";
-import { attentionCount } from "./lib/status";
+import { attentionCount, cancelNote } from "./lib/status";
 import { signOut } from "./gateway/api";
 import { FeedbackDrawer } from "./gateway/Feedback";
 import { useGateway } from "./gateway/Gate";
@@ -154,14 +154,17 @@ function BatchRow({ label, n, tone }: { label: string; n: number; tone: Paramete
 const DISMISS_KEY = "internpilot.batch.dismissed";
 
 /** Small, unobtrusive: "3 / 12" with a ring while a batch runs; a check when it is done (dismissable). */
-function BatchProgress() {
+export function BatchProgress() {
   const q = useBatch();
   const [dismissed, setDismissed] = useState(() => localStorage.getItem(DISMISS_KEY));
+  const cancel = useCancelApply();
   const b: Batch | undefined = q.data;
   if (!b || b.total === 0) return null;
   const done = b.active === 0;
   if (done && dismissed && dismissed === b.started) return null;
   const waiting = !done && (!b.agent_alive || b.mode !== "running");
+  const left = b.active - (b.cancelling ?? 0);
+  const note = cancel.data && cancelNote(cancel.data);
   return (
     <Popover label="Application progress" trigger={(open) => (
       <span data-testid="batch-progress" className={cx("flex h-8 items-center gap-1.5 rounded-[7px] px-3 text-[13px] transition-colors", open ? "bg-white/[0.1]" : "hover:bg-white/[0.07]")}>
@@ -174,7 +177,7 @@ function BatchProgress() {
           <div className="px-2 pb-1 pt-1 text-[12px] font-medium text-ink">
             {done ? "Batch complete" : waiting ? (b.agent_alive ? "Agent paused" : "Waiting for the agent") : "Applying…"}
           </div>
-          <div className="px-2 pb-1.5 text-[11.5px] text-ink-3">
+          <div className="whitespace-normal px-2 pb-1.5 text-[11.5px] text-ink-3">
             {b.live ? "Applications are submitted where automation is allowed." : "Dry run: forms are filled and saved, never submitted."}
           </div>
           <BatchRow label="Submitted" n={b.submitted} tone="good" />
@@ -182,8 +185,17 @@ function BatchProgress() {
           <BatchRow label="Needs you" n={b.needs_you} tone="warn" />
           <BatchRow label="Failed" n={b.failed} tone="bad" />
           {b.active > 0 && <BatchRow label="Still to go" n={b.active} tone="accent" />}
+          {(b.cancelled ?? 0) > 0 && <BatchRow label="Cancelled" n={b.cancelled!} tone="muted" />}
           {b.other > 0 && <BatchRow label="Skipped (closed or duplicate)" n={b.other} tone="muted" />}
+          {(note || cancel.error) && <p role="status" className={cx("whitespace-normal px-2 py-1 text-[12px] leading-relaxed", note?.ok ? "text-ink-2" : "text-warn-ink")}>
+            {note ? note.text : cancel.error instanceof Error ? cancel.error.message : "Couldn't cancel. Try again."}</p>}
           <div className="my-1 h-px bg-line" />
+          {left > 0 && (
+            <button disabled={cancel.isPending} onClick={() => cancel.mutate({ batch: true })}
+              className="mb-1 flex h-8 w-full items-center justify-center rounded-[8px] bg-white/[0.08] text-[12.5px] font-medium text-ink hover:bg-white/[0.13] disabled:opacity-40">
+              Cancel remaining ({left})
+            </button>
+          )}
           <div className="flex gap-1">
             {b.needs_you > 0 && <Link to="/attention" onClick={close} className="flex h-7 flex-1 items-center justify-center rounded-[8px] text-[12.5px] text-ink hover:bg-white/[0.08]">Resolve</Link>}
             <Link to="/applications" onClick={close} className="flex h-7 flex-1 items-center justify-center rounded-[8px] text-[12.5px] text-ink hover:bg-white/[0.08]">View applications</Link>

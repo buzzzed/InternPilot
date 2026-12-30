@@ -2,6 +2,7 @@ import { SplitFlap } from "./SplitFlap";
 // Primitives specific to the redesigned app: status dots, popovers, segmented controls, empty states.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { statusView, type Tone } from "../lib/status";
+import * as Icon from "./icons";
 import { cx } from "./ui";
 
 const DOT: Record<Tone, string> = {
@@ -17,7 +18,7 @@ const TEXT: Record<Tone, string> = {
  *  submission, a question mark when Submit was clicked without confirmation, a cross for a failure. */
 type Glyph = "ring" | "diamond" | "check" | "question" | "alert" | "cross" | "dot";
 const GLYPH: Record<string, Glyph> = {
-  queued_auto: "ring", applying: "ring", running: "ring", retry_scheduled: "ring",
+  queued_auto: "ring", applying: "ring", cancelling: "ring", running: "ring", retry_scheduled: "ring",
   dry_run_ok: "diamond", submitted: "check", submit_uncertain: "question",
   needs_input: "alert", needs_human: "alert", needs_login: "alert", failed: "cross",
 };
@@ -181,6 +182,17 @@ export function PageHeader({ title, sub, children }: { title: string; sub?: Reac
 }
 
 /** A tick that draws itself inside a ring of light: the moment something you asked for is done. */
+/** What the last action did. It floats, so it never moves the rows (and their Apply and Cancel) under the pointer. */
+export function Notice({ text, ok, onClose }: { text: string; ok: boolean; onClose: () => void }) {
+  return (
+    <div role="status" className="glass fixed inset-x-0 bottom-24 z-40 mx-auto flex min-h-10 w-fit max-w-[min(94vw,44rem)] animate-rise items-center gap-2.5 rounded-[7px] py-1.5 pl-2 pr-3 text-[13px] text-ink !shadow-lg lg:bottom-14">
+      {ok ? <SuccessCheck key={text} /> : <Icon.Alert size={14} className="ml-1 shrink-0 text-warn-ink" />}
+      <span className="min-w-0 [overflow-wrap:anywhere]">{text}</span>
+      <button aria-label="Dismiss" className="ml-2 shrink-0 p-1 text-ink-3 hover:text-ink" onClick={onClose}><Icon.X size={12} /></button>
+    </div>
+  );
+}
+
 export function SuccessCheck({ size = 18 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 20 20" aria-hidden className="success-check shrink-0 overflow-visible">

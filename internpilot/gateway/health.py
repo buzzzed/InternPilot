@@ -49,7 +49,7 @@ OUTCOMES = {  # application row status -> what the owner reads
     "submitted": "submitted", "dry_run_ok": "filled (practice run)", "needs_input": "waiting for the person",
     "needs_human": "waiting for the person", "needs_login": "waiting for the person", "failed": "failed",
     "submit_uncertain": "uncertain", "retry_scheduled": "will retry", "expired": "posting closed",
-    "duplicate": "already applied",
+    "duplicate": "already applied", "cancelled": "cancelled by the person",
 }
 
 
@@ -90,7 +90,7 @@ def _parse(iso: object) -> float | None:
 # What an agent may report about itself. Everything in an account's database is written by that account's agent, so
 # the health page takes only known keys and types from it: a bad value is dropped, never shown or trusted.
 APP_STATUSES = frozenset({"running", "submitted", "dry_run_ok", "needs_input", "needs_human", "needs_login",
-                          "failed", "expired", "uncertain"})
+                          "failed", "expired", "uncertain", "cancelled"})
 LLM_ERRORS = frozenset({"no_credit", "rate_limited", "unreachable", "invalid_key", "forbidden", "provider_outage",
                         "error"})
 

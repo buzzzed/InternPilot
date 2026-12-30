@@ -38,7 +38,8 @@ MUTATING = {"POST", "PUT", "PATCH", "DELETE"}
 EXTENSION_ID = "amjjnamlgpmgmliiafjojgdlaobcagdo"
 EXTENSION_ORIGIN = f"chrome-extension://{EXTENSION_ID}"
 EXTENSION_PATHS = {("GET", "/api/summary"), ("POST", "/api/ext/control"), ("GET", "/api/ext/jobs"),
-                   ("POST", "/api/ext/apply"), ("POST", "/api/ext/import"), ("GET", "/api/logos"),
+                   ("POST", "/api/ext/apply"), ("POST", "/api/ext/apply/cancel"),
+                   ("POST", "/api/ext/import"), ("GET", "/api/logos"),
                    ("POST", "/api/ext/auto-submit"), ("GET", "/api/ext/attention"), ("POST", "/api/ext/verify")}
 EXTENSION_PREFIXES = {("GET", "/api/logos/")}  # the logo images themselves
 # Outreach in the side panel: find and verify recruiters, write the messages you pick, copy and open, the record.

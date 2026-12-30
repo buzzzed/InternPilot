@@ -1,17 +1,18 @@
 import { useEffect, useRef, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { useApplication, useApplications, useDraftDisplay, useExplorer, useOverview } from "../api/queries";
+import { useApplication, useApplications, useCancelApply, useDraftDisplay, useExplorer, useOverview } from "../api/queries";
 import type { AppRow, ApplicationView, JobDetail, StopReason } from "../api/types";
 import * as Icon from "../components/icons";
 import { CompanyLogo, useCompanyName } from "../components/CompanyLogo";
 import { ApplicationReceipt } from "../components/ApplicationReceipt";
-import { EmptyState, PageHeader, Score, Status } from "../components/kit";
+import { EmptyState, Notice, PageHeader, Score, Status } from "../components/kit";
 import { SplitFlap } from "../components/SplitFlap";
 import "../components/departures-table.css";
 import { EmailRow, KindBadge } from "../components/EmailCard";
 import { Outcomes } from "../components/Outcomes";
 import { Button, cx, Drawer, ErrorState, Loading } from "../components/ui";
 import { ago, datetime, duration } from "../lib/format";
+import { CANCELLABLE, cancelNote } from "../lib/status";
 
 // Grouped by where each application stands now (the job's status), showing each job's latest attempt.
 type Filter = "all" | "queued" | "applying" | "attention" | "submitted" | "uncertain" | "failed" | "filled";
@@ -41,6 +42,7 @@ interface Line {
   score: number | null;
   status: string;
   attempts: number;
+  cancelling?: boolean;
   email?: AppRow["email"];
 }
 
@@ -51,9 +53,9 @@ function toLines(rows: AppRow[]): Line[] {
     if (prev) { prev.attempts += 1; continue; }
     // Where the job stands now (a resumed job's newest attempt is still running), else the attempt's own result.
     seen.set(r.job_id, { key: `a${r.id}`, jobId: r.job_id, appId: r.id, company: r.company ?? "?", title: r.title ?? "?", when: r.started_at,
-      score: r.score, attempts: 1, email: r.email,
+      score: r.score, attempts: 1, email: r.email, cancelling: r.cancelling,
       status: r.job_status === "submitted" && (r.status !== "submitted" || r.dry_run)
-        ? "Marked submitted" : r.job_status ?? APP_STATUS[r.status] ?? r.status });
+        ? "Marked submitted" : r.status === "cancelled" && !CANCELLABLE.has(r.job_status ?? "") ? "cancelled" : r.job_status ?? APP_STATUS[r.status] ?? r.status });
   }
   return [...seen.values()];
 }
@@ -73,7 +75,7 @@ function StopText({ stop, link }: { stop: StopReason; link?: boolean }) {
   );
 }
 
-function Banner({ a, stop }: { a: ApplicationView; stop?: StopReason }) {
+function Banner({ a, stop, cancelling }: { a: ApplicationView; stop?: StopReason; cancelling?: boolean }) {
   const s = a.status;
   const box = (tone: string, icon: ReactNode, title: string, body: ReactNode) => (
     <div className={cx("flex gap-3 rounded-[12px] px-4 py-3.5", tone)}>
@@ -91,7 +93,9 @@ function Banner({ a, stop }: { a: ApplicationView; stop?: StopReason }) {
     has ? <StopText stop={stop} link /> : <>This application paused for something only you can do. <Link to="/attention" className="text-ink underline underline-offset-2">Resolve it in Needs Attention</Link>.</>);
   if (s === "uncertain") return box("bg-warn/[0.1] text-warn", <Icon.Help />, "Submission unconfirmed",
     has ? <StopText stop={stop} link /> : "Submit was clicked but no confirmation appeared. It won't be resubmitted until you confirm what happened.");
-  if (s === "running") return box("bg-white/[0.05] text-ink-2", <Icon.Play />, "In progress", "The agent is filling this application now.");
+  if (s === "running") return box("bg-white/[0.05] text-ink-2", <Icon.Play />, cancelling ? "Cancelling" : "In progress",
+    cancelling ? "Stopping now. This application won't be submitted." : "The agent is filling this application now. You can cancel until Submit is clicked.");
+  if (s === "cancelled") return box("bg-white/[0.05] text-ink-2", <Icon.X />, "Cancelled", "You cancelled it before Submit. Nothing was sent. Press Apply in Explore if you change your mind.");
   if (has && stop.kind === "retrying") return box("bg-white/[0.05] text-ink-2", <Icon.Retry />, stop.title, <StopText stop={stop} />);
   return box("bg-bad/[0.1] text-bad-ink", <Icon.Alert />, has ? stop.title : s === "expired" ? "Posting closed" : "Failed",
     has ? <StopText stop={stop} link={Boolean(stop.need)} /> : a.error ?? "No details recorded.");
@@ -132,7 +136,9 @@ function H({ children }: { children: ReactNode }) {
   return <h3 className="label mb-2.5 mt-7">{children}</h3>;
 }
 
-function Detail({ d }: { d: JobDetail }) {
+type Cancel = { run: (id: string, what: string) => void; pending: boolean };
+
+function Detail({ d, cancel }: { d: JobDetail; cancel: Cancel }) {
   const a = d.application ?? d.applications[0];
   if (!a) return <EmptyState title="No attempt recorded" />;
   const j = d.job;
@@ -157,8 +163,13 @@ function Detail({ d }: { d: JobDetail }) {
             <div className="mt-0.5 text-[13px] text-ink-2"><CompanyName company={j.company} /> · {j.location || "Location not listed"}</div>
           </div>
         </div>
-        <Banner a={a} stop={d.stop} />
+        <Banner a={a} stop={d.stop} cancelling={j.cancelling} />
       </ApplicationReceipt>
+      {CANCELLABLE.has(j.status) && a.id === d.applications[0]?.id && (
+        <Button className="mt-3" disabled={cancel.pending || j.cancelling} onClick={() => cancel.run(j.id, `${j.title} at ${j.company}`)}>
+          {j.cancelling ? "Cancelling…" : "Cancel application"}
+        </Button>
+      )}
 
       <dl className="mt-5 grid grid-cols-[min(38%,120px)_minmax(0,1fr)] gap-x-3 gap-y-2 text-[13px]">
         <dt className="text-ink-3">Started</dt><dd>{datetime(a.started_at)}{a.attempt > 1 ? <span className="text-ink-3"> · attempt {a.attempt}</span> : null}</dd>
@@ -217,7 +228,7 @@ function Detail({ d }: { d: JobDetail }) {
         </div>
       ) : <p className="text-[12.5px] text-ink-3">No fields were entered on this attempt.</p>}
       {entries.length > 0 && !hasSources && <p className="mt-2 text-[11.5px] text-ink-3">Where each answer came from is recorded for applications made from this version on.</p>}
-      {a.error && !["dry_run_ok"].includes(a.status) && <><H>Technical detail</H><p className="text-[12.5px] text-ink-3">{a.error}</p></>}
+      {a.error && !["dry_run_ok", "cancelled"].includes(a.status) && <><H>Technical detail</H><p className="text-[12.5px] text-ink-3">{a.error}</p></>}
     </div>
   );
 }
@@ -226,7 +237,7 @@ function CompanyName({ company }: { company: string }) {
   return <>{useCompanyName(company)}</>;
 }
 
-function AppRowView({ l, index, queue }: { l: Line; index: number; queue?: string }) {
+function AppRowView({ l, index, queue, cancel }: { l: Line; index: number; queue?: string; cancel: Cancel }) {
   const name = useCompanyName(l.company);
   const row = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -258,10 +269,14 @@ function AppRowView({ l, index, queue }: { l: Line; index: number; queue?: strin
       <div role="cell" className={cx("items-center", WIDE)}><span className="match-flaps"><SplitFlap text={l.score == null ? "—" : String(Math.round(l.score))} /></span></div>
       <div role="cell" className="flex min-w-0 items-center gap-2 pl-[52px] sm:pl-0">
         <div>
-          <Status s={l.status} board />
+          <Status s={l.cancelling ? "cancelling" : l.status} board />
           {queue && <div className="mt-1 text-xs text-ink-2">{queue}</div>}
         </div>
         {l.attempts > 1 && <span className="num text-[11px] text-ink-3">×{l.attempts}</span>}
+        {CANCELLABLE.has(l.status) && !l.cancelling && (
+          <Button variant="ghost" className="relative z-20 ml-auto xl:mr-4" disabled={cancel.pending}
+            aria-label={`Cancel application: ${l.title} at ${name}`} onClick={() => cancel.run(l.jobId, `${l.title} at ${name}`)}>Cancel</Button>
+        )}
       </div>
       <div role="cell" className={cx("min-w-0 items-center gap-2", WIDE)} title={l.email?.subject ?? undefined}>
         {l.email ? <><KindBadge kind={l.email.kind} /><span className="truncate text-[12px] text-ink-3">{ago(l.email.received_at)}</span></> : <span className="text-[12px] text-ink-3">–</span>}
@@ -270,13 +285,14 @@ function AppRowView({ l, index, queue }: { l: Line; index: number; queue?: strin
   );
 }
 
-function ApplicationSheet({ id, onClose }: { id: number | null; onClose: () => void }) {
+function ApplicationSheet({ id, onClose, cancel, note }: { id: number | null; onClose: () => void; cancel: Cancel; note: ReactNode }) {
   const q = useApplication(id);
   return (
     <Drawer open={id !== null} onClose={onClose} width={640} title={q.data ? <CompanyName company={q.data.job.company} /> : "Loading…"}>
       {q.isLoading && <Loading rows={10} />}
       {q.error && <ErrorState error={q.error} />}
-      {q.data && <Detail d={q.data} />}
+      {id !== null && note}
+      {q.data && <Detail d={q.data} cancel={cancel} />}
     </Drawer>
   );
 }
@@ -287,6 +303,18 @@ export default function Applications() {
   const openId = params.get("app") ? Number(params.get("app")) : null;
   const [cleared, setCleared] = useState(false);
   const drafts = useDraftDisplay();
+  const cancelling = useCancelApply();
+  const [noted, setNoted] = useState("");
+  const cancel: Cancel = { run: (id, what) => { setNoted(what); cancelling.mutate({ ids: [id] }); }, pending: cancelling.isPending };
+  const { data: cancelData, error: cancelError, reset: resetCancel } = cancelling;
+  const cancelled = cancelError ? { text: cancelError instanceof Error ? cancelError.message : String(cancelError), ok: false }
+    : cancelData && cancelNote(cancelData, noted);
+  useEffect(() => {
+    if (!cancelData) return;
+    const t = setTimeout(resetCancel, 6000);
+    return () => clearTimeout(t);
+  }, [cancelData, resetCancel]);
+  const cancelLine = cancelled && <Notice {...cancelled} onClose={resetCancel} />;
   const overview = useOverview().data;
   const apps = useApplications([], 0, 200, FILTERS[filter].jobs, cleared ? "cleared" : "active");
   const count = apps.data?.drafts ?? 0;
@@ -306,6 +334,7 @@ export default function Applications() {
     const have = new Set(out.map((l) => l.jobId));
     const q: Line[] = (queued.data?.items ?? []).filter((j) => !have.has(j.id)).map((j) => ({
       key: `j${j.id}`, jobId: j.id, appId: null, company: j.company, title: j.title, when: null, score: j.score, status: j.status, attempts: 0,
+      cancelling: j.cancelling,
     }));
     return [...q, ...out];
   }, [apps.data, queued.data, showQueued, filter]);
@@ -332,6 +361,7 @@ export default function Applications() {
       </PageHeader>
       {!cleared && <Outcomes compact />}
       {drafts.error && <ErrorState error={drafts.error} />}
+      {openId === null && cancelLine}
       {drafts.isSuccess && <div role="status" className="px-4 pb-3 text-sm md:px-8">
         {drafts.variables ? "Filled drafts cleared. Nothing was submitted or deleted." : "Drafts restored."}
         {!!drafts.variables && <button className="ml-3 underline" disabled={busy} onClick={() => drafts.mutate(null)}>Restore all</button>}
@@ -362,14 +392,14 @@ export default function Applications() {
             : <EmptyState title="No applications in this view"><button className="underline" onClick={() => setFilter("all")}>View all applications</button></EmptyState>
         ) : (
           <div role="rowgroup" className="min-h-0 flex-1 overflow-y-auto" tabIndex={0} aria-label="Applications list">
-            {lines.map((l, index) => <AppRowView key={l.key} index={index} l={l}
+            {lines.map((l, index) => <AppRowView key={l.key} index={index} l={l} cancel={cancel}
               queue={l.status === "queued_auto" && overview && apps.data?.authorized
                 ? queueNote + " · " + (overview.live_submissions && apps.data.authorized.includes(l.jobId)
                   ? "Submit authorized" : "Fill only") : undefined} />)}
           </div>
         )}
       </div>
-      <ApplicationSheet id={openId} onClose={() => setParams({})} />
+      <ApplicationSheet id={openId} onClose={() => setParams({})} cancel={cancel} note={cancelLine} />
     </div>
   );
 }

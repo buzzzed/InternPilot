@@ -146,6 +146,9 @@ def stop_reason(status: str, app: dict[str, Any] | None = None, *, ats: str | No
                    f"Something went wrong while filling the form: {_clean(err)[:200] or 'no details recorded'}. "
                    "Nothing was submitted.", "Retry, or open the browser to finish it yourself.",
                    "Nothing happens until you choose.")
+    if status == "cancelled":
+        return out("cancelled", "Cancelled", "You cancelled it before Submit. Nothing was sent.", "",
+                   "Press Apply if you change your mind.")
     if status == "expired":
         return out("closed", "Posting closed", "The employer took this posting down or stopped accepting "
                    "applications.", "", "Nothing to do.")

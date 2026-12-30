@@ -6,9 +6,9 @@
 // shows it that only on employer job boards (Greenhouse, Lever, Ashby: the manifest's host permissions), so it can
 // offer to add the posting you reached through a job site's own Apply link. The backend then reads that posting
 // from the employer's public board API.
-import { applyJobs, getJobs, getLogos, getNeeds, getSummary, importPosting, logoUrl, NotInstalled, Offline, openDashboard, setAutoSubmit, verify, type JobsPage } from "./api.js";
+import { applyJobs, cancelApply, getJobs, getLogos, getNeeds, getSummary, importPosting, logoUrl, NotInstalled, Offline, openDashboard, setAutoSubmit, verify, type JobsPage } from "./api.js";
 import {
-  ATS_NAME, autoSubmitText, initials, needsText, PICKABLE, postingFromUrl, progressText, queuedText, sessionDoneText,
+  ATS_NAME, autoSubmitText, CANCELLABLE, cancelText, initials, needsText, PICKABLE, postingFromUrl, progressText, queuedText, sessionDoneText,
   statusLabel, statusText, verifyButton, type CompanyInfo, type NeedsState, type PanelJob, type Summary,
 } from "./logic.js";
 
@@ -109,7 +109,7 @@ function renderStatus(): void {
 function renderList(): void {
   const list = $("list");
   const items = state.page?.items ?? [];
-  const sig = JSON.stringify([state.view, items.map((j) => [j.id, j.status, j.score]), Object.keys(state.logos).length,
+  const sig = JSON.stringify([state.view, items.map((j) => [j.id, j.status, j.score, j.cancelling]), Object.keys(state.logos).length,
     Object.values(state.logos).filter((l) => l.logo).length, !!state.error, !state.page]);
   if (sig !== state.listSig) {
     state.listSig = sig;
@@ -179,10 +179,23 @@ function row(j: PanelJob): HTMLElement {
   const band = j.score === null ? "" : j.score >= 85 ? " strong" : j.score >= 70 ? " good" : "";
   const sc = el("span", `score${band}`, j.score === null ? "—" : String(Math.round(j.score)));
   sc.title = "Match score out of 100";
-  const st = statusLabel(j.status);
+  const st = statusLabel(j.cancelling ? "cancelling" : j.status);
   const badge = el("span", `st ${st.tone}`);
   badge.append(el("i"), document.createTextNode(st.label));
   right.append(sc, badge);
+  if (CANCELLABLE.has(j.status) && !j.cancelling) {
+    const cancel = el("button", "row-cancel", "Cancel");
+    cancel.setAttribute("aria-label", `Cancel application: ${j.title} at ${name(j.company)}`);
+    cancel.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (state.busy) return;
+      void act(async () => {
+        const c = cancelText(await cancelApply(j.id));
+        notice(c.text, c.error);
+      });
+    });
+    right.append(cancel);
+  }
 
   r.append(cb, logo(j.company), text, right);
   return r;

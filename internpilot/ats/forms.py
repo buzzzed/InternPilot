@@ -346,6 +346,7 @@ class FormFiller:
         self.cover_factory = cover_letter_factory
         self._cover: Path | None = None
         self.resolver = resolver or QuestionResolver(profile, responses, responses.db, getattr(responses, "llm", None))
+        self.stop: Callable[[], bool] = lambda: False  # checked between fields: the person cancelled
         self._last: dict = {}  # stage/category/detail of the latest decision, for the trace
         # Confidence (decision 082): None when switched off. `_ev` is the evidence for the answer being entered,
         # `_conf` the verdict on it, `_held` that a low one was withheld just before it went in.
@@ -669,6 +670,8 @@ class FormFiller:
         # Files first: some portals (Ashby) parse the resume and re-render the whole form afterwards.
         fields = sorted(fields, key=lambda f: f["kind"] != "file")
         for f in fields:
+            if self.stop():
+                break  # cancelled: the caller ends this application before its next step
             label = f.get("label") or f"field {f['id']}"
             if self._already_filled(f):
                 continue

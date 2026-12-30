@@ -27,6 +27,7 @@ from sqlalchemy import (
     bindparam,
     case,
     create_engine,
+    delete,
     event,
     func,
     or_,
@@ -70,6 +71,9 @@ from .schema import (
 )
 
 BLOCKING_INTENT = ("pending", "uncertain", "confirmed")
+CANCEL = "cancel:"  # state key prefix: the person cancelled this job's application (decision 084)
+# Where a cancelled job goes back to: what it was before the person pressed Apply (a new one counts as not applied).
+BEFORE_APPLY = {JobStatus.QUEUED_REVIEW, JobStatus.SKIPPED, JobStatus.REJECTED, JobStatus.DRY_RUN_OK, JobStatus.NEW}
 # Columns save_job overwrites on conflict; id, source, external_id and discovered_at are set once, on insert.
 JOB_UPDATE_COLS = tuple(c.name for c in jobs.c if c.name not in {"id", "source", "external_id", "discovered_at"})
 MIGRATIONS = Path(__file__).parent / "migrations"
@@ -251,6 +255,8 @@ class Database:
         """Validate a status change and persist its lifecycle edges. Returns the new lifecycle state."""
         lc.check(old, new, actor)
         self._dirty = True
+        if actor == "user" and new == JobStatus.QUEUED_AUTO:  # they chose it again: an earlier cancel is over
+            conn.execute(delete(state).where(state.c.key == CANCEL + job_id))
         edges = lc.path(old, new)
         now = _iso(utcnow())
         for i, (frm, to) in enumerate(edges):
@@ -578,11 +584,99 @@ class Database:
                 submit_authorizations.c.job_id.in_(part), submit_authorizations.c.revoked_at.is_(None)))}
         return out
 
+    # ------------------------------------------------------------ cancelling an application (decision 084)
+    @staticmethod
+    def _lock_job(conn: Connection, job_id: str) -> None:
+        """Take the write lock before reading (SQLite: the database's, PostgreSQL: this row's), so a cancel and a
+        Submit in different processes are decided one after the other."""
+        conn.execute(update(jobs).where(jobs.c.id == job_id).values(status=jobs.c.status))
+
+    @staticmethod
+    def _cancelled(conn: Connection, job_id: str) -> bool:
+        return conn.execute(select(state.c.key).where(state.c.key == CANCEL + job_id)).first() is not None
+
+    def cancel_requested(self, job_id: str) -> bool:
+        return self.get_state(CANCEL + job_id) is not None
+
+    def clear_cancel(self, job_id: str) -> None:
+        """The person started this application again themselves (guided session, CLI)."""
+        self._exec(delete(state).where(state.c.key == CANCEL + job_id))
+
+    def cancelled_ids(self, how: str | None = None) -> set[str]:
+        """Jobs whose application the person cancelled and has not started again. `how`: "one" (that job's own
+        Cancel) or "all" (Cancel remaining)."""
+        q = select(state.c.key).where(state.c.key.startswith(CANCEL))
+        if how is not None:
+            q = q.where(state.c.value == how)
+        return {r["key"][len(CANCEL):] for r in self._all(q)}
+
+    def _back_from_queue(self, conn: Connection, job_id: str, reason: str) -> bool:
+        ok = self._move(conn, job_id, self._status_before_apply(conn, job_id), "user", reason)
+        conn.execute(update(jobs).where(jobs.c.id == job_id).values(retry_count=0, next_attempt_at=None))
+        return ok
+
+    @staticmethod
+    def _status_before_apply(conn: Connection, job_id: str) -> JobStatus:
+        T = state_transitions.c
+        r = conn.execute(select(T.from_status).where(
+            T.job_id == job_id, T.kind == "status", T.to_status == JobStatus.QUEUED_AUTO.value, T.actor == "user",
+            T.from_status.in_([s.value for s in BEFORE_APPLY])).order_by(T.id.desc()).limit(1)).first()
+        old = JobStatus(r.from_status) if r else JobStatus.QUEUED_REVIEW
+        return JobStatus.QUEUED_REVIEW if old == JobStatus.NEW else old
+
+    def status_before_apply(self, job_id: str) -> JobStatus:
+        with self._tx() as conn:
+            return self._status_before_apply(conn, job_id)
+
+    def cancel_application(self, job_id: str, how: str = "one") -> str:
+        """The person changed their mind. Decided in one transaction, against the same lock as `begin_submit`:
+
+        * "cancelled": it was waiting in the queue; it is back where it was before Apply
+        * "stopping": it is being filled; the worker stops at its next check and Submit can no longer be clicked
+        * "too_late": this attempt already clicked Submit; nothing changes
+        * "not_active": there is nothing to cancel
+        """
+        assert how in {"one", "all"}
+        with self._tx() as conn:
+            self._lock_job(conn, job_id)
+            old, _ = self._status_of(conn, job_id)
+            waiting = old in {JobStatus.QUEUED_AUTO, JobStatus.RETRY_SCHEDULED}
+            if not waiting and old != JobStatus.APPLYING:
+                return "not_active"
+            if old == JobStatus.APPLYING and conn.execute(
+                    select(submit_intents.c.application_id)
+                    .join(applications, applications.c.id == submit_intents.c.application_id)
+                    .where(submit_intents.c.job_id == job_id,
+                           or_(submit_intents.c.state == "pending", applications.c.status == "running"))).first():
+                return "too_late"
+            conn.execute(self._upsert(state, ("key",), ("value",)), dict(key=CANCEL + job_id, value=how))
+            conn.execute(update(submit_authorizations).where(
+                submit_authorizations.c.job_id == job_id, submit_authorizations.c.revoked_at.is_(None))
+                .values(revoked_at=_iso(utcnow()), revoked_reason="application cancelled"))
+            if waiting:
+                self._back_from_queue(conn, job_id, "cancelled by you before it started")
+                return "cancelled"
+            return "stopping"
+
+    def settle_cancelled(self, job_id: str) -> bool:
+        """Take a cancelled job nobody is working on out of the queue. False if it was not cancelled."""
+        with self._tx() as conn:
+            self._lock_job(conn, job_id)
+            old, _ = self._status_of(conn, job_id)
+            if old not in {JobStatus.APPLYING, JobStatus.QUEUED_AUTO} or not self._cancelled(conn, job_id):
+                return False
+            return self._back_from_queue(conn, job_id, "cancelled by you before Submit")
+
     # ------------------------------------------------------------ idempotent submission
-    def begin_submit(self, app: Application, job: Job) -> bool:
-        """Atomically record the intent to click Submit. False if this role is already submitted or in doubt."""
+    def begin_submit(self, app: Application, job: Job, may_be_sent: bool = False) -> bool:
+        """Atomically record the intent to click Submit. False if this role is already submitted or in doubt, or the
+        person cancelled it: once either this or `cancel_application` commits, the other one is refused.
+        `may_be_sent`: the person may have pressed Submit themselves, so a cancel must not hide the record."""
         try:
             with self._tx() as conn:
+                self._lock_job(conn, job.id)
+                if not may_be_sent and self._cancelled(conn, job.id):
+                    return False
                 if self.already_submitted(job, conn=conn):
                     return False
                 conn.execute(submit_intents.insert(), dict(
@@ -609,6 +703,8 @@ class Database:
 
     def claim_job(self, job_id: str, from_statuses: tuple[str, ...] = ("queued_auto",)) -> bool:
         """Atomic queue claim: only one worker can move a job to APPLYING."""
+        if self.settle_cancelled(job_id):  # cancelled, then requeued by a restart or a retry: never start it
+            return False
         with self._tx() as conn:
             return self._move(conn, job_id, JobStatus.APPLYING, "system", "claimed by worker",
                               where_status=from_statuses)
@@ -649,6 +745,9 @@ class Database:
                 out["uncertain"] += 1
             for r in conn.execute(select(jobs.c.id).where(jobs.c.status == JobStatus.APPLYING.value)).all():
                 if r.id in inflight:
+                    continue
+                if self._cancelled(conn, r.id):
+                    self._back_from_queue(conn, r.id, "cancelled by you before Submit")
                     continue
                 self._move(conn, r.id, JobStatus.QUEUED_AUTO, "recovery", "interrupted before Submit")
                 out["requeued"] += 1
