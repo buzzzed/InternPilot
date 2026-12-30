@@ -1,4 +1,4 @@
-"""BAML against the existing way of reading the model's answers to form questions (decision 087). Offline: no model,
+"""BAML against the existing way of reading the model's answers to form questions (decision 088). Offline: no model,
 no network, no key.
 
     python scripts/benchmark_baml.py            # writes docs/benchmarks/baml.json

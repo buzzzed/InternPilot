@@ -1,4 +1,4 @@
-// What the model's answer to one form question looks like (proof of concept, decision 087).
+// What the model's answer to one form question looks like (proof of concept, decision 088).
 //
 // It describes the same answer as the Pydantic model in agents/resolver.py, which stays the authority: every answer
 // read here is validated by it afterwards. tests/test_baml_contracts.py fails if the two drift apart.

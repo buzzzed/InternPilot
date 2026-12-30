@@ -30,12 +30,12 @@ from ..embeddings import similarity
 from ..models import norm_company
 from ..security import sanitize_untrusted
 from .confidence import overstates
-from .profile import NO, YES, Answer, ProfileAgent, choose_option, lives_question
-from .resolver import CHOICE_KINDS, DATED_PART, Question, _real_options
+from .profile import NO, YES, Answer, ProfileAgent, age_asked, choose_option, lives_question
+from .resolver import CHOICE_KINDS, DATED_PART, Question, _real_options, bare_heading, unseen_question
 from .standing import ABROAD, CARRIES_FACT, ELSEWHERE, HISTORY, NEGATED, OTHER_TERM, _place
 
 How = Literal["fact", "absent", "standard"]
-VERSION = "2"    # raise it when a rule is added, so applications paused on older rules are looked at again
+VERSION = "3"    # raise it when a rule is added, so applications paused on older rules are looked at again
 
 WAIVES = re.compile(r"arbitrat|class[- ]action|\bwaive[rs]?\b|waiving", re.I)
 RESTRAINT = re.compile(r"non-?\s?(compete|solicit)", re.I)
@@ -61,6 +61,7 @@ STATES = re.compile(r"^\W*i\b.{0,30}\b(confirm|certify|attest|affirm|acknowledge
 TECH_MAJOR = re.compile(r"engineer|comput|software|electr|mechan|robot|physics|math|statistic|data|information (tech|sys)|"
                         r"aerospace|chemi|biomed|material", re.I)
 RELATED = re.compile(r"related|relevant|equivalent|similar|stem\b|technical|listed|qualification|following", re.I)
+NA_ALLOWED = re.compile(r"\b(type|enter|write|put|state|indicate)\W{1,3}n/?a\b", re.I)
 GRADUATE = re.compile(r"\b(master'?s?|ph\.?d|doctora\w+|graduate (degree|student|program|school)|mba)\b", re.I)
 UNDERGRAD = re.compile(r"undergrad|bachelor", re.I)
 LANGUAGE = re.compile(r"\b(english|spanish|french|german|japanese|mandarin|cantonese|dutch|italian|korean|portuguese|"
@@ -185,6 +186,10 @@ def settle(q: Question, pa: ProfileAgent, db: Any, company: str, title: str = ""
     """The answer to a question that would otherwise go to the person, or None when it has to."""
     if person_only(q, pa) or lives_question(q.label) is not None:   # where they live: the profile's fact, never assumed
         return None
+    if (age := age_asked(q.label)) is not None and age != 18:
+        return None          # an age is a fact: "No" to "Are you 16 or older?" is never a safe assumption
+    if unseen_question(q):
+        return None          # nobody can say yes or no to "one of the categories above" without the categories
     if q.kind == "input":     # a text box whose page never said type="text"
         q = replace(q, kind="text")
     a = _Ask(q, pa, db, company, title, posting, targets, today=today or date.today())
@@ -328,6 +333,8 @@ def _standard(a: _Ask) -> Settled | None:
         return a.say(False, "absent", "No other offers are in your profile")
     if cat == "accommodation" and a.yes_no:
         return a.say(False, "absent", "No accommodation request is in your profile")
+    if cat == "accommodation" and a.q.kind in {"text", "textarea"} and NA_ALLOWED.search(t):
+        return Settled(Answer("N/A", "rule"), "absent", "No accommodation request is in your profile")
     if cat == "referral":
         if a.yes_no or a.opts:
             return a.say(False, "fact", "No referral at this employer is on your profile")
@@ -596,6 +603,8 @@ def _general(a: _Ask) -> Settled | None:
     """The rule the owner stated: what the profile does not mention is a no. Being willing to do the job is a yes."""
     ask, kind = a.ask, a.q.kind
     if a.yes_no:
+        if bare_heading(a.q):
+            return None
         if NEGATED.search(ask) or ELSEWHERE.search(ask) and WILLING.search(ask):
             return None
         if re.search(r"18|legal age", ask) and re.search(r"\bage\b|years|old", ask, re.I):

@@ -195,7 +195,7 @@ class LLMConfig(BaseModel):
     retry_base_seconds: float = 1.0
     max_concurrent_calls: int = 4         # paid calls in flight at once in this process
     min_pass_rate: float = 0.5            # a tier failing validation more often than this is skipped for the task
-    # Form questions only (purpose `resolve`; inference/baml_contracts.py, decision 087). repair: a finished answer
+    # Form questions only (purpose `resolve`; inference/baml_contracts.py, decision 088). repair: a finished answer
     # Pydantic can't parse is read by BAML before a dearer tier is paid. Needs `pip install baml-py==0.226.3`.
     baml: Literal["off", "repair"] = "off"
     mock_recordings: str | None = None    # JSONL of recorded responses for provider: mock

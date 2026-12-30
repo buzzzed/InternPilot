@@ -77,6 +77,31 @@ FORM_TEXT_JS = """() => { const fs = [...document.forms];
 # Submit is not provoked again (the next applications there are filled and handed to you to verify and submit).
 BUSY_COOLDOWN = timedelta(minutes=20)
 CHALLENGE_MEMORY = timedelta(hours=24)
+# A portal that wants to know who is applying before it shows the form (Oracle: an email address, its terms, then an
+# emailed code, and a profile is created). Terms and codes are the person's: the form is filled after them.
+IDENTITY_RX = re.compile(r"your profile will be created|get started .{0,40}using your email|confirm your identity|"
+                         r"(sent|emailed) (you )?a .{0,30}\bcode\b|enter .{0,30}\bcode\b", re.I)
+# A notice laid over the page ("Welcome to our new careers site!") takes every click meant for what is under it.
+# Closed only when it is nothing but a notice: no field, frame or link in it, and nothing about terms, consent or a check.
+CLOSE_NOTICE_JS = r"""() => {
+  const vis = e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e);
+                     return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
+  const name = b => (b.getAttribute('aria-label') || b.innerText || '').trim();
+  for (const d of document.querySelectorAll('[role=dialog][aria-modal=true]')) {
+    if (!vis(d) || d.querySelector('input, select, textarea, iframe, form, a[href]')) continue;
+    if (/\b(terms|agree|consent|privacy|cookies?|submit|verif\w*|captcha|robot|sign in|log in|code|unsaved)\b/i.test(d.innerText)) continue;
+    const buttons = [...d.querySelectorAll('button, [role=button]')].filter(vis);
+    if (buttons.length !== 1 || !/^([\u00d7x\u2715]|close|dismiss)\b|^[\u00d7\u2715]$/i.test(name(buttons[0]))) continue;
+    buttons[0].click();
+    return true;
+  }
+  return false; }"""
+# "By clicking I Agree you consent to ..." laid over the form: the person's to accept.
+AGREEMENT_JS = r"""() => [...document.querySelectorAll('[role=dialog][aria-modal=true]')].some(d => {
+  const r = d.getBoundingClientRect(), s = getComputedStyle(d);
+  return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'
+    && [...d.querySelectorAll('button, [role=button]')].some(b =>
+         /^\s*(i |yes,? i )?(agree|accept|consent|acknowledge)\b/i.test(b.innerText || b.getAttribute('aria-label') || '')); })"""
 # A code field the person types the emailed code into (Greenhouse renders one box per character).
 CODE_INPUT_JS = """() => [...document.querySelectorAll('input')].filter(i => {
     const r = i.getBoundingClientRect(); if (!(r.width && r.height)) return false;
@@ -447,6 +472,14 @@ class ApplicationAgent:
                     break  # 10 s and the page isn't saying "Fetching application form…": stop waiting
             if not fields and not review and total.filled and await self._review_step(page):
                 review = True
+            if fields and waited and not await self._no_password(page):
+                steps -= 1  # the page that finally loaded is a sign-in, not a form step
+                continue
+            if fields and not total.filled and await self._identity_step(page, fields):
+                await self._person_identifies(page, job, human)
+                steps -= 1
+                continue
+            await self._close_notice(page)
             if not fields and not review:
                 # A full-page bot check (Cloudflare "Verify you are human" on Workday, hCaptcha walls) hides the
                 # form entirely: that is a job for the person, not "no application form".
@@ -487,7 +520,7 @@ class ApplicationAgent:
                                                     f"until {until:%H:%M} UTC")
                 if LOADING_RX.search(body):
                     raise Outcome(AppStatus.FAILED, "transient: the application form never finished loading")
-                if await self._click_button(page, APPLY_ENTRY_RX):
+                if await self._open_form(page):
                     await page.wait_for_timeout(1500)
                     continue
                 raise Outcome(AppStatus.FAILED, "no application form found")
@@ -501,18 +534,23 @@ class ApplicationAgent:
                 posting = await self._posting(page, job, posting)
             if not human and (kind := await self.verifier.challenge(page)):
                 challenge = kind  # fill everything first: the person then only has to verify and submit
-            rep = await filler.fill(page, job, fields)
+            # An upload box behind a drop area goes last and once: its notice covers the follow-up fields, and the page
+            # redraws the box after taking the file.
+            late = [f for f in fields if f.get("late")]
+            rep = await filler.fill(page, job, [f for f in fields if not f.get("late")])
             seen = {f["id"] for f in fields}
-            for _ in range(3):  # answers can reveal follow-up fields (e.g. race after "Hispanic/Latino: No")
-                await page.wait_for_timeout(300)
-                extra = [f for f in await page.evaluate(SCAN_JS) if f["id"] not in seen]
-                if not extra:
-                    break
-                seen |= {f["id"] for f in extra}
-                more = await filler.fill(page, job, extra)
-                rep.add(more)
+            await self._follow_ups(page, job, filler, rep, seen)
             lost = await filler.refill(page, job, rep)
+            await self._follow_ups(page, job, filler, rep, seen)
+            agreement = False
+            if late and not lost:
+                rep.add(await filler.fill(page, job, late))
+                agreement = await self._agreement(page)
+                if not agreement:
+                    await self._follow_ups(page, job, filler, rep, seen)
+                    lost = await filler.refill(page, job, rep)
             self._check_halt(job)
+            agreement = agreement or await self._agreement(page)
             self._log_trace(job, app, rep)
             total.filled.update(rep.filled)
             total.sources.update(rep.sources)
@@ -535,6 +573,11 @@ class ApplicationAgent:
                 self._record_pending(job, app, rep)
                 raise Outcome(AppStatus.NEEDS_INPUT, f"{len(rep.pending)} question(s) need your answer: " +
                               "; ".join(p.question[:60] for p in rep.pending[:3]))
+            if agreement:
+                await self._person_agrees(page, job, human)
+                await settle_start(page)       # the résumé is read now, and the form may be redrawn
+                await self._follow_ups(page, job, filler, rep, seen)
+                lost = await filler.refill(page, job, rep)
             if lost:
                 raise Outcome(AppStatus.FAILED, "transient: the form kept clearing " +
                               "; ".join(x[:60] for x in lost[:3]))
@@ -549,6 +592,9 @@ class ApplicationAgent:
                 continue
             if not submit_btn:
                 raise Outcome(AppStatus.FAILED, "could not find a submit button")
+            if not total.filled and not human:
+                # "Apply Now" on a posting looks like a Submit button. With nothing entered it is not the application.
+                raise Outcome(AppStatus.FAILED, "no application form found: nothing on the page could be filled")
             # Every step filled with nothing left to ask: questions an earlier attempt left open no longer apply.
             if n := self.db.dismiss_questions(job.id):
                 self.db.log(f"Closed {n} question(s) from an earlier attempt that this one answered", "application",
@@ -1064,6 +1110,79 @@ class ApplicationAgent:
                     await page.locator(sel(b["id"])).click()
                 return True
         return False
+
+    async def _open_form(self, page) -> bool:
+        """Follow the posting's own Apply button to the form."""
+        if await self._click_button(page, APPLY_ENTRY_RX):
+            return True
+        # SmartRecruiters words the button in the posting's language; its link is the same in all of them.
+        link = page.locator('a[href*="/oneclick-ui/company/"]')
+        href = await link.first.evaluate("a => a.origin === location.origin ? a.href : ''") if await link.count() else ""
+        if href:
+            await page.goto(href, wait_until="domcontentloaded")
+        return bool(href)
+
+    @staticmethod
+    async def _close_notice(page) -> None:
+        try:
+            if await page.evaluate(CLOSE_NOTICE_JS):
+                await page.wait_for_timeout(300)
+        except Exception:  # noqa: BLE001 - navigating, or the notice went by itself
+            pass
+
+    async def _identity_step(self, page, fields: list[dict]) -> bool:
+        """Only an email address or a code is asked for, to establish who is applying: not yet the application."""
+        if any(f["kind"] in {"file", "textarea", "select", "radio", "combobox"}
+               or re.search(r"\bname\b|phone", f.get("label") or "", re.I) for f in fields):
+            return False
+        return bool(IDENTITY_RX.search(await self._body(page)))
+
+    async def _person_identifies(self, page, job: Job, human: bool) -> None:
+        host = urlparse(page.url).hostname or "the portal"
+        if human:
+            self.db.log(f"Waiting for you to confirm your email on {host} in the open window", "application",
+                        job_id=job.id)
+
+            async def done() -> bool:
+                fields = await self._fields(page)
+                return bool(fields) and not await self._identity_step(page, fields)
+
+            if await self._wait_for_person(page, job, done):
+                return
+            raise Outcome(AppStatus.NEEDS_HUMAN, f"confirm your email on {host}: not completed in time")
+        raise Outcome(AppStatus.NEEDS_HUMAN, f"confirm your email on {host}: open the browser, accept the site's "
+                                             "terms and enter any code it emails you; InternPilot fills in the rest")
+
+    @staticmethod
+    async def _follow_ups(page, job: Job, filler: FormFiller, rep: FillReport, seen: set) -> None:
+        """Answers can reveal follow-up fields (e.g. race after "Hispanic/Latino: No")."""
+        for _ in range(3):
+            await page.wait_for_timeout(300)
+            extra = [f for f in await page.evaluate(SCAN_JS) if f["id"] not in seen]
+            if not extra:
+                return
+            seen |= {f["id"] for f in extra}
+            rep.add(await filler.fill(page, job, [f for f in extra if not f.get("late")]))
+
+    @staticmethod
+    async def _agreement(page) -> bool:
+        try:
+            return bool(await page.evaluate(AGREEMENT_JS))
+        except Exception:  # noqa: BLE001 - navigating
+            return False
+
+    async def _person_agrees(self, page, job: Job, human: bool) -> None:
+        host = urlparse(page.url).hostname or "the portal"
+        if human:
+            self.db.log(f"Waiting for you to answer the notice on {host} in the open window", "application", job_id=job.id)
+
+            async def done() -> bool:
+                return not await self._agreement(page)
+
+            if await self._wait_for_person(page, job, done):
+                return
+        raise Outcome(AppStatus.NEEDS_HUMAN, f"agree to the notice on {host}: open the browser, read it and accept it if "
+                                             "you agree; the rest of the form is filled in for you")
 
     async def _still_same_step(self, page, before: list[dict]) -> bool:
         after = await self._fields(page)

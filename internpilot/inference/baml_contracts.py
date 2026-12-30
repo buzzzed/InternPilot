@@ -1,4 +1,4 @@
-"""BAML as a second reader of the model's answers to form questions (decision 087, docs/benchmarks/baml.md).
+"""BAML as a second reader of the model's answers to form questions (decision 088, docs/benchmarks/baml.md).
 
 A proof of concept for one workflow, `QuestionResolver.reason`. BAML (https://github.com/BoundaryML/baml, the v0
 `baml-py` runtime) reads JSON that a strict parser rejects, which can save paying a dearer model to ask again.

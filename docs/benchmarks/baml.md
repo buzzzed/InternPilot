@@ -1,4 +1,4 @@
-# BAML on one workflow: answering form questions (2026-12-30, decision 087)
+# BAML on one workflow: answering form questions (2026-12-30, decision 088)
 
 **Verdict: it works, stays off by default, and should not be expanded yet.** The useful gain came from fixing how our
 own Anthropic adapter handled unreadable answers. BAML adds a small saving on top, and only if models often return

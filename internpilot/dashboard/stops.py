@@ -78,6 +78,18 @@ def stop_reason(status: str, app: dict[str, Any] | None = None, *, ats: str | No
                    "Review what was entered. To send it, turn Auto Submit on and press Apply.")
     if status == "needs_human":
         kind = str(ch.get("kind") or "")
+        if low.startswith("agree to the notice on"):
+            return out("verify", "A notice for you to accept",
+                       f"{portal} asks you to accept its privacy notice before it takes your résumé. Nothing was sent.",
+                       "Open the browser, read the notice and accept it if you agree.",
+                       "InternPilot fills in the form again, then stops there until you answer the notice.")
+        if low.startswith("confirm your email on"):
+            return out("verify", "Confirm your email to start",
+                       f"{portal} shows the form only after you accept its terms and confirm your email address. "
+                       "Nothing was sent.",
+                       "Open the browser, enter your email, accept the terms if you agree, and type any code it "
+                       "emails you.",
+                       "InternPilot fills in the form once it appears.")
         if ch.get("stage") == "after_submit" or "challenge after submit" in low:
             return out("verify", "Verification appeared after Submit",
                        "The employer asked for another check after the Submit click. No confirmation was recorded.",

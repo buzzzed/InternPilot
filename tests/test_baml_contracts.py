@@ -1,4 +1,4 @@
-"""BAML as a second reader of answers to form questions (decision 087): it only reads text, never sends a request, never replaces a Pydantic parse that worked, and never turns a damaged answer into a different one.
+"""BAML as a second reader of answers to form questions (decision 088): it only reads text, never sends a request, never replaces a Pydantic parse that worked, and never turns a damaged answer into a different one.
 Offline: the mock provider or a local transport stands in for every model."""
 import ast
 import json
@@ -287,7 +287,7 @@ def test_reading_and_rendering_open_no_connection_even_with_a_tracing_key_set():
 
 # ------------------------------------------------------------------ providers
 def test_a_malformed_claude_answer_is_repaired_and_paid_for_once(db):
-    """Through the real adapter: before decision 087 the SDK raised here and the answer and its cost were lost."""
+    """Through the real adapter: before decision 088 the SDK raised here and the answer and its cost were lost."""
     llm, sent = anthropic_llm(db, MALFORMED, "end_turn")
     llm.cfg.baml = "repair"
     assert llm.structured("resolve", "p", Resolved).answer == "Yes"
