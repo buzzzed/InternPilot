@@ -209,6 +209,7 @@ def test_goal_sentences_may_name_the_program_and_what_they_want_to_learn(items, 
     "I want to learn Kubernetes and Kotlin came easily.",
     "I want to learn how PhD researchers use Kotlin.",
     "I want to learn what separates good Kotlin from the Kotlin in class projects.",
+    "I want to learn Kotlin at the level of the engineer who shipped it.",
     "I used Kotlin at AcmeU.",
 ])
 def test_a_goal_sentence_never_carries_a_claim(items, text):

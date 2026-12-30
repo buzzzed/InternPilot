@@ -64,7 +64,7 @@ _LOOKS_BACK = re.compile(r"\b(I|I've|I'd|me|my|mine|myself|we|our|already|again|
 _SECOND_STATEMENT = re.compile(r"[,;:()–—]|[.!?]\s|\b(with|as|while|like|than|way|or|but|using|where|which|whose|to|"
                                r"under|alongside|besides|complement\w*|better|deeper|deeply|more|advanced|further|"
                                r"skills?|experts?|strong|fluent|daily|last|past|former|earlier|used|run|taught|learned|"
-                               r"am|have|has|had|was|were)\b", re.I)
+                               r"am|have|has|had|was|were|shipped|built|led)\b", re.I)
 _TEAM_VERB = r"(?:uses?|builds?|writes?|runs|ships?|designs?|tests?)"
 _WORK_NOUN = r"(?:design|development|programming|engineering|code|systems?|services?|software|tools?|testing)"
 _TECHNICAL = re.compile(r"\b(?:[A-Z]{2,}[0-9]*s?|[A-Z][a-z]+[A-Z]\w*|\w+\+\+|\w+#|[A-Z]\w*\d\w*|\d+-bit)\b")
