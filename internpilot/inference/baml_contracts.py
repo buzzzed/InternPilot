@@ -1,7 +1,7 @@
-"""BAML as a second reader of structured answers (decision 087, docs/benchmarks/baml.md).
+"""BAML as a second reader of the model's answers to form questions (decision 087, docs/benchmarks/baml.md).
 
-BAML (https://github.com/BoundaryML/baml, the v0 `baml-py` runtime) does two things well: it describes a type in
-fewer tokens than a JSON schema, and it reads JSON that a strict parser rejects. InternPilot uses only those two.
+A proof of concept for one workflow, `QuestionResolver.reason`. BAML (https://github.com/BoundaryML/baml, the v0
+`baml-py` runtime) reads JSON that a strict parser rejects, which can save paying a dearer model to ask again.
 
 * **It never sends anything.** `internpilot.llm.LLM` makes every request, so tiers, budgets, caching, retries and
   accounting are unchanged. There is no generated client, the declared BAML client points nowhere, and the runtime
@@ -29,8 +29,8 @@ from pydantic import BaseModel, ValidationError
 log = logging.getLogger(__name__)
 T = TypeVar("T", bound=BaseModel)
 SOURCE = Path(__file__).with_name("baml_src") / "contracts.baml"
-# Pydantic model name -> BAML function. A schema that is not listed keeps the Pydantic path in every mode.
-CONTRACTS = {"Resolved": "ResolveField", "EssayOut": "WriteEssay", "BriefOut": "ReadEmployer"}
+# Pydantic model name -> BAML function. A schema that is not listed always keeps the Pydantic path.
+CONTRACTS = {"Resolved": "ResolveField"}
 
 
 class _Read(BaseModel, extra="allow"):
@@ -55,9 +55,9 @@ def _load() -> tuple[Any, Any] | None:
     return runtime, classes
 
 
-@lru_cache(maxsize=len(CONTRACTS) * 2)
 def format_text(schema: type[BaseModel]) -> str | None:
-    """The type description BAML would put in a prompt, or None when `schema` has no contract."""
+    """How BAML describes the type, or None when `schema` has no contract. Not sent to a model: the tests compare it
+    with the Pydantic model, and the benchmark with the size of the JSON schema."""
     fn = CONTRACTS.get(schema.__name__)
     loaded = _load() if fn else None
     if loaded is None:

@@ -322,12 +322,6 @@ class LLM:
             raise LLMUnavailable("LLM disabled or no provider configured")
         last: LLMUnavailable | None = None
         extra = f"{schema.__name__}|{effort}" if schema is not None else effort
-        baml = self.cfg.baml_purposes.get(purpose, self.cfg.baml) if schema is not None else "off"
-        described = baml_contracts.format_text(schema) if baml == "prompt" else None   # None: no contract or package
-        if described:
-            described = "\n\n" + described
-            prompt = CachedPrompt(prompt.stable, prompt.variable + described) if isinstance(prompt, CachedPrompt) \
-                else prompt + described
         keys = [self._key(kind, purpose, model, prompt, extra) for _, model in plan]
         for key, (_, model) in zip(keys, plan, strict=True):  # any tier's earlier passing answer, before paying any tier again
             hit = self._cached(key, purpose, model)
@@ -343,15 +337,14 @@ class LLM:
                 self.check_budget(purpose, prompt)
             req = Request(purpose=purpose, system=SYSTEM_PROMPT,
                           prompt=prompt if self.cfg.prompt_cache else str(prompt),
-                          max_tokens=min(max_tokens, spec.max_output or max_tokens), effort=effort, schema=schema,
-                          native=not described)
+                          max_tokens=min(max_tokens, spec.max_output or max_tokens), effort=effort, schema=schema)
             try:
                 result, row = self._call(spec, req, tier, escalated=attempt > 0, attempt=attempt)
             except NoValidAnswer as e:  # refused: a cheaper tier's refusal escalates like a failed check
                 last = e
                 continue
             out = result.parsed if schema is not None else (result.text or None)
-            if out is None and baml != "off" and result.stop_reason == "end_turn":
+            if out is None and schema is not None and self.cfg.baml == "repair" and result.stop_reason == "end_turn":
                 out = baml_contracts.repair(schema, result.text)
                 if out is not None:
                     self.db.log(f"Read a malformed {purpose} answer without another model call", "llm", "info",

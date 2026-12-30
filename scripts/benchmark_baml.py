@@ -1,4 +1,5 @@
-"""BAML against the Pydantic path for structured answers (decision 087). Offline: no model, no network, no key.
+"""BAML against the existing way of reading the model's answers to form questions (decision 087). Offline: no model,
+no network, no key.
 
     python scripts/benchmark_baml.py            # writes docs/benchmarks/baml.json
 
@@ -6,14 +7,15 @@
    the app does today), BAML's parser on its own, and `repair` (Pydantic, then BAML behind the same-words check).
    Correct = the original answer; missed = nothing returned; wrong = something else returned as if it were the answer.
    Then random damage nobody designed for: one to three structural characters deleted, doubled or swapped.
-2. Whole pipeline. The real QuestionResolver, EssayWriter, router, budgets and usage rows run against a simulated model
-   that always knows the right answer and damages a set share of its replies. Every loss is therefore the system's.
-3. Size of the type description in the prompt against the JSON schema.
+2. The workflow. The real QuestionResolver, router, budgets and usage rows run against a simulated model that always
+   knows the right answer and damages a set share of its replies. Every loss is therefore the system's. Versions:
+   `before` (the Anthropic SDK raises on an answer it can't parse, as on main at d3f58e6), `off` (this branch, BAML
+   off) and `repair`.
+3. Size of BAML's type description against the JSON schema (not used by the app).
 
 Measured here: outcomes, calls, escalations, parse time. Estimated: tokens (the project's characters / 2.5 rule), cost
 (those tokens at registry prices), model latency (the mean of 14 resolve calls in the owner's usage table, 2.7 s).
-Assumed: how often and how a model damages a reply. Nothing here says how well a real model writes or how it responds
-to the shorter type description; that needs a paid run.
+Assumed: how often and how a model damages a reply. Nothing here says how often a real model does.
 """
 from __future__ import annotations
 
@@ -33,15 +35,12 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 
-from benchmark_writing import POSTINGS, QUESTIONS, grounded, profile_text  # noqa: E402
+from benchmark_writing import POSTINGS  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 
 from internpilot.agents.profile import CandidateProfile, ProfileAgent  # noqa: E402
 from internpilot.agents.resolver import Question, QuestionResolver, Resolved  # noqa: E402
 from internpilot.agents.responses import ResponseAgent  # noqa: E402
-from internpilot.agents.writing import company  # noqa: E402
-from internpilot.agents.writing.company import BriefOut  # noqa: E402
-from internpilot.agents.writing.pipeline import EssayOut  # noqa: E402
 from internpilot.config import BudgetConfig, LLMConfig  # noqa: E402
 from internpilot.db import Database  # noqa: E402
 from internpilot.inference import baml_contracts as bc  # noqa: E402
@@ -51,7 +50,7 @@ from internpilot.llm import CURRENT_JOB, LLM  # noqa: E402
 from internpilot.models import Job  # noqa: E402
 
 CALL_SECONDS = 2.72      # mean of 14 real resolve calls (2,876 ms x 9, 2,439 ms x 5), docs/benchmarks/baml.md
-KEYS = r"decision|answer|selections|fact_ids|why|sentences|text|evidence|priorities|mission"
+KEYS = r"decision|answer|selections|fact_ids|why"
 
 
 # ------------------------------------------------------------------ damage
@@ -86,12 +85,7 @@ def _scalar_list(d: dict) -> str:
 
 def _other(d: dict) -> dict:
     o = json.loads(json.dumps(d))
-    if "sentences" in o:
-        o["sentences"] = [{"text": "I led the whole team alone.", "evidence": ["E1"]}]
-    elif "answer" in o:
-        o["answer"] = "No" if o["answer"] == "Yes" else "Something else"
-    else:
-        o["priorities"] = ["something else entirely"]
+    o["answer"], o["selections"] = "Something else", []
     return o
 
 
@@ -100,13 +94,6 @@ def _cut(share: float) -> Callable[[dict], str]:
         s = _pretty(d)
         return s[:max(20, int(len(s) * share))]
     return f
-
-
-def _lost_text(d: dict) -> str:
-    """An essay with one more sentence whose text is missing: there is no right reading of it."""
-    if "sentences" not in d:
-        return _pretty(d)      # does not apply
-    return _single({**d, "sentences": [*d["sentences"], {"evidence": ["E9"]}]})
 
 
 # name: (damage, recoverable). Recoverable = one right reading exists.
@@ -127,7 +114,6 @@ DAMAGE: dict[str, tuple[Callable[[dict], str], bool]] = {
     "cut off at 80%": (_cut(0.8), False),
     "cut off at 95%": (_cut(0.95), False),
     "two answers": (lambda d: f"{_single(d)}\nActually:\n{_single(_other(d))}", False),
-    "damaged item": (_lost_text, False),
     "prose only": (lambda d: "I can't answer this from the facts; needs_human or needs_person.", False),
     "empty": (lambda d: "", False),
 }
@@ -164,29 +150,14 @@ def field_answers(pa: ProfileAgent) -> list[tuple[Question, dict]]:
         q = Question(label=label, kind=kind, options=options, required=True)
         out.append((q, {"decision": "answer", "answer": value, "selections": [], "fact_ids": [fact.id],
                         "why": "Stated in the profile"}))
+    skills = [(f.id, m[1].strip(" .")) for f in pa.facts.facts
+              if f.topic.startswith("skill") and (m := re.match(r"[^:]*:\s*([^,;(]{2,40})", f.text))][:3]
+    if len(skills) > 1:     # "select all that apply": the only field whose answer is a list
+        out.append((Question(label="Which of these have you worked with?", kind="checkbox_group", required=True,
+                             options=[s for _, s in skills] + ["Underwater basket weaving"]),
+                    {"decision": "answer", "answer": "", "selections": [s for _, s in skills],
+                     "fact_ids": [i for i, _ in skills], "why": "Stated in the profile"}))
     return out
-
-
-def essay_answer(ra: ResponseAgent, question: str, job: Job) -> dict | None:
-    """An essay known to pass every check: the sentences and evidence ids of the pipeline's own local draft. None when
-    the candidate's documents hold nothing that answers the question."""
-    kept: list = []
-    finish = ra.writer._finish
-
-    def watch(claims, *a, **kw):  # noqa: ANN001, ANN202
-        d = finish(claims, *a, **kw)
-        if d.ok:
-            kept[:] = claims
-        return d
-
-    ra.writer._finish = watch  # type: ignore[method-assign]
-    try:
-        draft = ra.write(question, job, allow_model=False, preview=True)
-    finally:
-        ra.writer._finish = finish  # type: ignore[method-assign]
-    if not draft.ok:
-        return None
-    return {"decision": "answer", "sentences": [{"text": c.text, "evidence": c.evidence} for c in kept], "why": ""}
 
 
 # ------------------------------------------------------------------ 1. reading
@@ -277,7 +248,7 @@ def random_damage(golds: list[tuple[type[BaseModel], dict]], edits: int, seed: i
     rng = random.Random(seed)
     out: dict[str, Any] = {"answers": edits, "unreadable_by_pydantic": 0}
     out |= {k: {"right": 0, "none": 0, "wrong": 0} for k in ("baml alone", "repair")}
-    wrong: dict[str, int] = defaultdict(int)
+    examples: list[dict] = []
     for _ in range(edits):
         schema, d = rng.choice(golds)
         t = _single(d) if rng.random() < 0.3 else _pretty(d)
@@ -294,8 +265,8 @@ def random_damage(golds: list[tuple[type[BaseModel], dict]], edits: int, seed: i
             verdict = "none" if got is None else "right" if _words(got) == gold else "wrong"
             out[name][verdict] += 1
             if name == "repair" and verdict == "wrong":
-                wrong[schema.__name__] += 1
-    out["repair_wrong_by_type"] = dict(wrong)
+                examples.append({"text": t, "read": got.model_dump()})
+    out["repair_wrong_examples"] = examples[:5]
     return out
 
 
@@ -304,24 +275,26 @@ class Simulated(MockProvider):
     """Knows every right answer; damages a share of its replies the way DAMAGE says. The same reply numbers are
     damaged the same way in every mode, so modes differ only in how the app reads them."""
 
-    def __init__(self, rate: float, kinds: list[str], seed: int):
+    def __init__(self, rate: float, kinds: list[str], seed: int, sdk_raises: bool):
         super().__init__()
+        self.sent, self.sdk_raises = 0, sdk_raises
         self.rate, self.kinds, self.seed = rate, kinds, seed
         self.answer: dict = {}      # the right answer to the question being asked now
         self.damaged = 0
 
     def complete(self, spec, req):  # noqa: ANN001
-        prompt = str(req.prompt)
-        d = {"priorities": [], "mission": ""} if req.purpose == "employer_brief" else self.answer
-        asked = prompt.split("\n\nAnswer in JSON")[0]
-        rng = random.Random(f"{self.seed}|{spec.id}|{asked}")
+        prompt, d = str(req.prompt), self.answer
+        self.sent += 1
+        rng = random.Random(f"{self.seed}|{spec.id}|{prompt}")
         text, stop = _pretty(d), "end_turn"
         if rng.random() < self.rate:
             self.damaged += 1
             kind = rng.choice(self.kinds)
             text = DAMAGE[kind][0](d)
             stop = "max_tokens" if kind.startswith("cut off") else stop
-        schema = estimate_tokens(json.dumps(req.schema.model_json_schema())) if req.native else 0
+        if self.sdk_raises:
+            req.schema.model_validate_json(text)      # what messages.parse() does: ValidationError, usage never read
+        schema = estimate_tokens(json.dumps(req.schema.model_json_schema()))
         usage = Usage(input_tokens=estimate_tokens(req.system + prompt) + schema, output_tokens=estimate_tokens(text))
         parsed = _parse(req.schema, text) if stop == "end_turn" else None
         return Result(text=text, usage=usage, model=spec.id, stop_reason=stop, parsed=parsed, provider="mock")
@@ -341,19 +314,18 @@ def pipeline(mode: str, rate: float, kinds: list[str], seeds: int) -> dict[str, 
     out: dict[str, Any] = {k: int(v) for k, v in c.items() if k != "cost_usd"}
     out |= {"applications": apps, "cost_usd": round(c["cost_usd"], 5),
             "usd_per_1000_applications": round(1000 * c["cost_usd"] / apps, 3),
-            "model_seconds_per_application": round(CALL_SECONDS * c["calls"] / apps, 1)}
+            "model_seconds_per_application": round(CALL_SECONDS * (c["calls"] + c["billed_calls_not_recorded"]) / apps, 2)}
     return out
 
 
 def _one_application(c: dict[str, float], db: Database, p: CandidateProfile, job: Job, mode: str, rate: float,
                      kinds: list[str], seed: int) -> None:
-    company._TRIED.clear()
     cfg = LLMConfig(provider="mock", retry_base_seconds=0, daily_budget_usd=100, budgets=BudgetConfig(
         per_application_usd=1, per_application_calls=1000, per_application_frontier=1000, frontier_per_day=1000,
         monthly_usd=1000), min_pass_rate=0.0)
-    cfg.baml = mode  # type: ignore[assignment]
+    cfg.baml = "repair" if mode == "repair" else "off"
     llm = LLM(cfg, db)
-    sim = Simulated(rate, kinds, seed)
+    sim = Simulated(rate, kinds, seed, sdk_raises=mode == "before")
     llm.providers["mock"] = sim
     pa = ProfileAgent(p, db)
     ra = ResponseAgent(pa, db, llm)
@@ -364,30 +336,18 @@ def _one_application(c: dict[str, float], db: Database, p: CandidateProfile, job
             sim.answer = d
             ans, _why = rs.reason(q, job)
             c["fields"] += 1
-            c["fields_right"] += ans is not None and ans.value == d["answer"]
-            c["fields_wrong"] += ans is not None and ans.value != d["answer"]
-        basis = profile_text(p) + " ".join([job.company, job.title, job.description or ""])
-        for template in QUESTIONS.values():
-            question = template.format(company=job.company)
-            right = essay_answer(ra, question, job)
-            if right is None:
-                continue
-            sim.answer = right
-            draft = ra.write(question, job)
-            ids = {i for x in right["sentences"] for i in x["evidence"]}
-            c["essays"] += 1
-            by_model = draft.ok and draft.source not in ("local", "saved")
-            c["essays_by_model"] += by_model
-            c["essays_local"] += draft.ok and not by_model
-            c["essays_none"] += not draft.ok
-            c["accomplishments_kept"] += by_model and len(draft.evidence) >= len(ids)
-            c["essays_unsupported"] += bool(draft.ok and grounded(draft.text or "", basis + question))
+            right = d["selections"] or d["answer"]
+            got = None if ans is None else ans.value if isinstance(ans.value, list) else " ".join(ans.value.split())
+            c["fields_right"] += got == right
+            c["fields_wrong"] += got is not None and got != right
+            c["fields_to_person"] += ans is None
     finally:
         CURRENT_JOB.reset(token)
     rows = db._all("SELECT purpose, status, escalated, input_tokens, output_tokens, cost_usd FROM llm_usage "
                    "WHERE COALESCE(cached, 0) = 0")
     c["calls"] += len(rows)
     c["damaged"] += sim.damaged
+    c["billed_calls_not_recorded"] += sim.sent - len(rows)
     for r in rows:
         c["unparsed"] += r["status"] == "unparsed"
         c["rejected"] += r["status"] == "invalid"
@@ -408,13 +368,8 @@ def main() -> None:
     golds: list[tuple[type[BaseModel], dict]] = []
     with tempfile.TemporaryDirectory() as tmp:
         db = Database(str(Path(tmp) / "gold.db"))
-        for _name, _p, pa, job in candidates(db):
+        for _name, _p, pa, _job in candidates(db):
             golds += [(Resolved, d) for _q, d in field_answers(pa)]
-            facts = [f.text for f in pa.facts.facts if len(f.text) > 40][:3]
-            golds.append((EssayOut, {"decision": "answer", "sentences": [
-                {"text": t, "evidence": [f"E{i + 1}"]} for i, t in enumerate(facts)], "why": ""}))
-            words = re.findall(r"[A-Za-z][\w&-]+(?: [a-z][\w&-]+){1,3}", job.description or "")[:4]
-            golds.append((BriefOut, {"priorities": words, "mission": words[0]}))
         db.close()
     res: dict[str, Any] = {"answers": len(golds), "reading": reading(golds),
                            "random_damage": random_damage(golds, args.edits)}
@@ -425,10 +380,9 @@ def main() -> None:
         {"profile": profile, "damage_rate": rate, "mode": mode, **pipeline(mode, rate, kinds, args.seeds)}
         for profile, kinds, rates in (("schema not enforced", every, (0.0, 0.05, 0.2)),
                                       ("schema enforced (Claude)", constrained, (0.05,)))
-        for rate in rates for mode in ("off", "repair", "prompt")]
-    res["type_tokens"] = {s.__name__: {
-        "json_schema": estimate_tokens(json.dumps(s.model_json_schema())),
-        "baml": estimate_tokens(bc.format_text(s) or "")} for s in (Resolved, EssayOut, BriefOut)}
+        for rate in rates for mode in ("before", "off", "repair")]
+    res["type_tokens"] = {"json_schema": estimate_tokens(json.dumps(Resolved.model_json_schema())),
+                          "baml": estimate_tokens(bc.format_text(Resolved) or "")}
     Path(args.out).write_text(json.dumps(res, indent=1) + "\n")
     print(json.dumps({"answers": res["answers"], "totals": res["reading"]["totals"],
                       "random_damage": res["random_damage"], "type_tokens": res["type_tokens"]}, indent=1))

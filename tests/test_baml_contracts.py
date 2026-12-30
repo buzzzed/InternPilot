@@ -1,5 +1,4 @@
-"""BAML as a second reader of structured answers (decision 087): it describes types and reads text, never sends a
-request, never replaces a Pydantic parse that worked, and never turns a damaged answer into a different one.
+"""BAML as a second reader of answers to form questions (decision 087): it only reads text, never sends a request, never replaces a Pydantic parse that worked, and never turns a damaged answer into a different one.
 Offline: the mock provider or a local transport stands in for every model."""
 import ast
 import json
@@ -16,14 +15,14 @@ import pytest
 from pydantic import BaseModel
 from test_llm_layer import anthropic_llm
 
-from internpilot.agents.resolver import Resolved
-from internpilot.agents.writing.company import BriefOut
-from internpilot.agents.writing.pipeline import EssayOut
+from internpilot.agents.resolver import Question, QuestionResolver, Resolved
+from internpilot.agents.responses import ResponseAgent
 from internpilot.config import LLMConfig
 from internpilot.inference import baml_contracts as bc
-from internpilot.inference.providers import GeminiProvider, MockProvider, OpenAICompatibleProvider, estimate_tokens
-from internpilot.inference.types import CachedPrompt, NoValidAnswer, Result, Usage
+from internpilot.inference.providers import MockProvider
+from internpilot.inference.types import NoValidAnswer, Result, Usage
 from internpilot.llm import CURRENT_JOB, LLM
+from internpilot.models import Job
 
 ROOT = Path(__file__).resolve().parents[1]
 pytest.importorskip("baml_py")
@@ -63,30 +62,23 @@ def rows(db):
 
 
 # ------------------------------------------------------------------ the contracts
-@pytest.mark.parametrize("schema", [Resolved, EssayOut, BriefOut])
-def test_each_contract_matches_its_pydantic_model(schema):
+def test_the_contract_matches_its_pydantic_model():
     """The .baml file and the Pydantic model describe the same fields, choices and descriptions."""
-    text = bc.format_text(schema)
-    models = [schema, *[m for f in schema.model_fields.values() for m in re.findall(r"SentenceOut", str(f.annotation))]]
-    from internpilot.agents.writing.pipeline import SentenceOut
-
-    models = [SentenceOut if m == "SentenceOut" else m for m in models]
-    want = {n for m in models for n in m.model_fields}
-    assert set(re.findall(r"^\s*(\w+):", text, re.M)) == want
-    for m in models:
-        for name, f in m.model_fields.items():
-            if f.description:
-                assert " ".join(f.description.split()) in " ".join(text.replace("//", " ").split()), name
-            if "Literal" in str(f.annotation):
-                for choice in f.annotation.__args__:
-                    assert f'"{choice}"' in text
+    text = bc.format_text(Resolved)
+    assert set(re.findall(r"^\s*(\w+):", text, re.M)) == set(Resolved.model_fields)
+    for name, f in Resolved.model_fields.items():
+        if f.description:
+            assert " ".join(f.description.split()) in " ".join(text.replace("//", " ").split()), name
+    for choice in Resolved.model_fields["decision"].annotation.__args__:
+        assert f'"{choice}"' in text
 
 
-def test_a_schema_without_a_contract_is_left_to_pydantic(db):
+def test_every_other_workflow_is_left_to_pydantic(db):
     assert bc.format_text(Other) is None and bc.repair(Other, "{ok: true}") is None
-    llm, mock = make(db, '{"ok": true}', baml="prompt")
-    assert llm.structured("matching", "p", Other).ok
-    assert mock.requests[0].native and "Answer in JSON" not in str(mock.requests[0].prompt)
+    llm, mock = make(db, "{ok: true}", "{ok: true}", baml="repair")
+    with pytest.raises(NoValidAnswer):
+        llm.structured("resolve", "p", Other)
+    assert [x["status"] for x in rows(db)] == ["unparsed", "unparsed"] and list(bc.CONTRACTS) == ["Resolved"]
 
 
 # ------------------------------------------------------------------ what may be repaired
@@ -110,35 +102,33 @@ def test_quotes_inside_a_sentence_keep_the_exact_words(words):
     assert out is not None and out.answer == words
 
 
-@pytest.mark.parametrize("schema,text", [
-    (Resolved, '{"decision":"answer","answer":"I built a 40'),                               # cut off mid-sentence
-    (EssayOut, '{"decision":"answer","sentences":[{"text":"I cut latency.","evidence":["E1"]},{"text":"I led a te'),
-    (EssayOut, '{"decision":"answer","sentences":["I cut latency.","I led a team."]}'),      # sentences would vanish
-    (EssayOut, "{'decision':'answer','sentences':[{'text':'A.','evidence':['E1']},{'evidence':['E2']}]}"),
-    (Resolved, "First {'decision':'answer','answer':'No','fact_ids':['F1']} no, "
-               "{'decision':'answer','answer':'Yes','fact_ids':['F1']}"),                    # two answers
-    (Resolved, "{'decision':'answer','answer':'No','answer':'Yes','fact_ids':['F1']}"),
-    (Resolved, "{'decision':'maybe','answer':'Yes','fact_ids':['F1']}"),                     # not one of the choices
-    (Resolved, "I can't answer this; needs_human."),
-    (Resolved, "{'decision':'answer','answer':'Yes','fact_ids':['F1'],'confidence':'low, I am guessing'}"),
-    (Resolved, '{"decision": "answer" "answer": "Yes" "fact_ids": ["F1"]}'),                 # BAML reads no answer here
-    (Resolved, '{"decision":"answer","answer":"caf\\u00e9 staff","fact_ids":["F1"],}'),       # and cuts this escape short
-    (BriefOut, '{"priorities": ["robot fleet" "motor control"], "mission": "robots"}'),      # two phrases become one
-    (BriefOut, '{"priorities": ["robot fleet, "motor control"], "mission": "robots"}'),
-    (BriefOut, '{"priorities": ["robot fleet", :motor control"], "mission": "robots"}'),
-    (Resolved, '{"decision":"answer","answer":"Yes"","fact_ids":["F1"]}'),                   # a stray quote stays in
+@pytest.mark.parametrize("text", [
+    '{"decision":"answer","answer":"I built a 40',                                       # cut off mid-sentence
+    "First {'decision':'answer','answer':'No','fact_ids':['F1']} no, "
+    "{'decision':'answer','answer':'Yes','fact_ids':['F1']}",                            # two answers
+    "{'decision':'answer','answer':'No','answer':'Yes','fact_ids':['F1']}",
+    "{'decision':'maybe','answer':'Yes','fact_ids':['F1']}",                             # not one of the choices
+    "I can't answer this; needs_human.",
+    "{'decision':'answer','answer':'Yes','fact_ids':['F1'],'confidence':'low, I am guessing'}",
+    '{"decision": "answer" "answer": "Yes" "fact_ids": ["F1"]}',                         # BAML reads no answer here
+    '{"decision":"answer","answer":"caf\\u00e9 staff","fact_ids":["F1"],}',               # and cuts this escape short
+    '{"decision":"answer","answer":"Yes"","fact_ids":["F1"]}',                           # a stray quote stays in
+    # Two options become one.
+    '{"decision":"answer","selections":["Python" "Java"],"fact_ids":["F1"]}',
+    '{"decision":"answer","selections":["Python, "Java"],"fact_ids":["F1"]}',
+    '{"decision":"answer","selections":["Python", :Java"],"fact_ids":["F1"]}',
     # Fields after the last closing brace, in an answer that lost its own.
-    (Resolved, '{"decision":"answer","answer":"Excel","selections":[], }fact_ids": ["F11"], "why":"in the profile"]'),
-    (Resolved, '{"decision":"answer}, "answer":"Engineering","selections:[], "fact_ids":["F3"], "why":"profile"]'),
-    (Resolved, "{'decision':'answer','answer':'Python','selections':[]} 'why': 'in the profile'"),
-    # Quotes beside a comma: one list item with a quotation in it, or three items. It cannot be told.
-    (BriefOut, '{"priorities": ["verify devices", "design controls, "test methods", data"], "mission": "devices"}'),
-    (BriefOut, '{"priorities": [""lean methods", time studies", "simulation"], "mission": "studies"}'),
-    (BriefOut, "{'priorities': ['physics calculations' MCNP and'], 'mission': 'physics'}"),
-    (BriefOut, "NO_ANSWER"), (Resolved, ""), (Resolved, "{}"),
+    '{"decision":"answer","answer":"Excel","selections":[], }fact_ids": ["F11"], "why":"in the profile"]',
+    '{"decision":"answer}, "answer":"Engineering","selections:[], "fact_ids":["F3"], "why":"profile"]',
+    "{'decision':'answer','answer':'Python','selections':[]} 'why': 'in the profile'",
+    # Quotes beside a comma: one option with a quotation in it, or three options. It cannot be told.
+    '{"decision":"answer","selections":["AutoCAD", "Civil 3D, "Revit", Excel"],"fact_ids":["F1"]}',
+    '{"decision":"answer","selections":[""Civil 3D", Revit", "Excel"],"fact_ids":["F1"]}',
+    "{'decision':'answer','selections':['shop tools' CNC mills'],'fact_ids':['F1']}",
+    "NO_ANSWER", "", "{}",
 ])
-def test_anything_lost_changed_or_unfinished_is_refused(schema, text):
-    assert bc.repair(schema, text) is None
+def test_anything_lost_changed_or_unfinished_is_refused(text):
+    assert bc.repair(Resolved, text) is None
 
 
 # ------------------------------------------------------------------ inside the router
@@ -156,7 +146,7 @@ def test_repair_saves_the_second_paid_call_and_still_runs_the_validator(db):
     assert out.answer == "Yes" and seen == ["Yes"]
     r = rows(db)
     assert [(x["tier"], x["status"], x["validated"]) for x in r] == [(1, "ok", 1)] and r[0]["cost_usd"] > 0
-    assert mock.requests[0].native   # the request itself did not change
+    assert str(mock.requests[0].prompt) == "p"   # the request itself did not change
     # and the answer is cached like any other
     assert llm.structured("resolve", "p", Resolved, validate=lambda o: True).answer == "Yes"
     assert len(mock.requests) == 1
@@ -176,47 +166,71 @@ def test_an_answer_that_ran_out_of_tokens_is_never_repaired(db):
     assert [r["status"] for r in rows(db)] == ["unparsed", "unparsed"]
 
 
-def test_prompt_mode_puts_the_type_in_the_prompt_and_keeps_the_cacheable_prefix(db):
-    good = '{"decision":"answer","answer":"Yes","fact_ids":["F1"]}'
-    llm, mock = make(db, good, good, baml_purposes={"resolve": "prompt"})
-    p = CachedPrompt("facts " * 600, "the question")
-    assert llm.structured("resolve", p, Resolved).answer == "Yes"
-    req = mock.requests[0]
-    assert not req.native and isinstance(req.prompt, CachedPrompt) and req.prompt.stable == p.stable
-    assert req.prompt.variable.startswith("the question") and "Answer in JSON" in req.prompt.variable
-    llm.structured("matching", "p", Resolved)       # other purposes are untouched
-    assert mock.requests[1].native
-
-
-def test_budgets_apply_to_repair_and_prompt_modes(db):
+def test_budgets_apply_before_a_repair(db):
     from internpilot.config import BudgetConfig
     from internpilot.inference.types import BudgetExceeded
 
-    for mode in ("repair", "prompt"):
-        llm, mock = make(db, MALFORMED, baml=mode, budgets=BudgetConfig(per_application_usd=0.0000001))
-        tok = CURRENT_JOB.set(f"job-{mode}")
-        try:
-            with pytest.raises(BudgetExceeded):
-                llm.structured("resolve", f"p {mode}", Resolved)
-        finally:
-            CURRENT_JOB.reset(tok)
-        assert mock.requests == []
+    llm, mock = make(db, MALFORMED, baml="repair", budgets=BudgetConfig(per_application_usd=0.0000001))
+    tok = CURRENT_JOB.set("job")
+    try:
+        with pytest.raises(BudgetExceeded):
+            llm.structured("resolve", "p", Resolved)
+    finally:
+        CURRENT_JOB.reset(tok)
+    assert mock.requests == []
+
+
+# ------------------------------------------------------------------ the whole workflow: QuestionResolver.reason
+JOB = Job(id="j", source="t", company="Acme", title="Engineering Intern", apply_url="https://example.test/j")
+FIELD = Question(label="Which of these best describes your field?", kind="select",
+                 options=["Engineering", "Business"], required=True)
+
+
+def ask(profile_agent, db, *answers, baml="repair"):
+    llm, mock = make(db, *answers, baml=baml)
+    rs = QuestionResolver(profile_agent, ResponseAgent(profile_agent, db, llm), db, llm)
+    ans, why = rs.reason(FIELD, JOB)
+    return ans, why, mock
+
+
+def malformed(answer="Engineering", fact="F1"):
+    return f"{{decision: 'answer', answer: '{answer}', fact_ids: ['{fact}'],}}"
+
+
+def test_the_resolver_uses_a_repaired_answer_after_one_call(profile_agent, db):
+    ans, _, mock = ask(profile_agent, db, malformed())
+    assert ans.value == "Engineering" and ans.source == "llm" and len(mock.requests) == 1
+
+
+@pytest.mark.parametrize("bad,reason", [
+    (malformed(fact="F999"), "cited unknown fact"),
+    (malformed(answer="Astrology"), "not one of the options"),
+    ("{decision: 'answer', answer: 'Engineering', fact_ids: [],}", "no supporting facts"),
+])
+def test_a_repaired_answer_without_evidence_never_reaches_the_form(profile_agent, db, bad, reason):
+    ans, why, mock = ask(profile_agent, db, bad, bad)
+    assert ans is None and len(mock.requests) == 2      # it escalated, as any answer that fails the checks does
+    assert {r["status"] for r in rows(db)} == {"invalid"}
+
+
+def test_the_resolver_works_the_same_with_repair_off(profile_agent, db):
+    good = json.dumps({"decision": "answer", "answer": "Engineering", "fact_ids": ["F1"]})
+    ans, _, mock = ask(profile_agent, db, malformed(), good, baml="off")
+    assert ans.value == "Engineering" and len(mock.requests) == 2
 
 
 def test_without_the_package_everything_falls_back_to_pydantic(db, monkeypatch):
     monkeypatch.setitem(sys.modules, "baml_py", None)
     monkeypatch.setitem(sys.modules, "baml_py.baml_py", None)
     bc._load.cache_clear()
-    bc.format_text.cache_clear()
     try:
         good = '{"decision":"answer","answer":"Yes","fact_ids":["F1"]}'
-        llm, mock = make(db, good, MALFORMED, good, baml="prompt")
-        assert llm.structured("resolve", "a", Resolved).answer == "Yes" and mock.requests[0].native
+        llm, mock = make(db, good, MALFORMED, good, baml="repair")
+        assert llm.structured("resolve", "a", Resolved).answer == "Yes"
         assert llm.structured("resolve", "b", Resolved).answer == "Yes"
         assert [r["status"] for r in rows(db)] == ["ok", "unparsed", "ok"]
     finally:
         bc._load.cache_clear()
-        bc.format_text.cache_clear()
 
 
 def test_concurrent_reads_do_not_mix_answers():
@@ -272,50 +286,19 @@ def test_reading_and_rendering_open_no_connection_even_with_a_tracing_key_set():
 
 
 # ------------------------------------------------------------------ providers
-def test_the_anthropic_request_still_asks_for_the_schema(db):
-    llm, sent = anthropic_llm(db, '{"decision":"answer","answer":"Yes"}', "end_turn")
-    assert llm.structured("matching", "p", Resolved).answer == "Yes"
+def test_a_malformed_claude_answer_is_repaired_and_paid_for_once(db):
+    """Through the real adapter: before decision 087 the SDK raised here and the answer and its cost were lost."""
+    llm, sent = anthropic_llm(db, MALFORMED, "end_turn")
+    llm.cfg.baml = "repair"
+    assert llm.structured("resolve", "p", Resolved).answer == "Yes"
     fmt = sent[0]["output_config"]["format"]
     assert fmt["type"] == "json_schema" and set(fmt["schema"]["properties"]) == set(Resolved.model_fields)
-    llm.cfg.baml = "prompt"
-    llm.structured("matching", "q", Resolved)
-    assert "format" not in sent[1]["output_config"] and "Answer in JSON" in sent[1]["messages"][0]["content"]
-
-
-def test_openai_and_gemini_leave_the_schema_out_in_prompt_mode(monkeypatch):
-    import httpx
-
-    from internpilot.inference.registry import Registry
-    from internpilot.inference.types import Request
-
-    sent = []
-
-    def answer(request):
-        sent.append(json.loads(request.content))
-        return httpx.Response(200, json={"choices": [{"message": {"content": MALFORMED}}], "usage": {},
-                                         "candidates": [{"content": {"parts": [{"text": MALFORMED}]}}]})
-
-    monkeypatch.setenv("GEMINI_API_KEY", "test")
-    t = httpx.MockTransport(answer)
-    reg = Registry()
-    for p, m in ((OpenAICompatibleProvider("ollama", "http://x/v1", transport=t), "gpt-6-luna"),
-                 (GeminiProvider(transport=t), "gemini-3.1-flash-lite")):
-        for native in (True, False):
-            r = p.complete(reg.get(m), Request("resolve", "s", "p", 100, schema=Resolved, native=native))
-            assert r.parsed is None and r.text == MALFORMED
-    assert "response_format" in sent[0] and "response_format" not in sent[1]
-    assert "responseJsonSchema" in sent[2]["generationConfig"] and \
-        "responseJsonSchema" not in sent[3]["generationConfig"]
-
-
-def test_the_type_text_is_shorter_than_the_json_schema():
-    for schema in (Resolved, EssayOut, BriefOut):
-        assert estimate_tokens(bc.format_text(schema)) < 0.75 * estimate_tokens(json.dumps(schema.model_json_schema()))
+    assert len(sent) == 1 and [r["status"] for r in rows(db)] == ["ok"] and db.cost_today() > 0
 
 
 def test_a_bare_off_in_yaml_means_off():
     """YAML reads `off` as False; the agent must still start."""
     import yaml
 
-    cfg = LLMConfig(**yaml.safe_load("baml: off\nbaml_purposes: {essay: off, resolve: repair}"))
-    assert cfg.baml == "off" and cfg.baml_purposes == {"essay": "off", "resolve": "repair"}
+    cfg = LLMConfig(**yaml.safe_load("baml: off"))
+    assert cfg.baml == "off"

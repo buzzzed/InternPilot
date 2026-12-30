@@ -118,7 +118,7 @@ class AnthropicProvider(Provider):
                                   **self._extra(spec))
         if req.effort:
             kw["output_config"] = {"effort": req.effort}
-        if req.schema is not None and req.native:
+        if req.schema is not None:
             # The same request `messages.parse` sends, but parsed here: that helper raises on a cut-off, refused or
             # malformed answer before its usage can be read, so a billed call would be missing from the books.
             from anthropic import transform_schema
@@ -204,7 +204,7 @@ class OpenAICompatibleProvider(Provider):
         body["max_completion_tokens" if self.name == "openai" else "max_tokens"] = req.max_tokens
         if req.effort and self.name == "openai":
             body["reasoning_effort"] = {"xhigh": "high", "max": "high"}.get(req.effort, req.effort)
-        if req.schema is not None and req.native:
+        if req.schema is not None:
             body["response_format"] = {"type": "json_schema", "json_schema": {
                 "name": req.schema.__name__, "schema": req.schema.model_json_schema(), "strict": False}}
         t0 = time.monotonic()
@@ -249,7 +249,7 @@ class GeminiProvider(Provider):
     def complete(self, spec: ModelSpec, req: Request) -> Result:
         httpx = _http()
         gen: dict[str, Any] = {"maxOutputTokens": req.max_tokens}
-        if req.schema is not None and req.native:
+        if req.schema is not None:
             gen.update(responseMimeType="application/json", responseJsonSchema=req.schema.model_json_schema())
         body = {"systemInstruction": {"parts": [{"text": req.system}]},
                 "contents": [{"role": "user", "parts": [{"text": str(req.prompt)}]}], "generationConfig": gen}

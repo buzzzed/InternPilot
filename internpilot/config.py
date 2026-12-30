@@ -195,22 +195,18 @@ class LLMConfig(BaseModel):
     retry_base_seconds: float = 1.0
     max_concurrent_calls: int = 4         # paid calls in flight at once in this process
     min_pass_rate: float = 0.5            # a tier failing validation more often than this is skipped for the task
-    # BAML for structured answers (inference/baml_contracts.py, decision 087; needs `pip install baml-py==0.226.3`):
-    # off; repair: a finished answer Pydantic can't parse is read by BAML before a dearer tier is paid;
-    # prompt: also describe the answer's type in the prompt instead of sending a JSON schema. Per purpose if needed.
-    baml: Literal["off", "repair", "prompt"] = "off"
-    baml_purposes: dict[str, Literal["off", "repair", "prompt"]] = Field(default_factory=dict)
+    # Form questions only (purpose `resolve`; inference/baml_contracts.py, decision 087). repair: a finished answer
+    # Pydantic can't parse is read by BAML before a dearer tier is paid. Needs `pip install baml-py==0.226.3`.
+    baml: Literal["off", "repair"] = "off"
     mock_recordings: str | None = None    # JSONL of recorded responses for provider: mock
     web_search_per_k: float = 10.0        # USD per 1,000 Claude web searches (recruiter research), on top of tokens
     input_per_mtok: float = 4.0           # price assumed for a model the registry does not know (conservative)
     output_per_mtok: float = 20.0
 
-    @field_validator("baml", "baml_purposes", mode="before")
+    @field_validator("baml", mode="before")
     @classmethod
     def _yaml_off(cls, v: Any) -> Any:
         """YAML reads a bare `off` as False."""
-        if isinstance(v, dict):
-            return {k: "off" if x is False else x for k, x in v.items()}
         return "off" if v is False else v
 
 
