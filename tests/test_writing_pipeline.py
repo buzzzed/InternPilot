@@ -160,6 +160,37 @@ def test_the_postings_tools_and_numbers_never_become_the_candidates(items):
     assert ok("I built a Raspberry Pi robot that streams readings to a FastAPI dashboard.", ["E1"])
 
 
+def test_goal_sentences_may_name_the_employers_program_and_skills(items):
+    """What the applicant wants to learn next is not a claim about their past, so the question's and the posting's
+    own terms are fine there. The prompt promises the model exactly this."""
+    b = company.EmployerBrief("Acme Robotics", "Software Intern", source_text="We write object-oriented Kotlin.")
+    q = "In your own words, what do you want to get out of the AcmeU Internship program?"
+
+    def ok(text, *ev):
+        return verify.check([verify.Claim(text, list(ev))], items, {}, b, q, "Acme Robotics").ok
+    assert ok("From AcmeU, I want to learn how a team designs systems that people use every day.")
+    assert ok("I also want to get better at writing object-oriented code.")
+    assert ok("I'd like to learn Kotlin at Acme Robotics.")
+    # Names nobody gave are still invented, in a goal too.
+    assert not ok("From AcmeU, I want to learn Terraform.")
+    # A goal never carries a claim about the past, before or after it.
+    assert not ok("I want to learn more about the Kotlin services I built.", "E1")
+    assert not ok("I want to build on my Kotlin experience.")
+    assert not ok("I want to keep improving at Kotlin.")
+    assert not ok("After building Kotlin services, I want to learn how a team designs systems.")
+    assert not ok("I used Kotlin at AcmeU.", "E1")
+    assert not ok("I want to learn Kotlin, having run it in production.")
+    assert not ok("I want to learn Kotlin, building on production work.")
+    assert not ok("I want to get better at Kotlin after shipping it.")
+    assert not ok("From leading Kotlin migrations, I want to learn how teams scale.")
+    assert not ok("Through Kotlin, I want to learn how teams work.")
+    assert not ok("I want to learn Kotlin and have shipped Kotlin.")
+    assert not ok("I want to learn Kotlin as a former Kotlin lead.")
+    assert not ok("I want to learn Kotlin now that object-oriented Kotlin is second nature.")
+    assert not ok("I want to learn more Kotlin than the Kotlin work taught.")
+    assert not ok("I want to learn Kotlin at the level of the engineer who shipped it.")
+
+
 def test_building_something_is_not_leading_it(items):
     b = _brief()
     led = verify.check([verify.Claim("I led the SensorBot project.", ["E1"])], items, {}, b, "Lead?", "Acme Robotics")
