@@ -2127,3 +2127,22 @@ Codex built the dialog, screencast offer and observe-only after-Submit wait (unc
 
 - **2026-12-30, Claude Code: cancel an application before it submits (084).** `POST /api/apply/cancel` (ids, or `batch: true`) and `/api/ext/apply/cancel`; attempt status `cancelled`; Skip on a form being filled now stops it. Files: `internpilot/db.py`, `internpilot/agents/application.py`, `internpilot/core/worker_pool.py`, `internpilot/dashboard/{app,queries,stops}.py`, `web/src/{App,pages/Explore,pages/Applications}.tsx`, `extension/src/`. Checked in a browser on simulated portals in dry run, at 1360 and 375 px. Limits: with the agent paused after a crash, a cancelled form shows Cancelling until it resumes; no real portal run. Next: merge after the other open branches (records will conflict), rebuild `web`, restart the agent.
 - **2026-12-30, Claude Code: AI credit restored; goal essays fixed and deployed (4b0bf7b).** Owner added Anthropic credit. Goal essays failed on every tier because drafts named skills the applicant has not shown. The prompt now lists those skills; `internpilot/agents/writing/verify.py` accepts them only as the direct object of a plain 'I want to learn X' (allowlist, two rounds of adversarial sentences); 'on my own' and similar claims need a cited fact. Real-model check, synthetic profiles, 8 goal questions: 0 accepted before, 5 after. Backend 825 passed, 6 skipped, 1 deselected in four parallel parts; web, extension, ruff, mypy pass. Released from 2ba45af plus this fix only: 081/082, standing answers and hosted cookie controls are still not deployed. Limits: medical-device and FDA wording is still often rejected; no real essay written by the new version yet. The Mac sleeping makes timing tests fail in `scripts/release_gate.sh`. Next: owner reconnects Gmail on the server.
+- **2026-12-30, Claude Code: Gmail for every hosted account (aa5007c), deployed 2026-12-30 05:52 UTC.** One service-owned Google web client passed to every agent (`gmail_client()` in `internpilot/gateway/cells.py`, both halves or neither), sign-in-only Email page, missing Gmail permission reported, privacy text corrected, `scripts/set_gmail_client.sh`. On 4b0bf7b plus this: backend 830 passed, 6 skipped, 1 deselected; web 110; extension 19. Finding: Google refuses `/api/mail/gmail/callback` for both existing clients, so no one can connect Gmail on the site today. Live is aa5007c (rollback 4b0bf7b); healthy, data counts unchanged. Main also holds unreleased 080-082, so releases must include f2c4f4a. Next: the owner creates the web client and runs the script; until then the page says Gmail isn't available yet. No real Google sign-in tested.
+
+## Phrase scanner: Python and Rust (2026-12-30, decision 090)
+
+`python scripts/benchmark_text_cpu.py --n 100 --repeat 5 --baseline <checkout of 62bfe8b>`; Apple silicon, Python 3.13,
+100 synthetic postings of about 3,500 characters, 620 skill and 354 field phrases, one process per column, medians.
+
+| | before (regex per phrase) | Python scanner | Rust scanner |
+|---|---|---|---|
+| `skills_in`, per posting | 39.10 ms | 2.96 ms | 0.090 ms |
+| `job_disciplines`, per posting | 25.12 ms | 1.47 ms | 0.066 ms |
+| full rule-only score, per posting | 51.46 ms | 9.07 ms | 6.37 ms |
+| first call (patterns or trie built) | 218 ms | 0.4 ms (patterns compile when first needed) | 3.2 ms |
+| call on empty text | 63 us | 20 us | 0.7 us |
+| peak process memory | 77.6 MB | 77.5 MB | 77.9 MB |
+
+Inside a Rust-backed `skills_in` call the scan itself is about 27 us; the rest is Python (alias folding and the list
+check for ambiguous names such as "C" and "Go"). The two tries hold about 1.4 MB. The wheel is 184 KB and builds in
+about 15 s. Scores, skills and fields were identical in all three columns.
