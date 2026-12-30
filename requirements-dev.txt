@@ -5,3 +5,4 @@ types-PyYAML
 types-psutil
 pytest-cov>=7.0
 pip-audit>=2.10
+baml-py==0.226.3   # optional second reader (llm.baml, off by default); not in requirements.txt

@@ -1,6 +1,6 @@
 """Provider adapters behind one interface: `complete(spec, request) -> Result`.
 
-* AnthropicProvider: the official SDK, structured output via `messages.parse`, explicit prompt caching
+* AnthropicProvider: the official SDK, structured output via `output_config.format`, explicit prompt caching
   (`cache_control` on the stable prefix), server-side refusal fallback where the model supports it.
 * OpenAICompatibleProvider: OpenAI's Chat Completions shape; also serves vLLM, Ollama and any compatible server
   through `base_url`. OpenAI caches stable prefixes automatically, so the stable part is simply sent first.
@@ -118,20 +118,26 @@ class AnthropicProvider(Provider):
                                   **self._extra(spec))
         if req.effort:
             kw["output_config"] = {"effort": req.effort}
+        if req.schema is not None and req.native:
+            # The same request `messages.parse` sends, but parsed here: that helper raises on a cut-off, refused or
+            # malformed answer before its usage can be read, so a billed call would be missing from the books.
+            from anthropic import transform_schema
+
+            kw["output_config"] = {**kw.get("output_config", {}),
+                                   "format": {"type": "json_schema", "schema": transform_schema(req.schema)}}
         t0 = time.monotonic()
         try:
-            if req.schema is not None:
-                resp = client.beta.messages.parse(output_format=req.schema, **kw)
-            else:
-                resp = client.beta.messages.create(**kw)
+            resp = client.beta.messages.create(**kw)
         except Exception as exc:  # noqa: BLE001 - classified below; programming errors re-raise
             if _is_provider_exception(exc):
                 raise classify(exc) from exc
             raise
         ms = int((time.monotonic() - t0) * 1000)
-        return Result(text=self.text_of(resp), usage=self.usage_of(resp.usage), model=getattr(resp, "model", None)
-                      or spec.id, stop_reason=getattr(resp, "stop_reason", "end_turn") or "end_turn",
-                      parsed=getattr(resp, "parsed_output", None), provider=self.name, latency_ms=ms, raw=resp)
+        text = self.text_of(resp)
+        stop = getattr(resp, "stop_reason", "end_turn") or "end_turn"
+        parsed = _parse(req.schema, text) if req.schema is not None and stop == "end_turn" else None
+        return Result(text=text, usage=self.usage_of(resp.usage), model=getattr(resp, "model", None) or spec.id,
+                      stop_reason=stop, parsed=parsed, provider=self.name, latency_ms=ms, raw=resp)
 
     def tool_turn(self, spec: ModelSpec, system: str, messages: list, tools: list, effort: str,
                   max_tokens: int) -> Any:
@@ -198,7 +204,7 @@ class OpenAICompatibleProvider(Provider):
         body["max_completion_tokens" if self.name == "openai" else "max_tokens"] = req.max_tokens
         if req.effort and self.name == "openai":
             body["reasoning_effort"] = {"xhigh": "high", "max": "high"}.get(req.effort, req.effort)
-        if req.schema is not None:
+        if req.schema is not None and req.native:
             body["response_format"] = {"type": "json_schema", "json_schema": {
                 "name": req.schema.__name__, "schema": req.schema.model_json_schema(), "strict": False}}
         t0 = time.monotonic()
@@ -243,7 +249,7 @@ class GeminiProvider(Provider):
     def complete(self, spec: ModelSpec, req: Request) -> Result:
         httpx = _http()
         gen: dict[str, Any] = {"maxOutputTokens": req.max_tokens}
-        if req.schema is not None:
+        if req.schema is not None and req.native:
             gen.update(responseMimeType="application/json", responseJsonSchema=req.schema.model_json_schema())
         body = {"systemInstruction": {"parts": [{"text": req.system}]},
                 "contents": [{"role": "user", "parts": [{"text": str(req.prompt)}]}], "generationConfig": gen}

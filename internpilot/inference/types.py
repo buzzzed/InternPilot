@@ -75,6 +75,7 @@ class Request:
     max_tokens: int
     effort: str | None = None
     schema: Any = None           # a pydantic model class for structured output, or None for text
+    native: bool = True          # send the schema as the provider's own output format; False: the prompt describes it
 
 
 @dataclass

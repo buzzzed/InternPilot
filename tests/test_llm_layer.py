@@ -1,4 +1,5 @@
 """Phase 2: model routing, exact-match cache, semantic answer cache, accounting, prompt compression."""
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -7,6 +8,7 @@ from pydantic import BaseModel
 from internpilot.agents.matching import MatchingAgent, ScoreResult
 from internpilot.agents.responses import ResponseAgent
 from internpilot.config import LLMConfig
+from internpilot.inference.types import NoValidAnswer
 from internpilot.llm import CURRENT_JOB, LLM
 from internpilot.models import Job, JobStatus, PendingQuestion
 from internpilot.rag.compress import relevant_excerpt, requirements_excerpt
@@ -35,14 +37,10 @@ class StubClient:
         class Messages:
             def create(self, **kw):
                 outer.calls.append(kw)
+                text = '{"ok": true}' if "format" in kw.get("output_config", {}) else "An answer."
                 return _Resp(model=kw["model"], stop_reason="end_turn",
                              usage=SimpleNamespace(input_tokens=1000, output_tokens=100),
-                             content=[SimpleNamespace(type="text", text="An answer.")])
-
-            def parse(self, **kw):
-                outer.calls.append(kw)
-                return _Resp(model=kw["model"], stop_reason="end_turn", parsed_output=kw["output_format"](ok=True),
-                             usage=SimpleNamespace(input_tokens=1000, output_tokens=100))
+                             content=[SimpleNamespace(type="text", text=text)])
 
         self.beta = SimpleNamespace(messages=Messages())
 
@@ -151,3 +149,38 @@ def test_recheck_dismisses_questions_for_ineligible_jobs(settings, db, profile_a
     db.add_question(PendingQuestion(job_id=j.id, question="What languages do you speak?", field_type="text"))
     m.recheck_queued()
     assert db.get_job(j.id).status == JobStatus.REJECTED and db.open_question_count(j.id) == 0
+
+
+# ------------------------------------------------------------------ providers: text and usage always come back
+def anthropic_llm(db, text, stop):
+    anthropic = pytest.importorskip("anthropic")
+    try:
+        import httpx2 as hx
+    except ImportError:
+        import httpx as hx
+    sent = []
+
+    def answer(request):
+        sent.append(json.loads(request.content))
+        return hx.Response(200, json={
+            "id": "msg_1", "type": "message", "role": "assistant", "model": "claude-haiku-5-5",
+            "content": [{"type": "text", "text": text}], "stop_reason": stop, "stop_sequence": None,
+            "usage": {"input_tokens": 5000, "output_tokens": 1200}})
+
+    llm = LLM(LLMConfig(provider="none"), db)
+    llm.cfg = LLMConfig()
+    llm._client = anthropic.Anthropic(api_key="test", max_retries=0, http_client=anthropic.DefaultHttpxClient(
+        transport=hx.MockTransport(answer)))
+    return llm, sent
+
+
+@pytest.mark.parametrize("text,stop", [('{"ok": tr', "max_tokens"),
+                                       ("I can't help with that.", "refusal"), ("{ok: true,}", "end_turn")])
+def test_an_unreadable_anthropic_answer_is_still_paid_for_in_the_books(db, text, stop):
+    """The SDK's own parse() raised before the usage was seen, so a billed answer left no row and no spend."""
+    llm, sent = anthropic_llm(db, text, stop)
+    with pytest.raises(NoValidAnswer):
+        llm.structured("matching", "p", Out)
+    r = db._all("SELECT status, input_tokens FROM llm_usage")
+    assert len(r) == len(sent) == 1 and r[0]["input_tokens"] == 5000
+    assert db.cost_today() == pytest.approx(5000 / 1e6 * 0.10 + 1200 / 1e6 * 0.50)
