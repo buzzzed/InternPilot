@@ -1,0 +1,706 @@
+{
+ "answers": 80,
+ "reading": {
+  "by_damage": {
+   "none": {
+    "cases": {
+     "n": 80,
+     "recoverable": 1
+    },
+    "pydantic": {
+     "correct": 80,
+     "missed": 0,
+     "wrong": 0
+    },
+    "baml alone": {
+     "correct": 80,
+     "missed": 0,
+     "wrong": 0
+    },
+    "repair": {
+     "correct": 80,
+     "missed": 0,
+     "wrong": 0
+    }
+   },
+   "markdown fence": {
+    "cases": {
+     "n": 80,
+     "recoverable": 1
+    },
+    "pydantic": {
+     "correct": 80,
+     "missed": 0,
+     "wrong": 0
+    },
+    "baml alone": {
+     "correct": 80,
+     "missed": 0,
+     "wrong": 0
+    },
+    "repair": {
+     "correct": 80,
+     "missed": 0,
+     "wrong": 0
+    }
+   },
+   "text around it": {
+    "cases": {
+     "n": 80,
+     "recoverable": 1
+    },
+    "pydantic": {
+     "correct": 80,
+     "missed": 0,
+     "wrong": 0
+    },
+    "baml alone": {
+     "correct": 80,
+     "missed": 0,
+     "wrong": 0
+    },
+    "repair": {
+     "correct": 80,
+     "missed": 0,
+     "wrong": 0
+    }
+   },
+   "enum capitalized": {
+    "cases": {
+     "n": 80,
+     "recoverable": 1
+    },
+    "pydantic": {
+     "correct": 0,
+     "missed": 80,
+     "wrong": 0
+    },
+    "baml alone": {
+     "correct": 80,
+     "missed": 0,
+     "wrong": 0
+    },
+    "repair": {
+     "correct": 80,
+     "missed": 0,
+     "wrong": 0
+    }
+   },
+   "trailing commas": {
+    "cases": {
+     "n": 80,
+     "recoverable": 1
+    },
+    "pydantic": {
+     "correct": 0,
+     "missed": 80,
+     "wrong": 0
+    },
+    "baml alone": {
+     "correct": 80,
+     "missed": 0,
+     "wrong": 0
+    },
+    "repair": {
+     "correct": 80,
+     "missed": 0,
+     "wrong": 0
+    }
+   },
+   "single quotes": {
+    "cases": {
+     "n": 80,
+     "recoverable": 1
+    },
+    "pydantic": {
+     "correct": 0,
+     "missed": 80,
+     "wrong": 0
+    },
+    "baml alone": {
+     "correct": 80,
+     "missed": 0,
+     "wrong": 0
+    },
+    "repair": {
+     "correct": 80,
+     "missed": 0,
+     "wrong": 0
+    }
+   },
+   "bare keys": {
+    "cases": {
+     "n": 80,
+     "recoverable": 1
+    },
+    "pydantic": {
+     "correct": 0,
+     "missed": 80,
+     "wrong": 0
+    },
+    "baml alone": {
+     "correct": 80,
+     "missed": 0,
+     "wrong": 0
+    },
+    "repair": {
+     "correct": 80,
+     "missed": 0,
+     "wrong": 0
+    }
+   },
+   "unescaped quotes": {
+    "cases": {
+     "n": 80,
+     "recoverable": 1
+    },
+    "pydantic": {
+     "correct": 0,
+     "missed": 80,
+     "wrong": 0
+    },
+    "baml alone": {
+     "correct": 80,
+     "missed": 0,
+     "wrong": 0
+    },
+    "repair": {
+     "correct": 80,
+     "missed": 0,
+     "wrong": 0
+    }
+   },
+   "raw line break": {
+    "cases": {
+     "n": 80,
+     "recoverable": 1
+    },
+    "pydantic": {
+     "correct": 0,
+     "missed": 80,
+     "wrong": 0
+    },
+    "baml alone": {
+     "correct": 80,
+     "missed": 0,
+     "wrong": 0
+    },
+    "repair": {
+     "correct": 80,
+     "missed": 0,
+     "wrong": 0
+    }
+   },
+   "string for a list": {
+    "cases": {
+     "n": 64,
+     "recoverable": 1
+    },
+    "pydantic": {
+     "correct": 0,
+     "missed": 64,
+     "wrong": 0
+    },
+    "baml alone": {
+     "correct": 64,
+     "missed": 0,
+     "wrong": 0
+    },
+    "repair": {
+     "correct": 64,
+     "missed": 0,
+     "wrong": 0
+    }
+   },
+   "null for a list": {
+    "cases": {
+     "n": 64,
+     "recoverable": 1
+    },
+    "pydantic": {
+     "correct": 0,
+     "missed": 64,
+     "wrong": 0
+    },
+    "baml alone": {
+     "correct": 64,
+     "missed": 0,
+     "wrong": 0
+    },
+    "repair": {
+     "correct": 64,
+     "missed": 0,
+     "wrong": 0
+    }
+   },
+   "missing commas": {
+    "cases": {
+     "n": 80,
+     "recoverable": 1
+    },
+    "pydantic": {
+     "correct": 0,
+     "missed": 80,
+     "wrong": 0
+    },
+    "baml alone": {
+     "correct": 0,
+     "missed": 0,
+     "wrong": 80
+    },
+    "repair": {
+     "correct": 0,
+     "missed": 80,
+     "wrong": 0
+    }
+   },
+   "cut off at 50%": {
+    "cases": {
+     "n": 80,
+     "recoverable": 0
+    },
+    "pydantic": {
+     "correct": 80,
+     "missed": 0,
+     "wrong": 0
+    },
+    "baml alone": {
+     "correct": 0,
+     "missed": 0,
+     "wrong": 80
+    },
+    "repair": {
+     "correct": 80,
+     "missed": 0,
+     "wrong": 0
+    }
+   },
+   "cut off at 80%": {
+    "cases": {
+     "n": 80,
+     "recoverable": 0
+    },
+    "pydantic": {
+     "correct": 80,
+     "missed": 0,
+     "wrong": 0
+    },
+    "baml alone": {
+     "correct": 0,
+     "missed": 0,
+     "wrong": 80
+    },
+    "repair": {
+     "correct": 80,
+     "missed": 0,
+     "wrong": 0
+    }
+   },
+   "cut off at 95%": {
+    "cases": {
+     "n": 80,
+     "recoverable": 0
+    },
+    "pydantic": {
+     "correct": 80,
+     "missed": 0,
+     "wrong": 0
+    },
+    "baml alone": {
+     "correct": 0,
+     "missed": 0,
+     "wrong": 80
+    },
+    "repair": {
+     "correct": 80,
+     "missed": 0,
+     "wrong": 0
+    }
+   },
+   "two answers": {
+    "cases": {
+     "n": 80,
+     "recoverable": 0
+    },
+    "pydantic": {
+     "correct": 80,
+     "missed": 0,
+     "wrong": 0
+    },
+    "baml alone": {
+     "correct": 0,
+     "missed": 0,
+     "wrong": 80
+    },
+    "repair": {
+     "correct": 80,
+     "missed": 0,
+     "wrong": 0
+    }
+   },
+   "prose only": {
+    "cases": {
+     "n": 80,
+     "recoverable": 0
+    },
+    "pydantic": {
+     "correct": 80,
+     "missed": 0,
+     "wrong": 0
+    },
+    "baml alone": {
+     "correct": 80,
+     "missed": 0,
+     "wrong": 0
+    },
+    "repair": {
+     "correct": 80,
+     "missed": 0,
+     "wrong": 0
+    }
+   },
+   "empty": {
+    "cases": {
+     "n": 80,
+     "recoverable": 0
+    },
+    "pydantic": {
+     "correct": 80,
+     "missed": 0,
+     "wrong": 0
+    },
+    "baml alone": {
+     "correct": 80,
+     "missed": 0,
+     "wrong": 0
+    },
+    "repair": {
+     "correct": 80,
+     "missed": 0,
+     "wrong": 0
+    }
+   }
+  },
+  "totals": {
+   "pydantic": {
+    "recoverable_cases": 928,
+    "read_correctly": 240,
+    "missed": 688,
+    "read_wrongly": 0,
+    "unreadable_cases": 480,
+    "wrongly_accepted": 0,
+    "median_ms": 0.004,
+    "p95_ms": 0.01
+   },
+   "baml alone": {
+    "recoverable_cases": 928,
+    "read_correctly": 848,
+    "missed": 0,
+    "read_wrongly": 80,
+    "unreadable_cases": 480,
+    "wrongly_accepted": 320,
+    "median_ms": 0.114,
+    "p95_ms": 0.305
+   },
+   "repair": {
+    "recoverable_cases": 928,
+    "read_correctly": 848,
+    "missed": 80,
+    "read_wrongly": 0,
+    "unreadable_cases": 480,
+    "wrongly_accepted": 0,
+    "median_ms": 0.159,
+    "p95_ms": 0.414
+   }
+  }
+ },
+ "random_damage": {
+  "answers": 120000,
+  "unreadable_by_pydantic": 117695,
+  "baml alone": {
+   "right": 43381,
+   "none": 13993,
+   "wrong": 60321
+  },
+  "repair": {
+   "right": 13639,
+   "none": 104055,
+   "wrong": 1
+  },
+  "repair_wrong_examples": [
+   {
+    "text": "{'decision': 'answer', 'answer': '', 'selections': ['MATLAB, CFD'], 'fact_ids': ['F11', 'F12'], 'why': 'Stated in the profile'}",
+    "read": {
+     "decision": "answer",
+     "answer": "",
+     "selections": [
+      "MATLAB, CFD"
+     ],
+     "fact_ids": [
+      "F11",
+      "F12"
+     ],
+     "why": "Stated in the profile"
+    }
+   }
+  ]
+ },
+ "pipeline": [
+  {
+   "profile": "schema not enforced",
+   "damage_rate": 0.0,
+   "mode": "before",
+   "fields": 400,
+   "fields_right": 400,
+   "fields_wrong": 0,
+   "fields_to_person": 0,
+   "calls": 400,
+   "damaged": 0,
+   "billed_calls_not_recorded": 0,
+   "unparsed": 0,
+   "rejected": 0,
+   "escalated": 0,
+   "input_tokens": 1055150,
+   "output_tokens": 20840,
+   "applications": 80,
+   "cost_usd": 0.11593,
+   "usd_per_1000_applications": 1.449,
+   "model_seconds_per_application": 13.6
+  },
+  {
+   "profile": "schema not enforced",
+   "damage_rate": 0.0,
+   "mode": "off",
+   "fields": 400,
+   "fields_right": 400,
+   "fields_wrong": 0,
+   "fields_to_person": 0,
+   "calls": 400,
+   "damaged": 0,
+   "billed_calls_not_recorded": 0,
+   "unparsed": 0,
+   "rejected": 0,
+   "escalated": 0,
+   "input_tokens": 1055150,
+   "output_tokens": 20840,
+   "applications": 80,
+   "cost_usd": 0.11593,
+   "usd_per_1000_applications": 1.449,
+   "model_seconds_per_application": 13.6
+  },
+  {
+   "profile": "schema not enforced",
+   "damage_rate": 0.0,
+   "mode": "repair",
+   "fields": 400,
+   "fields_right": 400,
+   "fields_wrong": 0,
+   "fields_to_person": 0,
+   "calls": 400,
+   "damaged": 0,
+   "billed_calls_not_recorded": 0,
+   "unparsed": 0,
+   "rejected": 0,
+   "escalated": 0,
+   "input_tokens": 1055150,
+   "output_tokens": 20840,
+   "applications": 80,
+   "cost_usd": 0.11593,
+   "usd_per_1000_applications": 1.449,
+   "model_seconds_per_application": 13.6
+  },
+  {
+   "profile": "schema not enforced",
+   "damage_rate": 0.05,
+   "mode": "before",
+   "fields": 400,
+   "fields_right": 376,
+   "fields_wrong": 0,
+   "fields_to_person": 24,
+   "calls": 376,
+   "damaged": 25,
+   "billed_calls_not_recorded": 24,
+   "unparsed": 0,
+   "rejected": 0,
+   "escalated": 0,
+   "input_tokens": 992318,
+   "output_tokens": 19609,
+   "applications": 80,
+   "cost_usd": 0.10904,
+   "usd_per_1000_applications": 1.363,
+   "model_seconds_per_application": 13.6
+  },
+  {
+   "profile": "schema not enforced",
+   "damage_rate": 0.05,
+   "mode": "off",
+   "fields": 400,
+   "fields_right": 399,
+   "fields_wrong": 0,
+   "fields_to_person": 1,
+   "calls": 423,
+   "damaged": 26,
+   "billed_calls_not_recorded": 0,
+   "unparsed": 24,
+   "rejected": 0,
+   "escalated": 23,
+   "input_tokens": 1115424,
+   "output_tokens": 22115,
+   "applications": 80,
+   "cost_usd": 0.24835,
+   "usd_per_1000_applications": 3.104,
+   "model_seconds_per_application": 14.38
+  },
+  {
+   "profile": "schema not enforced",
+   "damage_rate": 0.05,
+   "mode": "repair",
+   "fields": 400,
+   "fields_right": 399,
+   "fields_wrong": 0,
+   "fields_to_person": 1,
+   "calls": 409,
+   "damaged": 26,
+   "billed_calls_not_recorded": 0,
+   "unparsed": 10,
+   "rejected": 0,
+   "escalated": 9,
+   "input_tokens": 1078779,
+   "output_tokens": 21395,
+   "applications": 80,
+   "cost_usd": 0.16786,
+   "usd_per_1000_applications": 2.098,
+   "model_seconds_per_application": 13.91
+  },
+  {
+   "profile": "schema not enforced",
+   "damage_rate": 0.2,
+   "mode": "before",
+   "fields": 400,
+   "fields_right": 332,
+   "fields_wrong": 0,
+   "fields_to_person": 68,
+   "calls": 332,
+   "damaged": 70,
+   "billed_calls_not_recorded": 68,
+   "unparsed": 0,
+   "rejected": 0,
+   "escalated": 0,
+   "input_tokens": 875719,
+   "output_tokens": 17255,
+   "applications": 80,
+   "cost_usd": 0.0962,
+   "usd_per_1000_applications": 1.202,
+   "model_seconds_per_application": 13.6
+  },
+  {
+   "profile": "schema not enforced",
+   "damage_rate": 0.2,
+   "mode": "off",
+   "fields": 400,
+   "fields_right": 389,
+   "fields_wrong": 0,
+   "fields_to_person": 11,
+   "calls": 464,
+   "damaged": 84,
+   "billed_calls_not_recorded": 0,
+   "unparsed": 75,
+   "rejected": 0,
+   "escalated": 64,
+   "input_tokens": 1223900,
+   "output_tokens": 24394,
+   "applications": 80,
+   "cost_usd": 0.4874,
+   "usd_per_1000_applications": 6.092,
+   "model_seconds_per_application": 15.78
+  },
+  {
+   "profile": "schema not enforced",
+   "damage_rate": 0.2,
+   "mode": "repair",
+   "fields": 400,
+   "fields_right": 398,
+   "fields_wrong": 0,
+   "fields_to_person": 2,
+   "calls": 429,
+   "damaged": 77,
+   "billed_calls_not_recorded": 0,
+   "unparsed": 31,
+   "rejected": 0,
+   "escalated": 29,
+   "input_tokens": 1131959,
+   "output_tokens": 22519,
+   "applications": 80,
+   "cost_usd": 0.28477,
+   "usd_per_1000_applications": 3.56,
+   "model_seconds_per_application": 14.59
+  },
+  {
+   "profile": "schema enforced (Claude)",
+   "damage_rate": 0.05,
+   "mode": "before",
+   "fields": 400,
+   "fields_right": 375,
+   "fields_wrong": 0,
+   "fields_to_person": 25,
+   "calls": 375,
+   "damaged": 25,
+   "billed_calls_not_recorded": 25,
+   "unparsed": 0,
+   "rejected": 0,
+   "escalated": 0,
+   "input_tokens": 989647,
+   "output_tokens": 19552,
+   "applications": 80,
+   "cost_usd": 0.10874,
+   "usd_per_1000_applications": 1.359,
+   "model_seconds_per_application": 13.6
+  },
+  {
+   "profile": "schema enforced (Claude)",
+   "damage_rate": 0.05,
+   "mode": "off",
+   "fields": 400,
+   "fields_right": 399,
+   "fields_wrong": 0,
+   "fields_to_person": 1,
+   "calls": 425,
+   "damaged": 26,
+   "billed_calls_not_recorded": 0,
+   "unparsed": 26,
+   "rejected": 0,
+   "escalated": 25,
+   "input_tokens": 1120653,
+   "output_tokens": 21839,
+   "applications": 80,
+   "cost_usd": 0.25957,
+   "usd_per_1000_applications": 3.245,
+   "model_seconds_per_application": 14.45
+  },
+  {
+   "profile": "schema enforced (Claude)",
+   "damage_rate": 0.05,
+   "mode": "repair",
+   "fields": 400,
+   "fields_right": 399,
+   "fields_wrong": 0,
+   "fields_to_person": 1,
+   "calls": 419,
+   "damaged": 26,
+   "billed_calls_not_recorded": 0,
+   "unparsed": 20,
+   "rejected": 0,
+   "escalated": 19,
+   "input_tokens": 1104991,
+   "output_tokens": 21519,
+   "applications": 80,
+   "cost_usd": 0.22505,
+   "usd_per_1000_applications": 2.813,
+   "model_seconds_per_application": 14.25
+  }
+ ],
+ "type_tokens": {
+  "json_schema": 297,
+  "baml": 163
+ }
+}
