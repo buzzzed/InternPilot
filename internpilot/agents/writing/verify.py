@@ -8,10 +8,11 @@ profile facts). This module then checks each sentence deterministically:
 * claims about the candidate's past work ("I built...", "my project cut...") must cite evidence and share its
   content; a technical term, tool or proper noun must appear in the cited evidence, the profile facts, or (when the
   sentence is about the employer) the employer's own text;
-* a sentence that only says what the applicant wants to learn next ("From Acme's program, I want to learn...") is not
-  about their past: it may use the question's and the posting's own terms, but never refer back to experience;
+* a sentence that only says what the applicant wants to learn next ("From Acme's program, I want to learn...") may
+  name the program, and the posting's tools as the plain thing to learn, but never refer back to experience;
 * ownership: "led", "owned", "founded", "managed", "mentored" need a cited fact that says so; contributions stay
   contributions;
+* working alone ("on my own", "independently") needs a cited fact that says so;
 * no unsupported superlatives ("first", "only", "best", "award-winning") and no feelings attributed to past events;
 * employer phrases must be the employer's own words (EmployerBrief.claimable).
 
@@ -46,17 +47,26 @@ _LEAD_EVIDENCE = re.compile(r"\b(led|lead|owned|managed|founded|co-founded|found
 _SUPERLATIVE = re.compile(r"\b(first|only|best|award[- ]winning|world[- ]class|record[- ]breaking|unprecedented|"
                           r"top \d+|#1|number one|industry[- ]leading|state[- ]of[- ]the[- ]art|never before|"
                           r"single[- ]handedly|alone|entirely (by myself|on my own))\b", re.I)
+# Having done it alone is a fact about who did the work; the posting's "work independently" never proves it.
+_ALONE = re.compile(r"\b(on my own|by myself|independently|solo|sole(?:ly)?|single[- ]handedly|without (?:any )?help)\b", re.I)
 _FEELING = re.compile(r"\b(I|we) (loved|enjoyed|was proud|felt|was thrilled|was excited|was fascinated|"
                       r"fell in love|was inspired)\b", re.I)
-# A wish to learn something, with nothing about the past: an opening that names only a place ("From AcmeU, "), then
-# "I want to learn ...". Any word that refers back to the applicant's own experience disqualifies it.
-_GOAL = re.compile(r"^(?P<place>(?:From|At|Through|During) [^,]{1,60}, )?(?P<wish>I(?: also| really)?(?: want| hope)|"
+# "I want to learn ...", optionally opened by a place ("From AcmeU, "). Any word that refers back to the applicant's
+# own experience makes it an ordinary sentence with the full check.
+_GOAL = re.compile(r"^(?P<place>(?:From|At|Through|During) [^,]{1,60}, )?(?:I(?: also| really)?(?: want| hope)|"
                    r"I(?:'d|’d| would)(?: also| really)? like) to (?:also )?"
-                   r"(?:learn|understand|see how|find out|get better at)\b(?P<rest>.*)$", re.S)
+                   r"(?P<verb>learn|understand|see how|find out|get better at)\b(?P<rest>.*)$", re.S)
 _LOOKS_BACK = re.compile(r"\b(I|I've|I'd|me|my|mine|myself|we|our|already|again|keep|continu\w*|deepen\w*|"
                          r"expand\w*|existing|previous\w*|since|after|beyond|having|years?|experience|background|"
-                         r"expertise|knowledge|because|building (?:up)?on|have|has|had|former\w*|as an?|as the|now|than|"
-                         r"who|clearance|certif\w*|licen[cs]\w*|degree|taught|shipped|built|led|ran)\b|[,;:(–—]\s*(?:\w+ly )?\w+(?:ing|ed)\b", re.I)
+                         r"expertise|knowledge|because|building (?:up)?on)\b|[,;:(–—]\s*(?:\w+ly )?\w+(?:ing|ed)\b", re.I)
+# The employer's tools may be named only as the plain thing to learn. A sentence with room for a second statement
+# ("... with a strong Rust foundation", "... as a SQL expert", "... better") may not name them at all.
+_SECOND_STATEMENT = re.compile(r"[,;:()–—]|[.!?]\s|\b(with|as|while|like|than|way|or|but|using|where|which|whose|to|"
+                               r"under|alongside|besides|complement\w*|better|deeper|deeply|more|advanced|further|"
+                               r"skills?|experts?|strong|fluent|daily|last|past|former|earlier|used|run|taught|learned|"
+                               r"am|have|has|had|was|were)\b", re.I)
+_TEAM_VERB = r"(?:uses?|builds?|writes?|runs|ships?|designs?|tests?)"
+_WORK_NOUN = r"(?:design|development|programming|engineering|code|systems?|services?|software|tools?|testing)"
 _TECHNICAL = re.compile(r"\b(?:[A-Z]{2,}[0-9]*s?|[A-Z][a-z]+[A-Z]\w*|\w+\+\+|\w+#|[A-Z]\w*\d\w*|\d+-bit)\b")
 _GENERIC_CAPS = {"I", "I'm", "I've", "I'd", "My", "The", "This", "That", "These", "It", "In", "On", "At", "For",
                  "With", "When", "While", "After", "Before", "Because", "As", "And", "But", "Then", "Now", "Each",
@@ -115,14 +125,40 @@ def _employer_clause(s: str, company: str) -> int:
     return m.start() if m else -1
 
 
-def _goal_start(s: str) -> int:
-    """Where "I want to learn ..." starts in a sentence that is only about what comes next, or -1."""
+def _goal(s: str) -> re.Match[str] | None:
+    """The parts of a sentence that is only about what the applicant wants to learn next, or None."""
     m = _GOAL.match(s)
     if not m or _LOOKS_BACK.search(m["rest"].replace("’", "'")):
-        return -1
+        return None
     if re.search(r"\b[a-z]+ing\b", m["place"] or "") or _LOOKS_BACK.search(m["place"] or ""):
-        return -1                                   # "From building services, I want to learn ..." is about the past
-    return m.start("wish")
+        return None                                 # "From building services, I want to learn ..." is about the past
+    return m
+
+
+def _nameable_goal(token: str, s: str, goal: re.Match[str], employer: str, question: str, company: str) -> bool:
+    """May this goal sentence name `token`, which no fact of the applicant's supports?"""
+    if goal["place"] and _present(token, goal["place"], set()):
+        # Only the employer, or a name (never a skill) the question itself uses: "From AcmeU, ".
+        return not kb().skills_in(token) and _present(token, question + "\n" + company, set())
+    rest = goal["rest"].rstrip(" .!")
+    if _SECOND_STATEMENT.search(rest):
+        return False
+    if _present(token, company, set()):
+        return True
+    if goal["verb"] == "get better at":
+        return False                                # "get better at Rust" says the applicant already writes Rust
+    # An allowlist, not a list of bad phrases: "[how the team uses] X [and Y] [design] [at/from ...]", with the tool
+    # as the direct object. Anywhere else ("from an X perspective", "on top of X") it could describe the applicant.
+    words = {w for t in _tech_tokens(s) for w in t.lower().split()}
+    alt = "|".join(re.escape(w) for w in sorted(words, key=len, reverse=True))
+    m = re.match(rf"\s+(?:how [\w'’ -]{{1,40}}? {_TEAM_VERB} )?(?P<what>(?:{alt})(?: (?:and )?(?:{alt}))*)"
+                 rf"(?: {_WORK_NOUN}){{0,2}}(?: (?:at|from|in|on|for) .+)?$", rest, re.I)
+    if not m:
+        return False
+    first, last = m.span("what")
+    outside = rest[:first] + " | " + rest[last:]
+    return not _present(token, outside, kb().skills_in(outside)) and \
+        _present(token, employer, kb().skills_in(employer))
 
 
 def _position(token: str, s: str) -> int:
@@ -157,6 +193,19 @@ def _present(token: str, haystack: str, skills: set[str]) -> bool:
     return bool(base) and base != t and bool(re.search(r"(?<![a-z0-9])" + re.escape(base) + r"(?![a-z0-9])", h))
 
 
+def _candidate_text(items: dict[str, Accomplishment], profile_facts: dict[str, str]) -> str:
+    return " ".join(a.fact + " " + a.evidence.tech + " " + a.title for a in items.values()) + " " + \
+        " ".join(profile_facts.values())
+
+
+def unshown_skills(items: dict[str, Accomplishment], profile_facts: dict[str, str], employer: EmployerBrief,
+                   question: str) -> list[str]:
+    """Skills the posting or question names that no fact of the applicant's shows. check() refuses them outside a
+    plain wish to learn them, so the prompt lists them up front. Names come from the knowledge base, not the posting."""
+    shown = kb().skills_in(_candidate_text(items, profile_facts))
+    return sorted(kb().skills_in(employer.source_text + "\n" + question) - shown)
+
+
 def check(claims: list[Claim], items: dict[str, Accomplishment], profile_facts: dict[str, str],
           employer: EmployerBrief, question: str, company: str) -> Verdict:
     problems: list[str] = []
@@ -164,8 +213,7 @@ def check(claims: list[Claim], items: dict[str, Accomplishment], profile_facts: 
     all_profile = " ".join(profile_facts.values())
     profile_skills = kb().skills_in(all_profile)
     employer_text = employer.source_text + "\n" + question + "\n" + company
-    candidate_text = " ".join(a.fact + " " + a.evidence.tech + " " + a.title for a in items.values()) + " " + \
-        all_profile
+    candidate_text = _candidate_text(items, profile_facts)
     candidate_skills = profile_skills | kb().skills_in(candidate_text)
     for c in claims:
         s = " ".join(c.text.split()).lstrip("-•* ").strip()
@@ -183,8 +231,8 @@ def check(claims: list[Claim], items: dict[str, Accomplishment], profile_facts: 
         basis = " ".join([items[i].fact + " " + items[i].evidence.tech + " " + items[i].title for i in cited
                           if i in items] + [profile_facts[i] for i in cited if i in profile_facts])
         derived = " ".join(m.text for i in cited if i in items for m in items[i].metrics)
-        goal = _goal_start(s)
-        is_claim = goal < 0 and bool(_CLAIM.search(s)) and not re.match(r"^(I('d| would) like|I want|I hope|I'm (interested|"
+        goal = _goal(s)
+        is_claim = goal is None and bool(_CLAIM.search(s)) and not re.match(r"^(I('d| would) like|I want|I hope|I'm (interested|"
                                                            r"looking)|I am (interested|looking)|I'd (welcome|enjoy))",
                                                            s, re.I)
         if is_claim:
@@ -209,12 +257,8 @@ def check(claims: list[Claim], items: dict[str, Accomplishment], profile_facts: 
         employer_skills = kb().skills_in(employer_text)
         missing = [t for t in _tech_tokens(s) if not _present(t, own_text, candidate_skills) and
                    not (_present(t, employer_text, employer_skills) and employer_side(_position(t, s)))]
-        if goal >= 0:
-            # In a goal, the employer's terms are what the applicant wants to learn. Its opening may only name the
-            # employer or something the question itself names ("From AcmeU, ").
-            named = question + "\n" + company
-            missing = [t for t in missing if not (_present(t, employer_text, employer_skills) if _position(t, s) >= goal
-                                                  else _present(t, named, set()))]
+        if goal is not None:
+            missing = [t for t in missing if not _nameable_goal(t, s, goal, employer_text, question, company)]
         if missing:
             problems.append(f"'{s[:60]}…' names something no fact supports: {', '.join(sorted(missing)[:3])}")
             continue
@@ -231,6 +275,10 @@ def check(claims: list[Claim], items: dict[str, Accomplishment], profile_facts: 
                 continue
             if _LEAD_WORDS.search(s) and not _LEAD_EVIDENCE.search(basis):
                 problems.append(f"'{s[:60]}…' claims leadership or ownership the evidence does not show")
+                continue
+            alone = _ALONE.search(s)
+            if alone and not _ALONE.search(basis):
+                problems.append(f"'{s[:60]}…' says the work was done alone ('{alone.group(0)}'), which no fact shows")
                 continue
             if re.search(r"\b(helped|assisted|contributed|supported|participated)\b", basis, re.I) and \
                     re.search(r"\b(I (built|designed|led|owned|created|architected))\b", s) and \

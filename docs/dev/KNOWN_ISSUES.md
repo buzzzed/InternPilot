@@ -6,7 +6,7 @@ month. A "lesson" goes here only once it was verified (a test, a measured run), 
 ## Open
 - **Assumed answers can be wrong (083).** A No for something true but missing from the profile is typed and marked, not asked. Hard synthetic cases: every wrong answer was marked, none high. Keep the profile complete; check marked answers before Apply.
 - Seen on the live server 2026-12-30, not fixed: repeated click timeouts on one `<a target=…>` apply link, `document.body` null while reading a page, "too many form steps", and a required field with no label.
-- Essays: "From AcmeU, I want to learn..." was rejected on every tier (paid, then discarded). Fixed in `internpilot/agents/writing/verify.py` on main, not deployed.
+- ~~Goal essays rejected on every tier.~~ 4b0bf7b lists unshown skills in the prompt; medical-device and FDA wording still often fails.
 - Without model credit, essays are local drafts close to the résumé's wording (verified, labelled Written by AI); the next fill after credit returns rewrites them. A "not on your résumé" question goes to the person with the generic reason.
 - Production root volume had 1.3 GB available on 2026-12-16. Preserve rollbacks and encrypted backups. Review old image retention before a dependency rebuild.
 - ~~Posting numbers could pass as applicant results.~~ 13dfa7a verifies claims against applicant records, preserves units and rechecks cached prose. Unsupported rewordings may need review.
