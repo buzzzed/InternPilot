@@ -24,3 +24,4 @@ argon2-cffi>=23.1   # password hashing for the multi-user beta gateway
 
 webauthn>=2.8,<3
 PyJWT[crypto]>=2.10,<3
+baml-py==0.226.3   # second reader for form answers (llm.baml, inference/baml_contracts.py); without it Pydantic reads alone

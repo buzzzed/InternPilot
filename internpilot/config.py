@@ -195,10 +195,19 @@ class LLMConfig(BaseModel):
     retry_base_seconds: float = 1.0
     max_concurrent_calls: int = 4         # paid calls in flight at once in this process
     min_pass_rate: float = 0.5            # a tier failing validation more often than this is skipped for the task
+    # Form questions only (purpose `resolve`; inference/baml_contracts.py, decision 088). repair: a finished answer
+    # Pydantic can't parse is read by BAML before a dearer tier is paid. off: Pydantic only.
+    baml: Literal["off", "repair"] = "repair"
     mock_recordings: str | None = None    # JSONL of recorded responses for provider: mock
     web_search_per_k: float = 10.0        # USD per 1,000 Claude web searches (recruiter research), on top of tokens
     input_per_mtok: float = 4.0           # price assumed for a model the registry does not know (conservative)
     output_per_mtok: float = 20.0
+
+    @field_validator("baml", mode="before")
+    @classmethod
+    def _yaml_off(cls, v: Any) -> Any:
+        """YAML reads a bare `off` as False."""
+        return "off" if v is False else v
 
 
 GOOGLE_CLIENT_ID = re.compile(r"[0-9]{6,20}-[0-9a-z]{10,64}\.apps\.googleusercontent\.com")

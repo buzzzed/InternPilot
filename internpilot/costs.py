@@ -142,7 +142,7 @@ def finalize(m: dict[str, Any], now: float | None = None, revenue_month: float =
     calls = sum(r["n"] for r in paid)
     cached = sum(r["n"] for r in rows) - calls
     failed = [r for r in rows if _failed(r["status"])]
-    wasted = [r for r in rows if r["status"] == "invalid"]
+    wasted = [r for r in rows if r["status"] in ("invalid", "unparsed")]
     escalated = sum(r["escalated"] for r in rows)
     baseline = sum(r["baseline"] for r in rows if r["baseline"])
     actual_with_baseline = sum(r["usd"] for r in rows if r["baseline"])

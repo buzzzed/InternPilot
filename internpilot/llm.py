@@ -39,6 +39,7 @@ from pydantic import BaseModel
 from . import tenant
 from .config import LLMConfig
 from .db import Database
+from .inference import baml_contracts
 from .inference.budget import Limits, SpendGuard
 from .inference.providers import (
     AnthropicProvider,
@@ -343,9 +344,14 @@ class LLM:
                 last = e
                 continue
             out = result.parsed if schema is not None else (result.text or None)
+            if out is None and schema is not None and self.cfg.baml == "repair" and result.stop_reason == "end_turn":
+                out = baml_contracts.repair(schema, result.text)
+                if out is not None:
+                    self.db.log(f"Read a malformed {purpose} answer without another model call", "llm", "info",
+                                CURRENT_JOB.get())
             ok = out is not None and (validate is None or _passed(validate(out)))
             if validate is not None or out is None:
-                self.db.mark_usage(row, validated=ok, status="ok" if ok else "invalid")
+                self.db.mark_usage(row, validated=ok, status="ok" if ok else "unparsed" if out is None else "invalid")
             if ok:
                 if self.cfg.cache:
                     self.db.cache_put(key, purpose, model, out.model_dump_json() if schema is not None else out)

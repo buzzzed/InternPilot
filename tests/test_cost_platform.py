@@ -108,7 +108,7 @@ def test_complexity_and_history_choose_the_starting_tier(db):
 def test_structured_output_that_does_not_parse_escalates(db):
     llm = make(db, lambda spec, req: "not json" if spec.tier == 1 else {"answer": "ok"})
     assert llm.structured("resolve", "q", Out).answer == "ok"
-    assert [x["status"] for x in rows(db)] == ["invalid", "ok"]
+    assert [x["status"] for x in rows(db)] == ["unparsed", "ok"]
 
 
 def test_provider_prompt_cache_reads_are_accounted(db):
