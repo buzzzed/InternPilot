@@ -40,7 +40,7 @@ from ..models import Job, norm_company
 from ..rag.compress import relevant_excerpt
 from ..security import sanitize_untrusted, validate_generated_answer, wrap_untrusted
 from .confidence import fingerprint
-from .profile import ALL_US_LOCATIONS, DECLINE, NO, YES, Answer, ProfileAgent, choose_option, match_option
+from .profile import ALL_US_LOCATIONS, DECLINE, NO, YES, Answer, ProfileAgent, age_asked, choose_option, match_option
 
 # ------------------------------------------------------------------ categories and their reuse policy
 
@@ -196,6 +196,21 @@ class Question:
     def asks_yes_no(self) -> bool:
         sentences = [s.strip() for s in re.findall(r"[^?.!]*\?", self.clean)] or [self.clean]
         return bool(YESNO_Q.search(sentences[-1]))
+
+# The question is somewhere else on the page. The scan adds that text when it finds it (forms.withAbove).
+POINTS_AWAY = re.compile(r"\b(belong to|any|one|which|either|each|all) of the [\w\s]{0,40}\b(above|below)\b|"
+                         r"\b(categories|statements|criteria|conditions|items) (listed |described )?(above|below)\b", re.I)
+
+
+def unseen_question(q: Question) -> bool:
+    """The label only points at text the scan did not find."""
+    return q.kind != "checkbox" and len(q.clean) < 200 and bool(POINTS_AWAY.search(q.clean))
+
+
+def bare_heading(q: Question) -> bool:
+    """"Application Questions" over a Yes and a No: what was asked is not in the label."""
+    return (any(re.match(r"\W*(yes|no)\W*$", o, re.I) for o in q.options) and not q.asks_yes_no()
+            and "?" not in q.clean and len(q.clean.split()) <= 3)
 
 
 @dataclass
@@ -496,7 +511,7 @@ class QuestionResolver:
             return q.kind == "combobox" and v in DECLINE
         if q.kind == "number" and not re.fullmatch(r"\s*-?\d+(\.\d+)?\s*", v):
             return False
-        if re.search(r"\byear\b\W*$", q.clean, re.I) and not re.fullmatch(r"\s*(19|20)\d\d\s*", v):
+        if re.search(r"\byear\b\W*$", q.clean, re.I) and not re.search(r"\bmonth\b", q.clean, re.I) and not re.fullmatch(r"\s*(19|20)\d\d\s*", v):
             return False
         return True
 
@@ -579,6 +594,10 @@ class QuestionResolver:
         if WILLING_CLEARANCE.search(q.clean) and not self.pa.facts.find("work_auth.clearance_willing"):
             return None, "whether you can and will obtain a clearance is yours to state (asked once, then reused)"
         # Facts the knowledge base does not hold, which a model is tempted to fill from the nearest thing it has.
+        if unseen_question(q) or autonomous and bare_heading(q):
+            return None, "the form's question is not in its label"
+        if (age := age_asked(q.clean)) is not None and age != 18:
+            return None, "your age is not on file"
         if re.search(r"high ?school|secondary school", q.clean, re.I) and not self.pa.p.high_school.name:
             return None, "no high-school details on file"
         if DATED_PART.search(q.clean) and not q.section and not any(

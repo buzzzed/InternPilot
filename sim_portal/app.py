@@ -549,6 +549,50 @@ document.querySelector('form').addEventListener('submit', e => {{
                                                                                              script + "</body>")
 
 
+@app.get("/fixtures/entry/{how}/{jid}", response_class=HTMLResponse)
+def entry(how: str, jid: str, after: str = ""):
+    """Ways from a posting to its form, seen on real careers sites on 2026-12-30.
+    notice: a welcome message covers the page. terms: the dialog asks for consent. slovak: the Apply button is in
+    another language. arrow: "Apply now »" leads to a sign-in that loads late. email: address, terms and an emailed
+    code come before the form (with after=N a "person" does all that N ms later)."""
+    to = f"/fixtures/entry-form/{jid}"
+    button, extra = f"<a href='{to}' style='display:block;width:300px'>Apply Now</a>", ""
+    if how in {"notice", "terms"}:
+        text = "Welcome to our new careers site!" if how == "notice" else "By closing this you agree to our terms."
+        extra = (f"<div role=dialog aria-modal=true style='position:fixed;inset:0;background:#fff'><button "
+                 f"aria-label='Close welcome message' onclick='this.parentElement.remove()'>×</button><h3>{text}</h3></div>")
+    elif how == "slovak":
+        button = f"<a href='/oneclick-ui/company/Acme/publication/{jid}'>Mám záujem</a>"
+    elif how == "arrow":
+        button = f"<a href='/fixtures/late-login/{jid}'>Apply now »</a>"
+    elif how == "email":
+        go = f"setTimeout(() => {{ location.href = '{to}'; }}, {after});" if after else ""
+        button = ("<p>Get started right away by simply using your email. Your profile will be created.</p>"
+                  "<label for=e>Email Address</label><input type=email id=e><label><input type=checkbox id=t "
+                  "style='display:none'>I agree with the terms</label><button type=button "
+                  f"onclick='window.pressed=1'>Next</button><script>{go}</script>")
+    if how == "agree":
+        return entry_form(jid).replace("</body>", "<div role=dialog aria-modal=true style='position:fixed;inset:0'>"
+                                       "By clicking I Agree you consent.<button type=button>I Agree</button></div></body>")
+    if how == "empty":
+        button = "<input type=file id=match aria-label='See how well you match'><button type=button>Apply Now</button>"
+    return f"<html><head>{STYLE}</head><body><h1>Job {jid}</h1>{button}{extra}</body></html>"
+
+
+@app.get("/fixtures/entry-form/{jid}", response_class=HTMLResponse)
+@app.get("/oneclick-ui/company/Acme/publication/{jid}", response_class=HTMLResponse)
+def entry_form(jid: str):
+    return _gh_form(jid, f"/gh/{jid}/submit", f"Job {jid}", f"/fixtures/entry-form/{jid}")
+
+
+@app.get("/fixtures/late-login/{jid}", response_class=HTMLResponse)
+def late_login(jid: str):
+    form = ("<label for=u>Email Address</label><input type=email id=u><label for=p>Password</label>"
+            "<input type=password id=p><button type=button>Sign In</button>")
+    return f"""<html><body><div id=r></div><script>
+setTimeout(() => {{ document.getElementById('r').innerHTML = `{form}`; }}, 3000);</script></body></html>"""
+
+
 @app.get("/fake-captcha", response_class=HTMLResponse)
 def fake_captcha():
     return "<html><body><label><input type=checkbox> I'm not a robot</label></body></html>"

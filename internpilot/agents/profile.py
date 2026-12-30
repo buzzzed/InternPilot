@@ -261,6 +261,16 @@ _LIVES = re.compile(r"^\W*(?:are|do) you (?:currently |presently |already |now )
 _OR_MOVE = re.compile(r"\bor,?\s+(?:(?:are|do|would|will|can|be|you|currently|otherwise) ){0,3}(?:willing|able|open|plan\w*|prepared|relocat\w*|move|moving|commut\w*)\b", re.I | re.S)
 
 
+_AGE = re.compile(r"\b(1[3-9]|2\d)\b\s*(?:years?|yrs?)?\s*(?:of age\b|old\b|(?:or|and) (?:older|over|above)\b)|"
+                  r"\bage of (1[3-9]|2\d)\b", re.I)
+
+
+def age_asked(label: str) -> int | None:
+    """The age a question is about ("Are you 16 years or older?" -> 16), or None when it is not about age."""
+    m = _AGE.search(label or "")
+    return int(m.group(1) or m.group(2)) if m else None
+
+
 def lives_question(label: str) -> str | None:
     """The place a yes/no question asks whether the person lives in, or None when it asks something else."""
     m = _LIVES.match(" ".join((label or "").split()))
@@ -626,6 +636,11 @@ class ProfileAgent:
             return Answer(v, "profile") if v else None
         # --- voluntary self-identification: only what the person chose to share; an item they asked to answer
         # themselves goes to them; anything not provided is declined (never assumed either way).
+        # "List the details of your accommodation request. If no disability ... accommodation is required, type N/A" asks
+        # about a request, never for the self-identification answer: that must not be typed into it.
+        if has(r"\baccommodations?\b") and has(r"\brequest\b", r"\brequire[ds]?\b", r"\bneed(ed)?\b") \
+                and not has(r"housing", r"relocation", r"self[- ]identif"):
+            return None
         asks = set(eeo.ask)
         if has(r"pronoun"):
             if "pronouns" in asks:
@@ -633,7 +648,7 @@ class ProfileAgent:
             v = eeo.pronouns or p.personal.pronouns
             return Answer(v, "profile") if v else Answer(DECLINE[0], "profile", DECLINE)
         for item, pats in (("hispanic_latino", (r"hispanic", r"latin[oxa]")),
-                           ("race", (r"\brace\b", r"ethnicity", r"racial")), ("gender", (r"\bgender\b", r"\bsex\b")),
+                           ("race", (r"\brace\b", r"ethnicity", r"\bethnic\b", r"racial")), ("gender", (r"\bgender\b", r"\bsex\b")),
                            ("veteran", (r"veteran",)), ("disability", (r"disabilit",))):
             if item in asks and has(*pats):
                 return None
@@ -644,7 +659,7 @@ class ProfileAgent:
                 return Answer(DECLINE[0], "profile", DECLINE)
             return Answer("No" if not eeo.hispanic_latino else "Yes", "profile",
                           (["No", "Not Hispanic or Latino"] if not eeo.hispanic_latino else ["Yes", "Hispanic or Latino"]))
-        if has(r"\brace\b", r"ethnicity", r"racial"):
+        if has(r"\brace\b", r"ethnicity", r"\bethnic\b", r"racial"):
             if not eeo.race:
                 return Answer(DECLINE[0], "profile", DECLINE)
             cands = [eeo.race]
@@ -684,8 +699,8 @@ class ProfileAgent:
         if has(r"(what|which) (type|kind) of visa", r"type of visa", r"what visa", r"visa (type|status)") \
                 and wa.us_citizen and not has(r"sponsor", ASKS_REQUIRE, r"u\.?s\.? person"):
             return Answer("N/A - I am a US citizen", "profile",
-                          ["N/A - I am a US citizen", "N/A", "Not applicable", "US citizen", "None"])
-        if has(r"\bu\.?s\.? person\b") and not has(r"sponsor"):
+                          ["A citizen of the U.S.", "Citizen of the United States", "N/A - I am a US citizen", "N/A", "Not applicable", "US citizen", "None"])
+        if has(r"\bu\.?s\.? persons?\b") and not has(r"sponsor"):
             # Export-control definition (citizen, national, green card, refugee, asylee). Its fine print mentions
             # visas, so it must be decided before the sponsorship rule. A citizen is one; anyone else is asked.
             return _yn(True) if wa.us_citizen else None
@@ -751,6 +766,10 @@ class ProfileAgent:
                 return _yn(wa.willing_onsite)
         if has(r"relocat"):
             return _yn(wa.willing_to_relocate)
+        if (age := age_asked(label)) is not None and age != 18:
+            return _yn(True) if age < 18 and wa.over_18 else None    # over 18 settles 16; it says nothing about 21
+        if has(r"\b(are you|am i|i am|i'm)\b.{0,25}\b(under|younger than|below)\b.{0,15}\b18\b"):
+            return _yn(None if wa.over_18 is None else not wa.over_18)
         if has(r"18 years", r"at least 18", r"over 18", r"legal age", r"(over|above|reached) the age of (18|eighteen)",
                r"\b18\b.{0,12}\b(or older|or over|and over)"):
             return _yn(wa.over_18)
@@ -778,7 +797,8 @@ class ProfileAgent:
             if has(r"\byear\b") and not has(r"month"):
                 return Answer(mm.group(2), "profile")
             return Answer(f"{full} {mm.group(2)}", "profile", [f"{full} {mm.group(2)}", f"{n:02d}/{mm.group(2)}"])
-        if has(r"graduation (date|year|month)", r"expected graduation", r"when (do|will) you graduate",
+        if has(r"graduation (date|year|month)", r"expected graduation",
+               r"\bwhen (do|will|are|would) you (currently )?((expect|plan|anticipate|hope|intend|due|expecting|planning)( to)? )?graduat",
                r"grad(uation)? date", r"anticipated graduation", r"\b(month|year|date)s?\b.{0,20}\bof graduation"):
             season = {"december": "Winter", "january": "Winter", "february": "Winter", "march": "Spring",
                       "april": "Spring", "may": "Spring", "june": "Summer", "july": "Summer", "august": "Summer",

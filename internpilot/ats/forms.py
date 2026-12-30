@@ -76,14 +76,19 @@ SCAN_JS = r"""
     return clean(el.getAttribute('placeholder') || el.name || '');
   };
   const groupLabel = el => {
-    const fs = el.closest('fieldset');
-    if (fs) { const lg = fs.querySelector('legend'); if (lg && textOf(lg)) return textOf(lg); }
-    const rg = el.closest('[role=radiogroup], [role=group]');
-    if (rg) {
+    // The group's own name first: a fieldset around several groups only titles the section ("Application Questions").
+    const fs = el.closest('fieldset'), rg = el.closest('[role=radiogroup], [role=group]');
+    const ofGroup = () => {
+      if (!rg) return '';
       const lb = rg.getAttribute('aria-labelledby');
-      if (lb && byId(el, lb)) return textOf(byId(el, lb));
+      if (lb && byId(el, lb) && textOf(byId(el, lb))) return textOf(byId(el, lb));
       if (rg.getAttribute('aria-label')) return clean(rg.getAttribute('aria-label'));
-    }
+      const own = rg.id && document.querySelector(`label[for="${CSS.escape(rg.id)}"]`);
+      return own ? textOf(own) : ''; };
+    const named = ofGroup();
+    if (named && (!fs || fs.contains(rg))) return named;
+    if (fs) { const lg = fs.querySelector('legend'); if (lg && textOf(lg)) return textOf(lg); }
+    if (named) return named;
     // An option's own text (e.g. the "Yes" span inside <label><input> Yes</label>) is never the question.
     const isOptionText = l => { const lb = l.closest('label'); return !!(lb && lb.querySelector('input')) ||
                                                                   !!l.querySelector('input'); };
@@ -122,15 +127,35 @@ SCAN_JS = r"""
   const withHelp = (el, label) => {
     const bare = label.replace(/[*✱]|\(required\)/gi, '').trim();
     const heading = /history with\b|conflicts? of interest/i.test(bare) ||
+                    /^(privacy|consent|terms|agreement|acknowledge?ments?|certification)( [a-z]+){0,2}$/i.test(bare) ||
                     (bare.split(/\s+/).length > 1 && /[A-Z]{3}/.test(bare) && bare === bare.toUpperCase());
     if (!heading || /\?/.test(bare) || bare.split(/\s+/).length > 8) return label;
     const ids = [el.id && el.id + '-description', ...(el.getAttribute('aria-describedby') || '').split(/\s+/)];
     for (const id of ids) {
       const h = id && !/error|placeholder/i.test(id) && byId(el, id);
       const t = h ? textOf(h) : '';
-      if (/\?/.test(t)) return label + ': ' + t.slice(0, 700);
+      if (/\?|\b(i|you) (accept|agree|consent|acknowledge|certify)\b/i.test(t)) return label + ': ' + t.slice(0, 700);
     }
     return label; };
+  if (!document.body) return [];  // between two pages: nothing to read yet
+  // "Please indicate if you belong to one of the categories above": the question is the text above it. Added to the
+  // label, up to the field before this one, so what is answered is what was asked.
+  const withAbove = (el, label) => {
+    if (!/\b(belong to|any|one|which|either|each|all) of the [\w\s]{0,40}\babove\b|\b(categories|statements|criteria|conditions|items) (listed |described )?above\b/i
+         .test(label) || label.length > 200) return label;
+    let got = '';
+    for (let c = el, i = 0; i < 16 && c && got.length < 700; i++, c = up(c)) {
+      let s = c.previousElementSibling, stop = false;
+      for (; s && got.length < 700; s = s.previousElementSibling) {
+        if (s.matches('input, select, textarea') || s.querySelector('input, select, textarea')) { stop = true; break; }
+        const t = textOf(s);
+        if (t && !label.startsWith(t.slice(0, 60))) got = t + ' ' + got;
+      }
+      if (stop) break;
+    }
+    got = clean(got);
+    if (got.length > 700) got = got.slice(-700).replace(/^\S*\s/, '');
+    return got ? label + ' ' + got : label; };
   let n = parseInt(document.body.dataset.ipNext || '0');
   const tag = el => { if (!el.dataset.ipId) { el.dataset.ipId = String(++n); } return el.dataset.ipId; };
   const fields = [], groups = {};
@@ -146,10 +171,18 @@ SCAN_JS = r"""
     return /\b(employment|work (experience|history)|experience|employer)\b/.test(t) ? 'employment'
          : /\beducation\b/.test(t) ? 'education' : ''; };
   const els = deepAll('input, select, textarea');
+  // An upload box whose real input is display:none (Eightfold): used only when the page shows no other file field,
+  // and only when the box around it is on screen.
+  const files = els.filter(e => e.type === 'file');
+  const boxed = e => { let c = up(e); for (let i = 0; i < 3 && c; i++, c = up(c)) if (vis(c)) return true; return false; };
+  // A posting's "upload a résumé to see your match" box stands alone; an application asks who you are beside it.
+  const typed = els.filter(e => /^(text|email|tel)$/.test(e.type) && e.getAttribute('role') !== 'combobox' && vis(e) && !e.readOnly);
+  const soleFile = files.length === 1 && typed.length >= 2 && !vis(files[0]) && boxed(files[0]) ? files[0] : null;
   for (const el of els) {
     const type = (el.getAttribute('type') || el.tagName).toLowerCase();
     if (['hidden', 'submit', 'button', 'reset', 'image', 'search'].includes(type)) continue;
-    if (!vis(el) || el.disabled || el.readOnly && el.getAttribute('role') !== 'combobox') continue;
+    const choice = type === 'radio' || type === 'checkbox';   // readonly means nothing on these
+    if (!(vis(el) || el === soleFile) || el.disabled || el.readOnly && !choice && el.getAttribute('role') !== 'combobox') continue;
     // shadow inputs that custom dropdowns use only for native validation (e.g. Greenhouse .requiredInput)
     if (type !== 'file' && (el.getAttribute('aria-hidden') === 'true' || /requiredInput/.test(el.className))) continue;
     const entry = entryOf(el);
@@ -180,13 +213,18 @@ SCAN_JS = r"""
       }
       label = [g, el.id || el.name].filter(Boolean).join(' ') || label;
     }
+    if (el === soleFile && !/r[\u00e9e]sum[\u00e9e]|\bcv\b/i.test(label)) {   // named by the text around the box, or left alone
+      for (let c = up(el), i = 0; i < 10 && c && textOf(c).length < 200; i++, c = up(c))
+        if (/r[\u00e9e]sum[\u00e9e]|\bcv\b/i.test(textOf(c))) { label = 'Resume/CV' + (/[*\u2731]/.test(textOf(c)) ? ' *' : ''); break; }
+    }
     const required = isReq(el, label);
-    label = withHelp(el, label);
+    label = withAbove(el, withHelp(el, label));
     const secOf = el => el.closest('[class*="employment"], [id*="employment"], [class*="work-history"], [class*="experience--"]')
                           ? 'employment' : (el.closest('[class*="education"], [id*="education"]') ? 'education' : headSec(el));
     const f = {id: tag(el), kind: type, label, section: secOf(el), required, options: [], option_ids: [],
                value: type === 'checkbox' ? el.checked : (el.value || ''),
                maxlength: (el.maxLength > 0 && el.maxLength < 100000) ? el.maxLength : null};
+    if (el === soleFile) f.late = true;
     if (el.tagName === 'SELECT') { f.kind = 'select'; f.options = [...el.options].map(o => clean(o.text)); }
     if (el.getAttribute('role') === 'combobox' && el.tagName === 'INPUT') {
       f.kind = 'combobox';
@@ -226,6 +264,7 @@ BUTTONS_JS = r"""
 () => {
   const vis = el => { const r = el.getBoundingClientRect(); const st = getComputedStyle(el);
                       return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none'; };
+  if (!document.body) return [];  // between two pages: nothing to read yet
   let n = parseInt(document.body.dataset.ipNext || '0');
   const out = [];
   const out0 = [];
@@ -279,7 +318,7 @@ SUBMIT_RX = re.compile(r"^(submit|submit application|submit my application|send 
 NEXT_RX = re.compile(r"^(?!.*\b(submit|send|apply|finish|complete|confirm)\b)(next|continue|save and continue|"
                      r"save & continue|next step|proceed|review|review application|next page)\b", re.I)
 APPLY_ENTRY_RX = re.compile(r"^(apply|apply now|apply for this job|apply for this position|apply to job|"
-                            r"i'?m interested|start application|apply manually|easy apply)$", re.I)
+                            r"i'?m interested|start application|apply manually|easy apply)[\s\u00bb\u203a\u2192>]*$", re.I)
 
 
 @dataclass
@@ -770,12 +809,13 @@ class FormFiller:
         for i, f in enumerate(fields):
             _infer_section(f, labels[max(0, i - 5):i])
         # Files first: some portals (Ashby) parse the resume and re-render the whole form afterwards.
-        fields = sorted(fields, key=lambda f: f["kind"] != "file")
+        # An upload box behind a drop area goes last: it can open a privacy notice that covers the rest (Eightfold).
+        fields = sorted(fields, key=lambda f: 2 if f.get("late") else int(f["kind"] != "file"))
         for f in fields:
             if self.stop():
                 break  # cancelled: the caller ends this application before its next step
             label = f.get("label") or f"field {f['id']}"
-            if self._already_filled(f):
+            if self._already_filled(f) and not self._wrong_default(f):
                 continue
             live = await self._relocate(page, f)
             if live is None:
@@ -783,7 +823,7 @@ class FormFiller:
                 continue
             ctx = contexts.get(f["id"], [])
             f = {**live, "section": live.get("section") or f.get("section", "")}
-            if self._already_filled(f):
+            if self._already_filled(f) and not self._wrong_default(f):
                 continue
             peek = self._peeker(page, f)
             try:
@@ -990,6 +1030,17 @@ class FormFiller:
         if f["kind"] == "select":
             return bool(v) and not re.match(r"(?i)^(select|choose|--|please)", str(v)) and v not in ("", "0")
         return bool(v)
+
+    def _wrong_default(self, f: dict) -> bool:
+        """The site's own guess at the phone's country ("(+91) India") is not something the person entered."""
+        if f["kind"] not in {"select", "combobox"} or not f.get("value") or not re.search(
+                r"^\W*(phone |mobile )?(country|dial\w*) (calling )?code", f.get("label") or "", re.I):
+            return False
+        home = (self.pa.p.personal.address.country or "").lower()
+        shown = str(f["value"]).lower()
+        if "united states" in home or home in {"us", "usa"}:
+            return not re.search(r"united states|\+1\b(?! ?\d)|\busa?\b", shown)
+        return bool(home) and home not in shown
 
     async def _enter(self, page, f: dict, ans: Answer) -> str | None:
         kind = f["kind"]
