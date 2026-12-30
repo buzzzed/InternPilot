@@ -321,6 +321,9 @@ class EssayWriter:
             (f" and {lim.sentences} sentences" if lim.sentences else "")
         w = self.pa.p.writing
         guide = _GUIDE.get(it.kind, _GUIDE["other"]).format(count=lim.count)
+        gaps = verify.unshown_skills({a.id: a for a in pool}, facts, brief, q)
+        off_limits = ("- The evidence does not show these, so do not name them, not even as something related or "
+                      f"wanted, except as X in 'I want to learn X.': {', '.join(gaps[:25])}.\n" if gaps else "")
         repair = ""
         if problems:
             repair = ("\nYour previous draft failed these checks. Fix every one; keep what was correct:\n"
@@ -338,9 +341,13 @@ class EssayWriter:
             "next may have no ids, but must not state any fact about the applicant.\n"
             "- Use numbers exactly as given (the 'numbers you may use' lines include exact derivations). No new "
             "numbers, no rounding up, no unit changes.\n"
-            "- Keep who did what: 'helped' or 'contributed' never becomes 'led' or 'built'. Never claim a tool, "
+            "- Keep who did what: 'helped' or 'contributed' never becomes 'led' or 'built', and never say it was done alone unless the evidence does. Never claim a tool, "
             "course, employer, award or skill the evidence does not show. The posting describes the employer, not "
             "the applicant.\n"
+            "- To name a tool the evidence does not show, write only a plain sentence like 'I want to learn X.' Never "
+            "'get better at X', and add nothing else to that sentence.\n"
+            f"{off_limits}"
+            "- Every sentence about something the applicant did, has or plans to build on lists the ids it relies on.\n"
             "- Use the employer's own words for its work, and only where your evidence connects to it.\n"
             f"{style.guidance(w.voice, w.tone, w.avoid, w.samples)}\n"
             "Output decision=answer with the sentences in order. Output decision=needs_person only if the evidence "
