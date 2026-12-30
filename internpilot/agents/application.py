@@ -534,19 +534,23 @@ class ApplicationAgent:
                 posting = await self._posting(page, job, posting)
             if not human and (kind := await self.verifier.challenge(page)):
                 challenge = kind  # fill everything first: the person then only has to verify and submit
-            rep = await filler.fill(page, job, fields)
+            # An upload box behind a drop area goes last and once: its notice covers the follow-up fields, and the page
+            # redraws the box after taking the file.
+            late = [f for f in fields if f.get("late")]
+            rep = await filler.fill(page, job, [f for f in fields if not f.get("late")])
             seen = {f["id"] for f in fields}
-            for _ in range(3):  # answers can reveal follow-up fields (e.g. race after "Hispanic/Latino: No")
-                await page.wait_for_timeout(300)
-                extra = [f for f in await page.evaluate(SCAN_JS) if f["id"] not in seen]
-                if not extra:
-                    break
-                seen |= {f["id"] for f in extra}
-                more = await filler.fill(page, job, extra)
-                rep.add(more)
+            await self._follow_ups(page, job, filler, rep, seen)
             lost = await filler.refill(page, job, rep)
+            await self._follow_ups(page, job, filler, rep, seen)
+            agreement = False
+            if late and not lost:
+                rep.add(await filler.fill(page, job, late))
+                agreement = await self._agreement(page)
+                if not agreement:
+                    await self._follow_ups(page, job, filler, rep, seen)
+                    lost = await filler.refill(page, job, rep)
             self._check_halt(job)
-            agreement = await self._agreement(page)
+            agreement = agreement or await self._agreement(page)
             self._log_trace(job, app, rep)
             total.filled.update(rep.filled)
             total.sources.update(rep.sources)
@@ -572,6 +576,7 @@ class ApplicationAgent:
             if agreement:
                 await self._person_agrees(page, job, human)
                 await settle_start(page)       # the résumé is read now, and the form may be redrawn
+                await self._follow_ups(page, job, filler, rep, seen)
                 lost = await filler.refill(page, job, rep)
             if lost:
                 raise Outcome(AppStatus.FAILED, "transient: the form kept clearing " +
@@ -1147,6 +1152,17 @@ class ApplicationAgent:
             raise Outcome(AppStatus.NEEDS_HUMAN, f"confirm your email on {host}: not completed in time")
         raise Outcome(AppStatus.NEEDS_HUMAN, f"confirm your email on {host}: open the browser, accept the site's "
                                              "terms and enter any code it emails you; InternPilot fills in the rest")
+
+    @staticmethod
+    async def _follow_ups(page, job: Job, filler: FormFiller, rep: FillReport, seen: set) -> None:
+        """Answers can reveal follow-up fields (e.g. race after "Hispanic/Latino: No")."""
+        for _ in range(3):
+            await page.wait_for_timeout(300)
+            extra = [f for f in await page.evaluate(SCAN_JS) if f["id"] not in seen]
+            if not extra:
+                return
+            seen |= {f["id"] for f in extra}
+            rep.add(await filler.fill(page, job, [f for f in extra if not f.get("late")]))
 
     @staticmethod
     async def _agreement(page) -> bool:

@@ -231,6 +231,7 @@ SCAN_JS = r"""
       const sv = el.closest('[class*="select"], [class*="container"]');
       const shown = sv ? sv.querySelector('[class*="singleValue"], [class*="single-value"], [class*="multiValue"], [class*="multi-value"]') : null;
       if (shown) f.value = textOf(shown);
+      f.shape = String(el.className || '').split(' ')[0];
     }
     if (el.tagName === 'TEXTAREA') f.kind = 'textarea';
     fields.push(f);
@@ -417,6 +418,11 @@ async def settle_start(page) -> None:
 
 
 # Fields whose entry can be read back from the page. The others are only entered again when one of these was lost.
+# What a custom dropdown shows as chosen, and which kind of dropdown it is.
+SHOWN_JS = r"""el => {
+  const box = el.closest('[class*="select"], [class*="container"]');
+  const s = box && box.querySelector('[class*="singleValue"], [class*="single-value"], [class*="multiValue"], [class*="multi-value"]');
+  return [((s ? s.innerText : el.value) || '').trim(), String(el.className || '').split(' ')[0]]; }"""
 READ_BACK = {"text", "input", "email", "tel", "url", "number", "date", "textarea", "select", "radio", "checkbox"}
 
 
@@ -434,6 +440,7 @@ class FormFiller:
         self.resolver = resolver or QuestionResolver(profile, responses, responses.db, getattr(responses, "llm", None))
         self.autonomous = autonomous   # settle what would otherwise be asked (agents/autonomy.py, decision 083)
         self.targets = targets         # search preferences (config.TargetsConfig): places and interests
+        self._showing: set[str] = set()   # kinds of custom dropdown seen to show their choice: a blank one is unanswered
         self.stop: Callable[[], bool] = lambda: False  # checked between fields: the person cancelled
         self._last: dict = {}  # stage/category/detail of the latest decision, for the trace
         # Confidence (decision 082): None when switched off. `_ev` is the evidence for the answer being entered,
@@ -937,10 +944,10 @@ class FormFiller:
                 return []  # cancelled: nothing more is typed, and what is blank no longer matters
             blank = [f for f in await page.evaluate(SCAN_JS)
                      if (f.get("label") or f"field {f['id']}") in entered and not self._already_filled(f)]
-            if not any(f["kind"] in READ_BACK for f in blank):
+            if not any(self._can_read(f) for f in blank):
                 return []
             if n == rounds:
-                return [f["label"] for f in blank if f["kind"] in READ_BACK and f.get("required")]
+                return [f["label"] for f in blank if self._can_read(f) and f.get("required")]
             await settle(page, max_ms=5000)
             more = await self.fill(page, job, blank)
             rep.filled.update(more.filled)
@@ -949,6 +956,9 @@ class FormFiller:
             await settle(page, quiet_ms=300)
             entered = set(more.filled)    # a blank twin of an answered label is not a loss
         return []
+
+    def _can_read(self, f: dict) -> bool:
+        return f["kind"] in READ_BACK or f["kind"] == "combobox" and f.get("shape") in self._showing
 
     def _trace(self, rep: FillReport, f: dict, outcome: str) -> None:
         label = f.get("label") or ""
@@ -1129,6 +1139,28 @@ class FormFiller:
             raise RuntimeError("the option could not be selected")
 
     async def _combobox(self, page, loc, ans: Answer) -> str | None:
+        """Choose, then look: a page busy redrawing can ignore the click, and what is recorded must be on the form."""
+        for _ in range(2):
+            opt = await self._choose(page, loc, ans)
+            if opt is None or await self._took(page, loc):
+                return opt
+        return None
+
+    async def _took(self, page, loc) -> bool:
+        """False only when dropdowns like this one show their choice and this one shows none."""
+        for _ in range(8):
+            try:
+                shown, shape = await loc.evaluate(SHOWN_JS, timeout=2000)
+            except Exception:  # noqa: BLE001 - redrawn meanwhile: refill() looks at the whole form at the end
+                return True
+            if shown and shape:
+                self._showing.add(shape)
+            if shown or shape not in self._showing:
+                return True
+            await page.wait_for_timeout(150)
+        return False
+
+    async def _choose(self, page, loc, ans: Answer) -> str | None:
         """React-select style dropdowns: open, read *this* dropdown's options, pick the best match."""
         await loc.click()
         opts, texts = None, []

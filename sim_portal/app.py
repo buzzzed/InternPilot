@@ -549,6 +549,43 @@ document.querySelector('form').addEventListener('submit', e => {{
                                                                                              script + "</body>")
 
 
+# Two dropdowns that show their choice in the box; the second ignores its first clicks on an option.
+DEAF_LIST = """<html><body><form><label for=fn>First Name</label><input id=fn required>
+<div id=lists></div><button type=submit>Submit application</button></form><script>
+const make = (id, label, options, ignores) => {
+  document.getElementById('lists').insertAdjacentHTML('beforeend', `<label for=${id}>${label}</label><input id=${id}
+    class=pick role=combobox aria-required=true aria-controls=${id}l readonly><ul id=${id}l role=listbox hidden></ul>`);
+  const box = document.getElementById(id), list = document.getElementById(id + 'l');
+  list.innerHTML = options.map(o => `<li role=option>${o}</li>`).join('');
+  box.onclick = () => { list.hidden = false; };
+  list.onclick = e => { list.hidden = true; if (ignores-- > 0) return; box.value = e.target.innerText; }; };
+make('auth', 'Are you legally authorized to work in the United States?', ['Yes', 'No'], 0);
+make('src', 'How did you hear about this position?', ['Friend', 'Other'], IGNORES);
+</script></body></html>"""
+
+
+# The upload box is hidden behind a drop area, comes first, is redrawn after each file, and opens a notice that covers
+# the page. Answering the source question reveals a follow-up list that only shows its options when clicked.
+UPLOAD_LAST = """<html><body><form><div><div>Upload your resume/CV*</div><div id=drop></div></div>
+<label for=fn>First Name</label><input id=fn type=text required><label for=em>Email</label><input id=em type=email required>
+<label for=src>How did you hear about this position?</label>
+<select id=src required><option value="">Select</option><option>Other</option></select><div id=more></div>
+<button type=submit>Submit application</button></form><script>
+const drop = document.getElementById('drop'), more = document.getElementById('more');
+function box() { drop.innerHTML = "<span><input type=file style='display:none'>Drag &amp; drop</span>";
+  drop.querySelector('input').onchange = () => { box(); document.body.insertAdjacentHTML('beforeend',
+    "<div role=dialog aria-modal=true style='position:fixed;inset:0;background:#fff'>By clicking I Agree you consent." +
+    "<button type=button>I Agree</button></div>"); }; }
+box();
+document.getElementById('src').onchange = () => {
+  more.innerHTML = "<label for=dt>Details</label><input id=dt role=combobox aria-required=true aria-controls=dl readonly>" +
+    "<ul id=dl role=listbox hidden><li role=option>Other</li></ul>";
+  const dt = document.getElementById('dt'), dl = document.getElementById('dl');
+  dt.onclick = () => { dl.hidden = false; };
+  dl.firstChild.onclick = () => { dt.value = 'Other'; dl.hidden = true; }; };
+</script></body></html>"""
+
+
 @app.get("/fixtures/entry/{how}/{jid}", response_class=HTMLResponse)
 def entry(how: str, jid: str, after: str = ""):
     """Ways from a posting to its form, seen on real careers sites on 2026-12-30.
@@ -574,6 +611,10 @@ def entry(how: str, jid: str, after: str = ""):
     if how == "agree":
         return entry_form(jid).replace("</body>", "<div role=dialog aria-modal=true style='position:fixed;inset:0'>"
                                        "By clicking I Agree you consent.<button type=button>I Agree</button></div></body>")
+    if how == "upload":
+        return UPLOAD_LAST
+    if how in {"deaf", "stuck"}:
+        return DEAF_LIST.replace("IGNORES", "1" if how == "deaf" else "99")
     if how == "empty":
         button = "<input type=file id=match aria-label='See how well you match'><button type=button>Apply Now</button>"
     return f"<html><head>{STYLE}</head><body><h1>Job {jid}</h1>{button}{extra}</body></html>"

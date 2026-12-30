@@ -4,6 +4,7 @@ import asyncio
 import pytest
 from conftest import live_apply
 from playwright.async_api import async_playwright
+from sqlalchemy import text
 from test_candidate_intelligence import StubLLM, job, pa, transfer_profile  # noqa: F401 - fixtures
 from test_confidence_flow import make
 from test_portals import mkjob
@@ -186,6 +187,32 @@ def test_an_agreement_over_the_form_is_the_persons(container, submissions):
     assert app.status == AppStatus.NEEDS_HUMAN and "agree to the notice on" in app.error
     assert app.answers and len(submissions()) == before
     assert stop_reason("needs_human", {"error": app.error})["title"] == "A notice for you to accept"
+
+
+def test_follow_ups_are_answered_before_an_upload_that_covers_the_page(container):
+    c = container
+    app = live_apply(c, mkjob(c, _base(c), "/fixtures/entry/upload/407"))
+    assert app.status == AppStatus.NEEDS_HUMAN and "agree to the notice on" in app.error, app.error
+    assert app.answers["Details"] == "Other"
+    with c.db.engine.connect() as x:
+        n = x.execute(text("select count(*) from question_log where application_id=:a and question like 'Resume%'"),
+                      {"a": app.id}).scalar()
+    assert n == 1      # attached once, although the page redraws the box
+
+
+def test_a_dropdown_that_ignored_the_click_is_chosen_again(container):
+    """The answer was recorded although the page still said "Select"."""
+    c = container
+    app = c.application.apply(mkjob(c, _base(c), "/fixtures/entry/deaf/408"), submit=False)
+    assert app.status == AppStatus.DRY_RUN_OK, app.error
+    assert app.answers["How did you hear about this position?"] == "Other"
+
+
+def test_a_dropdown_that_never_takes_the_choice_is_not_recorded_as_answered(container, submissions):
+    c, before = container, len(submissions())
+    app = live_apply(c, mkjob(c, _base(c), "/fixtures/entry/stuck/409"))
+    assert app.status == AppStatus.NEEDS_INPUT and "How did you hear" in app.error
+    assert "How did you hear about this position?" not in app.answers and len(submissions()) == before
 
 
 # ------------------------------------------------------------------ never a false no
