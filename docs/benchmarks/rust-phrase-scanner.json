@@ -1,0 +1,57 @@
+{
+ "postings": 100,
+ "repeat": 5,
+ "results": {
+  "before": {
+   "first_call_ms": 217.66641701105982,
+   "empty_text_us": 63.167080515995615,
+   "skills_in_us": 39097.14000066742,
+   "job_disciplines_us": 25120.543339289725,
+   "peak_rss_mb": 77.594624,
+   "dedupe_key_us": 8.77083046361804,
+   "tokens_us": 262.15167017653584,
+   "python_heap_peak_kb": 5.0,
+   "score_ms": 51.46104875020683,
+   "share_skills_in": 0.329,
+   "share_job_disciplines": 0.475,
+   "share_embed": 0.038,
+   "share_required_majors": 0.121,
+   "share_make_dedupe_key": 0.0,
+   "results_sha256": "034d69bcd5e16a54399bbe630fce76d1931b1af42af67bc3ceba1a20e1684abf"
+  },
+  "python": {
+   "first_call_ms": 0.4256248939782381,
+   "empty_text_us": 20.01832937821746,
+   "skills_in_us": 2957.2462500073016,
+   "job_disciplines_us": 1466.213749954477,
+   "peak_rss_mb": 77.529088,
+   "dedupe_key_us": 9.017500560730696,
+   "tokens_us": 259.15415957570076,
+   "python_heap_peak_kb": 7.998,
+   "score_ms": 9.071192499250174,
+   "share_skills_in": 0.12,
+   "share_job_disciplines": 0.12,
+   "share_embed": 0.149,
+   "share_required_majors": 0.466,
+   "share_make_dedupe_key": 0.0,
+   "results_sha256": "034d69bcd5e16a54399bbe630fce76d1931b1af42af67bc3ceba1a20e1684abf"
+  },
+  "rust": {
+   "first_call_ms": 3.1632499303668737,
+   "empty_text_us": 0.7170892786234617,
+   "skills_in_us": 90.21250065416098,
+   "job_disciplines_us": 65.80292014405131,
+   "peak_rss_mb": 77.938688,
+   "dedupe_key_us": 8.71333060786128,
+   "tokens_us": 256.8570908624679,
+   "python_heap_peak_kb": 5.312,
+   "score_ms": 6.371644170721993,
+   "share_skills_in": 0.02,
+   "share_job_disciplines": 0.013,
+   "share_embed": 0.187,
+   "share_required_majors": 0.598,
+   "share_make_dedupe_key": 0.0,
+   "results_sha256": "034d69bcd5e16a54399bbe630fce76d1931b1af42af67bc3ceba1a20e1684abf"
+  }
+ }
+}

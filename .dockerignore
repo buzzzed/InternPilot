@@ -28,3 +28,4 @@ reports/
 research_notes/
 docs/InternPilot-pitch.pptx
 docs/_pitch_build.js
+rust/**/target/

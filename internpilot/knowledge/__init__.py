@@ -15,16 +15,15 @@ from typing import Any
 
 import yaml
 
+from .phrases import PhraseScanner
+from .phrases import phrase_rx as _rx
+
 PATH = Path(__file__).with_name("engineering.yaml")
 _LIST_CTX = r"(?:^|[,(/:;•]\s*|\b(?:in|and|or|with|using)\s+){s}(?=\s*[,)/;.]|\s+(?:and|or)\b|\s*$)"
 ENGINEERING_DISCIPLINES = frozenset({
     "computer", "electrical", "mechanical", "aerospace", "civil", "environmental", "chemical", "biomedical",
     "industrial", "manufacturing", "materials", "nuclear", "petroleum", "agricultural", "robotics"})
 STEM_DISCIPLINES = ENGINEERING_DISCIPLINES | {"software", "data_science", "mathematics"}
-
-
-def _rx(phrase: str) -> re.Pattern:
-    return re.compile(r"(?<![a-z0-9+#])" + re.escape(phrase.lower()) + r"(?![a-z0-9+#])", re.I)
 
 
 @dataclass
@@ -81,10 +80,19 @@ class Knowledge:
     # ------------------------------------------------------------------ skills
     @cached_property
     def _phrases(self) -> list[tuple[str, re.Pattern, bool]]:
+        """(canonical name, regex, ambiguous) per phrase, for callers that need the match itself."""
         out = []
         for phrase, name in sorted(self.canon.items(), key=lambda x: -len(x[0])):
             out.append((name, _rx(phrase), self.skills[name].ambiguous and phrase == name))
         return out
+
+    @cached_property
+    def _skill_scanner(self) -> PhraseScanner:
+        return PhraseScanner(self.canon)
+
+    @cached_property
+    def _field_scanner(self) -> PhraseScanner:
+        return PhraseScanner(w for d in self.disciplines.values() for w in d.roles + d.keywords)
 
     def canonical(self, skill: str) -> str:
         s = (skill or "").lower().strip()
@@ -95,9 +103,11 @@ class Knowledge:
         skills, e.g. "LabVIEW FPGA", "Ladder Logic for Siemens S7") matched as written."""
         t = text or ""
         found: set[str] = set()
-        for name, rx, ambiguous in self._phrases:
-            if name in found or not rx.search(t):
+        for phrase in self._skill_scanner.find(t):
+            name = self.canon[phrase]
+            if name in found:
                 continue
+            ambiguous = self.skills[name].ambiguous and phrase == name
             if ambiguous and not re.search(_LIST_CTX.format(s=re.escape(name)), t, re.I | re.M):
                 continue
             found.add(name)
@@ -152,12 +162,13 @@ class Knowledge:
         """Fields a job belongs to, with strength: 1.0 named in the title, up to 0.6 from the description."""
         t = f" {(title or '').lower()} "
         body = (text or "").lower()[:6000]
+        in_title, in_body = self._field_scanner.find(t), self._field_scanner.find(body)
         out: dict[str, float] = {}
         for k, d in self.disciplines.items():
-            if any(_rx(r).search(t) for r in d.roles):
+            if any(r in in_title for r in d.roles):
                 out[k] = 1.0
                 continue
-            n = sum(1 for w in d.keywords + d.roles if _rx(w).search(body))
+            n = sum(1 for w in d.keywords + d.roles if w in in_body)
             if n >= 2:
                 out[k] = min(0.6, 0.2 * n)
         return out

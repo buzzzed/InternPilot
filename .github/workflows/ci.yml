@@ -137,6 +137,12 @@ jobs:
           INTERNPILOT_SKIP_MODEL_TESTS: "1"
         # virtual display: assist mode opens a headed browser
         run: xvfb-run -a python -m pytest -q --cov --cov-report=term --cov-report=json:coverage.json
+      # After the suite, which runs on the Python scanner like the server does: build the optional Rust one and compare.
+      - name: Rust phrase scanner equals the Python one
+        run: |
+          pip install ./rust/internpilot_native
+          python -c "import internpilot_native"
+          python -m pytest -q tests/test_phrase_scanner.py
       - name: Coverage summary
         if: always()
         run: python -c "import json; t=json.load(open('coverage.json'))['totals']; print(f\"line coverage {t['percent_covered']:.1f}%\")"
