@@ -254,6 +254,21 @@ YES_NO_START = re.compile(r"^\W*(are|is|do|does|did|will|would|can|could|have|ha
 NON_US_LOCATION = re.compile(r"international|remote|canada|london|uk\b|europe|india|toronto|other|outside", re.I)
 
 
+# "Are you located in Maryland and open to a hybrid schedule?" asks where the person lives. "... or willing to
+# relocate" does not: moving is a yes.
+_LIVES = re.compile(r"^\W*(?:are|do) you (?:currently |presently |already |now )?(?:located|based|living|live|reside|residing)"
+                    r"\b\W+(?:in|within|near|around|at)\b(?P<place>.*)$", re.I | re.S)
+_OR_MOVE = re.compile(r"\bor,?\s+(?:(?:are|do|would|will|can|be|you|currently|otherwise) ){0,3}(?:willing|able|open|plan\w*|prepared|relocat\w*|move|moving|commut\w*)\b", re.I | re.S)
+
+
+def lives_question(label: str) -> str | None:
+    """The place a yes/no question asks whether the person lives in, or None when it asks something else."""
+    m = _LIVES.match(" ".join((label or "").split()))
+    if not m or _OR_MOVE.search(m["place"]):
+        return None
+    return re.split(r"\band\s+(?:are |be )?(?:you )?(?:open|willing|able|available|comfortable)\b", m["place"], flags=re.I)[0]
+
+
 def _yn(b: bool | None) -> Answer | None:
     if b is None:
         return None
@@ -428,6 +443,19 @@ class ProfileAgent:
     MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
               "November", "December"]
 
+    def _lives_in(self, place: str) -> bool | None:
+        """Whether the profile's own location is in `place`; None when the profile has no location."""
+        addr, cur = self.p.personal.address, self.p.personal.current_location
+        parts = [x.strip() for x in cur.split(",")] if cur else [addr.city]
+        names = [x for x in (*parts, addr.state) if len(x) > 2]
+        codes = {x for x in (*parts, addr.state_abbr) if len(x) == 2 and x.isupper()}
+        if not names and not codes:
+            return None
+        if re.search(r"\b(united states|u\.?s\.?a?|america)\b", place, re.I):
+            return "united states" in (addr.country or "").lower()
+        return any(re.search(rf"\b{re.escape(n)}\b", place, re.I) for n in names) or \
+            any(re.search(rf"\b{c}\b", place) for c in codes)
+
     def _dated_part(self, lab: str, start: str, end: str) -> Answer | None:
         """'Start date month' / 'End date year' style fields from 'May 2023'-style dates."""
         m = re.search(r"\b(start|from|begin|end|to|finish|graduation)\b.*\b(month|year)\b", lab)
@@ -437,9 +465,11 @@ class ProfileAgent:
         mm = re.match(r"\s*([A-Za-z]+)\.?\s+(\d{4})", which or "")
         if not mm:
             return None
+        full = next((x for x in self.MONTHS if x.lower().startswith(mm.group(1).lower()[:3])), mm.group(1))
+        if re.search(r"\bmonth\b", lab) and re.search(r"\byear\b", lab):     # "graduation month and year"
+            return Answer(f"{full} {mm.group(2)}", "profile", [f"{full} {mm.group(2)}", mm.group(2)])
         if m.group(2) == "year":
             return Answer(mm.group(2), "profile")
-        full = next((x for x in self.MONTHS if x.lower().startswith(mm.group(1).lower()[:3])), mm.group(1))
         return Answer(full, "profile", [full, full[:3], str(self.MONTHS.index(full) + 1) if full in self.MONTHS else full])
 
     def _earliest_start(self) -> tuple[int, int] | None:
@@ -710,6 +740,8 @@ class ProfileAgent:
         # A hiring-process accommodation is a personal (disability-related) matter, never a location question.
         if has(r"\baccommodations?\b") and not has(r"housing", r"relocation"):
             return None
+        if (place := lives_question(label)) is not None:
+            return _yn(self._lives_in(place))
         # "Relocate to NYC for 6-12 months starting October 2026?": the dates decide it, not willingness to move.
         if has(r"relocat", r"in[- ]person", r"on[- ]?site", r"in the office") and (off := self._off_cycle(lab)):
             return off

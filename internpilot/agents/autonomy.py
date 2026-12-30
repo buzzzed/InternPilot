@@ -30,12 +30,12 @@ from ..embeddings import similarity
 from ..models import norm_company
 from ..security import sanitize_untrusted
 from .confidence import overstates
-from .profile import NO, YES, Answer, ProfileAgent, choose_option
+from .profile import NO, YES, Answer, ProfileAgent, choose_option, lives_question
 from .resolver import CHOICE_KINDS, DATED_PART, Question, _real_options
 from .standing import ABROAD, CARRIES_FACT, ELSEWHERE, HISTORY, NEGATED, OTHER_TERM, _place
 
 How = Literal["fact", "absent", "standard"]
-VERSION = "1"    # raise it when a rule is added, so applications paused on older rules are looked at again
+VERSION = "2"    # raise it when a rule is added, so applications paused on older rules are looked at again
 
 WAIVES = re.compile(r"arbitrat|class[- ]action|\bwaive[rs]?\b|waiving", re.I)
 RESTRAINT = re.compile(r"non-?\s?(compete|solicit)", re.I)
@@ -183,7 +183,7 @@ def person_only(q: Question, pa: ProfileAgent | None = None) -> str | None:
 def settle(q: Question, pa: ProfileAgent, db: Any, company: str, title: str = "", posting: str = "",
            targets: Any = None, today: date | None = None) -> Settled | None:
     """The answer to a question that would otherwise go to the person, or None when it has to."""
-    if person_only(q, pa):
+    if person_only(q, pa) or lives_question(q.label) is not None:   # where they live: the profile's fact, never assumed
         return None
     if q.kind == "input":     # a text box whose page never said type="text"
         q = replace(q, kind="text")

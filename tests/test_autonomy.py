@@ -289,3 +289,39 @@ def test_defaults_answer_for_the_person_and_never_submit():
     cfg = ApplicationConfig()
     assert (cfg.autonomy, cfg.confidence.mode) == ("full", "auto")
     assert cfg.dry_run and not cfg.auto_submit
+
+
+@pytest.mark.parametrize("label, want", [
+    ("Are you located in the DMV area (DC, Maryland, or Virginia) and open to a hybrid schedule in Silver Spring?", "No"),
+    ("Are you currently based in the Bay Area?", "No"),
+    ("Do you currently live within commuting distance of Boston, MA?", "No"),
+    ("Do you live in New York City?", "No"),
+    ("Are you located in Atlanta, GA and able to work on-site?", "Yes"),
+    ("Do you reside in Georgia?", "Yes"),
+    ("Are you currently located in the United States?", "Yes"),
+    # Willingness is still a yes, wherever the office is.
+    ("Are you located in or willing to relocate to Austin, TX?", "Yes"),
+    ("Are you located near Boston, or able to relocate for the summer?", "Yes"),
+    ("Are you able to work on-site in Denver?", "Yes"),
+    ("Are you willing to relocate to Silver Spring, MD?", "Yes"),
+])
+def test_where_you_live_is_a_fact_and_moving_is_a_yes(me, label, want):
+    """"Located in X and open to hybrid" was a Yes for someone who lives elsewhere: only the second half is true."""
+    me.p.work_authorization.willing_onsite = me.p.work_authorization.willing_to_relocate = True
+    _, held, _ = fill(filler(me), select(label, YN))
+    assert held["q"] == want
+
+
+def test_where_you_live_is_not_guessed_without_an_address(me):
+    me.p.work_authorization.willing_onsite = True
+    me.p.personal.current_location = ""
+    me.p.personal.address.city = me.p.personal.address.state = me.p.personal.address.state_abbr = ""
+    rep, held, _ = fill(filler(me), select("Are you located in Ohio and open to a hybrid schedule?", YN))
+    assert held["q"] == "" and len(rep.pending) == 1
+
+
+def test_month_and_year_asks_for_both(me):
+    for label in ("What is your expected graduation month and year?", "Graduation month and year"):
+        assert me.answer(label, "text", section="education").value == "May 2029"
+    assert me.answer("End date year", "text", section="education").value == "2029"
+    assert me.answer("End date month", "text", section="education").value == "May"
