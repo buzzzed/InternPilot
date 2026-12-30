@@ -31,7 +31,8 @@ from .graph import GraphError, _json, _retry_after
 AUTH = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN = "https://oauth2.googleapis.com/token"
 GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me"
-SCOPES = "openid email https://www.googleapis.com/auth/gmail.readonly"
+GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
+SCOPES = "openid email " + GMAIL_SCOPE
 LIST_CAP = 5000  # message IDs listed per sync at most (Gmail lists newest first; the oldest unseen are read first)
 
 GOOGLE_HELP = {

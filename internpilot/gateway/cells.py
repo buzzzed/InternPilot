@@ -16,6 +16,7 @@ import json
 import logging
 import math
 import os
+import re
 import secrets
 import signal
 import socket
@@ -48,7 +49,7 @@ _RUNTIME = ("PATH", "LANG", "LC_ALL", "TZ", "DISPLAY", "XAUTHORITY", "PLAYWRIGHT
             "SSL_CERT_FILE", "SSL_CERT_DIR", "PYTHONUNBUFFERED", "INTERNPILOT_LOG_LEVEL", "INTERNPILOT_LOG_FORMAT")
 _PROVIDER_KEYS = ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY")
 _AGENT = (*_PROVIDER_KEYS, "INTERNPILOT_LLM", "INTERNPILOT_LLM_PROFILE",
-          "INTERNPILOT_LLM_FAILOVER", "INTERNPILOT_GMAIL_CLIENT_ID", "INTERNPILOT_OUTLOOK_CLIENT_ID",
+          "INTERNPILOT_LLM_FAILOVER", "INTERNPILOT_OUTLOOK_CLIENT_ID",
           "INTERNPILOT_OUTLOOK_TENANT")
 
 # Memory planning, measured on the 1.6 GB beta server (docs/dev/STATE.md): an agent is ~0.45-0.6 GB once its local
@@ -62,9 +63,27 @@ CRASH_WINDOW, CRASH_LIMIT, CRASH_PAUSE = 1800, 3, 1800   # 3 unexpected exits in
 AGENT_OOM_SCORE, CATALOG_OOM_SCORE = 500, 300            # the kernel stops browsers and agents before the gateway
 
 
+def gmail_client() -> dict[str, str]:
+    """The service's own Google OAuth client for reading Gmail, shared by every account: it identifies InternPilot,
+    not a person, and opens no mailbox by itself (each person's sign-in token stays in their own encrypted file).
+    Both halves or neither: a missing or mistyped value turns Gmail off instead of stopping every agent."""
+    from ..config import GOOGLE_CLIENT_ID
+
+    cid = os.environ.get("INTERNPILOT_GMAIL_CLIENT_ID", "").strip()
+    secret = os.environ.get("INTERNPILOT_GMAIL_CLIENT_SECRET", "").strip()
+    if not cid and not secret:
+        return {}
+    if not GOOGLE_CLIENT_ID.fullmatch(cid) or not re.fullmatch(r"[A-Za-z0-9_-]{8,200}", secret):
+        log.error("Gmail is off: INTERNPILOT_GMAIL_CLIENT_ID and _SECRET must both be set and valid")
+        return {}
+    return {"INTERNPILOT_GMAIL_CLIENT_ID": cid, "INTERNPILOT_GMAIL_CLIENT_SECRET": secret}
+
+
 def _child_env(home: Path, *, agent: bool) -> dict[str, str]:
     allowed = _RUNTIME + _AGENT if agent else _RUNTIME
     env = {k: os.environ[k] for k in allowed if k in os.environ}
+    if agent:
+        env.update(gmail_client())
     # -P and a fixed import path exclude the writable working directory and user site.
     env.update(HOME=str(home), PYTHONNOUSERSITE="1", PYTHONPATH=str(Path(__file__).resolve().parents[2]))
     return env

@@ -195,6 +195,9 @@ class LLMConfig(BaseModel):
     output_per_mtok: float = 20.0
 
 
+GOOGLE_CLIENT_ID = re.compile(r"[0-9]{6,20}-[0-9a-z]{10,64}\.apps\.googleusercontent\.com")
+
+
 class MailConfig(BaseModel):
     """Read-only Outlook (Microsoft Graph, delegated Mail.Read). Off until you connect from Settings.
 
@@ -226,7 +229,7 @@ class MailConfig(BaseModel):
     @classmethod
     def _google_id(cls, v: str) -> str:
         v = (v or "").strip()
-        if v and not re.fullmatch(r"[0-9]{6,20}-[0-9a-z]{10,64}\.apps\.googleusercontent\.com", v):
+        if v and not GOOGLE_CLIENT_ID.fullmatch(v):
             raise ValueError("the Google OAuth client ID looks like 123456789012-abc….apps.googleusercontent.com")
         return v
 
