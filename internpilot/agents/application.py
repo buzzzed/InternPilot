@@ -35,7 +35,17 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from ..ats.forms import APPLY_ENTRY_RX, BUTTONS_JS, NEXT_RX, SCAN_JS, SUBMIT_RX, FillReport, FormFiller, sel
+from ..ats.forms import (
+    APPLY_ENTRY_RX,
+    BUTTONS_JS,
+    NEXT_RX,
+    SCAN_JS,
+    SUBMIT_RX,
+    FillReport,
+    FormFiller,
+    sel,
+    settle_start,
+)
 from ..browser import AsyncBrowserManager, get_credential
 from ..config import Settings
 from ..core.lifecycle import PROTECTED, Lifecycle, retry_delay
@@ -407,6 +417,7 @@ class ApplicationAgent:
         steps = 0
         posting: dict | None = None
         reloads = 0
+        started = ""   # the page whose start-up has been waited out
         challenge: str | None = None  # a CAPTCHA widget seen on the form itself (handled at Submit, after filling)
         while steps < self.s.application.max_form_steps:
             steps += 1
@@ -471,6 +482,10 @@ class ApplicationAgent:
                     await page.wait_for_timeout(1500)
                     continue
                 raise Outcome(AppStatus.FAILED, "no application form found")
+            if fields and page.url != started:
+                started = page.url
+                await settle_start(page)
+                fields = await self._fields(page) or fields
             self.db.checkpoint(job.id, app.id, Lifecycle.FORM_ANALYSIS,
                                f"step {steps}: review page" if review else f"step {steps}: {len(fields)} fields")
             if posting is None or not posting["ok"]:
@@ -487,6 +502,7 @@ class ApplicationAgent:
                 seen |= {f["id"] for f in extra}
                 more = await filler.fill(page, job, extra)
                 rep.add(more)
+            lost = await filler.refill(page, job, rep)
             self._log_trace(job, app, rep)
             total.filled.update(rep.filled)
             total.sources.update(rep.sources)
@@ -509,6 +525,9 @@ class ApplicationAgent:
                 self._record_pending(job, app, rep)
                 raise Outcome(AppStatus.NEEDS_INPUT, f"{len(rep.pending)} question(s) need your answer: " +
                               "; ".join(p.question[:60] for p in rep.pending[:3]))
+            if lost:
+                raise Outcome(AppStatus.FAILED, "transient: the form kept clearing " +
+                              "; ".join(x[:60] for x in lost[:3]))
             buttons = await page.evaluate(BUTTONS_JS)
             submit_btn = self._pick(buttons, SUBMIT_RX, prefer_submit_type=True)
             next_btn = self._pick(buttons, NEXT_RX)

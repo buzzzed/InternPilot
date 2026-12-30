@@ -117,6 +117,20 @@ SCAN_JS = r"""
                             const t = [...e.querySelectorAll('legend, [class*="question-label"], [class*="label"]:not(label), [class*="title"], label')]
                               .find(x => !isOptionLabel(x) && textOf(x));
                             return t ? textOf(t) : ''; };
+  // "HISTORY WITH ACME" or "CONFLICT OF INTEREST" is only a heading: Greenhouse puts the question itself in the help
+  // text under the field. Joined to the label, so the question asked is the one answered.
+  const withHelp = (el, label) => {
+    const bare = label.replace(/[*✱]|\(required\)/gi, '').trim();
+    const heading = /history with\b|conflicts? of interest/i.test(bare) ||
+                    (bare.split(/\s+/).length > 1 && /[A-Z]{3}/.test(bare) && bare === bare.toUpperCase());
+    if (!heading || /\?/.test(bare) || bare.split(/\s+/).length > 8) return label;
+    const ids = [el.id && el.id + '-description', ...(el.getAttribute('aria-describedby') || '').split(/\s+/)];
+    for (const id of ids) {
+      const h = id && !/error|placeholder/i.test(id) && byId(el, id);
+      const t = h ? textOf(h) : '';
+      if (/\?/.test(t)) return label + ': ' + t.slice(0, 700);
+    }
+    return label; };
   let n = parseInt(document.body.dataset.ipNext || '0');
   const tag = el => { if (!el.dataset.ipId) { el.dataset.ipId = String(++n); } return el.dataset.ipId; };
   const fields = [], groups = {};
@@ -166,16 +180,18 @@ SCAN_JS = r"""
       }
       label = [g, el.id || el.name].filter(Boolean).join(' ') || label;
     }
+    const required = isReq(el, label);
+    label = withHelp(el, label);
     const secOf = el => el.closest('[class*="employment"], [id*="employment"], [class*="work-history"], [class*="experience--"]')
                           ? 'employment' : (el.closest('[class*="education"], [id*="education"]') ? 'education' : headSec(el));
-    const f = {id: tag(el), kind: type, label, section: secOf(el), required: isReq(el, label), options: [], option_ids: [],
+    const f = {id: tag(el), kind: type, label, section: secOf(el), required, options: [], option_ids: [],
                value: type === 'checkbox' ? el.checked : (el.value || ''),
                maxlength: (el.maxLength > 0 && el.maxLength < 100000) ? el.maxLength : null};
     if (el.tagName === 'SELECT') { f.kind = 'select'; f.options = [...el.options].map(o => clean(o.text)); }
     if (el.getAttribute('role') === 'combobox' && el.tagName === 'INPUT') {
       f.kind = 'combobox';
       const sv = el.closest('[class*="select"], [class*="container"]');
-      const shown = sv ? sv.querySelector('[class*="singleValue"], [class*="single-value"]') : null;
+      const shown = sv ? sv.querySelector('[class*="singleValue"], [class*="single-value"], [class*="multiValue"], [class*="multi-value"]') : null;
       if (shown) f.value = textOf(shown);
     }
     if (el.tagName === 'TEXTAREA') f.kind = 'textarea';
@@ -349,6 +365,20 @@ async def settle(page, quiet_ms: int = 500, max_ms: int = 1500) -> None:
                 page.remove_listener(ev, fn)
             except Exception:  # noqa: BLE001
                 pass
+
+
+async def settle_start(page) -> None:
+    """Wait for a page to finish starting before typing into it. Greenhouse shows its form about a second before React
+    takes over and rebuilds it: every element is replaced, and anything entered meanwhile is lost."""
+    try:
+        await page.wait_for_load_state("load", timeout=8000)
+    except Exception:  # noqa: BLE001 - a hanging tracker must not hold the form; refill() catches what is lost
+        pass
+    await settle(page, max_ms=5000)
+
+
+# Fields whose entry can be read back from the page. The others are only entered again when one of these was lost.
+READ_BACK = {"text", "input", "email", "tel", "url", "number", "date", "textarea", "select", "radio", "checkbox"}
 
 
 class FormFiller:
@@ -855,6 +885,26 @@ class FormFiller:
         self._ev, self._conf, self._held, self._chosen, self._ans, self._seen = before
         return None
 
+    async def refill(self, page, job: Job, rep: FillReport, rounds: int = 2) -> list[str]:
+        """Enter again what the page has lost since it was filled (a form rebuilt by its own script). Returns the
+        required questions that were entered again and are blank even so; empty means the form holds what was entered."""
+        entered = {k for k, v in rep.filled.items() if v not in ("", "unchecked")}
+        for n in range(rounds + 1):
+            blank = [f for f in await page.evaluate(SCAN_JS)
+                     if (f.get("label") or f"field {f['id']}") in entered and not self._already_filled(f)]
+            if not any(f["kind"] in READ_BACK for f in blank):
+                return []
+            if n == rounds:
+                return [f["label"] for f in blank if f["kind"] in READ_BACK and f.get("required")]
+            await settle(page, max_ms=5000)
+            more = await self.fill(page, job, blank)
+            rep.filled.update(more.filled)
+            rep.sources.update(more.sources)
+            rep.pending += more.pending
+            await settle(page, quiet_ms=300)
+            entered = set(more.filled)    # a blank twin of an answered label is not a loss
+        return []
+
     def _trace(self, rep: FillReport, f: dict, outcome: str) -> None:
         label = f.get("label") or ""
         stage = self._last.get("stage", "blank")
@@ -1039,9 +1089,15 @@ class FormFiller:
             for w in dict.fromkeys(str(x) for x in wanted):
                 await loc.fill(w[:40])
                 await page.wait_for_timeout(900)
-                opts = await self._options_for(page, loc)
-                texts = [t.strip() for t in await opts.all_inner_texts()]
-                hit = match_option(texts, ans) if texts else None
+                # A search that answers later than that is waited for (a school list took 930 ms on a quiet machine),
+                # unless the menu says there is nothing or already shows other choices.
+                for tick in range(16):
+                    opts = await self._options_for(page, loc)
+                    texts = [t.strip() for t in await opts.all_inner_texts()]
+                    hit = match_option(texts, ans) if texts else None
+                    if hit or (texts and tick >= 5) or (not texts and await self._nothing_found(page, loc)):
+                        break
+                    await page.wait_for_timeout(200)
                 if hit:
                     break
             else:
@@ -1054,6 +1110,17 @@ class FormFiller:
         await opts.nth(texts.index(opt)).click()
         await page.wait_for_timeout(150)
         return opt
+
+    @staticmethod
+    async def _nothing_found(page, loc) -> bool:
+        """The dropdown's own menu says the search has no results."""
+        lb = await loc.get_attribute("aria-controls") or await loc.get_attribute("aria-owns")
+        menu = page.locator(f'[id="{lb}"]' if lb else '[class*="no-options"], [class*="noOptions"], [class*="NoOptions"]')
+        try:
+            return bool(re.search(r"\bno (options|results|matches)\b|nothing found|not found",
+                                  " ".join(await menu.all_inner_texts()), re.I))
+        except Exception:  # noqa: BLE001 - the menu is being redrawn: look again
+            return False
 
     @staticmethod
     async def _options_for(page, loc):
