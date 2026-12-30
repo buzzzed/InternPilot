@@ -19,6 +19,7 @@ export interface Batch {
   filled: number;
   needs_you: number;
   failed: number;
+  cancelled?: number;
   started: string | number | null; // ISO time the batch was queued
 }
 
@@ -99,6 +100,7 @@ export function diff(s: Summary, mem: Memory): { notes: Note[]; mem: Memory } {
         b.filled && `${b.filled} filled (not submitted)`,
         b.needs_you && `${b.needs_you} need you`,
         b.failed && `${b.failed} failed`,
+        b.cancelled && `${b.cancelled} cancelled`,
       ].filter(Boolean);
       notes.push({
         id: `ip|batch:${b.started}`,
@@ -163,6 +165,7 @@ export interface PanelJob {
   ats: string | null;
   posted_at: string | null;
   priority: boolean | null;
+  cancelling?: boolean; // cancelled while being filled: it stops before Submit
 }
 
 export interface CompanyInfo { key: string; name: string; logo: string | null; tile: "none" | "light" | "dark" | null }
@@ -203,6 +206,7 @@ const STATUS: Record<string, { label: string; tone: "neutral" | "accent" | "good
   queued_auto: { label: "Queued", tone: "accent" },
   applying: { label: "Applying", tone: "accent" },
   retry_scheduled: { label: "Retrying", tone: "accent" },
+  cancelling: { label: "Cancelling", tone: "neutral" },
   dry_run_ok: { label: "Filled · not submitted", tone: "info" },
   submitted: { label: "Submitted", tone: "good" },
   needs_input: { label: "Needs you", tone: "warn" },
@@ -217,6 +221,18 @@ export const statusLabel = (s: string) => STATUS[s] ?? { label: s.replace(/_/g, 
 
 /** What Apply Selected can act on (mirrors APPLY_PICKED on the server, which decides). */
 export const PICKABLE = new Set(["queued_review", "skipped", "rejected", "failed", "dry_run_ok", "new"]);
+
+/** What Cancel can take back (mirrors the dashboard; the server decides). */
+export const CANCELLABLE = new Set(["queued_auto", "applying", "retry_scheduled"]);
+
+export interface CancelResult { cancelled: string[]; stopping: string[]; too_late: string[]; not_active: string[] }
+
+export function cancelText(r: CancelResult): { text: string; error: boolean } {
+  if (r.cancelled.length) return { text: "Application cancelled. Nothing was submitted.", error: false };
+  if (r.stopping.length) return { text: "Cancelling. This application won't be submitted.", error: false };
+  if (r.too_late.length) return { text: "Too late to cancel: Submit was already clicked.", error: true };
+  return { text: "Nothing to cancel: it had already finished.", error: true };
+}
 
 export function queuedText(r: { count: number; already_queued?: number; excluded: Record<string, number>; agent_alive: boolean; live: boolean }): string {
   const left = Object.values(r.excluded).reduce((a, b) => a + b, 0);

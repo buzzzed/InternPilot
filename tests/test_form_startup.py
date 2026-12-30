@@ -172,3 +172,17 @@ def test_the_application_log_answers_a_heading_about_past_applications(pa, db): 
     a.status = AppStatus.SUBMITTED
     db.save_application(a)
     assert autonomy.settle(q, pa, db, "Acme").answer.value == "Yes"
+
+
+def test_a_cancel_stops_the_second_pass(pa, db):  # noqa: F811
+    """Cancelled between filling and reading back: what the page lost stays lost, and it is not called a failure."""
+    ff = make(pa, db, mode=None)
+
+    async def use(page):
+        rep = await ff.fill(page, job(), await page.evaluate(SCAN_JS))
+        await page.evaluate("() => window.rebuild()")
+        ff.stop = lambda: True
+        return await ff.refill(page, job(), rep), await page.evaluate(HELD)
+
+    lost, held = on_page(f"<form>{FORM}</form>{REBUILD}", use)
+    assert lost == [] and not any(held.values())

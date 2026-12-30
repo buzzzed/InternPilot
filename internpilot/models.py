@@ -151,6 +151,7 @@ class AppStatus(str, Enum):
     FAILED = "failed"
     EXPIRED = "expired"
     UNCERTAIN = "uncertain"
+    CANCELLED = "cancelled"        # the person cancelled it before Submit; nothing was sent
 
 
 class Application(BaseModel):

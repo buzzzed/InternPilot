@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { autoSubmitText, badge, diff, initials, needsText, pathFor, PICKABLE, postingFromUrl, progressText, queuedText, sessionDoneText, statusLabel, statusText, verifyButton } from "../dist/logic.js";
+import { autoSubmitText, badge, CANCELLABLE, cancelText, diff, initials, needsText, pathFor, PICKABLE, postingFromUrl, progressText, queuedText, sessionDoneText, statusLabel, statusText, verifyButton } from "../dist/logic.js";
 
 const base = () => ({
   agent_alive: true, mode: "running", activity: "idle", live: false, dry_run: true, available: 12,
@@ -147,4 +147,13 @@ test("a closed verification window reports how it ended", () => {
   assert.deepEqual(sessionDoneText(last("submitted")), { text: "Submitted and confirmed: Clera, Intern", error: false });
   assert.equal(sessionDoneText(last("needs_human")).error, true);
   assert.match(sessionDoneText(last("submit_uncertain")).text, /no confirmation/);
+});
+
+test("Cancel is offered only before Submit, and says when it was too late", () => {
+  const none = { cancelled: [], stopping: [], too_late: [], not_active: [] };
+  assert.deepEqual([...CANCELLABLE].filter((s) => PICKABLE.has(s)), []); // a row offers Apply or Cancel, never both
+  assert.ok(!CANCELLABLE.has("submitted") && !CANCELLABLE.has("submit_uncertain"));
+  assert.match(cancelText({ ...none, cancelled: ["a"] }).text, /Nothing was submitted/);
+  assert.match(cancelText({ ...none, stopping: ["a"] }).text, /won't be submitted/);
+  assert.deepEqual(cancelText({ ...none, too_late: ["a"] }), { text: "Too late to cancel: Submit was already clicked.", error: true });
 });

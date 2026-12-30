@@ -56,6 +56,7 @@ export interface JobRow {
   url: string | null;
   retry_count: number | null;
   source: string;
+  cancelling?: boolean; // being filled, and cancelled: it stops before Submit
   season?: string | null;
   workplace?: string | null;
   compensation?: string | null;
@@ -240,6 +241,7 @@ export interface Job {
   explanation: string;
   lifecycle: LifecycleState | "";
   retry_count: number;
+  cancelling?: boolean;
   next_attempt_at: string | null;
   flags: string[];
   source: string;
@@ -290,6 +292,7 @@ export interface AppRow {
   score: number | null;
   duration_s: number | null;
   job_status?: string | null;
+  cancelling?: boolean;
   confirmation?: string | null;
   email?: { id: number; kind: MailKind; subject: string | null; received_at: string; match: string } | null;
 }
@@ -497,6 +500,14 @@ export interface ApplyResult {
   profile_missing?: Array<{ id: string; label: string; section: string }>;
 }
 
+/** What Cancel did, by job id. `too_late`: Submit had already been clicked, so nothing was changed. */
+export interface CancelResult {
+  cancelled: string[];
+  stopping: string[];
+  too_late: string[];
+  not_active: string[];
+}
+
 export interface Batch {
   total: number;
   done: number;
@@ -505,6 +516,8 @@ export interface Batch {
   filled: number;
   needs_you: number;
   failed: number;
+  cancelled?: number;
+  cancelling?: number; // of `active`: stopping before Submit
   other: number;
   live: boolean;
   mode: string;

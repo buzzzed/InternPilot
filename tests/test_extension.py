@@ -128,7 +128,7 @@ def test_side_panel_lists_and_applies_with_the_dashboard_rules(container, submis
     open_ = api.get("/api/ext/jobs").json()
     assert open_["total"] == c.db.job_counts().get("queued_review", 0) > 1
     assert set(open_["items"][0]) == {"id", "company", "title", "location", "score", "status", "ats", "posted_at",
-                                      "priority"}  # no descriptions, explanations or application data
+                                      "priority", "cancelling"}  # no descriptions, explanations or application data
     assert api.get("/api/ext/jobs", params={"view": "eligible"}).json()["total"] >= open_["total"]
     assert api.get("/api/ext/jobs", params={"view": "everything"}).status_code == 400
     assert api.post("/api/ext/apply", json={}).status_code == 400

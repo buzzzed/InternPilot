@@ -1,6 +1,6 @@
 // How statuses read in the app. The backend keeps its 16 job statuses; people see a handful of plain words, and
 // "filled" (a dry run that stopped at Submit) is never confused with "submitted".
-import type { JobStatus } from "../api/types";
+import type { CancelResult, JobStatus } from "../api/types";
 
 export type Tone = "neutral" | "accent" | "good" | "info" | "warn" | "bad" | "muted";
 
@@ -15,6 +15,8 @@ const VIEW: Record<string, StatusView> = {
   queued_auto: { label: "Queued", tone: "accent" },
   applying: { label: "Applying", tone: "accent" },
   retry_scheduled: { label: "Retrying", tone: "accent" },
+  cancelling: { label: "Cancelling", tone: "neutral" },
+  cancelled: { label: "Cancelled", tone: "muted" },
   running: { label: "Applying", tone: "accent" },
   dry_run_ok: { label: "Filled · not submitted", tone: "info" },
   submitted: { label: "Submitted", tone: "good" },
@@ -46,6 +48,20 @@ export const STATUS_GROUPS: Array<{ value: string; label: string; statuses: JobS
 
 // What a single Apply button can act on (mirrors APPLY_PICKED in the dashboard API; the server decides).
 export const APPLYABLE = new Set<string>(["queued_review", "skipped", "rejected", "failed", "dry_run_ok", "new"]);
+
+// Applied to and not submitted yet: Cancel takes these back (the server decides, against the Submit click itself).
+export const CANCELLABLE = new Set<string>(["queued_auto", "applying", "retry_scheduled"]);
+
+/** What Cancel did, in one line. Submit wins if it was clicked first, and then this says so. */
+export function cancelNote(r: CancelResult, what = ""): { text: string; ok: boolean } {
+  // One job: name it, so a press on the wrong row is noticed at once.
+  const late = r.too_late.length, n = r.cancelled.length + r.stopping.length;
+  const lateText = late === 1 ? "Submit was already clicked for one, so it can't be cancelled." : `Submit was already clicked for ${late}, so they can't be cancelled.`;
+  if (!n) return { ok: false, text: late === 1 ? `Too late to cancel${what && ` ${what}`}: Submit was already clicked.` : late ? lateText : "Nothing to cancel: it had already finished." };
+  const done = n === 1 ? (r.stopping.length ? `Cancelling ${what || "this application"}. It won't be submitted.` : `Cancelled ${what || "1 application"}. Nothing was submitted.`)
+    : `Cancelled ${n} applications. ${late ? "None of these will be" : "None will be"} submitted.`;
+  return { ok: !late, text: late ? `${done} ${lateText}` : done };
+}
 
 /** Applications waiting on the person (one per job): human checks, sign-ins and unconfirmed submissions, plus open
  * questions and failures for an account that asked to be asked. The server counts them; older servers did not, so sum as a fallback. */

@@ -108,6 +108,8 @@ button:disabled { opacity: .4; cursor: default; }
 .row:hover { background: rgb(19 55 42 / .035); }
 .row.selected { background: rgb(255 195 138 / .06); box-shadow: inset 2px 0 0 var(--accent); }
 .row.locked { cursor: default; }
+.row-cancel { min-height: 26px; padding: 0 8px; border: 0; border-radius: 4px; background: var(--wash-2); color: var(--ink); font-size: 12px; cursor: pointer; }
+.row-cancel:hover { background: var(--wash-3); }
 .row-text { min-width: 0; }
 .row-title { overflow: hidden; font-weight: 500; letter-spacing: -0.01em; text-overflow: ellipsis; white-space: nowrap; }
 .row-sub { display: flex; gap: 6px; overflow: hidden; margin-top: 1px; font-size: 13px; color: var(--ink-2); white-space: nowrap; }

@@ -1,7 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, del, post, put } from "./client";
 import type {
-  Analytics, ApplyResult, AppRow, Attention, Batch, CompaniesPage, ConfigView, Discovery, EventRow, JobDetail, JobRow, Overview, Page,
+  Analytics, ApplyResult, AppRow, Attention, Batch, CancelResult, CompaniesPage, ConfigView, Discovery, EventRow, JobDetail, JobRow, Overview, Page,
   PipelineData,
   Profile,
 } from "./types";
@@ -185,6 +185,11 @@ export const useApplyPreview = (t: ApplyTarget, enabled = true) =>
 export const useApply = () =>
   useInvalidating((t: ApplyTarget) => post<ApplyResult>("/api/apply", t),
     [["explorer"], ["batch"], ["apply-preview"], ["applications"], ["overview"]]);
+
+/** Cancel applications before they are submitted: these jobs, or everything the current batch hasn't finished. */
+export const useCancelApply = () =>
+  useInvalidating((t: { ids: string[] } | { batch: true }) => post<CancelResult>("/api/apply/cancel", t),
+    [["explorer"], ["job"], ["batch"], ["apply-preview"], ["applications"], ["overview"], ["attention"]]);
 
 /** Progress of the current Apply batch. Live events refresh it; while work is active it also re-checks every 4 s. */
 export const useBatch = () =>

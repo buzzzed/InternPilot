@@ -203,6 +203,9 @@ def application_url(job: Job) -> str:
     return url
 
 
+CANCELLED = "cancelled by you before Submit; nothing was sent"
+
+
 class Outcome(Exception):
     """Internal control flow: terminate the attempt with a status."""
 
@@ -302,7 +305,11 @@ class ApplicationAgent:
             keep = job.status if job.status in PROTECTED else JobStatus.DUPLICATE
             return self._finish(job, app, AppStatus.FAILED, "duplicate: already applied to this role", keep)
         job.status = JobStatus.APPLYING
+        if human:
+            self.db.clear_cancel(job.id)  # opening the guided window is choosing this application again
         self.db.save_job(job)
+        if self.db.cancel_requested(job.id):
+            return self._finish(job, app, AppStatus.CANCELLED, CANCELLED)
         self.db.log(f"Applying ({'live' if do_submit else 'dry run'}): {job.title} @ {job.company}",
                     "application", job_id=job.id)
         resume = self.resume_for(job)
@@ -358,7 +365,8 @@ class ApplicationAgent:
                         if self.remote_views and self.remote_views.get(job.id) and not human:
                             return self._finish(job, app, AppStatus.NEEDS_HUMAN, "Verification interrupted. Review the form.")
                         transient = classify(e) is TransientError
-                        if attempt == 1 and transient and not human and not self.halted():
+                        if attempt == 1 and transient and not human and not self.halted() \
+                                and not self.db.cancel_requested(job.id):
                             # A crashed tab, a dropped connection, a page that navigated mid-action: nothing was
                             # sent, so start this application over once in a fresh tab instead of giving up.
                             self.db.log(f"Recovering from {type(e).__name__} on {job.company}: starting the "
@@ -413,6 +421,7 @@ class ApplicationAgent:
                             cover_letter_factory=lambda: self.ra.cover_letter(job, self.s.data_path / "generated"),
                             resolver=self.resolver, confidence=self.s.application.confidence,
                             autonomous=self.s.application.autonomy == "full", targets=self.s.targets)
+        filler.stop = lambda: self.db.cancel_requested(job.id)
         total = FillReport()
         steps = 0
         posting: dict | None = None
@@ -421,7 +430,7 @@ class ApplicationAgent:
         challenge: str | None = None  # a CAPTCHA widget seen on the form itself (handled at Submit, after filling)
         while steps < self.s.application.max_form_steps:
             steps += 1
-            self._check_halt()
+            self._check_halt(job)
             await self._login_if_needed(page, job, human)
             await self._decline_cookies(page)
             fields = await self._fields(page)
@@ -455,7 +464,7 @@ class ApplicationAgent:
                                 raise Outcome(AppStatus.NEEDS_HUMAN, "Dashboard disconnected during verification.")
                         return await self._no_captcha(page)
 
-                    if not await self._wait_for_person(page, cleared):
+                    if not await self._wait_for_person(page, job, cleared):
                         raise Outcome(AppStatus.NEEDS_HUMAN, f"security check on {host} was not completed in time")
                     if not human:
                         await self.remote_views.detach(job.id)
@@ -503,6 +512,7 @@ class ApplicationAgent:
                 more = await filler.fill(page, job, extra)
                 rep.add(more)
             lost = await filler.refill(page, job, rep)
+            self._check_halt(job)
             self._log_trace(job, app, rep)
             total.filled.update(rep.filled)
             total.sources.update(rep.sources)
@@ -609,7 +619,8 @@ class ApplicationAgent:
             if o.status is AppStatus.SUBMITTED or await untouched():
                 raise
             self._uncertain_handoff(job, app)
-            raise Outcome(AppStatus.UNCERTAIN, f"{o.detail} The form may have been sent from the dashboard: "
+            why = "You cancelled during the check." if o.status is AppStatus.CANCELLED else o.detail
+            raise Outcome(AppStatus.UNCERTAIN, f"{why} The form may have been sent from the dashboard: "
                                                "check the portal first.") from None
         except Exception:
             self._uncertain_handoff(job, app)
@@ -622,7 +633,7 @@ class ApplicationAgent:
 
     def _uncertain_handoff(self, job: Job, app: Application) -> None:
         """The person may have submitted the form themselves: block any later Submit for this role."""
-        if self.db.begin_submit(app, job):
+        if self.db.begin_submit(app, job, may_be_sent=True):
             self.db.resolve_submit(app.id, "uncertain")
 
     async def _wait_on_form(self, page, job: Job, app: Application) -> None:
@@ -630,7 +641,7 @@ class ApplicationAgent:
         deadline = time.monotonic() + self.s.application.human_wait_minutes * 60
         clear = 0
         while time.monotonic() < deadline:
-            self._check_halt()
+            self._check_halt(job)
             self._check_authorized(job)
             if self.remote_views.get(job.id).abandoned():
                 raise Outcome(AppStatus.NEEDS_HUMAN, "Dashboard disconnected during verification.")
@@ -650,15 +661,18 @@ class ApplicationAgent:
     async def _click_submit(self, page, job: Job, app: Application, btn: dict, gate) -> None:
         """The only place a live Submit is clicked: gate, write-ahead intent, click."""
         if gate is not None:
+            self._check_halt(job)  # don't wait for a turn it no longer needs
             await gate()
-        self._check_halt()  # last point at which stopping is clean: nothing has been sent yet
+        self._check_halt(job)  # last point at which stopping is clean: nothing has been sent yet
         self._check_authorized(job)
         if not self.db.begin_submit(app, job):
+            self._check_halt(job)
             raise Outcome(AppStatus.FAILED, "duplicate: role already submitted or awaiting confirmation")
         await page.locator(sel(btn["id"])).click()
 
     async def _submit(self, page, job: Job, app: Application, btn: dict, do_submit: bool, human: bool, gate) -> None:
         if not do_submit:
+            self._check_halt(job)
             png, _ = await self.verifier.save_receipt(page, app.id, "dry_run")
             app.screenshots.append(png)
             raise Outcome(AppStatus.DRY_RUN_OK, f"filled {len(app.answers)} fields; not submitted (dry run)")
@@ -962,6 +976,7 @@ class ApplicationAgent:
     async def _person_submits(self, page, job: Job, app: Application) -> None:
         """Guided session where the person presses Submit: watch for the confirmation and record it."""
         if not self.db.begin_submit(app, job):
+            self._check_halt(job)
             raise Outcome(AppStatus.FAILED, "duplicate: role already submitted or awaiting confirmation")
         deadline = time.time() + self.s.application.human_wait_minutes * 60
         while time.time() < deadline:
@@ -1075,7 +1090,7 @@ class ApplicationAgent:
             # The person is at the window: they sign in (or create the portal account) themselves; InternPilot
             # never types a password it was not given. Continue once the sign-in form is gone.
             self.db.log(f"Waiting for you to sign in on {host} in the open window", "application", job_id=job.id)
-            if await self._wait_for_person(page, lambda: self._no_password(page)):
+            if await self._wait_for_person(page, job, lambda: self._no_password(page)):
                 await page.wait_for_timeout(1500)
                 return
             raise Outcome(AppStatus.NEEDS_LOGIN, f"sign-in on {host} was not completed in time")
@@ -1094,11 +1109,11 @@ class ApplicationAgent:
         if await pw2.count() and await pw2.first.is_visible():
             raise Outcome(AppStatus.NEEDS_LOGIN, f"stored credentials rejected on {host}")
 
-    async def _wait_for_person(self, page, done) -> bool:
+    async def _wait_for_person(self, page, job: Job, done) -> bool:
         """Poll `done()` (an async predicate) while the person works in the visible window."""
         deadline = time.time() + self.s.application.human_wait_minutes * 60
         while time.time() < deadline:
-            self._check_halt()
+            self._check_halt(job)
             try:
                 if await done():
                     return True
@@ -1117,7 +1132,9 @@ class ApplicationAgent:
         pw = page.locator("input[type=password]")
         return await pw.count() == 0 or not await pw.first.is_visible()
 
-    def _check_halt(self) -> None:
+    def _check_halt(self, job: Job) -> None:
+        if self.db.cancel_requested(job.id):
+            raise Outcome(AppStatus.CANCELLED, CANCELLED)
         if self.halted():
             raise Outcome(AppStatus.FAILED, "stopped by the user before Submit; back in the queue",
                           JobStatus.QUEUED_AUTO)
@@ -1142,6 +1159,15 @@ class ApplicationAgent:
 
     def _finish(self, job: Job, app: Application, status: AppStatus, detail: str,
                 job_status: JobStatus | None = None) -> Application:
+        # A cancel can land while a step is ending some other way (a question, an error, a finished dry run): it still
+        # wins, unless Submit may have been clicked or the role is closed or already applied to.
+        settled = {JobStatus.DUPLICATE, *PROTECTED}
+        if status == AppStatus.CANCELLED or (
+                status not in {AppStatus.SUBMITTED, AppStatus.UNCERTAIN, AppStatus.EXPIRED}
+                and job_status not in settled and self.db.cancel_requested(job.id)):
+            status, detail, job_status = AppStatus.CANCELLED, CANCELLED, self.db.status_before_apply(job.id)
+            job.retry_count, job.next_attempt_at = 0, None
+            self.db.dismiss_questions(job.id)
         if status == AppStatus.FAILED and job_status is None and detail.startswith("transient"):
             # Bounded retry with exponential backoff; past max_retries the job lands in FAILED (dead letter).
             cfg = self.s.application
@@ -1162,10 +1188,10 @@ class ApplicationAgent:
             AppStatus.NEEDS_INPUT: JobStatus.NEEDS_INPUT, AppStatus.NEEDS_HUMAN: JobStatus.NEEDS_HUMAN,
             AppStatus.NEEDS_LOGIN: JobStatus.NEEDS_LOGIN, AppStatus.EXPIRED: JobStatus.EXPIRED,
             AppStatus.FAILED: JobStatus.FAILED, AppStatus.RUNNING: JobStatus.APPLYING,
-            AppStatus.UNCERTAIN: JobStatus.SUBMIT_UNCERTAIN,
+            AppStatus.UNCERTAIN: JobStatus.SUBMIT_UNCERTAIN, AppStatus.CANCELLED: JobStatus.QUEUED_REVIEW,
         }[status]
-        self.db.save_job(job, reason=detail)
-        level = "info" if status in (AppStatus.SUBMITTED, AppStatus.DRY_RUN_OK) else "warn"
+        self.db.save_job(job, actor="user" if status == AppStatus.CANCELLED else "system", reason=detail)
+        level = "info" if status in (AppStatus.SUBMITTED, AppStatus.DRY_RUN_OK, AppStatus.CANCELLED) else "warn"
         self.db.log(f"{status.value.upper()}: {job.title} @ {job.company} — {detail}", "application", level, job.id,
                     {"application_id": app.id, "confirmation": app.confirmation})
         return app

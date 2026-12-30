@@ -2,20 +2,20 @@ import { boardLocation } from "../lib/boardLocation";
 import {useShortlist, type Saved} from "../lib/Shortlist";
 import { useQueryClient } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { post } from "../api/client";
-import { useApply, useApplyPreview, useCompanies, useDiscovery, useExplorer, useJob, type ApplyTarget, type ExplorerParams } from "../api/queries";
+import { useApply, useApplyPreview, useCancelApply, useCompanies, useDiscovery, useExplorer, useJob, type ApplyTarget, type ExplorerParams } from "../api/queries";
 import { AutoSubmitSwitch } from "../components/AutoSubmit";
 import type { ApplyResult, Discovery, JobRow, SearchScope } from "../api/types";
 import * as Icon from "../components/icons";
 import { CompanyLogo, useCompanyName } from "../components/CompanyLogo";
-import { Dot, EmptyState, PageHeader, Popover, Status, SuccessCheck } from "../components/kit";
+import { Dot, EmptyState, Notice, PageHeader, Popover, Status } from "../components/kit";
 import { ScoreBreakdown } from "../components/JobDrawer";
 import { ResumeFit } from "../components/ResumeFit";
 import { Button, cx, Drawer, ErrorState, Loading } from "../components/ui";
 import { ago, date, datetime } from "../lib/format";
-import { APPLYABLE, STATUS_GROUPS, statusView } from "../lib/status";
+import { APPLYABLE, CANCELLABLE, cancelNote, STATUS_GROUPS, statusView } from "../lib/status";
 
 import { SplitFlap } from "../components/SplitFlap";
 import "../components/departures-table.css";
@@ -274,9 +274,9 @@ function Header({ sort, onSort, allChecked, someChecked, onAll }: {
 }
 
 type Actions = {
-  onCheck: (id: string) => void; onOpen: (id: string) => void; onApply: (id: string) => void; pending: boolean;
+  onCheck: (id: string) => void; onOpen: (id: string) => void; onApply: (id: string) => void; onCancel: (id: string) => void; pending: boolean;
 };
-const Row = memo(function Row({ r, checked, onCheck, onOpen, onApply, pending, current, saved, index }: Actions & {
+const Row = memo(function Row({ r, checked, onCheck, onOpen, onApply, onCancel, pending, current, saved, index }: Actions & {
   r: JobRow; checked: boolean; current: boolean; saved: boolean; index: number;
 }) {
   const name = useCompanyName(r.company);
@@ -305,7 +305,7 @@ const Row = memo(function Row({ r, checked, onCheck, onOpen, onApply, pending, c
             {r.priority && <span className="hidden shrink-0 text-xs font-medium text-good-ink sm:inline">Top match</span>}
           </div>
           <div className="truncate text-[12px] text-ink-2 lg:hidden">{location}{when !== "—" && " · " + when}</div>
-          <Status s={r.status} className="!text-xs lg:!hidden" />
+          <Status s={r.cancelling ? "cancelling" : r.status} className="!text-xs lg:!hidden" />
         </div>
       </div>
       <div role="cell" className={cx("min-w-0 truncate pr-3 text-ink-2", WIDE)}><SplitFlap text={location} /></div>
@@ -318,12 +318,18 @@ const Row = memo(function Row({ r, checked, onCheck, onOpen, onApply, pending, c
         title={r.posted_at ? `Posted ${date(r.posted_at)} · found ${date(r.discovered_at)}` : `Posting date not given · found ${date(r.discovered_at)}`}>
         <SplitFlap text={when} />
       </div>
-      <div role="cell" className={cx("min-w-0 truncate", WIDE)}><Status s={r.status} /></div>
+      <div role="cell" className={cx("min-w-0 truncate", WIDE)}><Status s={r.cancelling ? "cancelling" : r.status} /></div>
       <div role="cell" className="hidden justify-end lg:flex" onClick={e => e.stopPropagation()}>
         {APPLYABLE.has(r.status) && (
           <button onClick={() => onApply(r.id)} disabled={pending}
             className="h-9 rounded px-3 text-[13px] font-medium text-accent-ink transition-colors duration-100 hover:bg-accent/10 disabled:opacity-40">
             Apply
+          </button>
+        )}
+        {CANCELLABLE.has(r.status) && !r.cancelling && (
+          <button onClick={() => onCancel(r.id)} disabled={pending} aria-label={`Cancel application: ${r.title} at ${name}`}
+            className="h-9 rounded px-3 text-[13px] font-medium text-ink-2 transition-colors duration-100 hover:bg-ink/10 hover:text-ink disabled:opacity-40">
+            Cancel
           </button>
         )}
       </div>
@@ -422,10 +428,12 @@ export function shortError(e: string | null | undefined): string {
 }
 
 /** Under the status in the posting sheet: what happens next and where to act, so a status is never a dead end. */
-export function NextStep({ status, error, retryAt }: { status: string; error?: string | null; retryAt?: string | null }) {
+export function NextStep({ status, error, retryAt, cancelling }: { status: string; error?: string | null; retryAt?: string | null; cancelling?: boolean }) {
   const link = "font-medium text-ink underline-offset-2 hover:underline";
   let body: React.ReactNode = null;
-  if (ATTENTION.has(status)) {
+  if (cancelling) {
+    body = <>Stopping now. This application won't be submitted.</>;
+  } else if (ATTENTION.has(status)) {
     body = <>This application is waiting for you. <Link to="/attention" className={link}>Resolve it in Needs Attention</Link></>;
   } else if (status === "needs_input") {
     body = <>Paused on a question only you can answer. <Link to="/profile?section=answers" className={link}>Answer it in Profile</Link></>;
@@ -438,20 +446,21 @@ export function NextStep({ status, error, retryAt }: { status: string; error?: s
   } else if (status === "failed") {
     body = <>The application couldn't be completed{error ? `: ${shortError(error)}` : ""}. Nothing was submitted. <Link to="/applications?show=failed" className={link}>Retry or skip it in Applications</Link></>;
   } else if (status === "queued_auto" || status === "applying") {
-    body = <>In the queue. The agent fills it while running; the Agent menu at the top shows whether it is.</>;
+    body = <>In the queue. The agent fills it while running; the Agent menu at the top shows whether it is. You can cancel until Submit is clicked.</>;
   }
   if (!body) return null;
   return <p data-testid="next-step" className="mt-2 text-[12.5px] leading-relaxed text-ink-2">{body}</p>;
 }
 
-function JobSheet({ id, onClose, onApply, applying, onCompany }: {
-  id: string | null; onClose: () => void; onApply: (id: string) => void; applying: boolean; onCompany: (c: string) => void;
+function JobSheet({ id, onClose, onApply, onCancel, applying, notice, onCompany }: {
+  id: string | null; onClose: () => void; onApply: (id: string) => void; onCancel: (id: string) => void; notice: ReactNode; applying: boolean; onCompany: (c: string) => void;
 }) {
   const {saved,toggleSaved}=useShortlist();
   const q = useJob(id);
   const j = q.data?.job;
   return (
     <Drawer open={id !== null} onClose={onClose} width={580} title={j ? <SheetCompany company={j.company} /> : "Loading…"}>
+      {id !== null && notice}
       {q.isLoading && <Loading rows={8} />}
       {q.error && <ErrorState error={q.error} />}
       {q.data && j && (
@@ -479,14 +488,15 @@ function JobSheet({ id, onClose, onApply, applying, onCompany }: {
               <Fact k="Source" v={sourceLabel(j.source)} />
             </div>
             <div className="mt-3 flex flex-wrap items-center gap-2">
-              <Status s={j.status} />
+              <Status s={j.cancelling ? "cancelling" : j.status} />
               <button onClick={() => onCompany(j.company)} className="text-[12.5px] text-ink-3 underline-offset-2 hover:text-ink hover:underline">
                 More from this company
               </button>
             </div>
-            <NextStep status={j.status} error={q.data.applications[0]?.error} retryAt={j.next_attempt_at} />
+            <NextStep status={j.status} error={q.data.applications[0]?.error} retryAt={j.next_attempt_at} cancelling={j.cancelling} />
             <div className="mt-3 flex gap-2">
               {APPLYABLE.has(j.status) && <Button variant="primary" disabled={applying} onClick={() => onApply(j.id)}>Apply</Button>}
+              {CANCELLABLE.has(j.status) && <Button disabled={applying || j.cancelling} onClick={() => onCancel(j.id)}>{j.cancelling ? "Cancelling…" : "Cancel application"}</Button>}
               <a href={j.apply_url || j.url} target="_blank" rel="noreferrer"
                 className="inline-flex h-[34px] items-center gap-1 rounded-[7px] bg-white/[0.08] px-4 text-[13.5px] font-medium text-ink transition-colors hover:bg-white/[0.13]">
                 Open posting <Icon.ArrowUpRight size={12} />
@@ -651,6 +661,7 @@ export default function Explore() {
     const t = setTimeout(() => setNotice(null), 6000);
     return () => clearTimeout(t);
   }, [notice]);
+  const noticeView = notice && <Notice {...notice} onClose={() => setNotice(null)} />;
 
   const mutate = apply.mutate;
   const run = useCallback((t: ApplyTarget, after?: () => void) =>
@@ -662,6 +673,18 @@ export default function Explore() {
       onError: (e) => setNotice(e instanceof Error ? e.message : String(e), false),
     }),[mutate]);
   const applyOne = useCallback((id:string)=>run({ids:[id]}),[run]);
+  const rowsRef = useRef(rows);
+  useEffect(() => { rowsRef.current = rows; }, [rows]);
+  const cancel = useCancelApply();
+  const cancelMutate = cancel.mutate;
+  const cancelOne = useCallback((id: string) => cancelMutate({ ids: [id] }, {
+    onSuccess: (r) => {
+      const j = rowsRef.current.find((x) => x.id === id);
+      const n = cancelNote(r, j && `${j.title} at ${j.company}`);
+      setNotice(n.text, n.ok);
+    },
+    onError: (e) => setNotice(e instanceof Error ? e.message : String(e), false),
+  }), [cancelMutate]);
 
   const pageIds = rows.map((r) => r.id);
   const allChecked = pageIds.length > 0 && pageIds.every((id) => selected.has(id));
@@ -703,6 +726,7 @@ export default function Explore() {
                   {preview.data?.live
                     ? " Auto Submit is on: each one is checked, submitted and verified where automation is allowed; anything it can't finish goes to Needs Attention."
                     : " Dry run is on, so forms are filled and saved but nothing is submitted."}
+                  {(preview.data?.excluded?.cancelled ?? 0) > 0 && ` ${preview.data!.excluded.cancelled} you cancelled ${preview.data!.excluded.cancelled === 1 ? "is" : "are"} left out.`}
                 </p>
                 {(preview.data?.profile_missing?.length ?? 0) > 0 && (
                   <div className="mt-2 rounded-[12px] bg-warn/10 px-3 py-2 text-[12px] leading-relaxed">
@@ -744,12 +768,7 @@ export default function Explore() {
       {q && res.data?.search && <SearchScopeLine s={res.data.search} shown={total}
         onShowAll={() => { set({ group: "all", minScore: "", ats: "", role: "", location: "", season: "", postedDays: null, kind: "", industry: "" }); setCompany(""); setOnlyNew(false); }} />}
       {!filtered && <ProfileNotice missing={preview.data?.profile_missing} />}
-      {notice && (
-        <div role="status" className="glass mx-4 mb-3 flex min-h-10 shrink-0 animate-rise items-center gap-2.5 rounded-[7px] py-1.5 pl-2 pr-4 text-[13px] text-ink md:mx-8">
-          {notice.ok ? <SuccessCheck key={notice.text} /> : <Icon.Alert size={14} className="ml-1 shrink-0 text-warn-ink" />} {notice.text}
-          <button aria-label="Dismiss" className="ml-auto text-ink-3 hover:text-ink" onClick={() => setNotice(null)}><Icon.X size={12} /></button>
-        </div>
-      )}
+      {!open && noticeView}
       {res.error && <div className="px-4 pb-4 md:px-8"><ErrorState error={res.error} /></div>}
 
       <div role="table" aria-label="Internships" aria-rowcount={rows.length+1} className={cx("flex min-h-64 flex-1 flex-col", rows.length > 0 && "departures-table")}>
@@ -764,7 +783,7 @@ export default function Explore() {
             </EmptyState>
           ) : <EmptyList facets={res.data?.facets?.status} profileMissing={preview.data?.profile_missing} onShowLow={() => set({ group: "low" })} />}</div>
         ) : (
-          <Results refresh={disc.data?.last_run?.finished ?? 0} key={scope+":"+offset} rows={rows} selected={selected} open={open} saved={saved} fetching={res.isFetching} onCheck={toggle} onOpen={setOpen} onApply={applyOne} pending={apply.isPending}/>
+          <Results refresh={disc.data?.last_run?.finished ?? 0} key={scope+":"+offset} rows={rows} selected={selected} open={open} saved={saved} fetching={res.isFetching} onCheck={toggle} onOpen={setOpen} onApply={applyOne} onCancel={cancelOne} pending={apply.isPending || cancel.isPending}/>
         )}
       </div>
 
@@ -785,7 +804,7 @@ export default function Explore() {
           <button className="p-2" onClick={()=>toggleSaved(item)} aria-label={"Remove "+item.title}>Remove</button>
         </div>)}
       </Drawer>
-      <JobSheet id={open} onClose={() => setOpen(null)} onApply={(id) => run({ ids: [id] })} applying={apply.isPending}
+      <JobSheet id={open} onClose={() => setOpen(null)} onApply={applyOne} onCancel={cancelOne} notice={noticeView} applying={apply.isPending || cancel.isPending}
         onCompany={(c) => { setCompany(c); setOpen(null); }} />
     </div>
   );

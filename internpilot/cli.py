@@ -493,6 +493,7 @@ def cmd_apply(args: argparse.Namespace) -> int:
         return 2
     try:
         live = bool(args.live and not args.dry_run)
+        c.db.clear_cancel(job.id)  # naming the job is choosing it again after a Cancel
         if live:  # typing `apply <id> --live` authorizes that one job, like an Apply click with Auto Submit on
             import uuid
 

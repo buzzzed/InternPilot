@@ -395,6 +395,7 @@ class FormFiller:
         self.resolver = resolver or QuestionResolver(profile, responses, responses.db, getattr(responses, "llm", None))
         self.autonomous = autonomous   # settle what would otherwise be asked (agents/autonomy.py, decision 083)
         self.targets = targets         # search preferences (config.TargetsConfig): places and interests
+        self.stop: Callable[[], bool] = lambda: False  # checked between fields: the person cancelled
         self._last: dict = {}  # stage/category/detail of the latest decision, for the trace
         # Confidence (decision 082): None when switched off. `_ev` is the evidence for the answer being entered,
         # `_conf` the verdict on it, `_held` that a low one was withheld just before it went in.
@@ -771,6 +772,8 @@ class FormFiller:
         # Files first: some portals (Ashby) parse the resume and re-render the whole form afterwards.
         fields = sorted(fields, key=lambda f: f["kind"] != "file")
         for f in fields:
+            if self.stop():
+                break  # cancelled: the caller ends this application before its next step
             label = f.get("label") or f"field {f['id']}"
             if self._already_filled(f):
                 continue
@@ -890,6 +893,8 @@ class FormFiller:
         required questions that were entered again and are blank even so; empty means the form holds what was entered."""
         entered = {k for k, v in rep.filled.items() if v not in ("", "unchecked")}
         for n in range(rounds + 1):
+            if self.stop():
+                return []  # cancelled: nothing more is typed, and what is blank no longer matters
             blank = [f for f in await page.evaluate(SCAN_JS)
                      if (f.get("label") or f"field {f['id']}") in entered and not self._already_filled(f)]
             if not any(f["kind"] in READ_BACK for f in blank):
